@@ -49,6 +49,7 @@ import { FIXTURE_IDS, FIXTURE_TASK_NAME, fixtureStageUnanswered } from "@repo/ho
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { agentColumnTab, agentSidePanel } from "./agent-fixture.js";
 import {
+  automationsActAnswer,
   automationsAppState,
   automationsLaunchPlace,
   automationsTasksView,
@@ -684,6 +685,7 @@ export function fixtureActAnswer(
   return (
     openTasksActAnswer(run.profile, kind, payload) ??
     historyActAnswer(kind, payload) ??
+    automationsActAnswer(run.profile, kind, payload) ??
     settingsActAnswer(run.profile, kind, payload) ??
     customMcpActAnswer(kind, payload) ??
     emptyTaskAnswer(kind)

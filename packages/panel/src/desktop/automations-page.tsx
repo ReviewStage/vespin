@@ -1,6 +1,11 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { CREATE_WITH_AGENT_WORDS } from "@repo/features/automation-agent-brief";
 import {
+  automationDraft,
+  createRequestOf,
+  presetDraft,
+} from "@repo/features/automation-draft-model";
+import {
   AUTOMATIONS_ORDER,
   AUTOMATIONS_ORDER_WORDS,
   AUTOMATIONS_TAB,
@@ -18,9 +23,11 @@ import {
 } from "@repo/features/automation-list-model";
 import {
   AUTOMATION_PRESET,
+  type AutomationPreset,
   type AutomationPresetName,
   automationPreset,
 } from "@repo/features/automation-presets";
+import type { AutomationCreateParams } from "@repo/features/automation-view";
 import {
   AUTOMATION_LIST_GROUP,
   AUTOMATION_SCOPE,
@@ -31,10 +38,12 @@ import {
 import {
   AUTOMATION_FINISHED,
   AUTOMATION_PHONE_WORDS,
+  AUTOMATION_SAVE_REFUSAL_WORDS,
   AUTOMATION_SUGGESTION_WORDS,
   automationOwnerName,
   READING_AUTOMATIONS,
 } from "@repo/features/automation-words";
+import { readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
@@ -88,7 +97,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { PlusIcon } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
-import { actMutation } from "../act-mutations.js";
+import { actMutation, pressMutation } from "../act-mutations.js";
 import { useAutomationsOpen, useAutomationsPlace } from "../automations-route.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
@@ -107,9 +116,11 @@ import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff, useManagerChoices } from "../tasks/workspace-managers.js";
+import { useToast } from "../toast.js";
+import { toastOnlyUndo } from "../undo-stack.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
-import { useAccountChoice, useDeviceFold } from "../view-choices.js";
+import { type KeptEarlier, useAccountChoice, useDeviceFold } from "../view-choices.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import type { MenuEntry } from "./action-menu.js";
@@ -131,7 +142,7 @@ import {
   useWorkspaceRuns,
   type WorkspaceRunsRead,
 } from "./use-automation-runs.js";
-import { useAutomations } from "./use-automations.js";
+import { DELETE_AUTOMATION, useAutomations } from "./use-automations.js";
 import { resetViewAction, VIEW_OPTIONS, ViewOptions } from "./view-options.js";
 
 const NO_RUNS: readonly AutomationWorkspaceRun[] = [];
@@ -483,17 +494,87 @@ function sentryNeeds(
     : { needs: { mark, words: AUTOMATION_SUGGESTION_WORDS.ASK_SENTRY }, asks: true };
 }
 
+const CREATE_SUGGESTED = pressMutation(ACT_KIND.AUTOMATIONS_CREATE, {
+  words: ({ failure }) => AUTOMATION_SAVE_REFUSAL_WORDS[failure],
+  surface: FAILURE_SURFACE.AUTOMATION_SAVE,
+});
+
+const NONE_DISMISSED: readonly string[] = [];
+
+const NO_EARLIER_DISMISSED: KeptEarlier<readonly string[]> = [undefined, () => undefined];
+
+interface AddedSuggestion {
+  readonly workspaceId: string;
+  readonly preset: AutomationPresetName;
+  readonly automationId?: string | undefined;
+  readonly undoing?: boolean | undefined;
+}
+
+function suggestedRequest(filled: AutomationPreset, workspaceId: string): AutomationCreateParams {
+  const blank = automationDraft(undefined, {
+    timezone: readerZone(),
+    owner: AUTOMATION_SCOPE.PERSONAL,
+  });
+
+  return createRequestOf(presetDraft(blank, filled, false), workspaceId);
+}
+
+function useAddedSuggestion(workspaceId: string | undefined) {
+  const { mutateAsync: create } = useMutation(CREATE_SUGGESTED);
+  const { mutateAsync: remove } = useMutation(DELETE_AUTOMATION);
+  const [held, setAdded] = useState<AddedSuggestion | undefined>(undefined);
+  const added = held?.workspaceId === workspaceId ? held : undefined;
+
+  const add = (preset: AutomationPresetName) => {
+    if (workspaceId === undefined) return;
+    const adding = { workspaceId, preset };
+    setAdded(adding);
+    void create({ ...suggestedRequest(automationPreset(preset), workspaceId), preset }).then(
+      (answer) =>
+        setAdded(
+          "failure" in answer ? undefined : { ...adding, automationId: answer.automation.id },
+        ),
+      () => setAdded(undefined),
+    );
+  };
+
+  const undo = () => {
+    if (added?.automationId === undefined) return;
+    setAdded({ ...added, undoing: true });
+    void remove({ automationId: added.automationId }).then(
+      (answer) => setAdded("failure" in answer ? added : undefined),
+      () => setAdded(added),
+    );
+  };
+
+  return { added, add, undo };
+}
+
 function SuggestedAutomations({
   tasks,
   listed,
+  adding: { added, add, undo },
+  narrow,
 }: {
   tasks: TasksControl;
   listed: readonly AutomationSummary[];
+  adding: ReturnType<typeof useAddedSuggestion>;
+  narrow: boolean;
 }): React.JSX.Element | null {
   const door = useAutomationsDoor(tasks);
+  const toast = useToast();
   const workspace = tasks.workspace;
   const offered = useOfferedPresets(workspace?.id);
   const sentry = useWorkspaceSentry(workspace?.id);
+  const [at, setAt] = useState(1);
+
+  const { value: dismissed, change: changeDismissed } = useAccountChoice(
+    VIEW_CHOICE_KEY.AUTOMATION_SUGGESTIONS_DISMISSED,
+    workspace?.id,
+    NONE_DISMISSED,
+    useAppStateSlice(selectFixtureStaged) === true,
+    NO_EARLIER_DISMISSED,
+  );
 
   const taken = new Set(
     listed.flatMap((automation) =>
@@ -503,13 +584,31 @@ function SuggestedAutomations({
     ),
   );
 
-  const cards = SUGGESTIONS.flatMap(({ preset, glyph, integration }) => {
-    if (!offered.includes(preset) || taken.has(preset)) return [];
+  const dismiss = (preset: AutomationPresetName) => {
+    const restored = (was: readonly string[]) => was.filter((each) => each !== preset);
+    changeDismissed((was) => [...restored(was), preset]);
+    toast(toastOnlyUndo(AUTOMATION_SUGGESTION_WORDS.DISMISSED, () => changeDismissed(restored)));
+  };
+
+  const suggested = SUGGESTIONS.flatMap(({ preset, glyph, integration }) => {
+    const held = added?.preset === preset ? added : undefined;
+
+    if (!offered.includes(preset)) return [];
+
+    if (held === undefined && (taken.has(preset) || dismissed.includes(preset))) return [];
 
     const standing: SuggestionStanding | undefined =
       integration === undefined ? {} : sentryNeeds(sentry, workspace);
 
-    if (standing === undefined) return [];
+    return standing === undefined ? [] : [{ preset, glyph, standing, held }];
+  });
+
+  if (suggested.length === 0) return null;
+
+  const shownAt = Math.min(at, suggested.length);
+  const shown = narrow ? suggested.slice(shownAt - 1, shownAt) : suggested;
+
+  const cards = shown.map(({ preset, glyph, standing, held }) => {
     const filled = automationPreset(preset);
 
     const press = () => {
@@ -517,20 +616,39 @@ function SuggestedAutomations({
       door.open({ kind: AUTOMATIONS_PAGE.NEW, preset });
     };
 
-    return [
+    const accept = filled.inRepository
+      ? { label: AUTOMATION_SUGGESTION_WORDS.SET_UP, onAccept: press }
+      : {
+          label: AUTOMATION_SUGGESTION_WORDS.ADD,
+          busyLabel: AUTOMATION_SUGGESTION_WORDS.ADDING,
+          busy: held !== undefined,
+          onAccept: () => add(preset),
+        };
+
+    return (
       <SuggestionCard
-        key={preset}
+        key={narrow ? "shown" : preset}
         glyph={glyph}
         name={filled.name}
         detail={filled.description}
         needs={standing.needs}
         disabled={workspace === undefined || standing.asks === true}
+        alternatives={narrow ? { at: shownAt, total: suggested.length, onStep: setAt } : undefined}
+        accept={standing.needs === undefined ? accept : undefined}
+        accepted={
+          held?.automationId === undefined
+            ? undefined
+            : {
+                words: AUTOMATION_SUGGESTION_WORDS.ADDED,
+                busy: held.undoing === true,
+                onUndo: undo,
+              }
+        }
+        onDismiss={workspace === undefined ? undefined : () => dismiss(preset)}
         onPress={press}
-      />,
-    ];
+      />
+    );
   });
-
-  if (cards.length === 0) return null;
 
   return (
     <div className="automation-suggestions mt-page-section-gap">
@@ -598,6 +716,16 @@ function ListPage({
   );
 
   const managers = useManagerChoices(workspace?.id);
+  const adding = useAddedSuggestion(workspace?.id);
+
+  const suggestions = (
+    <SuggestedAutomations
+      tasks={tasks}
+      listed={listed}
+      adding={adding}
+      narrow={room === SHELL_ROOM.NARROW}
+    />
+  );
 
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
 
@@ -644,7 +772,7 @@ function ListPage({
           <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
             {AUTOMATION_PHONE_WORDS.EMPTY}
           </EmptyState>
-          <SuggestedAutomations tasks={tasks} listed={listed} />
+          {suggestions}
         </div>
       ) : null}
       <AutomationRows
@@ -660,7 +788,7 @@ function ListPage({
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
         }
       />
-      {listed.length === 0 ? null : <SuggestedAutomations tasks={tasks} listed={listed} />}
+      {listed.length === 0 ? null : suggestions}
     </CollectionPage>
   );
 }

@@ -53,6 +53,7 @@ export const VIEW_CHOICE_KEY = {
   TASKS_BOARD_DISPLAY: "tasksBoardDisplay",
   TASKS_LIST_FOLDS: "tasksListFolds",
   AUTOMATIONS_ORDER: "automationsOrder",
+  AUTOMATION_SUGGESTIONS_DISMISSED: "automationSuggestionsDismissed",
   ARCHIVED_AGENTS_OPEN: "archivedAgentsOpen",
   CONVERSATION_FILTERS: "conversationFilters",
   FIND_DETAILS: "findDetails",
@@ -152,6 +153,7 @@ export const VIEW_CHOICE_LIST_BOUNDS = {
   DECLINED_TASKS: 30,
   DECLINED_PEOPLE: 10,
   RECENT: 10,
+  DISMISSED_SUGGESTIONS: 50,
 } as const;
 
 function listOf<S extends Schema.Top>(item: S, most: number) {
@@ -267,6 +269,11 @@ export const VIEW_CHOICE = {
     VIEW_CHOICE_KEY.AUTOMATIONS_ORDER,
     VIEW_CHOICE_SCOPE.ACCOUNT,
     Schema.Literals(Object.values(AUTOMATIONS_ORDER)),
+  ),
+  [VIEW_CHOICE_KEY.AUTOMATION_SUGGESTIONS_DISMISSED]: viewChoice(
+    VIEW_CHOICE_KEY.AUTOMATION_SUGGESTIONS_DISMISSED,
+    VIEW_CHOICE_SCOPE.WORKSPACE,
+    listOf(Schema.String, VIEW_CHOICE_LIST_BOUNDS.DISMISSED_SUGGESTIONS),
   ),
   [VIEW_CHOICE_KEY.ARCHIVED_AGENTS_OPEN]: viewChoice(
     VIEW_CHOICE_KEY.ARCHIVED_AGENTS_OPEN,

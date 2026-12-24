@@ -45,7 +45,7 @@ import { OpenFeedbackProvider } from "../open-feedback.js";
 import { type ShellLeaveAsk, usePlaceLeave } from "../places/place-leave.js";
 import { useAutomationsDoor, useBoardDoor } from "../places/routed-doors.js";
 import { ProposalEditProvider, useProposalEdit } from "../proposal-edit.js";
-import { SHELL_ROOM } from "../shell-room.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { ToastHost } from "../toast-host.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "./app-bridge.js";
@@ -64,7 +64,7 @@ import { installScrollIntoView } from "./scroll-into-view.js";
 import { tasksControl } from "./tasks-control.js";
 import { type TestWindowRouter, windowRouter } from "./window-router.js";
 
-const WORKSPACE: Workspace = {
+export const WORKSPACE: Workspace = {
   id: "workspace-acme",
   name: "Acme",
   role: WORKSPACE_ROLE.MEMBER,
@@ -387,8 +387,16 @@ beforeEach(() => {
       if (request.kind === ACT_KIND.AUTOMATIONS_CREATE) {
         world.creates.push(request.payload);
 
-        const { workspaceId, name, trigger, action, scope, repositories, archiveSuccessful } =
-          request.payload;
+        const {
+          workspaceId,
+          name,
+          trigger,
+          action,
+          scope,
+          repositories,
+          archiveSuccessful,
+          preset,
+        } = request.payload;
 
         const hooked = trigger.kind === AUTOMATION_TRIGGER.WEBHOOK;
 
@@ -400,6 +408,8 @@ beforeEach(() => {
           scope: scope ?? AUTOMATION_SCOPE.PERSONAL,
           repositories: repositories ?? [],
           archiveSuccessful: archiveSuccessful ?? true,
+          mine: true,
+          ...(preset === undefined ? undefined : { preset }),
           ...(hooked
             ? { webhookUrl: "https://vespin.dev/api/automations/made/webhook" }
             : undefined),
@@ -686,7 +696,11 @@ function ProposalDoor(): null {
   return null;
 }
 
-export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKSPACE): HTMLElement {
+export function mountPages(
+  start: AutomationsPlace,
+  workspace: Workspace = WORKSPACE,
+  room: ShellRoom = SHELL_ROOM.WIDE,
+): HTMLElement {
   holdChoices();
   world.unlisted = false;
   world.places = [start];
@@ -751,7 +765,7 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
           }),
         },
       },
-      room: SHELL_ROOM.WIDE,
+      room,
     });
 
     return createElement(ProposalEditProvider, {

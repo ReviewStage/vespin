@@ -30,7 +30,10 @@ import {
   type ManagerFace,
 } from "@repo/features/manager-face";
 import type { ListedTasksView } from "@repo/features/tasks-view";
+import { ACT_KIND } from "@repo/host/acts";
 import { type AppAutomationReads, type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
+import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./automations-place.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -50,6 +53,7 @@ const AUTOMATION_ID = {
   DEPLOY: uuid("3f0e6f5c-7d1a-4f6e-9a55", 3),
   SMOKE: uuid("3f0e6f5c-7d1a-4f6e-9a55", 4),
   CUTOVER: uuid("3f0e6f5c-7d1a-4f6e-9a55", 5),
+  ADDED: uuid("3f0e6f5c-7d1a-4f6e-9a55", 6),
 } as const;
 
 function onceAgo(agoDays: number) {
@@ -454,6 +458,47 @@ export function automationsTasksView(profile: string, list: ListedTasksView): Li
 
 export function automationsLaunchPlace(profile: string): AutomationsPlace | undefined {
   return AUTOMATIONS_PLACES.get(profile);
+}
+
+function addedAutomation(
+  payload: PortActPayload<typeof ACT_KIND.AUTOMATIONS_CREATE>,
+): AutomationSummary {
+  return {
+    id: AUTOMATION_ID.ADDED,
+    taskId: null,
+    taskName: null,
+    workspaceId: payload.workspaceId ?? FIXTURE_IDS.WORKSPACE,
+    name: payload.name,
+    enabled: true,
+    pausedReason: null,
+    trigger: payload.trigger,
+    action: payload.action,
+    guards: AUTOMATION_DEFAULT_GUARDS,
+    nextRunAt: null,
+    lastRun: null,
+    createdAt: NOW,
+    scope: payload.scope ?? AUTOMATION_SCOPE.PERSONAL,
+    repositories: payload.repositories ?? [],
+    mine: true,
+    creatorId: ACCOUNT_ID,
+  };
+}
+
+export function automationsActAnswer(
+  profile: string,
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): { readonly answer: PortActResult<PortActKind> } | undefined {
+  if (!AUTOMATIONS_PLACES.has(profile)) return undefined;
+
+  if (kind === ACT_KIND.AUTOMATIONS_CREATE) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is a create's.
+    const made = payload as PortActPayload<typeof ACT_KIND.AUTOMATIONS_CREATE>;
+
+    return { answer: { automation: addedAutomation(made) } };
+  }
+
+  return kind === ACT_KIND.AUTOMATIONS_DELETE ? { answer: { deleted: true } } : undefined;
 }
 
 interface FixtureDailyCounts {

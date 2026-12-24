@@ -15,12 +15,45 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
+const ALTERNATIVES = [
+  { name: "Memory digest", detail: "Every Monday, posts the memories agents kept that week." },
+  { name: "Weekly summary", detail: "Every Friday, sums up what the week's tasks shipped." },
+  { name: "Morning triage", detail: "Each morning, sorts the issues opened overnight." },
+] as const;
+
+function AnsweredCardExample({
+  onPress,
+}: {
+  onPress: (words: string) => void;
+}): React.JSX.Element | null {
+  const [at, setAt] = useState(1);
+  const [accepted, setAccepted] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const shown = ALTERNATIVES[at - 1];
+
+  if (dismissed || shown === undefined) return null;
+
+  return (
+    <SuggestionCard
+      glyph={<GLYPH.MEMORY />}
+      name={shown.name}
+      detail={shown.detail}
+      alternatives={accepted ? undefined : { at, total: ALTERNATIVES.length, onStep: setAt }}
+      accept={{ label: "Add", onAccept: () => setAccepted(true) }}
+      accepted={accepted ? { words: "Added", onUndo: () => setAccepted(false) } : undefined}
+      onDismiss={() => setDismissed(true)}
+      onPress={() => onPress(shown.name)}
+    />
+  );
+}
+
 function SuggestionCardsExample(): React.JSX.Element {
   const [pressed, setPressed] = useState("Nothing yet");
 
   return (
     <CatalogSection id="suggestion-cards" title="Suggested">
       <SuggestionCards title="Suggested">
+        <AnsweredCardExample onPress={setPressed} />
         <SuggestionCard
           glyph={<GLYPH.MEMORY />}
           name="Memory digest"

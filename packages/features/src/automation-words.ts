@@ -71,6 +71,11 @@ export const AUTOMATION_SUGGESTION_WORDS = {
   SUGGESTED: "Suggested",
   CONNECT_SENTRY: "Connect Sentry",
   ASK_SENTRY: "Ask an owner or admin to connect Sentry",
+  ADD: "Add",
+  ADDING: "Adding",
+  ADDED: "Added",
+  SET_UP: "Set up",
+  DISMISSED: "Suggestion dismissed",
 } as const;
 
 export const AUTOMATION_TAKE_OVER_WORDS = {

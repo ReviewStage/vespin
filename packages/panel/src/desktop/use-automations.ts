@@ -33,16 +33,16 @@ const unreached = unreachedAs(AUTOMATION_CALL_FAILURE.UNANSWERED);
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
+export const DELETE_AUTOMATION = pressMutation(ACT_KIND.AUTOMATIONS_DELETE, {
+  words: ({ failure }) => AUTOMATION_DELETE_REFUSAL_WORDS[failure],
+  surface: FAILURE_SURFACE.AUTOMATION_DELETE,
+});
+
 export function useAutomationDeletion(
   automationId: string | undefined,
   onDeleted: (automationId: string) => void,
 ) {
-  const { mutateAsync: remove } = useMutation(
-    pressMutation(ACT_KIND.AUTOMATIONS_DELETE, {
-      words: ({ failure }) => AUTOMATION_DELETE_REFUSAL_WORDS[failure],
-      surface: FAILURE_SURFACE.AUTOMATION_DELETE,
-    }),
-  );
+  const { mutateAsync: remove } = useMutation(DELETE_AUTOMATION);
 
   const seenDeleted = useRoutedMemory().deletedAutomations;
 
