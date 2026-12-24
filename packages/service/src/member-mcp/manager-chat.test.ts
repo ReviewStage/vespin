@@ -41,8 +41,9 @@ import {
   REVISION,
   signUp,
 } from "../testing/member-mcp-auth.js";
+import { CHANGE_QUEUE_REFUSAL, THREAD_REPLY_REFUSAL } from "./agents.js";
 import { MEMBER_MCP_SCOPE } from "./resource.js";
-import { CHANGE_QUEUE_REFUSAL, MEMBER_MCP_TOOL, THREAD_REPLY_REFUSAL } from "./tools.js";
+import { MEMBER_MCP_TOOL } from "./tools.js";
 
 type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>;
 
