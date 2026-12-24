@@ -29,16 +29,16 @@ const LATER_SHOWN_REPLIES = queryBuilder
   )
   .limit(MANAGER_THREAD_REPLIES_SHOWN);
 
-export const AMONG_LATEST_REPLIES = sql`(select count(*) from (${LATER_SHOWN_REPLIES}) as later_shown) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
+const AMONG_LATEST_REPLIES = sql`(select count(*) from (${LATER_SHOWN_REPLIES}) as later_shown) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
 
-export const ASK_KEYED = exists(
+const ASK_KEYED = exists(
   queryBuilder
     .select({ one: sql`1` })
     .from(inboxItem)
     .where(and(eq(inboxItem.agentId, chatColumns.agentId), eq(inboxItem.key, chatColumns.id))),
 );
 
-export const FROM_OPEN_ASK = exists(
+const FROM_OPEN_ASK = exists(
   queryBuilder
     .select({ one: sql`1` })
     .from(inboxItem)
