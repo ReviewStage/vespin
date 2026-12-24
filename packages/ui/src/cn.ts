@@ -27,6 +27,7 @@ const FEEDBACK_DISPLAY = {
   spacing: [
     "avatar-account",
     "avatar-card",
+    "avatar-comment",
     "avatar-glyph",
     "avatar-glyph-share",
     "avatar-inline",
@@ -292,7 +293,6 @@ const TASK_SURFACES = {
     "picture-glyph",
     "comment-margin",
     "comment-card",
-    "comment-indent",
   ],
   shadow: ["floating-edge"],
 } as const;

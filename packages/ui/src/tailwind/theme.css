@@ -560,6 +560,7 @@
   --spacing-avatar-glyph: var(--ui-control-icon);
   --spacing-avatar-stack: 18px;
   --spacing-avatar-row: var(--ui-avatar-row);
+  --spacing-avatar-comment: var(--ui-space-24);
   --spacing-avatar-account: var(--ui-avatar-account);
   --spacing-avatar-card: var(--ui-space-32);
   --spacing-chat-avatar: var(--spacing-avatar-card);
@@ -979,7 +980,6 @@
   --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);
-  --spacing-comment-indent: calc(var(--ui-avatar-row) + var(--ui-icon-gap));
   --color-comment-mark-edge: var(--comment-mark-edge);
   --color-quote-strike: color-mix(in srgb, currentColor 45%, transparent);
 }

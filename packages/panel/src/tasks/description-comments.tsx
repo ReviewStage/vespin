@@ -52,9 +52,7 @@ import {
   CARD_SHADOW,
   Card,
   type CardHover,
-  type CardLook,
   CardPress,
-  type CardShadow,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
@@ -130,6 +128,7 @@ import {
 } from "@repo/ui/description-comments";
 import {
   CheckIcon,
+  ChevronDownIcon,
   CircleCheckIcon,
   GLYPH,
   MessageSquareIcon,
@@ -577,14 +576,16 @@ function EventLine({
   const resolved = entry.kind === DESCRIPTION_COMMENT_ENTRY.RESOLVED;
 
   return (
-    <div className="comment-event relative py-tight-gap" data-kind={entry.kind}>
+    <div className="comment-event" data-kind={entry.kind}>
       <WrittenComment
         writer={entry.writer}
         agents={agents}
         said={resolved ? COMMENT_WORDS.RESOLVED_IT : COMMENT_WORDS.REOPENED_IT}
         face={
-          <span className="inline-flex size-avatar-row items-center justify-center text-muted-foreground">
-            {resolved ? <CheckIcon aria-hidden="true" /> : <RotateCcwIcon aria-hidden="true" />}
+          <span className="inline-flex size-avatar-comment items-center justify-center">
+            <span className="comment-event-mark" aria-hidden="true">
+              {resolved ? <CheckIcon /> : <RotateCcwIcon />}
+            </span>
           </span>
         }
         at={entry.at}
@@ -845,7 +846,7 @@ function CommentEntry({
   };
 
   return (
-    <div className="comment-entry relative py-tight-gap" data-entry={entry.id}>
+    <div className="comment-entry" data-entry={entry.id}>
       <WrittenComment
         writer={entry.writer}
         agents={doors.agents}
@@ -1297,7 +1298,7 @@ function ReplyField({
   );
 
   return (
-    <div className="flex flex-col gap-tight-gap">
+    <div className="comment-reply" data-variant={variant}>
       {toOf(words)}
       <MessageBox
         box={box}
@@ -1305,6 +1306,12 @@ function ReplyField({
         className="comment-field"
         data-variant={variant}
         data-held={files.attachments.length > 0 || files.reading || box.dictating}
+        data-row={
+          variant === REPLY_VARIANT.REPLY &&
+          words === "" &&
+          other === undefined &&
+          !(files.attachments.length > 0 || files.reading || box.dictating)
+        }
         {...files.drop.target}
         head={
           unsent.length === 0 ? null : (
@@ -1449,14 +1456,6 @@ function ThreadQuote({
   );
 }
 
-function threadFrame(place: ThreadPlace, open: boolean): { look: CardLook; shadow: CardShadow } {
-  const raised = place === THREAD_PLACE.FLOAT || (open && place === THREAD_PLACE.MARGIN);
-
-  return raised
-    ? { look: CARD_LOOK.RAISED, shadow: CARD_SHADOW.MENU }
-    : { look: CARD_LOOK.OUTLINE, shadow: CARD_SHADOW.NONE };
-}
-
 function CommentCard({
   place,
   open,
@@ -1472,19 +1471,67 @@ function CommentCard({
   "data-thread"?: string | undefined;
   "data-status"?: DescriptionCommentThread["status"] | undefined;
   "data-pointed"?: boolean | undefined;
-  "data-replied"?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
+  const settled = open && place === THREAD_PLACE.LIST;
+
   return (
     <Card
-      {...threadFrame(place, open)}
-      corner={CARD_CORNER.MENU}
+      look={open ? CARD_LOOK.WELL : CARD_LOOK.SURFACE}
+      shadow={settled ? CARD_SHADOW.NONE : open ? CARD_SHADOW.MENU : CARD_SHADOW.SOFT}
+      corner={CARD_CORNER.CARD}
       padding={CARD_PADDING.NONE}
       hover={hover}
       lit={lit}
-      className="comment-card px-list-inset py-row-inset text-body text-foreground data-[open=false]:cursor-press"
+      className="comment-card text-body text-foreground data-[open=false]:cursor-press"
       data-open={String(open)}
       {...data}
+    >
+      {children}
+    </Card>
+  );
+}
+
+function ThreadHead({
+  replies,
+  onClose,
+}: {
+  replies: number;
+  onClose: (() => void) | undefined;
+}): React.JSX.Element {
+  return (
+    <div className="comment-thread-head">
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
+        {COMMENT_WORDS.COMMENT}
+      </Text>
+      {replies === 0 ? null : (
+        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {countWords(replies, TERM.REPLY)}
+        </Text>
+      )}
+      {onClose === undefined ? null : (
+        <span className="ms-auto inline-flex">
+          <Tooltip label={COMMENT_WORDS.CLOSE_THREAD} fixedCopy>
+            <IconButton
+              size={BUTTON_SIZE.COMPACT}
+              icon={<GLYPH.CLOSE />}
+              label={COMMENT_WORDS.CLOSE_THREAD}
+              onClick={onClose}
+            />
+          </Tooltip>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ThreadMessages({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <Card
+      corner={CARD_CORNER.CARD}
+      padding={CARD_PADDING.NONE}
+      shadow={CARD_SHADOW.SOFT}
+      className="comment-messages"
     >
       {children}
     </Card>
@@ -1634,7 +1681,6 @@ function ThreadCard({
         hover={CARD_HOVER.WASH}
         lit={pointed}
         data-pointed={pointed}
-        data-replied={replies.length > 0}
         data-thread={thread.id}
       >
         {head}
@@ -1662,7 +1708,7 @@ function ThreadCard({
           {replies.length === 0 ? (
             <VisuallyHidden>{COMMENT_WORDS.OPEN_THREAD}</VisuallyHidden>
           ) : (
-            <span className="comment-replies relative mt-list-gap mr-0 mb-0 ml-comment-indent flex items-center gap-item-gap text-caption-inline text-muted-foreground">
+            <span className="mt-control-gap flex items-center gap-item-gap text-label-inline text-foreground">
               <span className="inline-flex">
                 {faces.map((writer) => (
                   <WriterMark key={JSON.stringify(writer)} writer={writer} agents={doors.agents} />
@@ -1673,6 +1719,10 @@ function ThreadCard({
                 {" · "}
                 <Time at={replies.at(-1)?.at ?? thread.updatedAt} now={now} />
               </span>
+              <ChevronDownIcon
+                className="size-menu-chevron text-muted-foreground"
+                aria-hidden="true"
+              />
             </span>
           )}
         </CardPress>
@@ -1682,36 +1732,39 @@ function ThreadCard({
 
   return (
     <CommentCard place={place} open data-thread={thread.id} data-status={thread.status}>
-      <CardHead>{head}</CardHead>
-      <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
-        <div className="comment-entries">
-          {thread.entries.map((entry) =>
-            entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT ? (
-              <CommentEntry
-                key={entry.id}
-                thread={thread}
-                entry={entry}
-                first={entry.id === first?.id}
-                doors={doors}
-                now={now}
-                unread={unread && entry.id === first?.id}
-              />
-            ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
-              <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
-            ),
-          )}
-          {review === undefined
-            ? null
-            : heldReplies.map((comment) => (
-                <PendingPageComment
-                  key={comment.clientKey}
-                  comment={comment}
-                  review={review}
-                  busy={review.sending}
+      <ThreadHead replies={Math.max(0, comments.length - 1)} onClose={onClose} />
+      <ThreadMessages>
+        <CardHead>{head}</CardHead>
+        <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
+          <div className="comment-entries">
+            {thread.entries.map((entry) =>
+              entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT ? (
+                <CommentEntry
+                  key={entry.id}
+                  thread={thread}
+                  entry={entry}
+                  first={entry.id === first?.id}
+                  doors={doors}
+                  now={now}
+                  unread={unread && entry.id === first?.id}
                 />
-              ))}
-        </div>
-      </ScrollArea>
+              ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
+                <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
+              ),
+            )}
+            {review === undefined
+              ? null
+              : heldReplies.map((comment) => (
+                  <PendingPageComment
+                    key={comment.clientKey}
+                    comment={comment}
+                    review={review}
+                    busy={review.sending}
+                  />
+                ))}
+          </div>
+        </ScrollArea>
+      </ThreadMessages>
       {thread.status === DESCRIPTION_COMMENT_STATUS.OPEN ? (
         <ReplyField
           label={COMMENT_WORDS.REPLY}
@@ -3222,9 +3275,9 @@ function DescriptionCommentList({
   ) : (
     <div className="comment-float" style={{ top }}>
       <Card
-        look={CARD_LOOK.WELL}
+        look={CARD_LOOK.RAISED}
         shadow={CARD_SHADOW.MENU}
-        padding={CARD_PADDING.SNUG}
+        padding={CARD_PADDING.THIN}
         className="comment-list comment-list-float"
       >
         {choice}
@@ -3659,7 +3712,7 @@ export function PendingPageComment({
   };
 
   return (
-    <div className="comment-entry relative py-tight-gap" data-pending={clientKey}>
+    <div className="comment-entry" data-pending={clientKey}>
       <Comment
         author={author}
         nameRef={nameRef}
@@ -3710,14 +3763,18 @@ export function HeldComments({
       <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
         <div className="comment-float-cards">
           <CommentCard place={THREAD_PLACE.FLOAT} open>
-            {held.map((comment) => (
-              <PendingPageComment
-                key={comment.clientKey}
-                comment={comment}
-                review={review}
-                busy={review.sending}
-              />
-            ))}
+            <ThreadMessages>
+              <div className="comment-entries">
+                {held.map((comment) => (
+                  <PendingPageComment
+                    key={comment.clientKey}
+                    comment={comment}
+                    review={review}
+                    busy={review.sending}
+                  />
+                ))}
+              </div>
+            </ThreadMessages>
           </CommentCard>
         </div>
       </ScrollArea>

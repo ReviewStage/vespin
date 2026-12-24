@@ -20,6 +20,7 @@ export const AVATAR_SIZE = {
   GLYPH: "glyph",
   STACK: "stack",
   ROW: "row",
+  COMMENT: "comment",
   ACCOUNT: "account",
   CARD: "card",
   PAGE: "page",
@@ -51,6 +52,8 @@ const SIZE_CLASS: Record<AvatarSize, string> = {
   [AVATAR_SIZE.GLYPH]: "size-avatar-glyph text-[length:calc(var(--spacing-avatar-glyph)*0.5)]",
   [AVATAR_SIZE.STACK]: "size-avatar-stack text-[length:calc(var(--spacing-avatar-stack)*0.5)]",
   [AVATAR_SIZE.ROW]: "size-avatar-row text-[length:calc(var(--spacing-avatar-row)*0.5)]",
+  [AVATAR_SIZE.COMMENT]:
+    "size-avatar-comment text-[length:calc(var(--spacing-avatar-comment)*0.5)]",
   [AVATAR_SIZE.ACCOUNT]:
     "size-avatar-account text-[length:calc(var(--spacing-avatar-account)*0.5)]",
   [AVATAR_SIZE.CARD]: "size-avatar-card text-[length:calc(var(--spacing-avatar-card)*0.5)]",
@@ -67,6 +70,7 @@ const BOX_CLASS: Record<AvatarSize, string> = {
   [AVATAR_SIZE.GLYPH]: "size-avatar-glyph",
   [AVATAR_SIZE.STACK]: "size-avatar-stack",
   [AVATAR_SIZE.ROW]: "size-avatar-row",
+  [AVATAR_SIZE.COMMENT]: "size-avatar-comment",
   [AVATAR_SIZE.ACCOUNT]: "size-avatar-account",
   [AVATAR_SIZE.CARD]: "size-avatar-card",
   [AVATAR_SIZE.PAGE]: "size-avatar-page",
