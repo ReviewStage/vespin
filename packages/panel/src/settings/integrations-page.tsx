@@ -45,7 +45,11 @@ import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
 import { INTEGRATION_ROW_NAMED, IntegrationLinkRow, IntegrationRow } from "../integration-row.js";
-import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
+import {
+  type IntegrationStatuses,
+  IntegrationStatusesProvider,
+  useIntegrationStatuses,
+} from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
@@ -347,11 +351,13 @@ export function IntegrationsSection({
 
   return (
     <ShownWorkspaceProvider value={workspace?.id}>
-      {sub !== undefined && !isRepositorySubPage(sub) ? (
-        <IntegrationProviderPage provider={sub} />
-      ) : (
-        <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />
-      )}
+      <IntegrationStatusesProvider>
+        {sub !== undefined && !isRepositorySubPage(sub) ? (
+          <IntegrationProviderPage provider={sub} />
+        ) : (
+          <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />
+        )}
+      </IntegrationStatusesProvider>
     </ShownWorkspaceProvider>
   );
 }

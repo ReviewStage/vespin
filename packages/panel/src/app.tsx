@@ -77,6 +77,7 @@ import { useExpiredServerToasts } from "./expired-server-toasts.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
+import { IntegrationStatusesProvider } from "./integration-statuses.js";
 import { IosAppBar } from "./ios-app-bar.js";
 import { useLastSignIn } from "./last-sign-in.js";
 import { LinkMenu } from "./link-menu.js";
@@ -288,7 +289,9 @@ export function App(): React.JSX.Element {
           <ActorAgentCardProvider value={AgentHoverCard}>
             {landed ? (
               <RoutedExitsProvider>
-                <AppWindow />
+                <IntegrationStatusesProvider>
+                  <AppWindow />
+                </IntegrationStatusesProvider>
               </RoutedExitsProvider>
             ) : null}
           </ActorAgentCardProvider>
