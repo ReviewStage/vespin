@@ -1583,14 +1583,21 @@ const AgentAroundSchema = Schema.Struct({
   startedByAgentId: Schema.NullOr(Schema.String),
 });
 
+export const ARCHIVED_AGENTS = {
+  EXCLUDE: "exclude",
+  INCLUDE: "include",
+  ONLY: "only",
+} as const;
+
+export type ArchivedAgents = (typeof ARCHIVED_AGENTS)[keyof typeof ARCHIVED_AGENTS];
+
 const AgentsOfWorkspaceSchema = Schema.Struct({
   userId: Schema.String,
   organizationId: Schema.String,
   repository: Schema.NullOr(Schema.String),
   taskId: Schema.NullOr(Schema.String),
   words: Schema.NullOr(Schema.String),
-  includeArchived: Schema.Boolean,
-  archivedOnly: Schema.Boolean,
+  archived: Schema.Literals(Object.values(ARCHIVED_AGENTS)),
   startedBy: Schema.NullOr(Schema.String),
   manager: Schema.NullOr(Schema.Boolean),
   automation: Schema.NullOr(Schema.Boolean),
@@ -1665,6 +1672,17 @@ function newestTurnStands(asked: NewestTurnAsked): SQL {
   return or(statuses, asked.none ? none : undefined) ?? sql`false`;
 }
 
+function archivedWhere(archived: ArchivedAgents): SQL | undefined {
+  switch (archived) {
+    case ARCHIVED_AGENTS.EXCLUDE:
+      return isNull(agentTable.archivedAt);
+    case ARCHIVED_AGENTS.INCLUDE:
+      return undefined;
+    case ARCHIVED_AGENTS.ONLY:
+      return isNotNull(agentTable.archivedAt);
+  }
+}
+
 function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
   const { userId, organizationId, repository, taskId, words, except } = request;
 
@@ -1677,8 +1695,7 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
       : request.manager
         ? eq(agentTable.kind, AGENT_KIND.MANAGER)
         : ne(agentTable.kind, AGENT_KIND.MANAGER),
-    request.includeArchived ? undefined : isNull(agentTable.archivedAt),
-    request.archivedOnly ? isNotNull(agentTable.archivedAt) : undefined,
+    archivedWhere(request.archived),
     request.automation === null
       ? undefined
       : request.automation
@@ -2797,8 +2814,7 @@ interface WorkspaceAgentsAsked {
   readonly repository?: string;
   readonly taskId?: string;
   readonly words?: string;
-  readonly includeArchived?: boolean;
-  readonly archivedOnly?: boolean;
+  readonly archived?: ArchivedAgents;
   readonly startedBy?: string;
   readonly manager?: boolean;
   readonly automation?: boolean;
@@ -2819,8 +2835,7 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
     repository: options.repository ?? null,
     taskId: options.taskId ?? null,
     words: options.words ?? null,
-    includeArchived: options.includeArchived ?? false,
-    archivedOnly: options.archivedOnly ?? false,
+    archived: options.archived ?? ARCHIVED_AGENTS.EXCLUDE,
     startedBy: options.startedBy ?? null,
     manager: options.manager ?? null,
     automation: options.automation ?? null,

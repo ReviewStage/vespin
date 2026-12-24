@@ -1,6 +1,8 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
+  ARCHIVED_AGENTS,
+  type ArchivedAgents,
   listVisibleAgentsByIdPrefix,
   listWorkspaceAgents,
   type NewestTurnAsked,
@@ -225,6 +227,12 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
   });
 }
 
+function archivedAgentsOf(archived: boolean | undefined): ArchivedAgents {
+  if (archived === undefined) return ARCHIVED_AGENTS.INCLUDE;
+
+  return archived ? ARCHIVED_AGENTS.ONLY : ARCHIVED_AGENTS.EXCLUDE;
+}
+
 function storeNarrowingOf(filter: AgentListFilter) {
   const {
     archived,
@@ -238,9 +246,8 @@ function storeNarrowingOf(filter: AgentListFilter) {
   } = filter;
 
   return {
-    includeArchived: archived !== false,
+    archived: archivedAgentsOf(archived),
     ...(repository === undefined ? undefined : { repository }),
-    ...(archived === true ? { archivedOnly: true } : undefined),
     ...(startedBy === undefined ? undefined : { startedBy }),
     ...(manager === undefined ? undefined : { manager }),
     ...(automation === undefined ? undefined : { automation }),
