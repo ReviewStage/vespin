@@ -1,7 +1,7 @@
 import { createMcpHandler, originValidationResponse } from "@modelcontextprotocol/server";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import type { WorkspaceExperiment } from "@repo/settings";
-import { HTTP_METHOD, isRecord } from "@repo/wire";
+import { HTTP_METHOD, isRecord, Viewer } from "@repo/wire";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { CREATE_TASK_REFUSAL } from "../agents/task-tools.js";
@@ -192,7 +192,13 @@ const mcpEndpoint = /* @__PURE__ */ Effect.fn("web/memberMcpEndpoint")(function*
   const admitted = yield* admitMember(auth.verify, request);
 
   if (Result.isFailure(admitted)) return HttpServerResponse.raw(admitted.failure);
-  const member: AdmittedMemberValues = { ...admitted.success, baseURL: auth.baseURL };
+
+  const member: AdmittedMemberValues = {
+    ...admitted.success,
+    baseURL: auth.baseURL,
+    viewer: Viewer.cases.Member.make({ userId: admitted.success.userId }),
+  };
+
   const renamed = yield* renamedToolAnswer(request);
 
   if (Option.isSome(renamed)) return HttpServerResponse.raw(renamed.value);

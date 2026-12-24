@@ -8,6 +8,7 @@ import { readTaskHeader, readTaskHeaders } from "@repo/database/models/task-stor
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
+import { Viewer } from "@repo/wire";
 import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
@@ -101,6 +102,16 @@ export function agentAnswerReach(agent: Agent): AnswerReach {
     onPrivateSide: onPrivateSide(agent),
     privateManagerId: agent.privateManagerId,
   };
+}
+
+export type AgentViewer = typeof Viewer.cases.Agent.Type;
+
+export function agentViewer(agent: Agent): AgentViewer {
+  return Viewer.cases.Agent.make({
+    agentId: agent.id,
+    userId: agent.userId,
+    scope: { taskId: agent.taskId, repository: tokenScopeOf(agentReached(agent)) ?? null },
+  });
 }
 
 function sharesSide(reach: AnswerReach, row: PrivateStanding): boolean {

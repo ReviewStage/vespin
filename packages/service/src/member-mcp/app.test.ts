@@ -73,7 +73,13 @@ import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
+import {
+  ACTION_RESULT_STATUS,
+  MESSAGE_AUTHOR,
+  MESSAGE_ROLE,
+  SANDBOX_PROVIDER,
+  Viewer,
+} from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import {
   Clock,
@@ -88,6 +94,7 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
 import { NEW_MEMORY } from "../agents/memory-tools.js";
 import { assigneeIdOf } from "../agents/task-assignee.js";
@@ -127,9 +134,10 @@ import {
   REVISION,
   signUp,
 } from "../testing/member-mcp-auth.js";
+import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
 import { MEMBER_MCP_PATH, MEMBER_MCP_SCOPE } from "./resource.js";
 import { SHOWN_PICTURE_BOUNDS } from "./shown-results.js";
-import { MEMBER_MCP_TOOL } from "./tools.js";
+import { MEMBER_MCP_TOOL, MEMBER_MCP_TOOLS } from "./tools.js";
 import { AGENT_WAIT_OUTCOME } from "./wait.js";
 
 type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>;
@@ -433,6 +441,43 @@ it.effect(
         ).toEqual([[first.userId], [second.userId]]);
       }),
     ),
+);
+
+it.effect("a member's call carries a Member viewer of that member", () =>
+  Effect.gen(function* () {
+    const { auth, fetch } = yield* standing;
+    const { userId, cookie } = yield* Effect.promise(() => signUp(auth));
+
+    const token = yield* Effect.promise(() =>
+      mintedToken(auth, cookie, {
+        clientId: MCP_CLIENT.id,
+        scope: [MEMBER_MCP_SCOPE.MCP],
+        resource: RESOURCE,
+      }),
+    );
+
+    const tool = MEMBER_MCP_TOOLS.find(({ name }) => name === MEMBER_MCP_TOOL.LIST_WORKSPACES);
+    assert.ok(tool);
+    const viewers: AdmittedMemberValues["viewer"][] = [];
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(tool, "run").mockImplementation(() =>
+          Effect.map(AdmittedMember, ({ viewer }) => {
+            viewers.push(viewer);
+
+            return {};
+          }),
+        ),
+      ),
+      (spy) => Effect.sync(() => spy.mockRestore()),
+    );
+
+    const { client } = yield* connected(fetch, token, REVISION.MODERN);
+    yield* Effect.promise(() => client.callTool({ name: tool.name, arguments: {} }));
+
+    assert.deepEqual(viewers, [Viewer.cases.Member.make({ userId })]);
+  }),
 );
 
 it.effect(
