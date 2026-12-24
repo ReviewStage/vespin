@@ -65,6 +65,17 @@ export const CRON_ENVIRONMENT = {
   CRON_SECRET: "CRON_SECRET",
 } as const;
 
+export const CRON_JOB = {
+  SWEEP: "maintenance-sweep",
+  RECONCILE: "maintenance-reconcile",
+  WORKSPACE_DRIVES: "workspace-drives",
+  RED_PULL_REQUESTS: "red-pull-requests",
+  PROVIDER_KEYS_REWRAP: "provider-keys-rewrap",
+  TRANSCRIPT_SECRET_SCRUB: "transcript-secret-scrub",
+  ORPHANED_DRIVES: "orphaned-drives",
+  ORPHANED_SNAPSHOTS: "orphaned-snapshots",
+} as const;
+
 export const MAINTENANCE_SWEEP = {
   MAX_DURATION_SECONDS: 300,
   CRONTAB: "* * * * *",

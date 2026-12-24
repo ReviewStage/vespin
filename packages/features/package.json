@@ -409,6 +409,7 @@
     "./billing-refusal-wire": "./src/billing-refusal-wire.js",
     "./billing-wire": "./src/billing-wire.js",
     "./repository-reach-wire": "./src/repository-reach-wire.js",
+    "./rollouts": "./src/rollouts.js",
     "./run-actions-model": "./src/run-actions-model.js",
     "./terminal-view": "./src/terminal-view.js",
     "./terminal-wire": "./src/terminal-wire.js",

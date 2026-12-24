@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { taskScope } from "@repo/database/core/scope";
 import { milestonesOfAgent } from "@repo/database/models/agent-milestones";
 import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
 import {
@@ -16,7 +17,6 @@ import {
   agentReachableBy,
   agentVisibleTo,
   MANAGER_IS_PRIVATE,
-  taskReachableBy,
   taskReadableBy,
 } from "@repo/database/models/workspace-store";
 import {
@@ -49,10 +49,6 @@ import {
   automationSync,
   conversationsSync,
   deviceSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
-  memberSync,
   messagesSync,
   originLinkSync,
   taskBlockSync,
@@ -70,6 +66,7 @@ import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { NO_TASK_OWNER, TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
 import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
+import { Viewer } from "@repo/wire";
 import {
   and,
   asc,
@@ -95,6 +92,7 @@ import {
   sessionEndedOf,
 } from "../agent-standing.js";
 import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import { TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 type AgentRow = (typeof TASK_LIST_READ.parts.agents.row)["Encoded"];
 
@@ -108,8 +106,8 @@ const manager = alias(agentTable, "manager");
 
 const subTask = alias(task, "sub_task");
 
-function subTaskCountOf(userId: string, finished: boolean): SQL<number> {
-  const reached = queryBuilder.select({ id: task.id }).from(task).where(taskReachableBy(userId));
+function subTaskCountOf(reachedTask: SQL, finished: boolean): SQL<number> {
+  const reached = queryBuilder.select({ id: task.id }).from(task).where(reachedTask);
 
   const children = queryBuilder
     .select({ count: sql<number>`count(*)::int` })
@@ -153,7 +151,7 @@ function followersColumnOf<Value>(
   return sql<Value[] | null>`array(${followers})`;
 }
 
-export function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
+export function tasksStatement(userId: string, reached: SQL, narrowed: SQL) {
   return liveRowsStatement(
     TASK_LIST_READ.parts.tasks,
     {
@@ -179,8 +177,8 @@ export function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         creatorAgentId: task.creatorAgentId,
         fromMessage: fromMessageReachedBy(userId, task.fromMessage),
         parentTaskId: task.parentTaskId,
-        subTaskCount: subTaskCountOf(userId, false),
-        finishedSubTaskCount: subTaskCountOf(userId, true),
+        subTaskCount: subTaskCountOf(reached, false),
+        finishedSubTaskCount: subTaskCountOf(reached, true),
         mode: task.mode,
         blocked: sql<boolean>`${taskBlockedFor(userId)}`,
         blockedBy: taskBlockIdsFor(userId, TASK_BLOCK_RELATION.BLOCKED_BY),
@@ -210,7 +208,7 @@ export function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
           manager,
           and(eq(manager.id, task.managerAgentId), agentReachableBy(userId, manager)),
         )
-        .where(and(taskReachableBy(userId), narrowed)),
+        .where(and(reached, narrowed)),
   );
 }
 
@@ -244,22 +242,22 @@ export function liveTaskOf(userId: string, since: Date): SQL {
   );
 }
 
-function liveAgentOf(userId: string, since: Date): SQL {
+function liveAgentOf(userId: string, reached: SQL, since: Date): SQL {
   const live = queryBuilder
     .select({ id: task.id })
     .from(task)
-    .where(and(taskReachableBy(userId), liveTaskOf(userId, since)));
+    .where(and(reached, liveTaskOf(userId, since)));
 
   return inArray(agentTable.taskId, live);
 }
 
-export function listedAgentOf(userId: string, since: Date): SQL {
+export function listedAgentOf(userId: string, reached: SQL, since: Date): SQL {
   const onNoTask = and(
     isNull(agentTable.taskId),
     or(isNull(agentTable.archivedAt), gte(agentTable.archivedAt, since)),
   );
 
-  return or(liveAgentOf(userId, since), onNoTask) ?? sql`false`;
+  return or(liveAgentOf(userId, reached, since), onNoTask) ?? sql`false`;
 }
 
 export function issuesStatement() {
@@ -382,12 +380,20 @@ export function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
   );
 }
 
+function tasksReachedBy(userId: string): SQL {
+  return taskScope(Viewer.cases.Member.make({ userId }));
+}
+
 export function inboxHoldersStatements(userId: string, items: SQL) {
   const held = (column: typeof inboxItem.taskId | typeof inboxItem.agentId) =>
     sql`(select ${column} from ${inboxItem} where ${inboxItem.id} in (${items}))`;
 
   return {
-    tasks: tasksStatement(userId, sql`${task.id} in ${held(inboxItem.taskId)}`),
+    tasks: tasksStatement(
+      userId,
+      tasksReachedBy(userId),
+      sql`${task.id} in ${held(inboxItem.taskId)}`,
+    ),
     agents: agentsStatement(
       userId,
       sql`(${agentTable.taskId} in ${held(inboxItem.taskId)} or ${agentTable.id} in ${held(inboxItem.agentId)})`,
@@ -396,17 +402,16 @@ export function inboxHoldersStatements(userId: string, items: SQL) {
 }
 
 export function inboxOutsideStatements(userId: string, named: SQL, since: Date, carried: boolean) {
+  const reached = tasksReachedBy(userId);
+
   const outside = carried
     ? sql`(${task.id} in (${named}) and not coalesce(${liveTaskOf(userId, since)}, false))`
     : sql`false`;
 
-  const outsideTasks = queryBuilder
-    .select({ id: task.id })
-    .from(task)
-    .where(and(taskReachableBy(userId), outside));
+  const outsideTasks = queryBuilder.select({ id: task.id }).from(task).where(and(reached, outside));
 
   return {
-    outsideTasks: tasksStatement(userId, outside),
+    outsideTasks: tasksStatement(userId, reached, outside),
     outsideAgents: agentsStatement(
       userId,
       carried ? inArray(agentTable.taskId, outsideTasks) : sql`false`,
@@ -432,13 +437,11 @@ const PENDING_APPROVALS_OF_AGENT = sql<
   AgentRow["pendingApprovals"]
 >`array(select ${agentApproval.ask} from ${agentApproval} where ${agentApproval.agentId} = ${agentTable.id} and ${agentApproval.settledAt} is null order by ${agentApproval.createdAt}, ${agentApproval.id})`;
 
-export const TASK_LIST_TABLES = [
-  taskSync,
+export const TASK_LIST_READS = [
   taskBlockSync,
   taskFollowerSync,
   taskPinSync,
   taskReadSync,
-  agentSync,
   agentPinSync,
   agentReadSync,
   agentPullRequestSync,
@@ -454,9 +457,7 @@ export const TASK_LIST_TABLES = [
   messagesSync,
   conversationsSync,
   deviceSync,
-  memberSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
   workspaceSandboxSizeSync,
 ];
+
+export const TASK_LIST_TABLES = [taskSync, agentSync, ...TASK_LIST_READS, ...TASK_ADMISSION_TABLES];
