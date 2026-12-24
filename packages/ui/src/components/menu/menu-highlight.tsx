@@ -10,13 +10,13 @@ const HIGHLIGHT_TONE = {
 type HighlightTone = (typeof HIGHLIGHT_TONE)[keyof typeof HIGHLIGHT_TONE];
 
 const TONE_CLASS = {
-  [HIGHLIGHT_TONE.PLAIN]: "bg-secondary",
-  [HIGHLIGHT_TONE.DANGER]: "bg-destructive/16",
+  [HIGHLIGHT_TONE.PLAIN]: "bg-muted",
+  [HIGHLIGHT_TONE.DANGER]: "bg-danger-wash",
   [HIGHLIGHT_TONE.CURRENT]: "",
 } as const satisfies Record<HighlightTone, string>;
 
 const HIGHLIGHT =
-  "ui-menu-highlight pointer-events-none absolute top-0 left-0 rounded-menu-row transition-transform duration-(--ui-duration-quick) ease-pane";
+  "ui-menu-highlight pointer-events-none absolute top-0 left-0 rounded-menu-row transition-transform duration-(--ui-duration-glide) ease-glide";
 
 interface Highlight {
   readonly x: number;
@@ -111,7 +111,7 @@ export function HighlightedRows({
     <div
       ref={list}
       role="none"
-      className="ui-menu-rows relative flex flex-col"
+      className="ui-menu-rows relative flex flex-col gap-px"
       data-hint-before-end={hintBeforeEnd ? "true" : undefined}
       onFocus={follow}
       onBlur={(event) => {

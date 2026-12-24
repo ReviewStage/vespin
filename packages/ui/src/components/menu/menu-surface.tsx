@@ -80,7 +80,7 @@ export function MenuGlyph({
   return (
     <span
       className={cn(
-        "ui-menu-item-glyph size-menu-glyph flex-none items-center justify-center text-muted-foreground group-data-[variant=destructive]/menu-item:text-inherit [&_svg]:size-menu-glyph [&_svg]:flex-none [&>img]:size-menu-glyph [&>img]:flex-none",
+        "ui-menu-item-glyph size-menu-glyph flex-none items-center justify-center text-(--ui-menu-glyph-ink,var(--ui-color-text-soft)) group-data-[variant=destructive]/menu-item:text-inherit [&_svg]:size-menu-glyph [&_svg]:flex-none [&>img]:size-menu-glyph [&>img]:flex-none",
         onFirstLine && "h-lh self-start",
         masked && REPLAY_PRIVATE,
       )}

@@ -1611,7 +1611,7 @@ test("a submenu's first row stands level with the item that opened it, past the 
   mount(createElement(Harness, { groups: viewGroups([]) }));
   press(button("More"));
   key("ArrowRight");
-  expect((await hungAt("Group by"))?.[1]).toBe("295px");
+  expect((await hungAt("Group by"))?.[1]).toBe("294px");
 });
 
 test("a menu too tall for the room over a bar it keeps clear of stands above the bar", async () => {

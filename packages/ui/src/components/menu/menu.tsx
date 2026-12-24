@@ -68,9 +68,11 @@ type MenuGrow = (typeof MENU_GROW)[keyof typeof MENU_GROW];
 
 const MENU_MARGIN = 8;
 
-const MENU_INSET = 4;
+const MENU_INSET = 5;
 
 const MENU_EDGE = 1;
+
+const MENU_BESIDE = 1;
 
 export const MENU_ITEM_MARK = {
   CHECK: "check",
@@ -523,7 +525,7 @@ function onItemCard(target: Node | null, menus: readonly (HTMLElement | null)[])
 
 function endSlot(afterHint: boolean, setting: boolean): string {
   return cn(
-    "ui-menu-item-end grid size-menu-glyph flex-none place-items-center text-muted-foreground [&>svg]:size-menu-glyph [&>svg]:flex-none [&>svg]:text-inherit [&>svg.settings-chevron]:size-menu-chevron",
+    "ui-menu-item-end grid size-menu-chevron flex-none place-items-center text-soft-foreground [&>svg]:size-menu-chevron [&>svg]:flex-none [&>svg]:text-inherit",
     !afterHint && "ml-auto",
     setting && "text-foreground",
   );
@@ -628,6 +630,10 @@ function secondLine(action: MenuAction): boolean {
   return action.detail !== undefined && action.detailPlace !== MENU_DETAIL.BESIDE;
 }
 
+function ticked(action: MenuAction): boolean {
+  return action.checked === true && action.mark !== MENU_ITEM_MARK.SWITCH;
+}
+
 function ItemWords({
   masked,
   children,
@@ -687,7 +693,7 @@ function ItemBody({
       <span
         className={cn(
           "ui-menu-item-copy flex min-w-0 flex-1",
-          beside ? "flex-row items-baseline gap-ui-8" : "flex-col gap-ui-2",
+          beside ? "flex-row items-baseline gap-ui-8" : "flex-col gap-px",
         )}
         data-place={beside ? MENU_DETAIL.BESIDE : undefined}
       >
@@ -781,12 +787,12 @@ function ActionRow({
       role="group"
       aria-label={row}
       className={cn(
-        "ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-row-inset",
+        "ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-menu-row-inset",
         DROPDOWN_MENU_TEXT,
       )}
     >
       <span
-        className="ui-menu-row-name flex min-w-0 flex-1 items-center gap-icon-gap pe-ui-8"
+        className="ui-menu-row-name flex min-w-0 flex-1 items-center gap-menu-row-gap pe-ui-8"
         aria-hidden="true"
       >
         <MenuGlyph>{null}</MenuGlyph>
@@ -846,6 +852,7 @@ export function MenuItem({
     "aria-disabled": action.disabled === true ? true : undefined,
     "data-detail": secondLine(action) ? "true" : undefined,
     "data-current": action.current === true ? "true" : undefined,
+    "data-ticked": ticked(action) ? "true" : undefined,
     "aria-current": action.current === true ? ("page" as const) : undefined,
     onPointerEnter: action.onPoint,
     closeOnClick: false,
@@ -912,13 +919,14 @@ function SteeredItem({
     "aria-label": heard,
     "aria-disabled": off ? "true" : undefined,
     tabIndex: -1,
-    className: cn("ui-menu-item", DROPDOWN_MENU_ITEM, "data-highlighted:bg-secondary"),
+    className: cn("ui-menu-item", DROPDOWN_MENU_ITEM, "data-highlighted:bg-muted"),
     "data-steered": "true",
     "data-highlighted": steered.highlighted ? "true" : undefined,
     "data-variant": action.danger ? "destructive" : undefined,
     "data-danger": action.danger ? "true" : undefined,
     "data-detail": secondLine(action) ? "true" : undefined,
     "data-current": action.current === true ? "true" : undefined,
+    "data-ticked": ticked(action) ? "true" : undefined,
     "aria-current": action.current === true ? ("page" as const) : undefined,
     onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
     onMouseMove: off ? undefined : steered.onHover,
@@ -974,15 +982,19 @@ function MenuRows({
   );
 }
 
+const OPENS = "origin-(--transform-origin) animate-menu-open data-[side=top]:animate-menu-open-up";
+
+const OPENS_BESIDE = "origin-(--transform-origin) animate-menu-open-beside";
+
 function besideMenu(item: HTMLElement | null, side: string): number {
   const menu = item?.closest('[role="menu"]');
 
-  if (item === null || menu === null || menu === undefined) return MENU_DROP;
+  if (item === null || menu === null || menu === undefined) return MENU_BESIDE;
   const inside = item.getBoundingClientRect();
   const edge = menu.getBoundingClientRect();
   const within = side === "left" ? inside.left - edge.left : edge.right - inside.right;
 
-  return within + MENU_DROP;
+  return within + MENU_BESIDE;
 }
 
 function Submenu({
@@ -1112,7 +1124,7 @@ function Submenu({
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent
         ref={drawn}
-        className="ui-menu"
+        className={cn("ui-menu", OPENS_BESIDE)}
         aria-label={entry.label}
         layer={layer}
         side="right"
@@ -1196,11 +1208,12 @@ function panelPlace(
 ): PanelPlace {
   const right = seen.x + seen.width - MENU_MARGIN;
   const bottom = seen.y + seen.height - MENU_MARGIN;
-  const after = menu.right + MENU_DROP;
-  const before = menu.left - MENU_DROP - size.width;
+  const after = menu.right + MENU_BESIDE;
+  const before = menu.left - MENU_BESIDE - size.width;
   const x = after + size.width <= right || before < seen.x + MENU_MARGIN ? after : before;
-  const down = item.top - MENU_INSET;
-  const y = down + size.height <= bottom ? down : item.bottom + MENU_INSET - size.height;
+  const inset = MENU_INSET + MENU_EDGE;
+  const down = item.top - inset;
+  const y = down + size.height <= bottom ? down : item.bottom + inset - size.height;
 
   return {
     left: Math.max(seen.x + MENU_MARGIN, Math.min(x, right - size.width)),
@@ -1386,10 +1399,10 @@ function MenuPanelLayer({
 }
 
 const MENU_HEADING =
-  "ui-menu-heading flex flex-col gap-ui-2 px-row-inset py-ui-4 text-caption leading-[inherit]";
+  "ui-menu-heading flex flex-col gap-ui-2 px-menu-row-inset py-ui-4 text-caption leading-[inherit]";
 
 const MENU_FOOTER =
-  "ui-menu-footer flex flex-col gap-ui-2 px-row-inset py-ui-4 text-caption leading-[inherit] text-muted-foreground";
+  "ui-menu-footer flex flex-col gap-ui-2 px-menu-row-inset py-ui-4 text-caption leading-[inherit] text-muted-foreground";
 
 interface MenuProps {
   label: string;
@@ -1452,8 +1465,8 @@ function FloatingMenu({
   const anchor = useMemo(() => pointAt(hung.x, hung.y), [hung]);
   useLayoutEffect(() => {
     if (popup === null || settled?.placement === placement) return;
-    const { width, height } = popup.getBoundingClientRect();
-    setSettled({ placement, hung: settledOf(placement, { width, height }, seen) });
+    const size = { width: popup.offsetWidth, height: popup.offsetHeight };
+    setSettled({ placement, hung: settledOf(placement, size, seen) });
   }, [popup, placement, settled, seen]);
   const layer = layerOf(opener);
 
@@ -1645,7 +1658,7 @@ function FloatingMenu({
       <DropdownMenuContent
         ref={drawn}
         id={id}
-        className="ui-menu"
+        className={cn("ui-menu", openOn === undefined && OPENS)}
         aria-label={label}
         layer={layer}
         anchor={anchor}
@@ -1786,6 +1799,7 @@ function SheetItem({
     "data-danger": action.danger ? "true" : undefined,
     "data-detail": secondLine(action) ? "true" : undefined,
     "data-current": action.current === true ? "true" : undefined,
+    "data-ticked": ticked(action) ? "true" : undefined,
     "aria-current": action.current === true ? ("page" as const) : undefined,
     [SUBMENU_ATTRIBUTE]: submenu,
     ...rovingItem(),
