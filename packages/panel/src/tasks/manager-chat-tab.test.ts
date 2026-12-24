@@ -1689,69 +1689,6 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
   expect(document.body.textContent).not.toContain(CHIEF_START.GITHUB);
 });
 
-test("Chief of Staff's setup card indents under an opening message and aligns flush before the first message arrives", async () => {
-  installScrollIntoView();
-
-  const renderCard = async (messages: readonly ManagerChatLiveMessage[]) => {
-    document.body.innerHTML = "";
-    handState(
-      {},
-      {
-        [LIVE_READ.MANAGER_CHAT]: {
-          [MANAGER]: { rows: { messages, gaps: [] } },
-        },
-        [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
-      },
-    );
-    pushedTranscripts(() => []);
-
-    const chief: AgentSummary = {
-      ...FAILED_BOOT,
-      status: AGENT_STATUS.RUNNING,
-      managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
-      startedBy: { userId: READER, name: "Ada" },
-    };
-
-    fakeActPort(fakeActPortCalls());
-    const container = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(container);
-    roots.push(root);
-
-    await act(async () =>
-      root.render(
-        withQueryClient(
-          createElement(ManagerChatTab, {
-            agent: chief,
-            control: agentsControl({
-              agents: [chief],
-              me: READER,
-              models: [
-                {
-                  id: chief.model,
-                  name: "Claude Opus 5.5",
-                  provider: MODEL_PROVIDER.ANTHROPIC,
-                  efforts: ["high"],
-                  credentialMissing: true,
-                },
-              ],
-            }),
-            shown: true,
-          }),
-        ),
-      ),
-    );
-    await settle();
-
-    return container.querySelector(".max-w-channel-card");
-  };
-
-  const withMessage = await renderCard([SAID]);
-  expect(withMessage?.classList.contains("ms-channel-text")).toBe(true);
-
-  const withoutMessage = await renderCard([]);
-  expect(withoutMessage?.classList.contains("ms-channel-text")).toBe(false);
-});
-
 test("ChatMessageAsk renders inline fields and Send for an answer ask with fields, a pick-several card's own Send naming its picks, and a pick-one card whose pick waits for its Send, while leaving a free-text answer ask without inline controls", async () => {
   handState({}, {});
 

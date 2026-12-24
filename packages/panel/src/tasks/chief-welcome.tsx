@@ -241,17 +241,9 @@ function Checklist({
   );
 }
 
-function StartCard({
-  title,
-  indented,
-  children,
-}: {
-  title: string;
-  indented: boolean;
-  children: ReactNode;
-}): React.JSX.Element {
+function StartCard({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
   return (
-    <div className={indented ? "ms-channel-text max-w-channel-card" : "max-w-channel-card"}>
+    <div className="ms-channel-text max-w-channel-card">
       <NoticeCard
         look={BANNER_LOOK.CARD}
         tone={STATUS_TONE.WORKING}
@@ -267,12 +259,10 @@ export function ChiefStartCard({
   agentId,
   taskId,
   start,
-  indented,
 }: {
   agentId: string;
   taskId: string | null;
   start: ChiefStart;
-  indented: boolean;
 }): React.JSX.Element | null {
   const fill = useFill(agentId, taskId);
 
@@ -280,10 +270,7 @@ export function ChiefStartCard({
   const checklist = start.shown === CHIEF_START_SHOWN.CHECKLIST;
 
   return (
-    <StartCard
-      title={checklist ? CHIEF_START.SETUP_TITLE : CHIEF_START.ASKS_TITLE}
-      indented={indented}
-    >
+    <StartCard title={checklist ? CHIEF_START.SETUP_TITLE : CHIEF_START.ASKS_TITLE}>
       {checklist ? (
         <Checklist start={start} fill={fill} />
       ) : (

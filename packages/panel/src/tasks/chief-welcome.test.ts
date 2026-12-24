@@ -31,12 +31,7 @@ function askWords(room: ShellRoom): string {
       createElement(
         ShellRoomContext.Provider,
         { value: room },
-        createElement(ChiefStartCard, {
-          agentId: "chief",
-          taskId: null,
-          start: START,
-          indented: true,
-        }),
+        createElement(ChiefStartCard, { agentId: "chief", taskId: null, start: START }),
       ),
     ),
   );
