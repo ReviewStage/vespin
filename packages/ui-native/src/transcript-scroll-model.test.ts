@@ -29,6 +29,10 @@ function settledAt(intent: ScrollIntent, fromEnd: number): ScrollIntent {
   return nextIntent(intent, { kind: SCROLL_EVENT.SETTLED, fromEnd });
 }
 
+function letGo(intent: ScrollIntent, fromEnd: number, coasting: boolean): ScrollIntent {
+  return nextIntent(intent, { kind: SCROLL_EVENT.READER_LET_GO, fromEnd, coasting });
+}
+
 describe("what a transcript's scroll is for", () => {
   it("follows the end after the reader's own send, whatever it held before", () => {
     for (const before of [heldRow, revealed(true), openedIntent(false)]) {
@@ -61,10 +65,20 @@ describe("what a transcript's scroll is for", () => {
     expect(settledAt(gone, 0)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
   });
 
-  it("leaves the reader alone while they scroll, and follows again once they settle at the end", () => {
-    const scrolled = nextIntent(heldRow, { kind: SCROLL_EVENT.READER_SCROLLED });
-    expect(scrolled).toEqual({ kind: SCROLL_INTENT.FREE });
-    expect(settledAt(scrolled, ANCHOR_REACH)).toEqual({ kind: SCROLL_INTENT.FREE });
-    expect(settledAt(scrolled, ANCHOR_REACH - 1)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
+  it("leaves a reader who drags away after a send alone, though a jump to the end settles under them", () => {
+    const sent = nextIntent(openedIntent(true), { kind: SCROLL_EVENT.TO_LATEST });
+    const dragged = settledAt(nextIntent(sent, { kind: SCROLL_EVENT.READER_DRAGGED }), 0);
+    expect(dragged.kind).not.toBe(SCROLL_INTENT.FOLLOW_END);
+
+    const coasting = letGo(dragged, 0, true);
+    expect(coasting).toEqual({ kind: SCROLL_INTENT.FREE });
+    expect(settledAt(coasting, FAR)).toEqual({ kind: SCROLL_INTENT.FREE });
+  });
+
+  it("follows again once the reader comes to rest at the end", () => {
+    const dragged = nextIntent(heldRow, { kind: SCROLL_EVENT.READER_DRAGGED });
+    expect(letGo(dragged, ANCHOR_REACH, false)).toEqual({ kind: SCROLL_INTENT.FREE });
+    expect(letGo(dragged, ANCHOR_REACH - 1, false)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
+    expect(settledAt(letGo(dragged, FAR, true), 0)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
   });
 });

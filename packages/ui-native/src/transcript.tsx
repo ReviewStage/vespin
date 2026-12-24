@@ -3203,7 +3203,7 @@ export function AgentTranscript({
   }, [keepPlace, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
-    intend({ kind: SCROLL_EVENT.READER_SCROLLED });
+    intend({ kind: SCROLL_EVENT.READER_DRAGGED });
     setReached(true);
   }, [intend]);
 
@@ -3236,9 +3236,13 @@ export function AgentTranscript({
 
   const onDragEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if ((event.nativeEvent.velocity?.y ?? 0) === 0) onScrollSettled(event);
+      intend({
+        kind: SCROLL_EVENT.READER_LET_GO,
+        fromEnd: fromEnd(event.nativeEvent),
+        coasting: (event.nativeEvent.velocity?.y ?? 0) !== 0,
+      });
     },
-    [onScrollSettled],
+    [intend],
   );
 
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
