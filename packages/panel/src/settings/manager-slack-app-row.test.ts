@@ -396,8 +396,8 @@ test("a first name Slack refuses stays in the field, marked invalid, until it is
 
   const container = mountRow();
 
-  await vi.waitFor(() => expect(buttonNamed(container, "Give it its own app")).toBeDefined());
-  await act(async () => buttonNamed(container, "Give it its own app")?.click());
+  await vi.waitFor(() => expect(buttonNamed(container, "Connect")).toBeDefined());
+  await act(async () => buttonNamed(container, "Connect")?.click());
   await vi.waitFor(() => expect(container.querySelector("input")).not.toBeNull());
   const input = container.querySelector("input");
 
