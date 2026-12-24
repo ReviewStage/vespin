@@ -302,7 +302,16 @@ const launchRetriesLeft = (ctx: RunnerContext, agent: Agent, failure: { readonly
     const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
     return waited < Duration.toMillis(launchRetriesFor(agent, failure));
-  }).pipe(Effect.orElseSucceed(() => true));
+  }).pipe(
+    Effect.catch((unread) =>
+      Effect.as(
+        Effect.logWarning(
+          `a failed launch's wait was not read, so it is tried again: ${failureKind(unread)}`,
+        ).pipe(Effect.annotateLogs(agentLogIds(agent))),
+        true,
+      ),
+    ),
+  );
 
 const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
   agent.machine !== AGENT_MACHINE.DEVICE

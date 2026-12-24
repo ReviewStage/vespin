@@ -6,6 +6,8 @@
   "description": "The client half of our sync engine: the pool of rows every read draws from, the writes drawn over it, and the door a row write's method is served through; it names no entity kind",
   "exports": {
     ".": "./src/index.js",
+    "./operation-hooks": "./src/operation-hooks.js",
+    "./operations": "./src/operations.js",
     "./overlay": "./src/overlay.js",
     "./replay-age": "./src/replay-age.js",
     "./testing": "./src/testing/index.js"
@@ -16,6 +18,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@repo/wire": "workspace:*",
     "@tanstack/db": "catalog:",
     "effect": "catalog:"
   },
@@ -23,7 +26,20 @@
     "@effect/vitest": "catalog:",
     "@tanstack/db-sqlite-persistence-core": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }
