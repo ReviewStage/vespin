@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import { listPages } from "@repo/database/models/task-pages";
 import { user } from "@repo/database/schemas/auth";
@@ -101,7 +102,10 @@ it.layer(getTestDB())("show_page", (it) => {
         refused(SHOW_PAGE_REFUSAL.SECRET),
       );
       assert.ok(!reads.includes(`${CHECKOUT}/.env`), "a secret file is never read");
-      assert.deepEqual(yield* listPages(task.userId, taskPageOwner(task.taskId)), []);
+      assert.deepEqual(
+        yield* listPages(yield* memberDb(task.userId), taskPageOwner(task.taskId)),
+        [],
+      );
     }),
   );
 
@@ -118,7 +122,9 @@ it.layer(getTestDB())("show_page", (it) => {
       expect(
         yield* show({ ...task, sandbox }, { title: "Funnel", path: "funnel.html" }, task.agent),
       ).toEqual(refused(SHOW_PAGE_REFUSAL.UNAVAILABLE));
-      expect(yield* listPages(task.userId, taskPageOwner(task.taskId))).toEqual([]);
+      expect(yield* listPages(yield* memberDb(task.userId), taskPageOwner(task.taskId))).toEqual(
+        [],
+      );
     }),
   );
 
@@ -154,7 +160,9 @@ it.layer(getTestDB())("show_page", (it) => {
         ).toEqual(refused(`${SHOW_PAGE_REFUSAL.VIEWPORT_HEIGHT} \`${found}\``));
       }
 
-      expect(yield* listPages(task.userId, taskPageOwner(task.taskId))).toEqual([]);
+      expect(yield* listPages(yield* memberDb(task.userId), taskPageOwner(task.taskId))).toEqual(
+        [],
+      );
     }),
   );
 
@@ -202,7 +210,10 @@ it.layer(getTestDB())("show_page", (it) => {
         ),
         refused(SHOW_PAGE_REFUSAL.NO_TASK),
       );
-      assert.deepEqual(yield* listPages(task.userId, taskPageOwner(task.taskId)), []);
+      assert.deepEqual(
+        yield* listPages(yield* memberDb(task.userId), taskPageOwner(task.taskId)),
+        [],
+      );
     }),
   );
 });

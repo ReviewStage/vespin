@@ -41,6 +41,7 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
@@ -930,6 +931,16 @@ export function isWorkspaceMember(
   organizationId: string,
 ): WorkspaceStoreEffect<boolean> {
   return Effect.map(findMemberWorkspace({ userId, organizationId }), Option.isSome);
+}
+
+export function reachesWorkspace(
+  db: ScopedDatabase,
+  workspaceId: string,
+): WorkspaceStoreEffect<boolean> {
+  return Effect.map(
+    db.selectWorkspaces({ id: organization.id }, eq(organization.id, workspaceId)),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function claimSoleWorkspace(

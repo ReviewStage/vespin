@@ -8,7 +8,6 @@ import { Viewer } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
-import { createTask } from "../models/task-store.js";
 import {
   agentReachableBy,
   itemVisibleTo,
@@ -25,6 +24,7 @@ import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import {
+  createTask,
   getTestDB,
   openAccount,
   openHost,
@@ -366,6 +366,30 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
 
       expect(read).toEqual({ job: "due-checks", rows: [{ id: taskId }] });
       expect(yield* Database).not.toHaveProperty("job");
+    }),
+  );
+
+  it.effect("updates and deletes a member's own tasks and none of another's", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const db = scopedDb(yield* Database).forMember(own.userId);
+      const both = inArray(task.id, [own.task, foreign.task]);
+
+      const named = Database.use((all) =>
+        all.select({ id: task.id, name: task.name }).from(task).where(both),
+      );
+
+      yield* db.updateTasks({ name: "Renamed" }, both);
+      expect(new Map((yield* named).map(({ id, name }) => [id, name]))).toEqual(
+        new Map([
+          [own.task, "Renamed"],
+          [foreign.task, "Flaky tests"],
+        ]),
+      );
+
+      yield* db.deleteTasks(both);
+      expect((yield* named).map(({ id }) => id)).toEqual([foreign.task]);
     }),
   );
 

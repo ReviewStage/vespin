@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   settleEndedSessionTurn,
   settleRunnerLostTurns,
@@ -379,10 +380,10 @@ const handedToHarness = (
     return taken;
   });
 
-const heldTaskOf = (userId: string, agent: Agent) =>
-  agent.taskId === null
+const heldTaskOf = (userId: string, { taskId }: Agent) =>
+  taskId === null
     ? Effect.succeed(Option.some<Task | undefined>(undefined))
-    : readTaskDescription(userId, agent.taskId);
+    : Effect.flatMap(memberDb(userId), (db) => readTaskDescription(db, taskId));
 
 const refusalNow = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,

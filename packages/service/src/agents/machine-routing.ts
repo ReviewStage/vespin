@@ -1,3 +1,4 @@
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { listAgentFollowers } from "@repo/database/models/agent-follower-store";
 import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
@@ -74,7 +75,10 @@ function followersOf(routing: MachineRouting) {
   const none = (): readonly { readonly userId: string; readonly machines: boolean }[] => [];
 
   if (taskId !== null && workspaceId !== null) {
-    return Effect.map(listTaskFollowers(userId, taskId), Option.getOrElse(none));
+    return Effect.map(
+      Effect.flatMap(memberDb(userId), (db) => listTaskFollowers(db, taskId)),
+      Option.getOrElse(none),
+    );
   }
 
   if (managerId !== null) {
@@ -404,19 +408,19 @@ export function defaultMachinesOf(
 }
 
 export function followerMachinesOf(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
-): TaskStoreEffect<readonly ListedMachine[]> {
+): TaskStoreEffect<Option.Option<readonly ListedMachine[]>> {
   return Effect.gen(function* () {
-    const followers = yield* listTaskFollowers(userId, taskId);
+    const followers = yield* listTaskFollowers(db, taskId);
 
-    if (Option.isNone(followers)) return [];
+    if (Option.isNone(followers)) return Option.none();
 
     const people = followers.value.map((follower) => ({
       userId: follower.userId,
       lets: follower.machines,
     }));
 
-    return (yield* machinesOfPeople(people)).map(listedOf);
+    return Option.some((yield* machinesOfPeople(people)).map(listedOf));
   });
 }

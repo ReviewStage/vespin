@@ -1,5 +1,6 @@
 import type { DB } from "@better-auth/drizzle-adapter";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
@@ -23,7 +24,7 @@ import {
   type TaskAssigneeNotMember,
   type TaskManagerRefused,
   type TaskTreeRepositoryLocked,
-  updateTask,
+  updateTaskCommitted,
 } from "@repo/database/models/task-store";
 import { type WorkspaceSeams, workspaceSeams } from "@repo/database/models/workspace-seams";
 import { createWorkspace, ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
@@ -400,7 +401,7 @@ function seedTask(
   return Effect.gen(function* () {
     const made = yield* clock.ago(
       task.createdAgo,
-      createTaskOnce(task.creator.id, {
+      createTaskOnce(yield* memberDb(task.creator.id), {
         id: task.id,
         organizationId: workspaceId,
         name: task.name,
@@ -417,7 +418,7 @@ function seedTask(
 
     const saved = yield* clock.ago(
       task.savedAgo,
-      saveDescriptionText(task.creator.id, task.id, task.description),
+      saveDescriptionText(yield* memberDb(task.creator.id), task.id, task.description),
     );
 
     yield* written(`${task.name}'s description`, saved);
@@ -431,7 +432,9 @@ function seedTask(
 
     const settled = yield* clock.ago(
       task.settledAgo,
-      updateTask(task.assignee.id, task.id, { status: task.status }),
+      Effect.flatMap(memberDb(task.assignee.id), (db) =>
+        updateTaskCommitted(db, task.id, { status: task.status }),
+      ),
     );
 
     yield* written(`${task.name} moved to ${task.status}`, settled);
@@ -445,10 +448,12 @@ function seedBlocks(clock: SeedClock) {
     Effect.flatMap(
       clock.ago(
         block.ago,
-        addTaskBlock(block.by.id, {
-          blockerTaskId: block.blocker.id,
-          blockedTaskId: block.blocked.id,
-        }),
+        Effect.flatMap(memberDb(block.by.id), (db) =>
+          addTaskBlock(db, {
+            blockerTaskId: block.blocker.id,
+            blockedTaskId: block.blocked.id,
+          }),
+        ),
       ),
       (added) => written(`${block.blocker.name} blocking ${block.blocked.name}`, added),
     ),

@@ -39,6 +39,7 @@ interface PanelManagerOptions {
   material?: WindowMaterial | undefined;
   instance?: string | undefined;
   preloadPath: string;
+  additionalArguments?: string[] | undefined;
   rendererHtmlPath: string;
   rendererSearch?: string | undefined;
   rendererUrl: string;
@@ -96,6 +97,7 @@ export class PanelManager {
   readonly #runMode: RunMode;
   readonly #instance: string | undefined;
   readonly #preloadPath: string;
+  readonly #additionalArguments: string[] | undefined;
   readonly #rendererHtmlPath: string;
   readonly #rendererSearch: string | undefined;
   readonly #rendererUrl: string;
@@ -121,6 +123,7 @@ export class PanelManager {
     this.#material = options.material ?? WINDOW_MATERIAL.SIDEBAR;
     this.#instance = options.instance;
     this.#preloadPath = options.preloadPath;
+    this.#additionalArguments = options.additionalArguments;
     this.#rendererHtmlPath = options.rendererHtmlPath;
     this.#rendererSearch = options.rendererSearch;
     this.#rendererUrl = options.rendererUrl;
@@ -357,7 +360,11 @@ export class PanelManager {
       titleBarStyle: "hiddenInset",
       trafficLightPosition: trafficLightsAt(zoomFactor),
       webPreferences: {
-        ...hardenedWebPreferences({ preloadPath: this.#preloadPath, runMode: this.#runMode }),
+        ...hardenedWebPreferences({
+          preloadPath: this.#preloadPath,
+          runMode: this.#runMode,
+          additionalArguments: this.#additionalArguments,
+        }),
         zoomFactor,
       },
     };

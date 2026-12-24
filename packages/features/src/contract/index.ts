@@ -167,7 +167,6 @@ export const hostedContract: HostedContract = {
   messages: messagesContract,
   models: modelsContract,
   descriptionComments: descriptionCommentsContract,
-  tasks: tasksContract,
   pullRequestChapters: pullRequestChaptersContract,
   pullRequests: pullRequestsContract,
   pushDevices: pushDevicesContract,
@@ -191,4 +190,5 @@ export const hostedContract: HostedContract = {
   workspaceSlackBot: workspaceSlackBotContract,
   workspaces: workspacesContract,
   ...operationsContract,
+  tasks: { ...tasksContract, ...operationsContract.tasks },
 };

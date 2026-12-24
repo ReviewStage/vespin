@@ -1,11 +1,12 @@
+import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
+import { Clock, Effect, Option, Schema } from "effect";
+import { HELD_KEPT_CHARACTERS, type HeldKeptStore } from "../held-kept.js";
 import {
-  HELD_KEPT_CHARACTERS,
-  type HeldKeptStore,
   KEEPS_INBOX,
   keepsInboxOf,
   type LocalQueues,
   type LocalStoreBackendSeam,
-} from "@repo/host/effect";
+} from "../local-copy.js";
 import {
   KEPT_ROWS_GENERATION_VALUE,
   type KeptKinds,
@@ -14,17 +15,15 @@ import {
   keptRowsHash,
   LocalDatabaseFailed,
   META_KEY,
-} from "@repo/host/local-database";
-import { LOCAL_QUEUE, type LocalQueue, LocalQueueReadFailed } from "@repo/host/local-queues";
-import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
-import { Clock, Effect, Option, Schema } from "effect";
+} from "../local-database.js";
+import { LOCAL_QUEUE, type LocalQueue, LocalQueueReadFailed } from "../local-queues.js";
 import {
   type CollectionsDisk,
   earlyForgone,
   forgetAccountFolders,
   type WhileUnheld,
   webKeptCollections,
-} from "./web-kept-collections";
+} from "./web-kept-collections.js";
 
 const STORE_PREFIX = "vespin.local";
 

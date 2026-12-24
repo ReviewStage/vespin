@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import {
@@ -7,7 +8,6 @@ import {
   recordNativeHanded,
 } from "@repo/database/models/agent-store";
 import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
-import { listRevisions } from "@repo/database/models/description-revisions";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
@@ -19,6 +19,7 @@ import { Effect, Option, Result, Schema } from "effect";
 import { matchWorkspaceMemories, memoriesRecalledBy } from "../../accounts/workspace-memories.js";
 import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { taskHistoryServed } from "../../live/reads/task-history.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
 import { recallSource } from "../memory-provenance.js";
 import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
@@ -102,7 +103,7 @@ const taskOf = (
 
     const [stored, comments, since, datedFrom] = yield* Effect.all(
       [
-        readTask(admitted.caller, taskId),
+        readTask(yield* memberDb(admitted.caller), taskId),
         readDescriptionCommentThreads(admitted.caller, taskId),
         previousTurnStart(admitted.target, turn.turnId),
         descriptionsDatedFrom(agent.organizationId),
@@ -126,7 +127,8 @@ const taskOf = (
     const saved =
       since !== undefined &&
       savedByAnotherSince(
-        (yield* listRevisions(admitted.caller, taskId)).revisions,
+        (yield* taskHistoryServed.read({ userId: admitted.caller, input: { id: taskId } }))
+          .revisions,
         since,
         agent.id,
       );

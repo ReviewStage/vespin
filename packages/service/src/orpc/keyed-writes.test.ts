@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { readAgent } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
-import { DESCRIPTION_REVISION, listRevisions } from "@repo/database/models/description-revisions";
+import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import {
   LIVE_ACTIVITY_TOKEN,
@@ -66,6 +67,7 @@ import {
   readInboxItem,
 } from "../inbox/inbox-store.js";
 import { laterProcedures } from "../later/later-procedures.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import { APNS_PUSH_TYPE, type ApnsSender } from "../push/apns.js";
 import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "../push/live-activities.js";
 import type { WebServices } from "../runtime.js";
@@ -136,7 +138,10 @@ const describedTwice = (userId: string) =>
   });
 
 const revisionsOf = (userId: string, taskId: string) =>
-  Effect.map(listRevisions(userId, taskId), ({ revisions }) => revisions.length);
+  Effect.map(
+    taskHistoryServed.read({ userId, input: { id: taskId } }),
+    ({ revisions }) => revisions.length,
+  );
 
 const chatted = (userId: string) =>
   Effect.gen(function* () {
@@ -259,7 +264,7 @@ const COVERED = {
 
         return {
           asked: { method: "POST", path: "/api/tasks", body: { id, workspaceId, name: "Invites" } },
-          landed: Effect.map(readTask(userId, id), Option.isSome),
+          landed: Effect.map(readTask(yield* memberDb(userId), id), Option.isSome),
         };
       }),
     update: (userId) =>
@@ -268,7 +273,7 @@ const COVERED = {
 
         return {
           asked: { method: "PATCH", path: `/api/tasks/${id}`, body: { name: "Invitations" } },
-          landed: Effect.map(readTask(userId, id), (read) =>
+          landed: Effect.map(readTask(yield* memberDb(userId), id), (read) =>
             Option.exists(read, (stored) => stored.task.name === "Invitations"),
           ),
         };
@@ -277,7 +282,7 @@ const COVERED = {
       Effect.gen(function* () {
         const taskId = yield* describedTwice(userId);
         const before = yield* revisionsOf(userId, taskId);
-        const stored = yield* readTask(userId, taskId);
+        const stored = yield* readTask(yield* memberDb(userId), taskId);
         const base = Option.getOrThrow(stored).text;
         yield* TestClock.adjust(Duration.millis(DESCRIPTION_REVISION.JOIN_WITHIN_MS + 1));
 
@@ -413,7 +418,7 @@ const COVERED = {
             path: "/api/task-sections",
             body: { kind: TASK_SECTION_WRITE.CREATE, id, workspaceId, title: "Launch" },
           },
-          landed: Effect.map(listTaskSections(userId), ({ sections }) =>
+          landed: Effect.map(listTaskSections(yield* memberDb(userId)), ({ sections }) =>
             sections.some((section) => section.id === id),
           ),
         };
@@ -446,7 +451,10 @@ const COVERED = {
           path: "/api/repository-pins",
           body: { repository: "acme/relay", pinned: true },
         },
-        landed: Effect.map(listRepositoryPins(userId), (pins) => pins.length > 0),
+        landed: Effect.map(
+          Effect.flatMap(memberDb(userId), listRepositoryPins),
+          (pins) => pins.length > 0,
+        ),
       }),
   },
 } satisfies Record<string, Record<string, KeyedRow>>;

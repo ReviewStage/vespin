@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { memberQueries } from "@repo/database/core/scoped-db";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task } from "@repo/database/schemas/task";
 import { TASK_SEARCH_LIMIT, TASK_SEARCH_READ } from "@repo/features/task-list-live";
@@ -38,6 +39,7 @@ export const taskSearchRead = bindLiveRead(TASK_SEARCH_READ, {
   reads: TASK_LIST_READS,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   statements: ({ userId, query }, reached) => {
+    const db = memberQueries(userId);
     const numbered = taskNumberedBy(query);
 
     const found = queryBuilder
@@ -48,8 +50,8 @@ export const taskSearchRead = bindLiveRead(TASK_SEARCH_READ, {
       .limit(TASK_SEARCH_LIMIT);
 
     return {
-      tasks: tasksStatement(userId, reached, sql`${task.id} in (${found})`),
-      agents: agentsStatement(userId, sql`${agentTable.taskId} in (${found})`),
+      tasks: tasksStatement(db, userId, sql`${task.id} in (${found})`),
+      agents: agentsStatement(db, userId, sql`${agentTable.taskId} in (${found})`),
     };
   },
 });

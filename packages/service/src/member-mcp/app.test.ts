@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
@@ -17,13 +18,13 @@ import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import { listRevisions, recordRevision } from "@repo/database/models/description-revisions";
+import { recordRevision } from "@repo/database/models/description-revisions";
 import { completeLaterItem } from "@repo/database/models/later-items";
 import { listMemories, rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
-import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { openWorkspaceEnvironment } from "@repo/database/models/workspace-environment-store";
 import {
   readRunActions,
@@ -36,6 +37,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   fakeWorkspaceSeams,
   joinWorkspace,
   openInboxItem,
@@ -105,6 +107,7 @@ import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import type { PageSandbox } from "../pages/page-links.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { endedAt } from "../testing/agent-turns.js";
@@ -738,7 +741,10 @@ it.effect(
           ),
         );
 
-        const { revisions } = yield* listRevisions(member.userId, rows.taskId);
+        const { revisions } = yield* taskHistoryServed.read({
+          userId: member.userId,
+          input: { id: rows.taskId },
+        });
 
         return {
           messages: threads.flat(),
@@ -1736,7 +1742,7 @@ it.effect(
         });
 
         const sectionId = randomUUID();
-        yield* writeTaskSections(stranger.userId, {
+        yield* writeTaskSections(yield* memberDb(stranger.userId), {
           kind: TASK_SECTION_WRITE.CREATE,
           id: sectionId,
           workspaceId: elsewhere,
@@ -1762,7 +1768,11 @@ it.effect(
           { userId: stranger.userId, taskId: task.id },
           { notes: [{ ...DESCRIPTION_NOTE, text: "Invoices lag." }] },
         );
-        const { text } = Option.getOrThrow(yield* readTask(stranger.userId, task.id));
+
+        const { text } = Option.getOrThrow(
+          yield* readTask(yield* memberDb(stranger.userId), task.id),
+        );
+
         const from = text.indexOf(DESCRIPTION_NOTE.text);
 
         const started = yield* startDescriptionCommentThread(
@@ -1810,7 +1820,10 @@ it.effect(
           memoryId: kept.memory.id,
           automationId: Option.getOrThrow(automation).id,
           agentId: yield* openTaskAgent(stranger.userId, elsewhere, task.id),
-          revisions: yield* listRevisions(stranger.userId, task.id),
+          revisions: yield* taskHistoryServed.read({
+            userId: stranger.userId,
+            input: { id: task.id },
+          }),
         };
       }).pipe(Effect.provide(services));
 
@@ -1950,9 +1963,12 @@ it.effect(
 
       const after = yield* Effect.gen(function* () {
         return {
-          task: yield* readTask(stranger.userId, taskId),
-          revisions: yield* listRevisions(stranger.userId, taskId),
-          sections: yield* listTaskSections(stranger.userId),
+          task: yield* readTask(yield* memberDb(stranger.userId), taskId),
+          revisions: yield* taskHistoryServed.read({
+            userId: stranger.userId,
+            input: { id: taskId },
+          }),
+          sections: yield* listTaskSections(yield* memberDb(stranger.userId)),
           agent: yield* readAgent(stranger.userId, agentId),
           threads: yield* readDescriptionCommentThreads(stranger.userId, taskId),
           memories: yield* listMemories(rows.elsewhere),
@@ -2378,7 +2394,7 @@ it.effect(
 
         const conversationId = agent!.conversationId;
         const target = { userId: member.userId, conversationId };
-        yield* saveDescriptionText(member.userId, task.id, SEAT_PLAN_DESCRIPTION);
+        yield* saveDescriptionText(yield* memberDb(member.userId), task.id, SEAT_PLAN_DESCRIPTION);
         yield* recordRevision({
           taskId: task.id,
           writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },

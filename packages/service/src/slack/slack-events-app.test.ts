@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAgent,
   readAgentOfConversation,
@@ -1787,7 +1788,11 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.equal(startedAgent?.repository, "Acme/Relay");
         assert.deepEqual(others, []);
-        const made = Option.getOrThrow(yield* readTask(owner, startedAgent?.taskId ?? ""));
+
+        const made = Option.getOrThrow(
+          yield* readTask(yield* memberDb(owner), startedAgent?.taskId ?? ""),
+        );
+
         assert.deepEqual(
           {
             name: made.task.name,

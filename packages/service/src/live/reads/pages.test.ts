@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import { listPages, writePage } from "@repo/database/models/task-pages";
 import { user } from "@repo/database/schemas/auth";
@@ -63,7 +64,7 @@ it.layer(getTestDB())("a task's pages followed live", (it) => {
         const other = yield* startTask(owner, { name: "Billing" });
 
         const agrees = Effect.gen(function* () {
-          const held = yield* listPages(owner, taskPageOwner(task.id));
+          const held = yield* listPages(yield* memberDb(owner), taskPageOwner(task.id));
           assert.deepEqual(yield* livePagesOf(owner, task.id), held);
 
           return held;
