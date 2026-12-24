@@ -848,7 +848,7 @@
   --color-auth-badge-danger: var(--ui-color-danger-fill);
   --color-auth-badge-on-danger: var(--ui-color-on-danger);
 
-  --container-empty-state: min(280px, 100%);
+  --container-empty-state: min(360px, 100%);
   --spacing-state-row-inset: calc((var(--ui-control-height) - var(--ui-type-caption-leading)) / 2);
   --spacing-group-header-mark: var(--ui-icon-12);
 

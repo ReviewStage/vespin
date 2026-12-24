@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
-import { Empty, EmptyHeader, EmptyMedia } from "../../shadcn/empty.js";
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia } from "../../shadcn/empty.js";
 import { BUTTON_VARIANT, Button, type ButtonVariant } from "../button/button.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text, type TextElement } from "../text/text.js";
 
 const ROOM =
   "ui-empty-state flex min-h-0 flex-[1_1_0] flex-col items-center overflow-x-hidden overflow-y-auto before:flex-[2_1_0] after:flex-[3_1_0]";
+
+const FRAME =
+  "ui-empty-state box-border flex flex-none flex-col items-center rounded-ui-14 border border-dashed border-border-strong py-ui-24";
 
 export const EMPTY_STATE_ACTION_LOOK = {
   QUIET: "quiet",
@@ -54,6 +57,7 @@ export function EmptyState({
   secondary,
   beside,
   alert = false,
+  framed = false,
   children,
 }: {
   icon?: ReactNode;
@@ -63,10 +67,11 @@ export function EmptyState({
   secondary?: EmptyStateAction | undefined;
   beside?: ReactNode;
   alert?: boolean | undefined;
+  framed?: boolean | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
   return (
-    <div className={ROOM}>
+    <div className={framed ? FRAME : ROOM}>
       <Empty role={alert ? "alert" : undefined}>
         {icon === undefined ? null : <EmptyMedia aria-hidden="true">{icon}</EmptyMedia>}
         <EmptyHeader>
@@ -77,15 +82,11 @@ export function EmptyState({
           )}
           {children === undefined ? null : <Text tone={TEXT_TONE.MUTED}>{children}</Text>}
         </EmptyHeader>
-        {beside === undefined || beside === null ? (
+        <EmptyContent>
           <WayOn way={action} />
-        ) : (
-          <div className="ui-empty-state-beside flex items-center gap-control-gap">
-            <WayOn way={action} />
-            {beside}
-          </div>
-        )}
-        <WayOn way={secondary} />
+          {beside}
+          <WayOn way={secondary} />
+        </EmptyContent>
       </Empty>
     </div>
   );
