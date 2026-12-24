@@ -7,7 +7,6 @@
     --ui-focus-ring-offset: var(--ui-focus-ring-inset);
   }
 
-  /* An arrow key pressed in the words brings focus here, which the root's keyboard mark leaves out. */
   .ui-email-chip :focus-visible > [data-focus-ring] {
     outline: var(--ui-focus-ring-width) solid var(--ui-color-focus-ring);
     outline-offset: var(--ui-focus-ring-offset);
@@ -25,7 +24,6 @@
     animation-play-state: var(--ui-loop-motion);
   }
 
-  /* Naming the arrival again keeps it from replaying when the light goes out. */
   .ui-email-chip[data-landed="held"] {
     --ui-landed-light: ui-landed var(--ui-duration-fast) calc(3 * var(--ui-settle-delay)) both;
 
