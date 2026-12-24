@@ -105,8 +105,6 @@ export function ManagerSlackAppSection({
   if (standing === undefined || handle === undefined) return null;
 
   const rename = (picked: string) => {
-    setNeedsTokens(false);
-
     if (picked.length > SLACK_MANAGER_HANDLE_MAX_CHARS) {
       setNote(SLACK_HANDLE_TOO_LONG_WORDS);
 
@@ -114,6 +112,7 @@ export function ManagerSlackAppSection({
     }
 
     setNote(undefined);
+    setNeedsTokens(false);
     void renaming.run(() =>
       write<SlackManagerAppRenamed>(
         () => acts[ACT_KIND.SLACK_MANAGER_APP_RENAME]({ workspaceId, agentId, handle: picked }),
