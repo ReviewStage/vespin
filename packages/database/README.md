@@ -38,6 +38,26 @@ table sits in `public` rather than Drizzle's default `drizzle` schema, because
 `20261013123642_dead_tables_drop` drops that schema and would take the table
 with it partway through a fresh database's run.
 
+### What a delete does
+
+Every foreign key names its `ON DELETE` action; `apps/web/tests/drizzle-schema.test.ts`
+fails on one left at `NO ACTION`.
+
+- A column naming who did something on a row a workspace keeps is `SET NULL`, so
+  the row outlives the member's account, as `PRIVACY.md` section 7 says.
+- A row that is one member's own (their sessions, preferences, reads, and
+  provider keys) is `CASCADE`. So is `agent.serves_user_id`: a member's Chief of
+  Staff goes with them.
+- `memory.manager_id` is `CASCADE` because it is a scope, not an actor: a memory
+  with no `manager_id` is read by the whole workspace.
+- The keys to `slack_installation(organization_id)` are `CASCADE`. Their rows map
+  Slack's channel, thread, and member ids, which mean nothing once Slack is
+  disconnected. The messages and agents those threads started stay.
+- `agent.user_id`, `conversations.user_id`, `messages.user_id`, `turns.user_id`,
+  `automation.user_id`, and `automation_run.user_id` are still `CASCADE`: their
+  readers decode an owner that is never null, and must read null before the
+  keys change.
+
 ### Vespin Sync's capture
 
 A synced table is declared in `src/sync/tables.ts` (`defineSyncTable`): the
