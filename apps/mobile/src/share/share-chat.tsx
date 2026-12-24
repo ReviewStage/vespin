@@ -107,7 +107,7 @@ function SharedTranscript({
         onOpenLink={ignore}
         onOpenAddress={ignore}
         onOpenPage={ignore}
-        mediaSource={() => undefined}
+        mediaSource={() => null}
         onToggle={onToggle}
         onReact={onReact}
         onOpenChatThread={onOpenThread}

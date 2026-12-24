@@ -1,4 +1,4 @@
-import type { ShareChat, ShareThread } from "@repo/features/ios-share-chats";
+import { type ShareChat, type ShareThread, shareThreadTitle } from "@repo/features/ios-share-chats";
 import {
   SHARE_PAGE_WORDS,
   type ShareOpenThread,
@@ -176,6 +176,9 @@ export function SharePage(props: SharePageProps) {
 
   const thread = shown?.thread;
 
+  const threadRead =
+    picked === undefined || thread === undefined ? undefined : props.threadOf(picked.id, thread);
+
   useEffect(() => onPicked(shown), [onPicked, shown]);
 
   const heldFor = (
@@ -254,7 +257,7 @@ export function SharePage(props: SharePageProps) {
     <ShareThreadPane
       {...pane}
       root={thread}
-      thread={props.threadOf(picked.id, thread)}
+      thread={threadRead}
       onRetry={() => props.onRetryThread({ to: picked.id, root: thread })}
     />
   );
@@ -262,7 +265,9 @@ export function SharePage(props: SharePageProps) {
   return (
     <>
       <Bar
-        title={thread === undefined ? SHARE_PAGE_WORDS.TITLE : CHAT_THREAD_WORDS.TITLE}
+        title={
+          thread === undefined ? SHARE_PAGE_WORDS.TITLE : shareThreadTitle(chat, thread, threadRead)
+        }
         onBack={thread === undefined ? undefined : closeThread}
         onCancel={onCancel}
       />

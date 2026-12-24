@@ -7,6 +7,7 @@ import {
   managerChatLiveMessageSchema,
 } from "./manager-chat-live.js";
 import { threadMessagesOf, withThreadReplies } from "./manager-chat-thread-read.js";
+import { CHAT_THREAD_WORDS } from "./manager-chat-view.js";
 
 export const SHARE_CHAT_KIND = {
   MANAGER: "manager",
@@ -60,10 +61,27 @@ export function shareThreadMessages(
   chat: ShareChat | undefined,
   thread: ManagerChatThreadView,
 ): readonly ManagerChatLiveMessage[] {
+  if (thread.root === undefined && thread.messages.length === 0) return [];
+
   return withThreadReplies(
     chat?.kind === SHARE_CHAT_KIND.MANAGER ? chat.messages : undefined,
     threadMessagesOf(thread),
   );
+}
+
+export function shareThreadTitle(
+  chat: ShareChat | undefined,
+  root: string,
+  thread: ShareThread | undefined,
+): string {
+  const held =
+    chat?.kind === SHARE_CHAT_KIND.MANAGER
+      ? chat.messages.find(({ id }) => id === root)
+      : undefined;
+
+  return (thread?.read?.root ?? held)?.slackMirrored === true
+    ? CHAT_THREAD_WORDS.SLACK_TITLE
+    : CHAT_THREAD_WORDS.TITLE;
 }
 
 export type ShareThreads = ReadonlyMap<string, ReadonlyMap<string, ShareThread>>;

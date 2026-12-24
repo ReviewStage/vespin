@@ -11,7 +11,7 @@ import {
   MANAGER_ROLE,
 } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
-import { SHARE_CHAT_KIND, shareThreadMessages } from "./ios-share-chats.js";
+import { SHARE_CHAT_KIND, shareThreadMessages, shareThreadTitle } from "./ios-share-chats.js";
 import {
   freshShareDestinations,
   readShareChat,
@@ -375,6 +375,46 @@ describe("readShareThread", () => {
           "Line 1",
         ]);
       }),
+  );
+
+  it.effect("draws no thread the service no longer holds, though the chat still does", () =>
+    Effect.gen(function* () {
+      const api = fakeCloudApi({
+        [CHAT_PATH]: {
+          answer: () => ({
+            url: "poll",
+            queries: {
+              messages: sealed([chatRow(1, { replyCount: 2, slackMirrored: true })]),
+            },
+          }),
+        },
+        [THREAD_PATH]: {
+          answer: () => ({
+            url: "poll",
+            queries: {
+              messages: sealed([]),
+              root: sealed([]),
+              askItems: sealed([]),
+              askMessages: sealed([]),
+              askFiles: sealed([]),
+            },
+          }),
+        },
+      });
+
+      const chat = yield* Effect.provide(
+        readShareChat({ id: CHIEF_ID, kind: SHARE_DESTINATION_KIND.MANAGER }, reader()),
+        api.layer,
+      );
+
+      const read = yield* Effect.provide(readShareThread(thread, reader()), api.layer);
+
+      if (chat === undefined || read === undefined) throw new Error("A read answered nothing.");
+
+      expect(shareThreadTitle(chat, thread.root, undefined)).toBe("Slack thread");
+      expect(shareThreadTitle(chat, "message-2", undefined)).toBe("Thread");
+      expect(shareThreadMessages(chat, read)).toEqual([]);
+    }),
   );
 
   it.effect("reads nothing where the service refuses, so the sheet can say so", () =>

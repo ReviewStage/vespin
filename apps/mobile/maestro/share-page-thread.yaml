@@ -10,9 +10,11 @@ tags: [share]
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
-- scrollUntilVisible:
-    element: "3 replies.*"
-    direction: UP
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "3 replies.*"
+      DIRECTION: UP
 - waitForAnimationToEnd
 - takeScreenshot: share-page-thread-replies
 - longPressOn: "On it. The invitations agent has its pull request open.*"
@@ -21,22 +23,18 @@ tags: [share]
 - waitForAnimationToEnd
 - takeScreenshot: share-page-message-menu
 - tapOn: "Reply in thread"
-- extendedWaitUntil:
-    visible: "Which pull request is it?"
-    timeout: 10000
+- assertVisible: "Which pull request is it?"
 - assertVisible: "Thread"
 - assertNotVisible: "New message"
 - waitForAnimationToEnd
 - takeScreenshot: share-page-thread
 - tapOn: "Back"
-- extendedWaitUntil:
-    visible: "New message"
-    timeout: 10000
+- assertVisible: "New message"
 - assertNotVisible: "Which pull request is it?"
-- scrollUntilVisible:
-    element: "3 replies.*"
-    direction: UP
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "3 replies.*"
+      DIRECTION: UP
 - tapOn: "3 replies.*"
-- extendedWaitUntil:
-    visible: "Which pull request is it?"
-    timeout: 10000
+- assertVisible: "Which pull request is it?"
