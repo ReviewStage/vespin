@@ -765,7 +765,7 @@ function cssRuleOf(declaration: CssDeclaration, block: CssBlock): StyleRule | un
 }
 
 const LAYOUT_PROPERTY =
-  /^(?:all|(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:padding|margin|inset)(?:-[a-z-]+)?|top|right|bottom|left|font-size|gap|row-gap|column-gap|flex-basis|grid-template(?:-[a-z]+)?)$/u;
+  /^(?:all|(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:padding|margin|inset)(?:-[a-z-]+)?|top|right|bottom|left|font-size|line-height|letter-spacing|word-spacing|gap|row-gap|column-gap|flex(?:-(?:basis|grow|shrink))?|grid-(?:template|auto)(?:-[a-z]+)?)$/u;
 const GLIDING_BAR = /\.ui-landing-bar-in\b/u;
 const NATIVE_MOTION_UTILITY = /^snap-(?:x|y|both|mandatory|proximity)$/u;
 
@@ -780,7 +780,8 @@ function movesLayout({ property, value }: CssDeclaration, block: CssBlock): bool
   if (block.preludes.some((prelude) => /^@(?:-webkit-)?keyframes\b/u.test(prelude))) {
     return LAYOUT_PROPERTY.test(property);
   }
-  return !GLIDING_BAR.test(selectorOf(block)) && transitionsLayout(property, value);
+  const gliding = splitTopLevel(selectorOf(block), /,/u).every((part) => GLIDING_BAR.test(part));
+  return !gliding && transitionsLayout(property, value);
 }
 
 function motionClassRuleOf(token: string): StyleRule | undefined {

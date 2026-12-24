@@ -19,6 +19,10 @@ it("a transition of a size or a place in the layout is refused, in a sheet and i
     sheet(".pane { transition: opacity var(--ui-duration-quick), width var(--ui-spring); }"),
   ).toEqual(["layout-motion"]);
   expect(sheet(".pane { transition-property: font-size; }")).toEqual(["layout-motion"]);
+  expect(sheet(".pane { transition: flex-grow var(--ui-spring); }")).toEqual(["layout-motion"]);
+  expect(sheet(".ui-landing-bar-in, .pane { transition: width var(--ui-spring); }")).toEqual([
+    "layout-motion",
+  ]);
   expect(classes("flex min-w-0 transition-[opacity,height] ease-motion-exit")).toEqual([
     "layout-motion",
   ]);
