@@ -1,6 +1,6 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { workspaceReachableBy } from "@repo/database/models/workspace-store";
+import { selfScope, workspaceScope } from "@repo/database/core/scope";
 import { composerDraft } from "@repo/database/schemas/composer-draft";
 import { TOPIC } from "@repo/database/sync/notification";
 import { composerDraftSync, memberSync } from "@repo/database/sync/tables";
@@ -8,10 +8,12 @@ import {
   COMPOSER_DRAFTS_READ,
   type ComposerDraftLiveRow,
 } from "@repo/features/composer-draft-live";
-import { and, eq, type SQL } from "drizzle-orm";
+import type { Viewer } from "@repo/wire";
+import { and, type SQL } from "drizzle-orm";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
-function draftsStatement(userId: string, narrowed?: SQL) {
+function draftsStatement(viewer: Viewer, narrowed?: SQL) {
   return liveRowsStatement(
     COMPOSER_DRAFTS_READ.parts.drafts,
     {
@@ -38,8 +40,8 @@ function draftsStatement(userId: string, narrowed?: SQL) {
         .from(composerDraft)
         .where(
           and(
-            eq(composerDraft.userId, userId),
-            workspaceReachableBy(userId, composerDraft.organizationId),
+            selfScope(viewer, composerDraft.userId),
+            workspaceScope(viewer, composerDraft.organizationId),
             narrowed,
           ),
         ),
@@ -47,16 +49,17 @@ function draftsStatement(userId: string, narrowed?: SQL) {
 }
 
 export const composerDraftsRead = bindLiveRead(COMPOSER_DRAFTS_READ, {
-  reads: [composerDraftSync, memberSync],
+  scope: { of: LIVE_SCOPE.SELF },
+  reads: [composerDraftSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
-  statements: ({ userId }) => ({ drafts: draftsStatement(userId) }),
+  statements: (_params, viewer) => ({ drafts: draftsStatement(viewer) }),
   delta: {
     whole: [memberSync],
     anyTopic: [],
     own: { drafts: composerDraftSync },
-    statements: ({ userId }, moved) => ({
+    statements: (_params, moved, viewer) => ({
       drafts: draftsStatement(
-        userId,
+        viewer,
         liveKeysIn(composerDraft.id, moved.keys(composerDraftSync, composerDraft.id)),
       ),
     }),
