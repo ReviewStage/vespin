@@ -115,6 +115,10 @@ function keepFieldFocus(event: React.MouseEvent): void {
   event.preventDefault();
 }
 
+function keepPress(event: React.MouseEvent): void {
+  event.stopPropagation();
+}
+
 function ServerSwitch({
   row,
   servers,
@@ -127,10 +131,8 @@ function ServerSwitch({
       checked={row.on}
       label={`${row.name} for this agent`}
       onMouseDown={keepFieldFocus}
-      onChange={(on, event) => {
-        event.stopPropagation();
-        servers.onSwitch(switchedServers(servers.disabled, row.connection, on));
-      }}
+      onClick={keepPress}
+      onChange={(on) => servers.onSwitch(switchedServers(servers.disabled, row.connection, on))}
     />
   );
 }
@@ -475,10 +477,8 @@ function ServersPopover({
               checked={server.on}
               label={`${server.name} for this agent`}
               onMouseDown={keepFieldFocus}
-              onChange={(_on, event) => {
-                event.stopPropagation();
-                switchCustom(server);
-              }}
+              onClick={keepPress}
+              onChange={() => switchCustom(server)}
             />
           }
           current={index === at ? LIST_ROW_CURRENT.ITEM : undefined}

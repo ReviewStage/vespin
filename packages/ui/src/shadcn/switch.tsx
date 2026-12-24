@@ -1,22 +1,70 @@
-import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
+import { type ComponentPropsWithRef, type ReactNode, useId } from "react";
 import { cn } from "../cn.js";
-import { ignoredByReplay } from "../session-replay-marks.js";
+import { REPLAY_IGNORED_INPUT } from "../session-replay-marks.js";
 
-export const SWITCH_TRACK =
-  "peer group/switch relative inline-flex h-5 w-8 shrink-0 items-center rounded-full border-0 bg-switch-off p-0.5 [--switch-travel:12px] pointer-coarse:-my-0.5 pointer-coarse:h-6 pointer-coarse:w-10 pointer-coarse:[--switch-travel:16px] transition-colors duration-(--ui-duration-pane) ease-pane data-checked:bg-switch-filled not-data-disabled:not-data-readonly:hover:bg-switch-off-hover not-data-disabled:not-data-readonly:hover:data-checked:bg-switch-filled-hover data-disabled:opacity-disabled data-readonly:opacity-disabled cursor-press data-disabled:cursor-default data-readonly:cursor-default pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-[max(100%,var(--ui-touch-target))] pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
+export type ShadcnSwitchProps = Omit<ComponentPropsWithRef<"input">, "type" | "size" | "role"> & {
+  label?: ReactNode;
+  description?: ReactNode;
+  placement?: "start" | "end";
+  size?: "sm" | "md";
+};
 
-export const SWITCH_THUMB =
-  "pointer-events-none block size-full drop-shadow-[0_1px_1px_var(--ui-color-switch-off-shadow)] group-data-checked/switch:drop-shadow-[0_1px_1px_var(--ui-color-switch-filled-shadow)] before:block before:size-full before:bg-switch-off-thumb before:[clip-path:inset(0_var(--switch-travel)_0_0_round_var(--ui-radius-full))] before:transition-[clip-path] before:duration-(--ui-duration-fast) before:ease-settle group-data-checked/switch:before:bg-switch-filled-thumb group-data-checked/switch:before:[clip-path:inset(0_0_0_var(--switch-travel)_round_var(--ui-radius-full))] group-[:active:not([data-disabled]):not([data-readonly])]/switch:before:duration-(--ui-duration-quick) group-[:active:not([data-disabled]):not([data-readonly])]/switch:before:[clip-path:inset(0_calc(var(--switch-travel)-5px)_0_0_round_var(--ui-radius-full))] group-[[data-checked]:active:not([data-disabled]):not([data-readonly])]/switch:before:[clip-path:inset(0_0_0_calc(var(--switch-travel)-5px)_round_var(--ui-radius-full))]";
+export function ShadcnSwitch({
+  label,
+  description,
+  placement = "start",
+  size = "md",
+  className,
+  id,
+  disabled,
+  readOnly,
+  ref,
+  "aria-describedby": describedBy,
+  ...rest
+}: ShadcnSwitchProps): React.JSX.Element {
+  const autoId = useId();
+  const inputId = id ?? `${autoId}-input`;
+  const descId = `${autoId}-desc`;
 
-export function ShadcnSwitch({ className, ...props }: SwitchPrimitive.Root.Props) {
   return (
-    <SwitchPrimitive.Root
-      data-slot="switch"
-      className={cn(SWITCH_TRACK, className)}
-      {...props}
-      inputRef={ignoredByReplay}
+    <div
+      className={cn("ui-sw", className)}
+      data-placement={placement}
+      data-size={size}
+      data-disabled={disabled || readOnly || undefined}
     >
-      <SwitchPrimitive.Thumb data-slot="switch-thumb" className={SWITCH_THUMB} />
-    </SwitchPrimitive.Root>
+      <label className="ui-sw__row" htmlFor={inputId}>
+        <span className="ui-sw__control">
+          <input
+            {...rest}
+            ref={ref}
+            id={inputId}
+            type="checkbox"
+            // biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox says its own checked state, and ARIA in HTML refuses aria-checked on one.
+            role="switch"
+            className={cn("ui-sw__input", REPLAY_IGNORED_INPUT)}
+            disabled={disabled}
+            readOnly={readOnly}
+            aria-readonly={readOnly}
+            aria-describedby={
+              [describedBy, description ? descId : null].filter(Boolean).join(" ") || undefined
+            }
+          />
+          <span className="ui-sw__track" aria-hidden="true">
+            <span className="ui-sw__thumb" />
+          </span>
+        </span>
+        {(label != null || description != null) && (
+          <span className="ui-sw__text">
+            {label != null && <span className="ui-sw__label">{label}</span>}
+            {description != null && (
+              <span className="ui-sw__desc" id={descId}>
+                {description}
+              </span>
+            )}
+          </span>
+        )}
+      </label>
+    </div>
   );
 }

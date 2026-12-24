@@ -580,8 +580,8 @@ test("removing Everyone makes a Manager private at once, and says why where it i
   expect(made).toEqual([MANAGER.id]);
 });
 
-function connectionSwitch(name: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`[role="switch"][aria-label="${name}"]`);
+function connectionSwitch(name: string): HTMLInputElement | null {
+  return document.querySelector<HTMLInputElement>(`[role="switch"][aria-label="${name}"]`);
 }
 
 function connectionsAnswer(
@@ -648,15 +648,15 @@ test("a private Manager's owner turning on a second connection while the first i
   const sent: (readonly string[])[] = [];
   const saved = Promise.withResolvers<void>();
   const answer = connectionsAnswer(READER.userId, sent, saved.promise);
-  const on = (name: string) => connectionSwitch(name)?.getAttribute("aria-checked");
+  const on = (name: string) => connectionSwitch(name)?.checked;
   await openSettings(answer, [TEAM], CONNECTIONS_STATE);
   await press("Connections");
-  await vi.waitFor(() => expect(on("Linear")).toBe("false"));
+  await vi.waitFor(() => expect(on("Linear")).toBe(false));
 
   await act(async () => connectionSwitch("Linear")?.click());
-  await vi.waitFor(() => expect(on("Linear")).toBe("true"));
+  await vi.waitFor(() => expect(on("Linear")).toBe(true));
   await act(async () => connectionSwitch("Gmail")?.click());
-  await vi.waitFor(() => expect(on("Gmail")).toBe("true"));
+  await vi.waitFor(() => expect(on("Gmail")).toBe(true));
 
   const shown = new Set<string>();
   const watch = new MutationObserver(() => shown.add(`${on("Linear")} ${on("Gmail")}`));
@@ -695,9 +695,7 @@ test("a connection whose save is refused stays off when the next one is saved", 
   );
 
   await vi.waitFor(() => expect(sent).toEqual([["github", "gmail"]]));
-  await vi.waitFor(() =>
-    expect(connectionSwitch("Linear")?.getAttribute("aria-checked")).toBe("false"),
-  );
+  await vi.waitFor(() => expect(connectionSwitch("Linear")?.checked).toBe(false));
 });
 
 test("a private Manager's owner can turn off a connection they have since disconnected", async () => {

@@ -1,28 +1,27 @@
-import type { SwitchRootProps } from "@base-ui/react/switch";
-import type { MouseEvent } from "react";
-import { cn } from "../../cn.js";
-import { ShadcnSwitch, SWITCH_THUMB, SWITCH_TRACK } from "../../shadcn/switch.js";
+import { ShadcnSwitch, type ShadcnSwitchProps } from "../../shadcn/switch.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 type SwitchProps = {
   checked: boolean;
-  onChange: (checked: boolean, event: MouseEvent<HTMLElement>) => void;
+  onChange: (checked: boolean) => void;
   label: string;
   describedBy?: string | undefined;
   locked?: string | undefined;
 } & Omit<
-  SwitchRootProps,
+  ShadcnSwitchProps,
   | "checked"
   | "defaultChecked"
-  | "onCheckedChange"
-  | "onClick"
+  | "onChange"
+  | "label"
+  | "description"
+  | "placement"
   | "className"
   | "style"
   | "children"
-  | "render"
-  | "nativeButton"
+  | "readOnly"
   | "aria-checked"
   | "aria-label"
+  | "aria-describedby"
 >;
 
 export function Switch({
@@ -31,19 +30,18 @@ export function Switch({
   label,
   describedBy,
   locked,
-  ...button
+  ...input
 }: SwitchProps): React.JSX.Element {
   if (locked !== undefined) {
     return (
       <Tooltip label={locked}>
         <ShadcnSwitch
-          {...button}
-          nativeButton
-          render={<button type="button" />}
+          {...input}
+          className="flex-none"
           checked={checked}
           readOnly
           aria-label={label}
-          aria-describedby={describedBy ?? button["aria-describedby"]}
+          aria-describedby={describedBy}
         />
       </Tooltip>
     );
@@ -51,28 +49,24 @@ export function Switch({
 
   return (
     <ShadcnSwitch
-      {...button}
-      nativeButton
-      render={<button type="button" />}
+      {...input}
+      className="flex-none"
       checked={checked}
       aria-label={label}
-      aria-describedby={describedBy ?? button["aria-describedby"]}
-      onClick={(event) => onChange(!checked, event)}
+      aria-describedby={describedBy}
+      onChange={(event) => onChange(event.currentTarget.checked)}
     />
   );
 }
 
 export function SwitchMark({ checked }: { checked: boolean }): React.JSX.Element {
-  const state = checked ? { "data-checked": "" } : { "data-unchecked": "" };
-
   return (
-    <span
-      data-slot="switch"
-      className={cn(SWITCH_TRACK, "pointer-events-none")}
-      {...state}
-      aria-hidden="true"
-    >
-      <span className={SWITCH_THUMB} {...state} />
+    <span className="ui-sw flex-none" aria-hidden="true">
+      <span className="ui-sw__control">
+        <span className="ui-sw__track" data-checked={checked || undefined}>
+          <span className="ui-sw__thumb" />
+        </span>
+      </span>
     </span>
   );
 }
