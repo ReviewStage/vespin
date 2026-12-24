@@ -342,8 +342,10 @@ export const pushedManagerSlackApp = Effect.fn("web/pushedManagerSlackApp")(
     const { appId, handle } = app.value;
     const title = agent.title?.trim();
     const matched = handle !== null && handle === previousTitle;
+
     const followed =
       matched && title && title !== previousTitle ? slackManagerShownHandle(null, title, []) : null;
+
     const synced = followed === null ? app.value : { ...app.value, handle: followed };
 
     yield* syncManagerSlackApp(ring, userId, { agent, app: synced }, origin);
