@@ -6,13 +6,23 @@ import {
 } from "@repo/features/inbox-undelivered";
 import { FAILURE_KIND, type FailureKind } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectQueuedMessageSends } from "@repo/host/app-state-reads";
+import {
+  type AppRefusedMessageSend,
+  type AppStateSnapshot,
+  QUEUED_MESSAGE_SEND_KIND,
+} from "@repo/host/app-state";
+import { selectQueuedMessageSends, selectRefusedMessageSends } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { BUZZ } from "@repo/ui-native";
 import type { QueryClient } from "@tanstack/react-query";
 import { appStateQuery } from "../host/app-state-query.js";
 import type { Write } from "../use-write.js";
-import { dropUndelivered, keepUndelivered, undeliveredOnItem } from "./undelivered.js";
+import {
+  dropUndelivered,
+  keepUndelivered,
+  undeliveredLine,
+  undeliveredOnItem,
+} from "./undelivered.js";
 
 export function refusedWords(failure: AgentCallFailure): string {
   if (failure === AGENT_CALL_FAILURE.NOT_FOUND) return "This agent no longer exists.";
@@ -20,6 +30,46 @@ export function refusedWords(failure: AgentCallFailure): string {
   if (failure === AGENT_CALL_FAILURE.UNANSWERED) return "No answer came back. Try again.";
 
   return "The message could not be sent. Try again.";
+}
+
+type RefusedInboxSend = Extract<
+  AppRefusedMessageSend,
+  { readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE }
+>;
+
+export function undeliveredOfRefused(send: RefusedInboxSend): UndeliveredReply {
+  return {
+    key: send.key,
+    taskId: send.taskId,
+    itemId: send.itemId,
+    text: send.text,
+    attachments: send.attachments ?? [],
+    files: send.attachments?.length ?? 0,
+    ...(send.answers === undefined ? undefined : { answers: send.answers }),
+    ...(send.revision === undefined ? undefined : { revision: send.revision }),
+    at: send.at,
+    why: refusedWords(send.failure),
+    failed: {
+      failure: send.failure,
+      ...(send.cause === undefined ? undefined : { cause: send.cause }),
+    },
+  };
+}
+
+export function retryLineOf(
+  state: AppStateSnapshot | undefined,
+  key: string,
+): UndeliveredReply | undefined {
+  const kept = undeliveredLine(key);
+
+  if (kept !== undefined || state === undefined) return kept;
+
+  for (const send of selectRefusedMessageSends(state)) {
+    if (send.kind === QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE && send.key === key)
+      return undeliveredOfRefused(send);
+  }
+
+  return undefined;
 }
 
 interface InboxSendWith {

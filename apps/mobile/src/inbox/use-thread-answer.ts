@@ -123,6 +123,7 @@ import {
   sendInboxReply,
   sendInboxStart,
   startUnderWay,
+  undeliveredOfRefused,
 } from "./inbox-sends.js";
 import {
   dropUndelivered,
@@ -769,22 +770,7 @@ export function useRefusedMessagesKept(): void {
 
       if (refusedMessagesKept.has(send.key)) continue;
       refusedMessagesKept.add(send.key);
-      keepUndelivered(readerId, {
-        key: send.key,
-        taskId: send.taskId,
-        itemId: send.itemId,
-        text: send.text,
-        attachments: send.attachments ?? [],
-        files: send.attachments?.length ?? 0,
-        ...(send.answers === undefined ? undefined : { answers: send.answers }),
-        ...(send.revision === undefined ? undefined : { revision: send.revision }),
-        at: send.at,
-        why: refusedWords(send.failure),
-        failed: {
-          failure: send.failure,
-          ...(send.cause === undefined ? undefined : { cause: send.cause }),
-        },
-      });
+      keepUndelivered(readerId, undeliveredOfRefused(send));
     }
   }, [readerId, refused]);
 }

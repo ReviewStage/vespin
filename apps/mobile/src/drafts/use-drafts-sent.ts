@@ -45,8 +45,13 @@ import {
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
 import { useInboxRows } from "../inbox/inbox-rows.js";
-import { sendInboxReply, sendInboxStart, startUnderWay } from "../inbox/inbox-sends.js";
-import { dropUndelivered, undeliveredLine } from "../inbox/undelivered.js";
+import {
+  retryLineOf,
+  sendInboxReply,
+  sendInboxStart,
+  startUnderWay,
+} from "../inbox/inbox-sends.js";
+import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import {
   discardInboxDraft,
@@ -554,9 +559,9 @@ export function useDraftsSentActions(
 
   const sendAgain = useCallback(
     (send: UnsentSend): Promise<boolean> | undefined => {
-      if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) {
-        const state = queryClient.getQueryData(appStateQuery.queryKey);
+      const state = queryClient.getQueryData(appStateQuery.queryKey);
 
+      if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) {
         const line =
           state === undefined
             ? undefined
@@ -580,7 +585,7 @@ export function useDraftsSentActions(
         );
       }
 
-      const line = undeliveredLine(send.key);
+      const line = retryLineOf(state, send.key);
 
       if (line === undefined) return undefined;
       const sendWith = { acts, write, readerId: accountId, queryClient };
