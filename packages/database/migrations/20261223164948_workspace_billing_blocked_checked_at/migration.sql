@@ -1,0 +1,1 @@
+ALTER TABLE "workspace_billing" ADD COLUMN "blocked_checked_at" timestamp with time zone;

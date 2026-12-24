@@ -84,7 +84,7 @@ it.layer(getTestDB())("the billing gate on cloud starts", (it) => {
 
         assert.equal(yield* gateOf(ada, acme, live), undefined);
 
-        yield* setStripeCustomerBlocked(stripeCustomer, new Date(NOW));
+        yield* setStripeCustomerBlocked(stripeCustomer, true, new Date(NOW));
         const blocked = yield* gateOf(ada, acme, live);
 
         assert.equal(

@@ -27,17 +27,32 @@ interface Sent {
   readonly body: string;
 }
 
-function upstreams() {
+interface StripeInvoices {
+  readonly customer: string;
+  readonly uncollectible: readonly string[];
+}
+
+function upstreams(invoices?: StripeInvoices) {
   const sent: Sent[] = [];
 
   const layer = fakeHttpClientLayer((url, init) => {
-    const { host, pathname } = new URL(url);
+    const { host, pathname, searchParams } = new URL(url);
     sent.push({
       host,
       method: init.method ?? "GET",
       path: pathname,
       body: String(init.body ?? ""),
     });
+
+    if (pathname === "/v1/invoices") {
+      const asked =
+        searchParams.get("customer") === invoices?.customer &&
+        searchParams.get("status") === "uncollectible";
+
+      const data = asked ? (invoices?.uncollectible ?? []).map((id) => ({ id })) : [];
+
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }
 
     const answer = pathname.startsWith("/v1/setup_intents/")
       ? { payment_method: "pm_saved" }
@@ -178,7 +193,7 @@ it.layer(getTestDB())("Stripe's webhook", (it) => {
   );
 
   it.effect(
-    "blocks a workspace on an uncollectible invoice and lifts the block once one is paid",
+    "blocks a workspace while Stripe holds any uncollectible invoice of its customer, whatever order events arrive in",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW.getTime());
@@ -193,16 +208,48 @@ it.layer(getTestDB())("Stripe's webhook", (it) => {
           (row) => Option.getOrThrow(row).blockedAt,
         );
 
-        yield* answer(
-          delivery("invoice.marked_uncollectible", { customer }),
-          upstreams(),
-          environment(true),
-        );
-        assert.deepEqual(yield* blockedAt, NOW);
+        const deliver = Effect.fn(function* (type: string, uncollectible: readonly string[]) {
+          yield* TestClock.adjust("1 second");
+          const fakes = upstreams({ customer, uncollectible });
+          assert.equal(yield* answer(delivery(type, { customer }), fakes, environment(true)), 200);
+        });
 
-        yield* answer(delivery("invoice.paid", { customer }), upstreams(), environment(true));
+        yield* deliver("invoice.marked_uncollectible", ["in_a", "in_b"]);
+        const first = yield* blockedAt;
+        assert.notEqual(first, null);
+
+        yield* deliver("invoice.marked_uncollectible", ["in_a", "in_b"]);
+        assert.deepEqual(yield* blockedAt, first);
+
+        yield* deliver("invoice.paid", ["in_a"]);
+        assert.deepEqual(yield* blockedAt, first);
+
+        yield* deliver("invoice.voided", []);
+        assert.equal(yield* blockedAt, null);
+
+        yield* deliver("invoice.marked_uncollectible", []);
         assert.equal(yield* blockedAt, null);
       }),
+  );
+
+  it.effect("asks for an invoice event again and writes nothing when Stripe does not answer", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW.getTime());
+      const owner = yield* openAccount;
+      const acme = yield* openWorkspace(owner);
+      const customer = `cus_${randomUUID()}`;
+      yield* recordMetronomeCustomer(acme, `customer-${acme}`);
+      yield* recordStripeCustomer(acme, customer);
+
+      const failing = {
+        sent: [],
+        layer: fakeHttpClientLayer(() => new Response("{}", { status: 500 })),
+      };
+
+      const event = delivery("invoice.marked_uncollectible", { customer });
+      assert.equal(yield* answer(event, failing, environment(true)), 503);
+      assert.equal(Option.getOrThrow(yield* workspaceBilling(acme)).blockedAt, null);
+    }),
   );
 
   it.effect(

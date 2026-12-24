@@ -11,6 +11,7 @@ const STRIPE = {
   PORTAL_SESSIONS_PATH: "/v1/billing_portal/sessions",
   SETUP_INTENTS_PATH: "/v1/setup_intents",
   CUSTOMERS_PATH: "/v1/customers",
+  INVOICES_PATH: "/v1/invoices",
 } as const;
 
 const SETUP_SESSION = {
@@ -18,6 +19,8 @@ const SETUP_SESSION = {
   CURRENCY: "usd",
   CUSTOMER_CREATION: "always",
 } as const;
+
+const INVOICE_UNCOLLECTIBLE = "uncollectible";
 
 const MESSAGE_LIMIT = 300;
 
@@ -42,6 +45,12 @@ const PaymentMethodsSchema = Schema.Struct({
 });
 
 const readPaymentMethods = readEither(PaymentMethodsSchema, { excess: EXCESS_KEYS.DROP });
+
+const InvoicesSchema = Schema.Struct({
+  data: Schema.Array(Schema.Struct({ id: Schema.String })),
+});
+
+const readInvoices = readEither(InvoicesSchema, { excess: EXCESS_KEYS.DROP });
 
 const ErrorSchema = Schema.Struct({
   error: Schema.Struct({ type: Schema.String, message: Schema.optionalKey(Schema.String) }),
@@ -172,6 +181,19 @@ export const newestPaymentMethod = Effect.fn("web/stripeNewestPaymentMethod")(fu
   const answer = yield* stripeGet(key, path, [["limit", "1"]]);
 
   return (yield* readAnswer(path, readPaymentMethods, answer)).data[0]?.id ?? null;
+});
+
+export const hasUncollectibleInvoice = Effect.fn("web/stripeHasUncollectibleInvoice")(function* (
+  key: Redacted.Redacted,
+  stripeCustomerId: string,
+) {
+  const answer = yield* stripeGet(key, STRIPE.INVOICES_PATH, [
+    ["customer", stripeCustomerId],
+    ["status", INVOICE_UNCOLLECTIBLE],
+    ["limit", "1"],
+  ]);
+
+  return (yield* readAnswer(STRIPE.INVOICES_PATH, readInvoices, answer)).data.length > 0;
 });
 
 export const setDefaultPaymentMethod = Effect.fn("web/stripeSetDefaultPaymentMethod")(function* (
