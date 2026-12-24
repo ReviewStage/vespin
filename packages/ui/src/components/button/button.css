@@ -9,10 +9,38 @@
     --ui-button-fill: transparent;
     --ui-button-ink: var(--ui-color-text);
     --ui-button-edge: transparent;
+    --ui-button-press: 0.97;
     min-width: 0;
     padding: 0 var(--ui-control-inset);
     background: var(--ui-button-fill);
     color: var(--ui-button-ink);
+    transition:
+      --ui-button-fill var(--ui-duration-hover) var(--ui-motion-exit),
+      background-color var(--ui-duration-hover) var(--ui-motion-exit),
+      color var(--ui-duration-hover) var(--ui-motion-exit),
+      filter var(--ui-duration-hover) var(--ui-motion-exit),
+      opacity var(--ui-duration-hover) var(--ui-motion-exit),
+      scale var(--ui-duration-fast) var(--ui-spring-fast);
+  }
+
+  .ui-button[data-lead="icon"] {
+    padding-inline-start: calc(var(--ui-control-inset) - var(--ui-space-2));
+  }
+
+  /* A popover measures its opener as it opens, and a row runs edge to edge: neither gives. */
+  .ui-button:is([data-variant="row"], [aria-haspopup]) {
+    --ui-button-press: 1;
+  }
+
+  .ui-button:active:not(:disabled, [aria-disabled="true"]) {
+    scale: var(--ui-button-press);
+  }
+
+  /* Covers the edge the press pulls in, so a release there still clicks. */
+  .ui-button:active:not(:disabled, [aria-disabled="true"])::after {
+    position: absolute;
+    inset: calc(-2% - 1px);
+    content: "";
   }
 
   .ui-button svg {
@@ -269,6 +297,33 @@
 
   .ui-button[data-variant="ink"]:active:not(:disabled, [aria-disabled="true"]) {
     opacity: 0.7;
+  }
+
+  .ui-button[data-loading="true"][data-lead="icon"]
+    .ui-button-face
+    > :first-child:not(.ui-button-words) {
+    visibility: hidden;
+  }
+
+  .ui-button[data-loading="true"] .ui-button-words {
+    mask-image: linear-gradient(
+      90deg,
+      color-mix(in srgb, black 55%, transparent) 38%,
+      black 50%,
+      color-mix(in srgb, black 55%, transparent) 62%
+    );
+    mask-size: 300% 100%;
+    animation: ui-button-sweep 1400ms linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  @keyframes ui-button-sweep {
+    from {
+      mask-position: 100% 0;
+    }
+    to {
+      mask-position: 0% 0;
+    }
   }
 
   .ui-button-face {

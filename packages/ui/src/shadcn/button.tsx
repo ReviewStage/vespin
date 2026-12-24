@@ -3,14 +3,14 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../cn.js";
 
 const buttonVariants = cva(
-  "group/button relative flex-none items-center justify-center max-w-full m-0 border border-solid border-button-edge font-ui no-underline whitespace-nowrap transition-[--ui-button-fill,background-color,color,filter,opacity] duration-(--ui-duration-hover) ease-motion-exit",
+  "group/button relative flex-none items-center justify-center max-w-full m-0 border border-solid border-button-edge font-ui no-underline whitespace-nowrap",
   {
     variants: {
       size: {
         control: "inline-flex h-control rounded-control text-label font-label",
-        compact: "inline-flex h-6 px-2 rounded-control text-tag font-tag",
+        compact: "inline-flex h-6 px-2 data-[lead=icon]:ps-ui-6 rounded-control text-tag font-tag",
         prominent:
-          "inline-flex h-button-prominent px-button-prominent-inset rounded-ui-8 text-label font-label",
+          "inline-flex h-button-prominent px-button-prominent-inset data-[lead=icon]:ps-[calc(var(--ui-space-16)-var(--ui-space-2))] rounded-ui-8 text-label font-label",
         gate: "flex w-full h-provider-gate pointer-coarse:h-provider-gate-touch px-ui-16 rounded-control text-label font-label",
         icon: "inline-flex size-control p-0 rounded-control text-label font-label",
         "icon-prominent":

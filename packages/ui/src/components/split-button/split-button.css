@@ -13,5 +13,6 @@
 
   .ui-split-button > .ui-button[data-variant] {
     --ui-button-edge: var(--ui-split-edge);
+    --ui-button-press: 1;
   }
 }

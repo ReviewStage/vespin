@@ -115,6 +115,14 @@ function Buttons(): React.JSX.Element {
           <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} icon={<TrashIcon />}>
             Delete
           </Button>
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={<PlusIcon />}
+            busy
+            busyLabel="Sending the invite"
+          >
+            Invite
+          </Button>
         </Inline>
       </CatalogSection>
       <CatalogSection id="buttons-icon" title="Glyph alone">

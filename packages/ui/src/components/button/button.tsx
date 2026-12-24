@@ -206,19 +206,31 @@ function linkClasses(look: ButtonLook): string {
 
 function faceClasses(size: BoxSize | undefined, ringShown: boolean, done: boolean): string {
   return cn(
-    "ui-button-face inline-flex items-center gap-icon-gap min-w-0",
+    "ui-button-face relative inline-flex items-center gap-icon-gap min-w-0",
     size === "compact" && "gap-icon-gap-compact",
     ringShown && "invisible",
     done && "opacity-0",
   );
 }
 
-function BusyRing(): React.JSX.Element {
+const RING_SEAT = {
+  CENTER: "inset-0 m-auto",
+  ICON: "inset-y-0 start-0 my-auto",
+} as const;
+
+function BusyRing({ seat }: { seat: keyof typeof RING_SEAT }): React.JSX.Element {
   return (
-    <span className="ui-button-ring absolute inset-0 m-auto size-control-icon" aria-hidden="true">
+    <span
+      className={cn("ui-button-ring absolute size-control-icon", RING_SEAT[seat])}
+      aria-hidden="true"
+    >
       <SpinnerRing />
     </span>
   );
+}
+
+function holdsIcon(icon: ReactNode): boolean {
+  return icon !== undefined && icon !== null && icon !== false;
 }
 
 const WORDS = "ui-button-words overflow-hidden text-ellipsis";
@@ -425,6 +437,7 @@ export function Button({
   const busy = props.busy === true;
   const ringShown = useSettled(busy);
   const shown = done || landed;
+  const hasIcon = holdsIcon(icon);
   const offered = stateProps(landedProps(props, landed), label, shown);
   const state = readOnly ? recordedProps(offered) : offered;
 
@@ -441,11 +454,13 @@ export function Button({
         fades: !readOnly,
       })}
       data-size={size === BUTTON_SIZE.COMPACT ? BUTTON_SIZE.COMPACT : undefined}
+      data-lead={hasIcon ? "icon" : undefined}
+      data-loading={ringShown || undefined}
       data-read-only={readOnly || undefined}
       data-done={shown || undefined}
       aria-pressed={pressed}
     >
-      <span className={faceClasses(boxSize(props.variant, size, false), ringShown, shown)}>
+      <span className={faceClasses(boxSize(props.variant, size, false), false, shown)}>
         {icon}
         <span className={WORDS}>{children}</span>
         {badge === undefined ? null : (
@@ -460,8 +475,8 @@ export function Button({
             {trailing}
           </span>
         )}
+        {ringShown && hasIcon ? <BusyRing seat="ICON" /> : null}
       </span>
-      {ringShown ? <BusyRing /> : null}
       {done ? (
         <DoneMark onShown={onDone} />
       ) : landing.mark ? (
@@ -500,6 +515,7 @@ export function ButtonLink({
       className={linkClasses(buttonLook({ variant, size, corners, iconOnly: false }))}
       data-variant={variant ?? BUTTON_VARIANT.QUIET}
       data-size={size === BUTTON_SIZE.COMPACT ? BUTTON_SIZE.COMPACT : undefined}
+      data-lead={holdsIcon(icon) ? "icon" : undefined}
       {...hint}
       href={href}
       aria-label={label}
@@ -634,7 +650,7 @@ export function IconButton({
       <span className={faceClasses("icon", ringShown, landed)}>
         {submit === undefined ? icon : submitGlyph(submit)}
       </span>
-      {ringShown ? <BusyRing /> : null}
+      {ringShown ? <BusyRing seat="CENTER" /> : null}
       {landing.mark ? <LandingMark landing={landing} /> : null}
     </ShadcnButton>
   );
