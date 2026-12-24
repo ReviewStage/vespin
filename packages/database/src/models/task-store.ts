@@ -45,7 +45,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -55,6 +55,7 @@ import {
   readConcurrency,
   type StoreFailure,
 } from "../core/query.js";
+import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
@@ -65,6 +66,7 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
+import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
@@ -85,10 +87,15 @@ import {
 import { followReassignedTask, followStartedTask } from "./task-follower-store.js";
 import { forwardTaskNumber } from "./task-number-store.js";
 import {
+  AGENT_PRIVATE_MANAGER_ID,
   agentReachableBy,
+  agentReadableBy,
+  isManagerMember,
   isWorkspaceMember,
   reachableTask,
   readAccountNames,
+  TASK_IS_PRIVATE,
+  TASK_PRIVATE_MANAGER_ID,
   taskReachableBy,
 } from "./workspace-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
@@ -152,6 +159,8 @@ export interface StoredTask {
   readonly task: Task;
   readonly ownerId: string | null;
   readonly githubAccess: GitHubAccess;
+  readonly isPrivate: boolean;
+  readonly privateManagerId: string | null;
   readonly text: string;
   readonly agentEdits: readonly LabeledAgentEdit[];
   readonly saved: boolean;
@@ -192,8 +201,6 @@ export interface TaskChanges {
 }
 
 const GitHubAccessSchema = Schema.Literals(Object.values(GITHUB_ACCESS));
-
-const MachineSchema = Schema.Literals(Object.values(AGENT_MACHINE));
 
 function newestAgentColumn<T>(column: typeof agentTable.machine | typeof agentTable.deviceId) {
   const newest = queryBuilder
@@ -240,32 +247,11 @@ const TASK_COLUMNS = {
   description: task.description,
   descriptionEdits: task.descriptionEdits,
   brief: task.brief,
+  isPrivate: TASK_IS_PRIVATE,
+  privateManagerId: TASK_PRIVATE_MANAGER_ID,
 };
 
-const TaskSummaryRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.NullOr(Schema.String),
-  organizationId: Schema.String,
-  name: Schema.String,
-  number: Schema.Number,
-  status: taskStatusSchema,
-  priority: taskPrioritySchema,
-  assigneeId: Schema.NullOr(Schema.String),
-  managerAgentId: Schema.NullOr(Schema.String),
-  creatorActor: TaskCreatorActorSchema,
-  creatorAgentId: Schema.NullOr(Schema.String),
-  repository: Schema.NullOr(Schema.String),
-  githubAccess: GitHubAccessSchema,
-  machine: Schema.NullOr(MachineSchema),
-  deviceId: Schema.NullOr(Schema.String),
-  parentTaskId: Schema.NullOr(Schema.String),
-  mode: taskModeSchema,
-  completedAt: Schema.NullOr(InstantColumnSchema),
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
-
-type TaskSummaryRow = typeof TaskSummaryRowSchema.Type;
+type TaskSummaryRow = SelectedRow<typeof TASK_SUMMARY_COLUMNS>;
 
 const ReaderPinSchema = Schema.Struct({
   pinnedAt: InstantColumnSchema,
@@ -281,30 +267,22 @@ const ReaderMarkSchema = Schema.Struct({
 
 type ReaderMark = typeof ReaderMarkSchema.Type;
 
-const TaskListRowSchema = Schema.Struct({
-  ...TaskSummaryRowSchema.fields,
-  pinnedAt: Schema.NullOr(InstantColumnSchema),
-  pinPosition: Schema.NullOr(Schema.String),
-  ...ReaderMarkSchema.fields,
+const TASK_LIST_ROW_DECODERS = {
+  readThrough: InstantColumnSchema,
   blocked: Schema.Boolean,
   blockedBy: Schema.Array(Schema.String),
   blocks: Schema.Array(Schema.String),
   madeByRun: Schema.Boolean,
-});
+};
 
-const TaskRowSchema = Schema.Struct({
-  ...TaskSummaryRowSchema.fields,
+const TASK_ROW_DECODERS = {
   agentEdits: Schema.Array(descriptionAgentEditSchema),
-  description: Schema.String,
   descriptionEdits: Schema.NullOr(descriptionEditsSchema),
-  brief: Schema.NullOr(Schema.String),
-});
+};
 
-type TaskRow = typeof TaskRowSchema.Type;
+type TaskRow = RowOf<typeof findTask>;
 
 const TaskKeySchema = Schema.Struct({ userId: Schema.String, taskId: Schema.String });
-
-const TaskIdRowSchema = Schema.Struct({ id: Schema.String });
 
 function readersPin(userId: string): SQL | undefined {
   return and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId));
@@ -619,6 +597,8 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
       task: described,
       ownerId: row.userId,
       githubAccess: row.githubAccess,
+      isPrivate: row.isPrivate,
+      privateManagerId: row.privateManagerId,
       text: row.description,
       agentEdits,
       saved: row.updatedAt.getTime() > row.createdAt.getTime(),
@@ -677,7 +657,7 @@ const findSeenManagers = SqlSchema.findAll({
 
 function readSeenManagers(
   userId: string,
-  rows: readonly TaskSummaryRow[],
+  rows: readonly Pick<TaskSummaryRow, "managerAgentId">[],
 ): TaskStoreEffect<SeenManagers> {
   const agentIds = [
     ...new Set(rows.flatMap((row) => (row.managerAgentId === null ? [] : [row.managerAgentId]))),
@@ -808,6 +788,7 @@ const TaskInsertSchema = Schema.Struct({
   priority: taskPrioritySchema,
   assigneeId: Schema.NullOr(Schema.String),
   managerAgentId: Schema.NullOr(Schema.String),
+  visibility: Schema.Literals(Object.values(VISIBILITY)),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
   fromMessage: FromMessageColumnSchema,
@@ -838,6 +819,7 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     priority: write.priority,
     assigneeId: write.assigneeId,
     managerAgentId: write.managerAgentId,
+    visibility: write.visibility,
     creatorActor: write.creatorActor,
     creatorAgentId: write.creatorAgentId,
     fromMessage: write.fromMessage,
@@ -851,9 +833,9 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
   };
 }
 
-const insertTask = SqlSchema.findOne({
+const insertTask = findRow({
   Request: TaskInsertSchema,
-  Result: Schema.Struct({ ...TaskRowSchema.fields, txid: Schema.String }),
+  decode: TASK_ROW_DECODERS,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -863,9 +845,9 @@ const insertTask = SqlSchema.findOne({
     ),
 });
 
-const insertTaskOnce = SqlSchema.findOneOption({
+const insertTaskOnce = findRowOption({
   Request: TaskInsertSchema,
-  Result: Schema.Struct({ ...TaskRowSchema.fields, txid: Schema.String }),
+  decode: TASK_ROW_DECODERS,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -899,10 +881,14 @@ function nextTaskNumber(organizationId: string): TaskStoreEffect<number> {
   );
 }
 
-const findTasks = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.optionalKey(Schema.String) }),
-  Result: TaskListRowSchema,
-  execute: ({ userId, workspaceId }) =>
+const findTasks = findRows({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.optionalKey(Schema.String),
+    taskIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+  decode: TASK_LIST_ROW_DECODERS,
+  execute: ({ userId, workspaceId, taskIds }) =>
     Database.use((db) =>
       db
         .select({
@@ -922,15 +908,36 @@ const findTasks = SqlSchema.findAll({
           and(
             taskReachableBy(userId),
             workspaceId === undefined ? undefined : eq(task.organizationId, workspaceId),
+            taskIds === undefined ? undefined : inArray(task.id, [...taskIds]),
           ),
         )
         .orderBy(desc(task.createdAt), desc(task.id)),
     ),
 });
 
-const findTask = SqlSchema.findOneOption({
+const findTaskOutlines = findRows({
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
+  decode: {},
+  execute: ({ userId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: task.id,
+          name: task.name,
+          repository: task.repository,
+          status: task.status,
+          assigneeId: task.assigneeId,
+          managerAgentId: task.managerAgentId,
+        })
+        .from(task)
+        .where(and(taskReachableBy(userId), eq(task.organizationId, workspaceId)))
+        .orderBy(desc(task.createdAt), desc(task.id)),
+    ),
+});
+
+const findTask = findRowOption({
   Request: TaskKeySchema,
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db.select(TASK_COLUMNS).from(task).where(reachableTask(userId, taskId)).limit(1),
@@ -965,6 +972,8 @@ const findTaskHeaders = SqlSchema.findAll({
     managerAgentId: Schema.NullOr(Schema.String),
     number: Schema.Number,
     githubAccess: GitHubAccessSchema,
+    isPrivate: Schema.Boolean,
+    privateManagerId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, taskIds }) =>
     Database.use((db) =>
@@ -982,13 +991,15 @@ const findTaskHeaders = SqlSchema.findAll({
           managerAgentId: task.managerAgentId,
           number: task.number,
           githubAccess: task.githubAccess,
+          isPrivate: TASK_IS_PRIVATE,
+          privateManagerId: TASK_PRIVATE_MANAGER_ID,
         })
         .from(task)
         .where(and(inArray(task.id, [...taskIds]), taskReachableBy(userId))),
     ),
 });
 
-const replaceText = SqlSchema.findOneOption({
+const replaceText = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
@@ -996,7 +1007,7 @@ const replaceText = SqlSchema.findOneOption({
     agentEdits: Schema.optionalKey(Schema.Array(descriptionAgentEditSchema)),
     now: Schema.Date,
   }),
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId, text, agentEdits, now }) =>
     Database.use((db) =>
       db
@@ -1011,9 +1022,9 @@ const replaceText = SqlSchema.findOneOption({
     ),
 });
 
-const lockTask = SqlSchema.findOneOption({
+const lockTask = findRowOption({
   Request: TaskKeySchema,
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db.select(TASK_COLUMNS).from(task).where(reachableTask(userId, taskId)).for("update"),
@@ -1041,9 +1052,9 @@ const treeRepositoryHeld = Effect.fnUntraced(function* (
   if (inTree) return yield* new TaskTreeRepositoryLocked();
 });
 
-const lockTaskPair = SqlSchema.findAll({
+const lockTaskPair = findRows({
   Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskIds }) =>
     Database.use((db) =>
       db
@@ -1072,9 +1083,9 @@ const findAmongAncestors = SqlSchema.findOneOption({
     ),
 });
 
-const readTaskRow = SqlSchema.findOneOption({
+const readTaskRow = findRowOption({
   Request: TaskKeySchema,
-  Result: TaskRowSchema,
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId }) =>
     Database.use((db) => db.select(TASK_COLUMNS).from(task).where(reachableTask(userId, taskId))),
 });
@@ -1106,13 +1117,13 @@ const TaskColumnChangesSchema = Schema.Struct({
 
 type TaskColumnChanges = typeof TaskColumnChangesSchema.Type;
 
-const applyChanges = SqlSchema.findOne({
+const applyChanges = findRow({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
     ...TaskColumnChangesSchema.fields,
   }),
-  Result: Schema.Struct({ ...TaskRowSchema.fields, txid: Schema.String }),
+  decode: TASK_ROW_DECODERS,
   execute: ({ userId, taskId, ...changes }) =>
     Database.use((db) =>
       db
@@ -1148,14 +1159,13 @@ const findAgentConversations = SqlSchema.findAll({
     ),
 });
 
-const renameStanding = SqlSchema.findOneOption({
+const renameStanding = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
     standing: Schema.String,
     name: Schema.String,
   }),
-  Result: TaskIdRowSchema,
   execute: ({ userId, taskId, standing, name }) =>
     Database.use((db) =>
       db
@@ -1166,7 +1176,10 @@ const renameStanding = SqlSchema.findOneOption({
     ),
 });
 
-const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =>
+const insertOf = (
+  userId: string,
+  started: NewTask & { readonly id?: string; readonly visibility: Visibility },
+) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const defaults = taskStartDefaults(started);
@@ -1187,6 +1200,7 @@ const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =
       priority: defaults.priority,
       assigneeId: defaults.assigneeId,
       managerAgentId: defaults.managerAgentId,
+      visibility: started.visibility,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
       fromMessage: started.fromMessage ?? null,
@@ -1207,12 +1221,16 @@ function assigneeAdmitted(
 }
 
 const findAdmittedManager = SqlSchema.findOneOption({
-  Request: Schema.Struct({ agentId: Schema.String, organizationId: Schema.String }),
-  Result: TaskIdRowSchema,
-  execute: ({ agentId, organizationId }) =>
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    organizationId: Schema.String,
+  }),
+  Result: Schema.Struct({ privateManagerId: Schema.NullOr(Schema.String) }),
+  execute: ({ userId, agentId, organizationId }) =>
     Database.use((db) =>
       db
-        .select({ id: agentTable.id })
+        .select({ privateManagerId: AGENT_PRIVATE_MANAGER_ID })
         .from(agentTable)
         .where(
           and(
@@ -1221,45 +1239,101 @@ const findAdmittedManager = SqlSchema.findOneOption({
             isNull(agentTable.taskId),
             eq(agentTable.organizationId, organizationId),
             isNull(agentTable.archivedAt),
+            agentReadableBy(userId),
           ),
         ),
     ),
 });
 
 export function managerAdmitted(
+  userId: string,
   managerAgentId: string | null | undefined,
   organizationId: string,
-): Effect.Effect<void, TaskStoreFailure | TaskManagerRefused, DatabaseServices> {
-  if (managerAgentId === undefined || managerAgentId === null) return Effect.void;
+): Effect.Effect<string | null, TaskStoreFailure | TaskManagerRefused, DatabaseServices> {
+  if (managerAgentId === undefined || managerAgentId === null) return Effect.succeed(null);
 
   return Effect.flatMap(
-    findAdmittedManager({ agentId: managerAgentId, organizationId }),
-    (found) => (Option.isSome(found) ? Effect.void : Effect.fail(new TaskManagerRefused())),
+    findAdmittedManager({ userId, agentId: managerAgentId, organizationId }),
+    (found) =>
+      Option.isSome(found)
+        ? Effect.succeed(found.value.privateManagerId)
+        : Effect.fail(new TaskManagerRefused()),
   );
 }
 
+const findParentStanding = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({
+    isPrivate: Schema.Boolean,
+    privateManagerId: Schema.NullOr(Schema.String),
+  }),
+  execute: (taskId) =>
+    Database.use((db) =>
+      db
+        .select({ isPrivate: TASK_IS_PRIVATE, privateManagerId: TASK_PRIVATE_MANAGER_ID })
+        .from(task)
+        .where(eq(task.id, taskId)),
+    ),
+});
+
+function privateAssigneeAdmitted(
+  assigneeId: string | null | undefined,
+  privateManagerId: string | null,
+): Effect.Effect<void, TaskStoreFailure | TaskAssigneeNotMember, DatabaseServices> {
+  if (assigneeId === undefined || assigneeId === null || privateManagerId === null) {
+    return Effect.void;
+  }
+
+  return Effect.flatMap(isManagerMember(assigneeId, privateManagerId), (member) =>
+    member ? Effect.void : Effect.fail(new TaskAssigneeNotMember()),
+  );
+}
+
+function onSameSide(
+  standing: { readonly isPrivate: boolean; readonly privateManagerId: string | null },
+  privateManagerId: string | null,
+): boolean {
+  return standing.isPrivate
+    ? standing.privateManagerId !== null && standing.privateManagerId === privateManagerId
+    : privateManagerId === null;
+}
+
 function startAdmitted<T extends NewTask>(
+  userId: string,
   started: T,
 ): Effect.Effect<
-  T,
+  T & { readonly visibility: Visibility },
   TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
   DatabaseServices
 > {
   return Effect.gen(function* () {
     const { organizationId, managerAgentId, inheritedManagerAgentId } = started;
     yield* assigneeAdmitted(started.assigneeId, organizationId);
-    yield* managerAdmitted(managerAgentId, organizationId);
+    const asked = yield* managerAdmitted(userId, managerAgentId, organizationId);
 
-    if (managerAgentId !== undefined || inheritedManagerAgentId === undefined) return started;
+    const inherited =
+      managerAgentId !== undefined || inheritedManagerAgentId === undefined
+        ? Option.none()
+        : yield* findAdmittedManager({ userId, agentId: inheritedManagerAgentId, organizationId });
 
-    const inherited = yield* findAdmittedManager({
-      agentId: inheritedManagerAgentId,
-      organizationId,
-    });
+    const privateManagerId = Option.isSome(inherited) ? inherited.value.privateManagerId : asked;
 
-    return Option.isSome(inherited)
-      ? { ...started, managerAgentId: inheritedManagerAgentId }
-      : started;
+    const parent =
+      started.parentTaskId === undefined
+        ? Option.none()
+        : yield* findParentStanding(started.parentTaskId);
+
+    if (Option.isSome(parent) && !onSameSide(parent.value, privateManagerId)) {
+      return yield* new TaskManagerRefused();
+    }
+
+    yield* privateAssigneeAdmitted(started.assigneeId, privateManagerId);
+
+    return {
+      ...started,
+      ...(Option.isSome(inherited) ? { managerAgentId: inheritedManagerAgentId } : undefined),
+      visibility: privateManagerId === null ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE,
+    };
   });
 }
 
@@ -1298,7 +1372,7 @@ function startedValues(
   holding: readonly string[],
 ) {
   return Effect.gen(function* () {
-    const values = yield* insertOf(userId, yield* startAdmitted(started));
+    const values = yield* insertOf(userId, yield* startAdmitted(userId, started));
 
     if (holding.length > 0) yield* lockTasksForBlocks(userId, holding);
 
@@ -1403,7 +1477,7 @@ export function createTaskOnce(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const values = yield* insertOf(userId, yield* startAdmitted(started));
+        const values = yield* insertOf(userId, yield* startAdmitted(userId, started));
         const row = yield* insertTaskOnce(values);
 
         if (Option.isSome(row)) {
@@ -1420,9 +1494,15 @@ export function createTaskOnce(
 export function listTasks(
   userId: string,
   workspaceId?: string,
+  taskIds?: readonly string[],
 ): TaskStoreEffect<readonly TaskSummary[]> {
   return Effect.gen(function* () {
-    const rows = yield* findTasks(workspaceId === undefined ? { userId } : { userId, workspaceId });
+    const rows = yield* findTasks({
+      userId,
+      ...(workspaceId === undefined ? undefined : { workspaceId }),
+      ...(taskIds === undefined ? undefined : { taskIds }),
+    });
+
     const devices = yield* devicesOf(rows);
     const names = yield* readAccountNames(namedAccountsOf(rows, devices));
     const managers = yield* readSeenManagers(userId, rows);
@@ -1440,6 +1520,31 @@ export function listTasks(
       blockedBy: row.blockedBy,
       blocks: row.blocks,
       ...(row.madeByRun ? { madeByRun: true } : undefined),
+    }));
+  });
+}
+
+export interface TaskOutline {
+  readonly id: string;
+  readonly name: string;
+  readonly repository: string | null;
+  readonly status: TaskStatus;
+  readonly assigneeId: string | null;
+  readonly seenManagerId: string | null;
+}
+
+export function listTaskOutlines(
+  userId: string,
+  workspaceId: string,
+): TaskStoreEffect<readonly TaskOutline[]> {
+  return Effect.gen(function* () {
+    const rows = yield* findTaskOutlines({ userId, workspaceId });
+    const managers = yield* readSeenManagers(userId, rows);
+
+    return rows.map(({ managerAgentId, ...row }) => ({
+      ...row,
+      seenManagerId:
+        managerAgentId !== null && managers.has(managerAgentId) ? managerAgentId : null,
     }));
   });
 }
@@ -1484,6 +1589,8 @@ export interface TaskHeader {
   readonly managerAgentId: string | null;
   readonly number: number;
   readonly githubAccess: GitHubAccess;
+  readonly isPrivate: boolean;
+  readonly privateManagerId: string | null;
 }
 
 export function readTaskHeader(
@@ -1519,6 +1626,8 @@ export function readTaskHeaders(
             managerAgentId: row.managerAgentId,
             number: row.number,
             githubAccess: row.githubAccess,
+            isPrivate: row.isPrivate,
+            privateManagerId: row.privateManagerId,
           },
         ]),
       ),
@@ -1621,6 +1730,12 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
   taskId: string,
   organizationId: string,
 ) {
+  yield* Database.use((db) =>
+    db
+      .update(agentTable)
+      .set({ subscriptionId: null })
+      .where(and(eq(agentTable.taskId, taskId), ne(agentTable.organizationId, organizationId))),
+  );
   yield* Database.use((db) =>
     db.update(agentTable).set({ organizationId }).where(eq(agentTable.taskId, taskId)),
   );
@@ -1947,7 +2062,15 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         const managerKept = !moved && changes.managerAgentId === locked.value.managerAgentId;
 
-        if (!managerKept) yield* managerAdmitted(changes.managerAgentId, landsIn);
+        if (!managerKept && (moved || changes.managerAgentId !== undefined)) {
+          const landsUnder = yield* managerAdmitted(userId, changes.managerAgentId, landsIn);
+
+          if (!onSameSide(locked.value, landsUnder)) return yield* new TaskManagerRefused();
+        }
+
+        if (!kept) {
+          yield* privateAssigneeAdmitted(changes.assigneeId, locked.value.privateManagerId);
+        }
 
         const unmanaged =
           moved && changes.managerAgentId === undefined && locked.value.managerAgentId !== null;
@@ -2093,7 +2216,11 @@ export function setTaskParent(
         if (child === undefined) return Option.none();
         const parent = rows.find((row) => row.id === parentTaskId);
 
-        if (parent === undefined || parent.organizationId !== child.organizationId) {
+        if (
+          parent === undefined ||
+          parent.organizationId !== child.organizationId ||
+          !onSameSide(parent, child.privateManagerId)
+        ) {
           return yield* new TaskParentUnreached();
         }
 

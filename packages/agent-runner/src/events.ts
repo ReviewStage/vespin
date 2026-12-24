@@ -32,6 +32,8 @@ const POST_TIMEOUT = Duration.millis(RUNNER_HEARTBEAT.TIMEOUT_MS);
 
 const STOP_DRAIN = POST_TIMEOUT;
 
+const END_DRAIN = Duration.hours(1);
+
 const BATCH_REFUSED_STATUS = new Set([400, 413]);
 
 export class EventsUndelivered extends Data.TaggedError("EventsUndelivered")<{
@@ -379,12 +381,25 @@ export const openEventSink = Effect.fn("agent-runner/openEventSink")(function* (
       return Queue.offer(queue, { sequence, message });
     }).pipe(Effect.asVoid);
 
-  const drain = Fiber.interrupt(heartbeat).pipe(
+  const sendRest = Fiber.interrupt(heartbeat).pipe(
     Effect.andThen(Queue.end(queue)),
     Effect.andThen(Fiber.join(sender)),
   );
 
-  const drainStopped = drain.pipe(Effect.timeoutOption(STOP_DRAIN), Effect.asVoid);
+  const drain = sendRest.pipe(
+    Effect.timeoutOption(END_DRAIN),
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          Effect.logWarning(
+            `agent-runner: gave up on unsent events after ${Duration.format(END_DRAIN)}`,
+          ),
+        onSome: () => Effect.void,
+      }),
+    ),
+  );
+
+  const drainStopped = sendRest.pipe(Effect.timeoutOption(STOP_DRAIN), Effect.asVoid);
 
   const undelivered = Fiber.join(sender).pipe(
     Effect.flip,

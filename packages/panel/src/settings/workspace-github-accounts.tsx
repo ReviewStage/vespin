@@ -1,6 +1,5 @@
 import {
   GITHUB_ACCESS,
-  GITHUB_REPOSITORY_SELECTION,
   type GitHubRepositoriesAnswer,
   type GitHubRepository,
 } from "@repo/features/github-repositories-wire";
@@ -8,16 +7,12 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { githubAccountPictureUrl } from "@repo/features/tasks-model";
 import { countWords, loadingWords, readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceGithubInstallation } from "@repo/features/workspace-wire";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { ANNOUNCE, type RepositoryLineEntry, RepositoryLines, SettingsRowMark } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
-import {
-  repositoryListsQuery,
-  repositoryListsRetryMutation,
-  repositoryScope,
-} from "../live-reads.js";
+import { repositoryListsQuery, useLiveRead } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { ReadFailed } from "./marks.js";
@@ -35,10 +30,8 @@ const NO_LINES: readonly RepositoryLineEntry[] = [];
 export type ShownConnection = Pick<WorkspaceGithubInstallation, "login" | "active"> &
   Partial<Pick<WorkspaceGithubInstallation, "installationId">>;
 
-export function repositoryCount(count: number, all = false): string {
-  const counted = countWords(count, TERM.REPOSITORY);
-
-  return all ? `All ${counted}` : counted;
+export function repositoryCount(count: number): string {
+  return countWords(count, TERM.REPOSITORY);
 }
 
 function repositoriesByOwner(
@@ -62,14 +55,13 @@ function listedOf(answer: GitHubRepositoriesAnswer, connection: ShownConnection)
   return answer.installations?.find((one) => one.installationId === connection.installationId);
 }
 
-export interface ListedAccount {
+interface ListedAccount {
   readonly key: string | number;
   readonly login: string;
   readonly repositories: readonly GitHubRepository[];
-  readonly all: boolean;
 }
 
-export function listedAccounts(
+function listedAccounts(
   answer: GitHubRepositoriesAnswer,
   connections: readonly ShownConnection[],
 ): readonly ListedAccount[] {
@@ -83,19 +75,20 @@ export function listedAccounts(
       key: connection.installationId ?? connection.login,
       login,
       repositories: byOwner.get(login.toLowerCase()) ?? NONE,
-      all: listed?.repositorySelection === GITHUB_REPOSITORY_SELECTION.ALL,
     };
   });
 }
 
-function AccountMark({ login }: { login: string }): React.JSX.Element {
+export function AccountMark({ login }: { login: string }): React.JSX.Element {
+  const pictures = useRepositoryPictures();
+
   return (
     <SettingsRowMark>
       <WorkspaceTile
         workspace={{
           id: `github:${login}`,
           name: login,
-          pictureUrl: githubAccountPictureUrl(login),
+          ...(pictures ? { pictureUrl: githubAccountPictureUrl(login) } : undefined),
         }}
         size={TILE_SIZE.NESTED}
       />
@@ -156,10 +149,9 @@ function ListedAccountRows({
   workspaceId: string;
   connections: readonly ShownConnection[];
 }): React.JSX.Element {
-  const list = useQuery(repositoryListsQuery(workspaceId));
-  const retry = useMutation(repositoryListsRetryMutation());
-  const answer = list.data;
-  const failed = answer === undefined && list.isError;
+  const { held, retry } = useLiveRead(repositoryListsQuery(workspaceId));
+  const answer = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const reading = answer === undefined && !failed;
   useAnnounceShown(ANNOUNCE.POLITE, reading ? WORDS.READING : "");
 
@@ -178,7 +170,7 @@ function ListedAccountRows({
             <GitHubOwnerRow
               key={account.key}
               login={account.login}
-              line={repositoryCount(account.repositories.length, account.all)}
+              line={repositoryCount(account.repositories.length)}
               repositories={account.repositories.map(({ fullName }) => ({ repository: fullName }))}
             />
           ))}
@@ -186,8 +178,8 @@ function ListedAccountRows({
         <ReadFailed
           line={WORDS.NOT_READ}
           surface={FAILURE_SURFACE.WORKSPACE_REPOSITORIES_READ}
-          error={list.error}
-          onRetry={() => retry.mutate(repositoryScope(workspaceId))}
+          error={held}
+          onRetry={retry}
         />
       ) : null}
     </>

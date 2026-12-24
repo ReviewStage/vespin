@@ -17,7 +17,6 @@ import {
   type InboxThreadStripTab,
   pageTab,
   STRIP_TAB_KIND,
-  type StripTab,
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
@@ -34,7 +33,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import {
   FeedManagerThreadTab,
-  FeedThreadStanding,
+  FeedThreadDoneKey,
   FeedThreadsProvider,
   InboxThreadTab,
   type ViewedThread,
@@ -69,7 +68,7 @@ import {
 } from "./inbox-views.js";
 import { PhoneHead } from "./phone-head.js";
 import {
-  SIDE_PANEL_HOLDER,
+  SIDE_PANEL_HOST,
   SidePanel,
   showPullRequest,
   useColumnFocus,
@@ -79,10 +78,6 @@ import { useTabViews } from "./strip-tabs.js";
 import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
 
 const THREAD_PANE_FEED_MIN = 400;
-
-const NO_UNREAD: readonly StripTab[] = [];
-
-const NO_OPEN_AGENTS: readonly string[] = [];
 
 type InboxPaneTab = ThreadStripTab | InboxThreadStripTab;
 
@@ -345,12 +340,11 @@ const DrawnInbox = memo(function DrawnInbox({
       place="inbox"
       start={phoneStart}
       title={title}
-      titleReplayUnmasked
       end={viewSwitch}
       corners={TOOLBAR_CORNERS.FIT}
     />
   ) : (
-    <Toolbar title={title} titleReplayUnmasked actions={viewSwitch} />
+    <Toolbar title={title} actions={viewSwitch} />
   );
 
   const openLater = laterOpener({
@@ -369,8 +363,8 @@ const DrawnInbox = memo(function DrawnInbox({
         tab={paneTab}
         alone={split.crowded}
         findable={tasks.shown && threadFocused}
-        standing={
-          <FeedThreadStanding
+        doneKey={
+          <FeedThreadDoneKey
             tasks={tasks}
             agents={named}
             groups={shownGroups}
@@ -500,20 +494,18 @@ const DrawnInbox = memo(function DrawnInbox({
                     <SidePanel
                       {...drawing}
                       panel={drawing.panel}
-                      unread={NO_UNREAD}
-                      holder={SIDE_PANEL_HOLDER.INBOX}
-                      taskId=""
+                      host={{
+                        kind: SIDE_PANEL_HOST.INBOX,
+                        phone: phone
+                          ? { back: INBOX_TITLE, onBack: sidePanel.onToggle }
+                          : undefined,
+                      }}
                       workspaceId={workspaceId}
-                      repository={null}
-                      pages={undefined}
                       agents={named}
-                      openAgents={NO_OPEN_AGENTS}
-                      shownAgent={undefined}
                       views={views}
                       shown={tasks.shown}
                       focused={sideFocused}
                       onOpenTarget={openTarget}
-                      phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
                     />
                   </ChosenPageAsk>
                 )}

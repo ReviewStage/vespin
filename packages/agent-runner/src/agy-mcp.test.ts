@@ -10,8 +10,6 @@ import {
   AGY_RELAY_LISTED_DIR,
   agyServersUnlisted,
   agyToolPlanFor,
-  agyToolPlanOf,
-  agyTrimNoteOf,
   clearAgyRelayAccess,
   relayListedMarkOf,
   runAgyMcpRelay,
@@ -251,36 +249,21 @@ function listing(names: readonly string[], readOnly: readonly string[] = []) {
   return { names, readOnly };
 }
 
-it("declares only our answering tools upfront and hands agy the integrations' tool names within one allowance, read-only tools kept first", () => {
-  const bigTools = Array.from(
-    { length: 2_500 },
-    (_, index) => `tool_${String(index).padStart(5, "0")}`,
+it("declares only our answering tools upfront and hands agy every server whole, as every other harness is, dropping relays for servers no longer handed over", () => {
+  const plan = agyToolPlanFor(SERVERS, {
+    team: listing(["chat_send", "read_task", "message_agent"]),
+    big: listing(["tool_a", "tool_b"]),
+  });
+
+  assert.deepEqual(
+    plan?.servers.map(({ server, eager }) => ({ server: server.name, eager })),
+    [
+      { server: "team", eager: ["chat_send", "message_agent"] },
+      { server: "big", eager: [] },
+      { server: "small", eager: [] },
+      { server: "down", eager: [] },
+    ],
   );
-
-  const listings = [
-    listing(["chat_send", "read_task", "message_agent"]),
-    listing(bigTools, ["tool_02499"]),
-    listing(["a", "b", "c"]),
-    undefined,
-  ];
-
-  const plan = agyToolPlanOf(SERVERS.map((server, index) => [server, listings[index]] as const));
-
-  const handed = plan?.servers.map(({ server, eager, enabled }) => ({
-    server: server.name,
-    eager,
-    enabled: enabled === undefined ? "all" : [enabled.length, enabled[0], enabled[1]],
-  }));
-
-  assert.deepEqual(handed, [
-    { server: "team", eager: ["chat_send", "message_agent"], enabled: "all" },
-    { server: "small", eager: [], enabled: "all" },
-    { server: "big", eager: [], enabled: [2_181, "tool_02499", "tool_00000"] },
-  ]);
-  assert.deepEqual(plan === undefined ? undefined : agyTrimNoteOf(plan)?.split("\n").slice(1, 3), [
-    "- big: 2181 of its 2500 tools",
-    "- down: none of its tools, since it could not be reached as you started",
-  ]);
 
   const home = mkdtempSync(join(tmpdir(), "agy-mcp-"));
   const config = join(home, ".gemini", "config", "mcp_config.json");
@@ -289,8 +272,11 @@ it("declares only our answering tools upfront and hands agy the integrations' to
     config,
     JSON.stringify({
       mcpServers: {
-        down: { command: "old" },
         mine: { command: "kept" },
+        gone: {
+          command: "node",
+          args: ["runner.mjs", "mcp-relay", `${SERVER}/gone`, "gone", "60"],
+        },
         left: { command: "node", env: { [AGY_RELAY_BEARER]: "an-earlier-bearer", KEPT: "yes" } },
       },
     }),
@@ -308,14 +294,13 @@ it("declares only our answering tools upfront and hands agy the integrations' to
   const written = JSON.parse(readFileSync(config, "utf8")).mcpServers;
   rmSync(home, { recursive: true, force: true });
 
-  assert.deepEqual(Object.keys(written).sort(), ["big", "left", "mine", "small", "team"]);
+  assert.deepEqual(Object.keys(written).sort(), ["big", "down", "left", "mine", "small", "team"]);
   assert.deepEqual(written.left, { command: "node", env: { KEPT: "yes" } });
+  assert.equal(written.big.enabledTools, undefined);
 });
 
 it("clears only its own launch's relay access as it ends, leaving a newer launch's in place", () => {
-  const plan = agyToolPlanOf(
-    SERVERS.slice(0, 1).map((server) => [server, listing(["chat_send"])] as const),
-  );
+  const plan = agyToolPlanFor(SERVERS.slice(0, 1), { team: listing(["chat_send"]) });
 
   const home = mkdtempSync(join(tmpdir(), "agy-mcp-"));
   const config = join(home, ".gemini", "config", "mcp_config.json");
@@ -343,18 +328,3 @@ it("clears only its own launch's relay access as it ends, leaving a newer launch
     ],
   );
 });
-
-it.effect(
-  "reads a server the launch was handed no listing for as unlisted, whatever its name",
-  () =>
-    Effect.gen(function* () {
-      const servers = mcpServersOf({
-        mcpUrl: SERVER,
-        integrations: [{ name: "constructor", url: `${SERVER}/integrations/constructor` }],
-      });
-
-      const plan = yield* agyToolPlanFor(servers, { team: listing(["chat_send"]) });
-
-      assert.deepEqual(plan?.unlisted, ["constructor"]);
-    }),
-);

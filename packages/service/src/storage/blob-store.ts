@@ -9,11 +9,12 @@ import {
   presignUrl,
   put,
 } from "@vercel/blob";
-import { Clock, Config, Context, Data, Effect, Layer, Option } from "effect";
-import { present } from "../environment.js";
+import { Clock, Config, Context, Data, Effect, Layer, Option, Redacted } from "effect";
+import { present, presentSecret } from "../environment.js";
 
 const BLOB_STORE_ENVIRONMENT = {
   STORE_ID: "BLOB_STORE_ID",
+  PUBLIC_ASSETS_TOKEN: "PUBLIC_ASSETS_READ_WRITE_TOKEN",
 } as const;
 
 export const BLOB_STORE_OPERATION = {
@@ -40,6 +41,8 @@ const BLOB_PRESIGN_MAX_SECONDS = 7 * 24 * 60 * 60;
 const RANGE_NOT_SATISFIABLE = "416";
 
 const ACCESS = "private";
+const PUBLIC_ACCESS = "public";
+const PUBLIC_CACHE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
 
 const PRESIGNED_PUT_HEADER = {
   API_VERSION: "x-api-version",
@@ -126,6 +129,10 @@ export interface BlobStoreValues {
 export const BlobStore = Context.Reference<BlobStoreValues>("BlobStore", {
   defaultValue: unconfiguredStore,
 });
+
+export function isBlobStoreUnconfigured<Failure>(failure: Failure): boolean {
+  return failure instanceof BlobStoreFailure && failure.reason === BLOB_STORE_FAILURE.UNCONFIGURED;
+}
 
 export function logBlobStoreFailure(failure: BlobStoreFailure): Effect.Effect<void> {
   const line = `Blob store unavailable: ${failure.operation} ${failure.reason}`;
@@ -409,5 +416,76 @@ export const blobStoreFromEnvironment: Layer.Layer<never> = Layer.effect(
     }
 
     return vercelBlobStore(storeId);
+  }),
+);
+
+export interface PublicBlobStoreValues {
+  readonly configured: boolean;
+  readonly put: (
+    pathname: string,
+    bytes: Uint8Array,
+    contentType: string,
+  ) => Effect.Effect<string, BlobStoreFailure>;
+}
+
+function unconfiguredPublicStore(): PublicBlobStoreValues {
+  return {
+    configured: false,
+    put: (pathname) =>
+      Effect.fail(
+        new BlobStoreFailure({
+          operation: BLOB_STORE_OPERATION.PUT,
+          reason: BLOB_STORE_FAILURE.UNCONFIGURED,
+          pathnames: [pathname],
+        }),
+      ),
+  };
+}
+
+function vercelPublicBlobStore(token: Redacted.Redacted): PublicBlobStoreValues {
+  return {
+    configured: true,
+    put: (pathname, bytes, contentType) =>
+      Effect.tryPromise({
+        try: (abortSignal) =>
+          put(pathname, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), {
+            access: PUBLIC_ACCESS,
+            token: Redacted.value(token),
+            contentType,
+            addRandomSuffix: false,
+            allowOverwrite: true,
+            cacheControlMaxAge: PUBLIC_CACHE_MAX_AGE_SECONDS,
+            abortSignal,
+          }),
+        catch: (cause) =>
+          new BlobStoreFailure({
+            operation: BLOB_STORE_OPERATION.PUT,
+            reason: BLOB_STORE_FAILURE.REQUEST,
+            pathnames: [pathname],
+            cause,
+          }),
+      }).pipe(
+        Effect.map((result) => result.url),
+        Effect.withSpan("PublicBlobStore.put", { attributes: { pathnames: [pathname] } }),
+      ),
+  };
+}
+
+export const PublicBlobStore = Context.Reference<PublicBlobStoreValues>("PublicBlobStore", {
+  defaultValue: unconfiguredPublicStore,
+});
+
+export const publicBlobStoreFromEnvironment: Layer.Layer<never> = Layer.effect(
+  PublicBlobStore,
+  Effect.gen(function* () {
+    const read = yield* Config.option(
+      Config.Redacted(BLOB_STORE_ENVIRONMENT.PUBLIC_ASSETS_TOKEN),
+    ).pipe(Effect.orElseSucceed(() => Option.none<Redacted.Redacted>()));
+
+    const token = presentSecret(read);
+
+    if (token === undefined) return unconfiguredPublicStore();
+
+    return vercelPublicBlobStore(token);
   }),
 );

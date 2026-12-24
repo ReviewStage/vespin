@@ -19,6 +19,7 @@ export const hostWorkspaceSeedTable = pgTable(
     base: text("base").notNull(),
     repositories: text("repositories").array().notNull(),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    imageDigest: text("image_digest"),
     publishedAt: timestamptz("published_at").notNull(),
   },
   (table) => [

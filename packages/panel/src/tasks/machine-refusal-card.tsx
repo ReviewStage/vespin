@@ -27,12 +27,12 @@ import {
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import type { UnparsedWireValue } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useRef, useState } from "react";
-import { type ActResult, askAct, toastActFailure } from "../act.js";
+import { type ActResult, askAct, toastActFailure, toastFailure } from "../act.js";
 import { sendMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { browserOnMac } from "../app-platform.js";
@@ -40,7 +40,6 @@ import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { showToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { OnMachine } from "./transcript-blocks.js";
@@ -51,7 +50,7 @@ const MACHINE_REFUSAL_WORDS = {
   OFFER: "Make one of these this agent's default and try again:",
   NO_OTHER: "No other machine can take it now.",
   USING: "Setting the default",
-  REFUSED: "The default machine could not be changed.",
+  REFUSED: "Couldn't change the default machine.",
   UNSENT: "The default machine changed, but the agent could not be told to try again.",
 } as const;
 
@@ -132,15 +131,6 @@ function WhyWords({
   }
 }
 
-function refused(words: string, agentId: string, cause: unknown): void {
-  showToast({
-    replayUnmasked: true,
-    words,
-    tone: STATUS_TONE.DANGER,
-    failure: { surface: FAILURE_SURFACE.ACT, cause, about: { agentId } },
-  });
-}
-
 async function moveDefault(
   agentId: string,
   machine: CallMachine,
@@ -152,7 +142,12 @@ async function moveDefault(
   });
 
   if ("failure" in answer) {
-    refused(MACHINE_REFUSAL_WORDS.REFUSED, agentId, answer);
+    toastFailure({
+      words: MACHINE_REFUSAL_WORDS.REFUSED,
+      surface: FAILURE_SURFACE.ACT,
+      cause: answer,
+      about: { agentId },
+    });
 
     return false;
   }
@@ -160,7 +155,12 @@ async function moveDefault(
   const sent = await send(tryAgainLine(machine)).catch((cause: unknown) => ({ failure: cause }));
 
   if (!("failure" in sent)) return true;
-  refused(MACHINE_REFUSAL_WORDS.UNSENT, agentId, sent.failure);
+  toastFailure({
+    words: MACHINE_REFUSAL_WORDS.UNSENT,
+    surface: FAILURE_SURFACE.ACT,
+    cause: sent.failure,
+    about: { agentId },
+  });
 
   return false;
 }
@@ -238,9 +238,9 @@ function useDefaultOffers(others: readonly CallMachine[], size?: ButtonSize) {
                 />{" "}
               </>
             )}
-            <ReplayWords masked>
+            <ReplayPrivate>
               {machineName({ deviceId: machine.id, name: machine.name }, listed, thisMac)}
-            </ReplayWords>
+            </ReplayPrivate>
           </Button>
         ));
 
@@ -335,7 +335,7 @@ function MacConnectCard({
         }
         description={
           <>
-            <ReplayWords masked>{agent}</ReplayWords> {MAC_CONNECT_WORDS.RUNS_ON}{" "}
+            <ReplayPrivate>{agent}</ReplayPrivate> {MAC_CONNECT_WORDS.RUNS_ON}{" "}
             <ActorRef actor={person} possessive /> Mac.
           </>
         }
@@ -350,7 +350,7 @@ function MacConnectCard({
         leading={<MachineGlyph machine={{ online: true }} />}
         title={
           <>
-            <ReplayWords masked>{mac.name}</ReplayWords> {MAC_CONNECT_WORDS.CONNECTED}
+            <ReplayPrivate>{mac.name}</ReplayPrivate> {MAC_CONNECT_WORDS.CONNECTED}
           </>
         }
         actions={
@@ -364,7 +364,7 @@ function MacConnectCard({
               disabled={pressed}
               onClick={() => use(mac)}
             >
-              {MAC_CONNECT_WORDS.TRY_AGAIN} <ReplayWords masked>{mac.name}</ReplayWords>
+              {MAC_CONNECT_WORDS.TRY_AGAIN} <ReplayPrivate>{mac.name}</ReplayPrivate>
             </Button>
           ) : undefined
         }
@@ -379,7 +379,7 @@ function MacConnectCard({
       leading={<GLYPH.DESKTOP />}
       title={
         <>
-          <ReplayWords masked>{agent}</ReplayWords>{" "}
+          <ReplayPrivate>{agent}</ReplayPrivate>{" "}
           {refused ? MAC_CONNECT_WORDS.NEEDS : MAC_CONNECT_WORDS.LOOKED}
         </>
       }

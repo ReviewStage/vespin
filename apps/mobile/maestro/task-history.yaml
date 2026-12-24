@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [tasks]
 ---
 - launchApp:
     clearState: true
@@ -12,16 +13,16 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - tapOn: "More"
 - tapOn: "Version history"
 - waitForAnimationToEnd
 - assertVisible: "Build the invite flow"
 - assertVisible: "Current.*"
-- assertVisible: "Ada Lovelace|You"
+- assertVisible: "Dean Stratakos|You"
 - assertVisible: "Earlier"
 - takeScreenshot: task-history
-- tapOn: "Ada Lovelace|You"
+- tapOn: "Dean Stratakos|You"
 - waitForAnimationToEnd
 - assertVisible: "Context"
 - assertVisible: "Open questions"

@@ -1,3 +1,4 @@
+import { exampleEmailOf, LIVED_IN_ME } from "@repo/demo/people";
 import type { AdminMetrics, AdminRetentionCohort } from "@repo/features/admin-answer-wire";
 import {
   ACTIVITY_FEATURE,
@@ -11,24 +12,35 @@ import {
   ADMIN_METRICS_WINDOW_DEFAULT,
   ADMIN_METRICS_WINDOW_PARAM,
   ADMIN_READ,
-  ADMIN_UNANSWERED,
+  ADMIN_REFUSED,
   type AdminReadAnswer,
   type AdminReadParams,
   adminMetricsScope,
   adminMetricsWindow,
 } from "@repo/features/admin-wire";
 import { type AdminReads, adminReadsAnswering } from "./admin-doors.js";
+import {
+  stagedAdminBilling,
+  stagedAdminCatalog,
+  stagedAdminCost,
+  stagedAdminDay,
+  stagedAdminReliability,
+  stagedAdminUser,
+  stagedAdminUsers,
+  stagedAdminWorkspace,
+  stagedAdminWorkspaces,
+} from "./admin-fixture-pages.js";
 import type { ViewerAccount } from "./chrome/page-header.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-const ACCOUNT_ID = "user-ada";
+const ACCOUNT_ID = LIVED_IN_ME.userId;
 
-function trailingDays(days: number): readonly string[] {
+function trailingDays(now: number, days: number): readonly string[] {
   return Array.from({ length: days }, (_, index) =>
-    new Date(NOW - (days - 1 - index) * DAY).toISOString().slice(0, 10),
+    new Date(now - (days - 1 - index) * DAY).toISOString().slice(0, 10),
   );
 }
 
@@ -38,7 +50,7 @@ function wave(index: number, base: number, step: number): number {
   return Math.round((base + index * step) * (weekend ? 0.4 : 1) + ((index * 7) % 5));
 }
 
-function cohorts(): AdminRetentionCohort[] {
+function cohorts(now: number): AdminRetentionCohort[] {
   const weeks = 6;
 
   return Array.from({ length: weeks }, (_, cohort) => {
@@ -46,7 +58,7 @@ function cohorts(): AdminRetentionCohort[] {
     const reached = weeks - cohort;
 
     return {
-      weekStart: new Date(NOW - (weeks - cohort) * 7 * DAY).toISOString().slice(0, 10),
+      weekStart: new Date(now - (weeks - cohort) * 7 * DAY).toISOString().slice(0, 10),
       size,
       cells: Array.from({ length: reached }, (_, offset) => {
         const activeAccounts = offset === 0 ? size : Math.round(size * (0.62 - offset * 0.07));
@@ -62,18 +74,18 @@ function cohorts(): AdminRetentionCohort[] {
   });
 }
 
-function topAccount(id: string, name: string, activeDays: number, admin = false) {
+function topAccount(now: number, id: string, name: string, activeDays: number, admin = false) {
   return {
     id,
     name,
-    email: `${id.replace("user-", "")}@example.com`,
+    email: exampleEmailOf(name),
     image: null,
     admin,
     activeDays,
     tasks: activeDays * 2,
     agents: activeDays * 3,
     prsMerged: activeDays,
-    lastSeenAt: NOW - activeDays * HOUR,
+    lastSeenAt: now - activeDays * HOUR,
   };
 }
 
@@ -81,7 +93,7 @@ const ADMIN_ACCOUNTS = 3;
 
 const NON_ADMIN_ACCOUNTS = 640;
 
-function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
+function adminMetrics(query: Readonly<Record<string, string>>, now: number): AdminMetrics {
   const windowDays =
     adminMetricsWindow(query[ADMIN_METRICS_WINDOW_PARAM]) ?? ADMIN_METRICS_WINDOW_DEFAULT;
 
@@ -91,8 +103,8 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
   const activeIn = (monthly: number) =>
     Math.min(windowDays, Math.max(1, Math.round((monthly * windowDays) / 30)));
 
-  const days = trailingDays(windowDays);
-  const retention = { weeks: 6, cohorts: cohorts() };
+  const days = trailingDays(now, windowDays);
+  const retention = { weeks: 6, cohorts: cohorts(now) };
 
   const funnel = [
     [FUNNEL_STEP.SIGNED_UP, 64],
@@ -117,14 +129,15 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
   const activeDevelopers = adminsHidden ? 42 : 42 + ADMIN_ACCOUNTS;
 
   const topAccounts = [
-    topAccount("user-maya", "Maya Okafor", activeIn(27)),
-    topAccount(ACCOUNT_ID, "Ada Lovelace", activeIn(24), true),
-    topAccount("user-theo", "Theo Lindqvist", activeIn(19)),
-    topAccount("user-priya", "Priya Raman", activeIn(12)),
+    topAccount(now, "user-maya", "Maya Okafor", activeIn(27)),
+    topAccount(now, ACCOUNT_ID, "Dean Stratakos", activeIn(24), true),
+    topAccount(now, "user-charles", "Charles Pan", activeIn(22)),
+    topAccount(now, "user-theo", "Theo Lindqvist", activeIn(19)),
+    topAccount(now, "user-priya", "Priya Raman", activeIn(12)),
   ];
 
   return {
-    generatedAt: NOW,
+    generatedAt: now,
     windowDays,
     users: {
       total: adminsHidden ? NON_ADMIN_ACCOUNTS : NON_ADMIN_ACCOUNTS + ADMIN_ACCOUNTS,
@@ -181,10 +194,43 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
   };
 }
 
-export function fixtureAdminRead({ procedure, query }: AdminReadParams): AdminReadAnswer {
-  return procedure === ADMIN_READ.METRICS
-    ? { answer: adminMetrics(query) }
-    : { refused: ADMIN_UNANSWERED };
+type AdminQuery = Readonly<Record<string, string>>;
+
+type StagedRead = (query: AdminQuery, now: number) => AdminReadAnswer;
+
+function answered<Answer>(read: (query: AdminQuery, now: number) => Answer): StagedRead {
+  return (query, now) => ({ answer: read(query, now) });
+}
+
+function answeredIfFound<Answer>(
+  read: (query: AdminQuery, now: number) => Answer | undefined,
+): StagedRead {
+  return (query, now) => {
+    const answer = read(query, now);
+
+    return answer === undefined ? { refused: ADMIN_REFUSED.MISSING } : { answer };
+  };
+}
+
+const STAGED_READS: Readonly<Record<AdminReadParams["procedure"], StagedRead>> = {
+  [ADMIN_READ.METRICS]: answered(adminMetrics),
+  [ADMIN_READ.CATALOG]: answered((_query, now) => stagedAdminCatalog(now)),
+  [ADMIN_READ.COST]: answered(stagedAdminCost),
+  [ADMIN_READ.BILLING]: answered(stagedAdminBilling),
+  [ADMIN_READ.RELIABILITY]: answered(stagedAdminReliability),
+  [ADMIN_READ.USERS]: answered(stagedAdminUsers),
+  [ADMIN_READ.USER]: answeredIfFound(stagedAdminUser),
+  [ADMIN_READ.WORKSPACES]: answered(stagedAdminWorkspaces),
+  [ADMIN_READ.WORKSPACE]: answeredIfFound(stagedAdminWorkspace),
+  [ADMIN_READ.DAY]: answered(stagedAdminDay),
+};
+
+function adminReadAt({ procedure, query }: AdminReadParams, now: number): AdminReadAnswer {
+  return STAGED_READS[procedure](query, now);
+}
+
+export function fixtureAdminRead(params: AdminReadParams): AdminReadAnswer {
+  return adminReadAt(params, NOW);
 }
 
 export interface AdminFixture {
@@ -197,5 +243,5 @@ export const ADMIN_FIXTURE: AdminFixture = {
     async (params) => fixtureAdminRead(params),
     async () => true,
   ),
-  viewer: { name: "Ada Lovelace", email: "ada@example.com", image: undefined },
+  viewer: { name: "Dean Stratakos", email: "dean@example.com", image: undefined },
 };

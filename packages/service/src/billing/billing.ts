@@ -45,7 +45,7 @@ import {
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { Clock, Effect, Option, Result } from "effect";
+import { Clock, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { costOfTurns } from "../agents/coder-host/usage.js";
@@ -482,7 +482,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
           (row) => row.model !== null && providerOf(catalogIdOf(row.model)) === asked.provider,
         );
 
-  const offered = Result.getOrElse(yield* Effect.result(catalog.read), () => []);
+  const offered = yield* catalog.read;
 
   const earliestAgent = yield* hostedStoreOrUnavailable(
     earliestWorkspaceAgent(workspace.id, member),

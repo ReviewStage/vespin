@@ -1,7 +1,10 @@
+import type { ViewedPicture } from "@repo/ui-native";
 import { type NativeModule, requireNativeModule } from "expo";
 
 interface ShownPicture {
+  readonly kind: ViewedPicture["kind"];
   readonly uri: string;
+  readonly headers: Readonly<Record<string, string>> | null;
   readonly x: number;
   readonly y: number;
   readonly width: number;

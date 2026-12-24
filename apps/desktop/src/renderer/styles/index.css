@@ -27,6 +27,9 @@ html.permission-guide-window #root {
   overflow: visible;
 }
 
+html.introduction,
+html.introduction body,
+html.introduction #root,
 html.permission-coach-window,
 html.permission-coach-window body,
 html.permission-coach-window #root {

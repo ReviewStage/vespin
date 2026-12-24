@@ -32,8 +32,8 @@ const WORKSPACE_CALLS = {
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,
   tokenRepositories: githubContract.tokenRepositories,
-  setTokenRepository: githubContract.setTokenRepository,
-  setAppRepository: githubContract.setAppRepository,
+  setTokenRepositories: githubContract.setTokenRepositories,
+  setAppRepositories: githubContract.setAppRepositories,
 };
 
 export const WORKSPACE_CALL_FAILURE = failureSetOf(WORKSPACE_CALLS, { as: WORKSPACE_RENAMES });

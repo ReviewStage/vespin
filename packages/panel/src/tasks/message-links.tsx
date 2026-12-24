@@ -58,6 +58,15 @@ export function useMessageAsked(agentId: string): MessageReveal | undefined {
   return reveal?.agentId === agentId ? reveal : undefined;
 }
 
+export function asksTranscriptLine(
+  asked: MessageReveal | undefined,
+  transcript: readonly { readonly id: string }[] | undefined,
+): boolean {
+  return (
+    asked !== undefined && transcript?.some((message) => message.id === asked.messageId) === true
+  );
+}
+
 export function useItemMessageAsked(itemId: string): MessageReveal | undefined {
   const reveal = useContext(MessageRevealContext)?.reveal;
 

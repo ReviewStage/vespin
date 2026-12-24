@@ -20,6 +20,7 @@ import {
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "@repo/features/integration-wire";
+import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import {
   SETUP_ACT,
@@ -32,10 +33,13 @@ import {
   type SetupCardView,
   type SetupNamed,
   type SetupPress,
+  setupManagerFace,
+  setupManagerId,
+  setupManagerPrivate,
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
-import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import {
@@ -63,8 +67,7 @@ import {
   SetupCard,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace as ManagerFaceMark } from "@repo/ui/manager-face";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
@@ -87,6 +90,7 @@ import {
 import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
 import { useOpenSkillFile } from "./open-skill-file.js";
+import { PrivateName } from "./private-name.js";
 import {
   type InstalledSkillChip,
   installedSkillChips,
@@ -94,7 +98,9 @@ import {
   skillInstallCard,
 } from "./skill-install-card.js";
 import { SkillRef } from "./skill-ref.js";
+import { ManagerGlyph } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
+import { useAgentFace } from "./use-known-names.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
@@ -197,7 +203,11 @@ function useGear(asked: SetupDestined): (() => void) | undefined {
   return page === undefined ? undefined : () => openSettings({ page });
 }
 
-function leadingOf(card: SetupCardView, destination: SetupDestination | undefined): ReactNode {
+function leadingOf(
+  card: SetupCardView,
+  destination: SetupDestination | undefined,
+  managerFace: ManagerFace | undefined,
+): ReactNode {
   if (card.provider !== undefined) return <ProviderMark provider={card.provider} />;
 
   if (card.standing === SETUP_STANDING.CANT) return <GLYPH.FAILED />;
@@ -208,14 +218,9 @@ function leadingOf(card: SetupCardView, destination: SetupDestination | undefine
     return <EntityGlyph kind={ENTITY_KIND.AUTOMATION} />;
 
   if (card.key === PROPOSAL_SETUP_KEY.MANAGER) {
-    const face =
-      card.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER ? card.proposal.request.face : undefined;
+    const face = setupManagerFace(card, managerFace);
 
-    return face === undefined ? (
-      <GLYPH.MANAGER />
-    ) : (
-      <ManagerFaceMark face={face} size={MANAGER_FACE_SIZE.ROW} />
-    );
+    return face === undefined ? <GLYPH.MANAGER /> : <ManagerGlyph face={face} status={undefined} />;
   }
 
   if (card.key === APP_SETTING_SCHEMA.workingStyle.field) return <GLYPH.MANAGER />;
@@ -299,13 +304,13 @@ function TitleWords({ card }: { card: SetupCardView }): ReactNode {
   const { named, title } = card;
   const at = named === undefined ? -1 : title.indexOf(named.name);
 
-  if (named === undefined || at === -1) return title;
+  if (named === undefined || at === -1) return <ReplayPrivate>{title}</ReplayPrivate>;
 
   return (
     <>
-      {title.slice(0, at)}
+      <ReplayPrivate>{title.slice(0, at)}</ReplayPrivate>
       <NamedChip named={named} />
-      {title.slice(at + named.name.length)}
+      <ReplayPrivate>{title.slice(at + named.name.length)}</ReplayPrivate>
     </>
   );
 }
@@ -315,7 +320,10 @@ function InstallTitle({ lead, install }: { lead: string; install: SkillInstallCa
 
   return (
     <>
-      {lead} {linkChip(install.href, install.repository, doors) ?? install.repository}
+      {lead}{" "}
+      {linkChip(install.href, install.repository, doors) ?? (
+        <ReplayPrivate>{install.repository}</ReplayPrivate>
+      )}
     </>
   );
 }
@@ -330,7 +338,7 @@ function InstalledChip({
   const openSkillFile = useOpenSkillFile();
   const { installed } = chip;
 
-  if (installed === undefined) return chip.name;
+  if (installed === undefined) return <ReplayPrivate>{chip.name}</ReplayPrivate>;
 
   return (
     <SkillRef
@@ -355,7 +363,8 @@ function InstalledNames({ installed }: { installed: InstalledSkills }): ReactNod
   const listed = useQuery(installedSkillsQuery(workspaceId)).data;
   const chips = installedSkillChips(install, listed);
 
-  if (!chips.some((chip) => chip.installed !== undefined)) return install.skills.join(", ");
+  if (!chips.some((chip) => chip.installed !== undefined))
+    return <ReplayPrivate>{install.skills.join(", ")}</ReplayPrivate>;
 
   return chips.map((chip, at) => (
     <Fragment key={chip.name}>
@@ -381,9 +390,11 @@ function SetupCardDrawn({
   doors,
   install: asked,
   workspaceId,
+  managerFace,
 }: {
   card: SetupCardView;
   destination?: SetupDestination | undefined;
+  managerFace?: ManagerFace | undefined;
   doors: SetupDoors;
   install?: SkillInstallCard | undefined;
   workspaceId?: string | undefined;
@@ -396,27 +407,31 @@ function SetupCardDrawn({
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
       <SetupCard
         label={SETUP_CARD_WORDS.LABEL}
-        leading={leadingOf(card, destination)}
+        leading={leadingOf(card, destination, managerFace)}
         title={
           install !== undefined ? (
             <InstallTitle lead={install.lead} install={install} />
           ) : installed !== undefined ? (
             <InstallTitle lead={installed.install.installedLead} install={installed.install} />
+          ) : setupManagerPrivate(card) ? (
+            <PrivateName isPrivate>
+              <ReplayPrivate>{card.title}</ReplayPrivate>
+            </PrivateName>
           ) : card.account === undefined ? (
             <TitleWords card={card} />
           ) : (
             <>
-              <TitleWords card={card} /> · <ReplayWords masked>{card.account}</ReplayWords>
+              <TitleWords card={card} /> · <ReplayPrivate>{card.account}</ReplayPrivate>
             </>
           )
         }
         description={
           install !== undefined ? (
-            install.detail
+            <ReplayPrivate>{install.detail}</ReplayPrivate>
           ) : installed !== undefined ? (
             <InstalledNames installed={installed} />
           ) : (
-            card.detail
+            <ReplayPrivate>{card.detail}</ReplayPrivate>
           )
         }
         descriptionWraps={install !== undefined || installed !== undefined}
@@ -518,6 +533,7 @@ export function SetupAskCard({
         });
 
   const connecting = useConnect(statuses, card?.provider);
+  const managerFace = useAgentFace(found === undefined ? undefined : setupManagerId(found.ask));
 
   if (card === undefined) return null;
 
@@ -571,6 +587,7 @@ export function SetupAskCard({
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
       destination={found?.ask.destination}
+      managerFace={managerFace}
       workspaceId={workspaceId}
       install={
         found === undefined

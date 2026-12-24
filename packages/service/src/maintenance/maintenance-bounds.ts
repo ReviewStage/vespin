@@ -6,6 +6,10 @@ export const MAINTENANCE_RECONCILE_PATH = "/api/maintenance/reconcile";
 
 export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives";
 
+export const WORKSPACE_DRIVE_RECONCILE = {
+  ACTIVE_WITHIN: Duration.days(14),
+} as const;
+
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
 export const MAINTENANCE_TRANSCRIPT_SECRET_SCRUB_PATH = "/api/maintenance/transcript-secret-scrub";
@@ -48,6 +52,15 @@ export const RED_PULL_REQUEST_SWEEP = {
   KEEP_NOTICES_FOR: Duration.days(7),
 } as const;
 
+export const CONFLICTING_PULL_REQUEST_SWEEP = {
+  CANDIDATES_PER_RUN: 1_000,
+  AGENTS_TRIED_PER_REPOSITORY: 2,
+  PULL_REQUESTS_PER_QUERY: 50,
+  READ_CONCURRENCY: 4,
+  READ_BUDGET: Duration.seconds(15),
+  READS_BUDGET: Duration.seconds(120),
+} as const;
+
 export const CRON_ENVIRONMENT = {
   CRON_SECRET: "CRON_SECRET",
 } as const;
@@ -70,8 +83,14 @@ export const MAINTENANCE_RECONCILE = {
 
 export const VERCEL_RETENTION = {
   PREVIEW_DRIVE_TTL: Duration.hours(48),
-  PROD_DRIVE_TTL: Duration.days(7),
+  PROD_DRIVE_TTL: Duration.hours(24),
   DRIVES_PER_RUN: 25,
+  SANDBOX_IDLE_TTL: Duration.hours(24),
+  IDLE_SANDBOXES_PER_RUN: 50,
+  SESSION_SNAPSHOT_SANDBOXES_PER_RUN: 20,
+  SESSION_SNAPSHOTS_PER_RUN: 50,
+  LIST_CONCURRENCY: 10,
+  SUB_STEP_BUDGET: Duration.seconds(25),
   WORKSPACE_SEED_SWITCH_GRACE: Duration.hours(1),
   WORKSPACE_SEEDS_PER_RUN: 20,
   BASE_SNAPSHOT_KEEP_PER_VCPU: 1,

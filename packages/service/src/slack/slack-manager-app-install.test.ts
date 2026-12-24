@@ -21,6 +21,7 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { sessionOfBearer, signedInHeaders } from "../testing/bearer-session.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { slackManagerInstallApp } from "./slack-manager-app-install.js";
 import { slackManagerAppProcedures } from "./slack-manager-app-procedures.js";
@@ -35,16 +36,8 @@ const BOT_TOKEN = "xoxb-manager-bot-fixture";
 const CONFIG_TOKEN = "xoxe.xoxp-config-access-fixture-0000";
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));

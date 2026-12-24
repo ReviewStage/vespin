@@ -44,7 +44,7 @@ import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
+import { selectAccount } from "@repo/host/app-state-reads";
 import {
   type BareMentionOffer,
   BUZZ,
@@ -71,6 +71,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
+import { useIntegrationsRead } from "./integrations/signed-in-workspace.js";
 import { useIntegrationTools } from "./integrations/use-integration-tools.js";
 import { useMentionSource } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
@@ -391,8 +392,8 @@ function useMentionState(
   });
 
   const readsServers = reading && place.servers === true;
-  useLiveFollow(readsServers ? accountId : undefined, () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
-  const integrations = useQuery({ ...appStateQuery, select: selectIntegrations }).data?.rows;
+  const integrationsRead = useIntegrationsRead(readsServers);
+  const integrations = integrationsRead.held?.rows;
 
   const servers = useMemo(
     () =>
@@ -406,7 +407,9 @@ function useMentionState(
     ),
   );
 
-  const toolsHeld = useQuery({ ...appStateQuery, select: selectIntegrationTools }).data;
+  const toolsWorkspaceId = integrationsRead.workspaceId;
+  const allToolsHeld = useQuery({ ...appStateQuery, select: selectIntegrationTools }).data;
+  const toolsHeld = toolsWorkspaceId === undefined ? undefined : allToolsHeld?.[toolsWorkspaceId];
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();

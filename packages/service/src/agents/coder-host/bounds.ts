@@ -27,7 +27,6 @@ export const CODER = {
   ACCOUNT_INBOX_POLL: Duration.seconds(2),
   TITLE_TIMEOUT: Duration.seconds(20),
   TITLE_TURNS: 3,
-  PUBLISHED_TTL: Duration.seconds(30),
   PUBLISHED_ROW_FRESH: Duration.seconds(60),
   PUBLISHED_CLOSED_FRESH: Duration.minutes(10),
   STARTING_GRACE: Duration.millis(STARTING_GRACE_MILLIS),
@@ -37,8 +36,11 @@ export const CODER = {
     SEND_WAIT: Duration.seconds(20),
     POLL: Duration.millis(250),
   },
+  SEND_REACH: Duration.seconds(15),
   RUNNER_WARM: Duration.minutes(30),
   RUNNER_WARM_SLACK: Duration.minutes(2),
+  MANAGER_WARM: Duration.minutes(5),
+  FROZEN_WARM: Duration.days(7),
   RUNNER_EXIT_READ: Duration.seconds(1),
   RUNNER_HALT: Duration.seconds(15),
   STOP_CONFIRM: Duration.seconds(10),
@@ -57,6 +59,8 @@ export const CODER_REFUSAL = {
     "Not run: the provider refused your own API key for the agent's model. Replace it in Settings.",
   ACCOUNT_KEY_NO_QUOTA:
     "Not run: the provider refused the work for your own API key's billing or quota.",
+  MODEL_NOT_IN_PLAN:
+    "Not run: the plan or key paying for the agent does not include its model. Choose another model.",
   MACHINE_SIGNED_OUT:
     "Not run: the agent's machine is not signed in to Claude Code or Codex, or its sign-in was refused. Sign in on that machine.",
   NOT_REACHABLE:

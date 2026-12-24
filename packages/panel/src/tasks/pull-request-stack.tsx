@@ -1,20 +1,20 @@
-import {
-  CHECK_SUMMARY,
-  PULL_REQUEST_STATE,
-  type PullRequestStackEntry,
-} from "@repo/features/agent-wire";
+import { PULL_REQUEST_STATE, type PullRequestStackEntry } from "@repo/features/agent-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
-import { STACK_WORDS, stackHeard, stackPlaceOf } from "@repo/features/pull-request-model";
+import {
+  type PullRequestMarked,
+  STACK_WORDS,
+  stackHeard,
+  stackPlaceOf,
+} from "@repo/features/pull-request-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { CHIP_LOOK, Chip, ChipName, dropBelowStart, Tooltip, useMenu } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import { useMutation } from "@tanstack/react-query";
 import { LayersIcon } from "lucide-react";
 import { pressMutation } from "../act-mutations.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useOpenPullRequest } from "./open-pull-request.js";
-import { PullRequestMark, type PullRequestMarked } from "./pull-request-mark.js";
+import { PullRequestMark } from "./pull-request-mark.js";
 
 const ON_GITHUB = "Opens on GitHub";
 
@@ -36,8 +36,7 @@ function markOf(entry: PullRequestStackEntry): PullRequestMarked {
   return {
     number: entry.number,
     state: entry.draft ? PULL_REQUEST_STATE.DRAFT : PULL_REQUEST_STATE.OPEN,
-    checks: CHECK_SUMMARY.NONE,
-    ...(entry.queued === true ? { queued: true } : undefined),
+    queued: entry.queued,
   };
 }
 
@@ -81,7 +80,7 @@ export function PullRequestStack({
     return {
       label: pullRequestLabelOf(entry),
       replayMasked: true,
-      icon: <PullRequestMark pullRequest={markOf(entry)} className="pull-request-stack-mark" />,
+      icon: <PullRequestMark pullRequest={markOf(entry)} className="pull-request-row-mark" />,
       detail: entryDetail(entry, current, inApp),
       ...(current ? { checked: true } : undefined),
       onSelect: current ? () => undefined : () => open(entry),
@@ -110,9 +109,8 @@ export function PullRequestStack({
       </span>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={STACK_WORDS.MENU}
-          heading={<ReplayUnmask>{`${stack.length} pull requests`}</ReplayUnmask>}
+          heading={`${stack.length} pull requests`}
           menu={menu.drawn}
           groups={[actions]}
           onClose={menu.close}

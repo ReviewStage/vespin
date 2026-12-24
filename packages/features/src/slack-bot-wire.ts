@@ -39,28 +39,44 @@ export const workspaceSlackBotChannelRequestSchema = EffectSchema.Struct({
   repository: EffectSchema.optionalKey(EffectSchema.NullOr(githubRepositoryFullNameSchema)),
 });
 
-export const slackListedChannelSchema = EffectSchema.Struct({
+const slackListedChannelSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   name: EffectSchema.String,
   private: EffectSchema.Boolean,
   member: EffectSchema.Boolean,
 });
 
-export type SlackListedChannel = typeof slackListedChannelSchema.Type;
-
-const slackBotChannelSchema = EffectSchema.Struct({
-  ...slackListedChannelSchema.fields,
-  repository: EffectSchema.optionalKey(EffectSchema.String),
+export const workspaceSlackBotChannelsAnswerSchema = EffectSchema.Struct({
+  channels: EffectSchema.Array(
+    EffectSchema.Struct({
+      id: EffectSchema.String,
+      name: EffectSchema.String,
+      private: EffectSchema.Boolean,
+      joined: EffectSchema.Boolean,
+    }),
+  ),
 });
 
-export type SlackBotChannel = typeof slackBotChannelSchema.Type;
+export type WorkspaceSlackBotChannels = typeof workspaceSlackBotChannelsAnswerSchema.Type;
+
+export function slackChannelNamed<Channel extends { readonly id: string; readonly name: string }>(
+  channels: readonly Channel[],
+  named: string,
+): Channel | undefined {
+  const name = named.replace(/^#/u, "").toLowerCase();
+
+  return (
+    channels.find((channel) => channel.id.toLowerCase() === name) ??
+    channels.find((channel) => channel.name.toLowerCase() === name)
+  );
+}
 
 export const workspaceSlackBotAnswerSchema = EffectSchema.Struct({
   configured: EffectSchema.Boolean,
   team: EffectSchema.optionalKey(slackTeamSchema),
   notifications: EffectSchema.optionalKey(EffectSchema.Boolean),
   defaultRepository: EffectSchema.optionalKey(EffectSchema.String),
-  channels: EffectSchema.optionalKey(EffectSchema.Array(slackBotChannelSchema)),
+  channels: EffectSchema.optionalKey(EffectSchema.Array(slackListedChannelSchema)),
   txid: EffectSchema.optionalKey(EffectSchema.String),
 });
 

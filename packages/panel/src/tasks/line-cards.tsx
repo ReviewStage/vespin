@@ -1,6 +1,6 @@
 import { CHECK_STATE, type CheckState, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { threadLineTitle } from "@repo/features/inbox-wire";
-import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { commentPlace, LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { SUGGESTION_LEAD } from "@repo/features/reply-button-wire";
 import {
   COMMENT_LINE_LEAD,
@@ -27,6 +27,7 @@ import {
   SubjectLine,
 } from "@repo/ui";
 import { CircleCheckIcon, CircleSlashIcon, GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type {
   CommentLineMetadata,
   GitHubLineMetadata,
@@ -107,7 +108,11 @@ export function SuggestionLineHead({
   return (
     <SubjectLine lead={SUGGESTION_LEAD} fit={fit} data-suggestion-line="">
       <span className="inline-flex min-w-0 items-center">
-        {href === undefined ? suggestedBy.name : linkChip(href, suggestedBy.name, doors)}
+        {href === undefined ? (
+          <ReplayPrivate>{suggestedBy.name}</ReplayPrivate>
+        ) : (
+          linkChip(href, suggestedBy.name, doors)
+        )}
         {then}
       </span>
     </SubjectLine>
@@ -116,6 +121,14 @@ export function SuggestionLineHead({
 
 function commentLink(line: CommentLineMetadata, doors: MentionDoors): string | undefined {
   if (line.task_id === undefined || doors.place.workspace === "") return undefined;
+
+  if (line.media_id !== undefined) {
+    const place = commentPlace({ taskId: line.task_id }, line.thread_id, {
+      mediaId: line.media_id,
+    });
+
+    return place === undefined ? undefined : linkOf(place, doors.place.workspace);
+  }
 
   return line.page_id === undefined
     ? linkOf({ kind: LINK_DESTINATION.TASK, taskId: line.task_id }, doors.place.workspace)
@@ -138,7 +151,11 @@ export function CommentLineHead({
   const href = commentLink(line, doors);
 
   const chip =
-    href === undefined ? commentLineSubject(line) : linkChip(href, commentLineSubject(line), doors);
+    href === undefined ? (
+      <ReplayPrivate>{commentLineSubject(line)}</ReplayPrivate>
+    ) : (
+      linkChip(href, commentLineSubject(line), doors)
+    );
 
   return (
     <SubjectLine lead={leadOf(COMMENT_LINE_LEAD, received)} fit={fit} data-comment-line="">

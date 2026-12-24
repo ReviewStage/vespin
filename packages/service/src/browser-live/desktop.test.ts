@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Effect, Option } from "effect";
+import type { BrowserLiveDependencies } from "./contract.js";
 import { desktopLiveDependencies } from "./desktop.js";
-import type { BrowserLiveDependencies } from "./relay.js";
 
 const AGENT = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
 const PLACE = { agentId: AGENT };

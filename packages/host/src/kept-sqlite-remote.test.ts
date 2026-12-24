@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -192,6 +192,28 @@ it.effect("a call after the store's process exits fails rather than waiting on i
 
     assert.equal(after, "failed");
   }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("a call the store's process answers in another call's shape fails", () =>
+  Effect.gen(function* () {
+    const misanswering: SpawnKeptStoreProcess = (parent) => ({
+      send: ({ id, call }) =>
+        queueMicrotask(() =>
+          parent.onMessage(
+            call === KEPT_STORE_CALL.SIZED ? { id, value: { fileBytes: "4096" } } : { id },
+          ),
+        ),
+      kill: () => parent.onExit(),
+    });
+
+    const store = yield* Effect.promise(() => portedKeptStore(misanswering, "", UNBOUNDED));
+
+    const [sized, claimed] = yield* Effect.promise(() =>
+      Promise.allSettled([store.sized?.(), store.adapter.claimCacheGeneration?.(KIND.name)]),
+    );
+
+    expect([sized?.status, claimed?.status]).toEqual(["rejected", "rejected"]);
+  }),
 );
 
 it.effect(

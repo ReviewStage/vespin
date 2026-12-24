@@ -1,7 +1,5 @@
 import { readPluginFile } from "./repository-path.ts";
 
-export const LUCIDE_GUARD_RULE = "vespin/no-lucide-outside-door";
-
 const DOOR_DIRECTORY = "packages/ui/src/icons/";
 
 export function isLucideModule(specifier: unknown): boolean {

@@ -2,11 +2,13 @@ import {
   type BarAction,
   type ColumnWidth,
   GLYPH,
+  heldValue,
   listColumnWidth,
   PAGE_LEAST_WIDTH,
   Screen,
   ShowSidebarContext,
   SplitView,
+  useHeldValue,
 } from "@repo/ui-native";
 import {
   type NativeStackNavigationProp,
@@ -25,7 +27,6 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { Dimensions, useWindowDimensions } from "react-native";
 import type {
@@ -35,7 +36,7 @@ import type {
   SplitHostCommands,
   SplitNavigableColumn,
 } from "react-native-screens/experimental";
-import { APP_SIDEBAR } from "./sidebar-shown.js";
+import { appSidebarNow, useAppSidebar } from "./sidebar-shown.js";
 import { StackColumnBar } from "./stack-column-bar.js";
 import { tabSegmentsOf } from "./tab-route.js";
 
@@ -98,22 +99,10 @@ export function keepSplitHost(commands: SplitHostCommands | null): void {
   splitHost = commands;
 }
 
-let listAsks = 0;
-
-const listAskListeners = new Set<() => void>();
-
-function hearListAsks(listener: () => void): () => void {
-  listAskListeners.add(listener);
-
-  return () => {
-    listAskListeners.delete(listener);
-  };
-}
+const listAsks = heldValue(0);
 
 function askForList(): void {
-  listAsks += 1;
-
-  for (const listener of listAskListeners) listener();
+  listAsks.set(listAsks.read() + 1);
 }
 
 function isUpright(): boolean {
@@ -122,34 +111,34 @@ function isUpright(): boolean {
   return width < height;
 }
 
-let placesStanding = false;
-
-const placesListeners = new Set<() => void>();
-
-function subscribePlaces(listener: () => void): () => void {
-  placesListeners.add(listener);
-
-  return () => placesListeners.delete(listener);
-}
-
-function readPlacesStanding(): boolean {
-  return placesStanding;
-}
+const placesStanding = heldValue(false);
 
 export function useHoldPlacesStanding(standing: boolean): void {
   useEffect(() => {
-    placesStanding = standing;
-
-    for (const listener of placesListeners) listener();
+    placesStanding.set(standing);
   }, [standing]);
 }
 
 export function usePlacesStanding(): boolean {
-  return useSyncExternalStore(subscribePlaces, readPlacesStanding);
+  return useHeldValue(placesStanding);
+}
+
+const sheetCovers = heldValue(false);
+
+export function useHoldSheetCovers(covered: boolean): void {
+  useEffect(() => {
+    sheetCovers.set(covered);
+
+    return () => sheetCovers.set(false);
+  }, [covered]);
+}
+
+export function useSheetCovers(): boolean {
+  return useHeldValue(sheetCovers);
 }
 
 export function showPickedPage(): void {
-  if (!APP_SIDEBAR || sidebarBeside()) return;
+  if (!appSidebarNow() || sidebarBeside()) return;
 
   splitHost?.show(SPLIT_COLUMN.PAGE);
 }
@@ -181,7 +170,7 @@ const SIDEBAR_ASIDE_MODE = DISPLAY_MODE.ONE_BESIDE;
 let preferMode: ((mode: typeof SIDEBAR_ASIDE_MODE) => void) | null = null;
 
 export function stepSidebarAside(step: SidebarStep): void {
-  if (!APP_SIDEBAR) return;
+  if (!appSidebarNow()) return;
 
   if (!isUpright()) {
     if (!sidebarBeside(step !== SIDEBAR_STEP.LIST_ASIDE)) preferMode?.(SIDEBAR_ASIDE_MODE);
@@ -354,7 +343,7 @@ export function useSplitSidebar(listAside: boolean) {
     };
   }, []);
 
-  const asks = useSyncExternalStore(hearListAsks, () => listAsks);
+  const asks = useHeldValue(listAsks);
   const answered = useRef(0);
 
   useEffect(() => {
@@ -425,7 +414,7 @@ export function TabColumns({
   onSidebarShownChange = keepListShown,
   ...split
 }: TabColumnsProps) {
-  if (!APP_SIDEBAR) {
+  if (!useAppSidebar()) {
     return (
       <Screen key={build}>
         <SplitView

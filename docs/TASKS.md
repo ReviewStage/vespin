@@ -380,17 +380,17 @@ subagent's tab stays in the side panel.
   (`packages/host/src/agent-notices.ts`) and marks an agent that moves from writing
   to completed or failed once, unless the window is focused on that agent's
   tab, with no toast. The agent's tab reads in semibold until it is shown.
-  A sound plays only where the developer turned one on (Settings › Account ›
-  Sounds): once as a turn of an agent they started ends, never on a Stop, in
+  A sound plays unless the developer turned Sounds off (Settings › Preferences ›
+  Notifications): once as a turn of an agent they started ends, never on a Stop, in
   the background only while the window is behind, and once for a burst of
-  ends. A notification is posted only where they turned that on beside it
-  (Show a notification), and only while the window is behind (the Mac app's
+  ends. A notification is posted unless they turned Desktop notifications off
+  beside it, and only while the window is behind (the Mac app's
   panel, or the web app's tab hidden): silent, titled by the agent or its
   task and saying it finished or failed, or, for an item asking them
   something, titled by the task with the question as its body; a click opens
   the agent's tab or the Inbox item. A burst within 1.5 s posts one
   notification counting it ("3 agents finished"). Those names then reach
-  the system's notification center, so it waits on the developer's switch.
+  the system's notification center until the developer turns the switch off.
   The web app asks the browser's leave as the switch is turned on, never on
   load, and says under the switch where the browser or macOS refuses.
 - **Privacy.** Every word is the agent's, the developer's, or the description's,
@@ -415,7 +415,7 @@ after the effort only where it is the opted-in smaller one ("GPT-5.5 High
 reads the default as it opens, and it is the one place the default changes:
 a model chosen from New task's chip, an agent's chip, a draft, a fork, or by
 another agent runs that agent alone. A first-time
-account starts on Claude Opus 5.5 at high.
+account starts on Claude Opus 5.6 at medium.
 
 ### Settings › Skills
 
@@ -726,7 +726,7 @@ a device that takes no agent now dimmed and saying why. It stands only
 where Continue in new agent could run: on an agent at rest, not archived,
 that the open task's tab or the agent's own page lists, on a task whose mode
 offers it a continue. A pick is that continue at the place picked: the
-source stops, a new agent starts there on its transcript, named
+source stops and is archived, unless it ran in a device's folder, a new agent starts there on its transcript, named
 `<title> (continued)` where the source has a title, and its tab opens. A
 cloud agent's work comes along on a branch of its own, what it had not
 committed included but files named the way credentials are kept; from a

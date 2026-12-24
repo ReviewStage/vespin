@@ -8,8 +8,8 @@ import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { customMcpServer as server } from "../schemas/custom-mcp-server.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { SealedCustomMcpCredential } from "./provider-key-seal.js";
 
 type CustomMcpEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -18,16 +18,20 @@ const AuthSchema = Schema.Literals(Object.values(CUSTOM_MCP_AUTH));
 
 const StatusSchema = Schema.Literals(Object.values(CUSTOM_MCP_STATUS));
 
-const ListedRowSchema = Schema.Struct({
-  name: Schema.String,
-  url: Schema.String,
-  auth: AuthSchema,
-  status: StatusSchema,
+const LISTED_ROW_DECODERS = {
   tools: Schema.Unknown,
-  createdAt: InstantColumnSchema,
-});
+};
 
-export type ListedCustomMcpServer = typeof ListedRowSchema.Type;
+export interface ListedCustomMcpServer {
+  readonly id: string;
+  readonly name: string;
+  readonly url: string;
+  readonly auth: CustomMcpAuth;
+  readonly status: CustomMcpStatus;
+  readonly sealed: SealedCustomMcpCredential | undefined;
+  readonly tools: unknown;
+  readonly createdAt: Date;
+}
 
 export interface NewCustomMcpServer {
   readonly id: string;
@@ -44,19 +48,6 @@ export interface NewCustomMcpServer {
 
 const IdRowSchema = Schema.Struct({ id: Schema.String });
 
-const HeldRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  name: Schema.String,
-  url: Schema.String,
-  auth: AuthSchema,
-  status: StatusSchema,
-  keyVersion: Schema.NullOr(Schema.Int),
-  sealedDataKey: Schema.NullOr(Schema.String),
-  sealedCredential: Schema.NullOr(Schema.String),
-  stateIssuedAt: Schema.NullOr(InstantColumnSchema),
-});
-
 export interface HeldCustomMcpServer {
   readonly id: string;
   readonly userId: string;
@@ -68,8 +59,14 @@ export interface HeldCustomMcpServer {
   readonly stateIssuedAt: Date | undefined;
 }
 
-function heldOf(row: typeof HeldRowSchema.Type): HeldCustomMcpServer {
-  const { keyVersion, sealedDataKey, sealedCredential, stateIssuedAt, ...rest } = row;
+interface SealedColumns {
+  readonly keyVersion: number | null;
+  readonly sealedDataKey: string | null;
+  readonly sealedCredential: string | null;
+}
+
+function sealedOf<Row extends SealedColumns>(row: Row) {
+  const { keyVersion, sealedDataKey, sealedCredential, ...rest } = row;
 
   return {
     ...rest,
@@ -77,8 +74,13 @@ function heldOf(row: typeof HeldRowSchema.Type): HeldCustomMcpServer {
       keyVersion === null || sealedDataKey === null || sealedCredential === null
         ? undefined
         : { keyVersion, sealedDataKey, sealedCredential },
-    stateIssuedAt: stateIssuedAt ?? undefined,
   };
+}
+
+function heldOf(row: RowOf<typeof findHeld>): HeldCustomMcpServer {
+  const { stateIssuedAt, ...rest } = sealedOf(row);
+
+  return { ...rest, stateIssuedAt: stateIssuedAt ?? undefined };
 }
 
 const HELD_COLUMNS = {
@@ -94,9 +96,8 @@ const HELD_COLUMNS = {
   stateIssuedAt: server.stateIssuedAt,
 };
 
-const findHeld = SqlSchema.findAll({
+const findHeld = findRows({
   Request: Schema.Struct({ userId: Schema.String, name: Schema.String }),
-  Result: HeldRowSchema,
   execute: ({ userId, name }) =>
     Database.use((db) =>
       db
@@ -106,9 +107,8 @@ const findHeld = SqlSchema.findAll({
     ),
 });
 
-const findSignIn = SqlSchema.findAll({
+const findSignIn = findRows({
   Request: Schema.String,
-  Result: HeldRowSchema,
   execute: (state) =>
     Database.use((db) => db.select(HELD_COLUMNS).from(server).where(eq(server.state, state))),
 });
@@ -183,17 +183,21 @@ const endRow = SqlSchema.void({
     ),
 });
 
-const findListed = SqlSchema.findAll({
+const findListed = findRows({
   Request: Schema.String,
-  Result: ListedRowSchema,
+  decode: LISTED_ROW_DECODERS,
   execute: (userId) =>
     Database.use((db) =>
       db
         .select({
+          id: server.id,
           name: server.name,
           url: server.url,
           auth: server.auth,
           status: server.status,
+          keyVersion: server.keyVersion,
+          sealedDataKey: server.sealedDataKey,
+          sealedCredential: server.sealedCredential,
           tools: server.tools,
           createdAt: server.createdAt,
         })
@@ -252,6 +256,56 @@ const insertRow = SqlSchema.findAll({
     ),
 });
 
+const renameRow = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    userId: Schema.String,
+    name: Schema.String,
+    at: Schema.Date,
+  }),
+  Result: IdRowSchema,
+  execute: ({ id, userId, name, at }) =>
+    Database.use((db) =>
+      db
+        .update(server)
+        .set({ name, updatedAt: at })
+        .where(and(eq(server.id, id), eq(server.userId, userId)))
+        .returning({ id: server.id }),
+    ),
+});
+
+const replaceRow = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    userId: Schema.String,
+    name: Schema.String,
+    url: Schema.String,
+    auth: AuthSchema,
+    status: StatusSchema,
+    keyVersion: Schema.NullOr(Schema.Int),
+    sealedDataKey: Schema.NullOr(Schema.String),
+    sealedCredential: Schema.NullOr(Schema.String),
+    tools: Schema.Unknown,
+    at: Schema.Date,
+    state: Schema.NullOr(Schema.String),
+  }),
+  Result: IdRowSchema,
+  execute: ({ id, userId, at, state, ...row }) =>
+    Database.use((db) =>
+      db
+        .update(server)
+        .set({
+          ...row,
+          state,
+          stateIssuedAt: state === null ? null : at,
+          toolsListedAt: at,
+          updatedAt: at,
+        })
+        .where(and(eq(server.id, id), eq(server.userId, userId)))
+        .returning({ id: server.id }),
+    ),
+});
+
 const deleteRow = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, name: Schema.String }),
   Result: IdRowSchema,
@@ -267,7 +321,7 @@ const deleteRow = SqlSchema.findAll({
 export function listCustomMcpServers(
   userId: string,
 ): CustomMcpEffect<readonly ListedCustomMcpServer[]> {
-  return findListed(userId);
+  return Effect.map(findListed(userId), (rows) => rows.map(sealedOf));
 }
 
 export function addCustomMcpServer(added: NewCustomMcpServer): CustomMcpEffect<boolean> {
@@ -290,6 +344,29 @@ export function addCustomMcpServer(added: NewCustomMcpServer): CustomMcpEffect<b
     client.withTransaction(
       Effect.andThen(deleteDraft({ userId: added.userId, name: added.name }), inserted),
     ),
+  );
+}
+
+export function renameCustomMcpServer(
+  userId: string,
+  id: string,
+  renamed: { readonly name: string; readonly at: Date },
+): CustomMcpEffect<boolean> {
+  return Effect.map(renameRow({ userId, id, ...renamed }), (rows) => rows.length > 0);
+}
+
+export function replaceCustomMcpServer(replaced: NewCustomMcpServer): CustomMcpEffect<boolean> {
+  const { sealed, state, ...row } = replaced;
+
+  return Effect.map(
+    replaceRow({
+      ...row,
+      state: state ?? null,
+      keyVersion: sealed?.keyVersion ?? null,
+      sealedDataKey: sealed?.sealedDataKey ?? null,
+      sealedCredential: sealed?.sealedCredential ?? null,
+    }),
+    (rows) => rows.length > 0,
   );
 }
 
@@ -343,18 +420,17 @@ export function endCustomMcpSignIn(state: string): CustomMcpEffect<void> {
   return endRow(state);
 }
 
-const ConnectedRowSchema = Schema.Struct({
-  ...HeldRowSchema.fields,
+const CONNECTED_ROW_DECODERS = {
   tools: Schema.Unknown,
-});
+};
 
 export interface ConnectedCustomMcpServer extends HeldCustomMcpServer {
   readonly tools: unknown;
 }
 
-const findConnected = SqlSchema.findAll({
+const findConnected = findRows({
   Request: Schema.Struct({ userId: Schema.String, name: Schema.optionalKey(Schema.String) }),
-  Result: ConnectedRowSchema,
+  decode: CONNECTED_ROW_DECODERS,
   execute: ({ userId, name }) =>
     Database.use((db) =>
       db
@@ -371,9 +447,10 @@ const findConnected = SqlSchema.findAll({
     ),
 });
 
-function sameConnection(id: string, read: string | null) {
+function sameConnection(id: string, url: string, read: string | null) {
   return and(
     eq(server.id, id),
+    eq(server.url, url),
     eq(server.status, CUSTOM_MCP_STATUS.CONNECTED),
     sql`${server.sealedCredential} is not distinct from ${read}`,
   );
@@ -384,44 +461,54 @@ const ReadCredentialSchema = Schema.NullOr(Schema.String);
 const keepTools = SqlSchema.void({
   Request: Schema.Struct({
     id: Schema.String,
+    url: Schema.String,
     read: ReadCredentialSchema,
     tools: Schema.Unknown,
     at: Schema.Date,
   }),
-  execute: ({ id, read, tools, at }) =>
+  execute: ({ id, url, read, tools, at }) =>
     Database.use((db) =>
-      db.update(server).set({ tools, toolsListedAt: at }).where(sameConnection(id, read)),
+      db
+        .update(server)
+        .set({ tools, toolsListedAt: at })
+        .where(sameConnection(id, url, read)),
     ),
 });
 
 const keepGrant = SqlSchema.void({
   Request: Schema.Struct({
     id: Schema.String,
+    url: Schema.String,
     read: ReadCredentialSchema,
     at: Schema.Date,
     ...SealedRequestFields,
   }),
-  execute: ({ id, read, at, ...sealed }) =>
+  execute: ({ id, url, read, at, ...sealed }) =>
     Database.use((db) =>
       db
         .update(server)
         .set({ ...sealed, updatedAt: at })
-        .where(sameConnection(id, read)),
+        .where(sameConnection(id, url, read)),
     ),
 });
 
 const expireRow = SqlSchema.void({
-  Request: Schema.Struct({ id: Schema.String, read: ReadCredentialSchema, at: Schema.Date }),
-  execute: ({ id, read, at }) =>
+  Request: Schema.Struct({
+    id: Schema.String,
+    url: Schema.String,
+    read: ReadCredentialSchema,
+    at: Schema.Date,
+  }),
+  execute: ({ id, url, read, at }) =>
     Database.use((db) =>
       db
         .update(server)
         .set({ status: CUSTOM_MCP_STATUS.EXPIRED, updatedAt: at })
-        .where(sameConnection(id, read)),
+        .where(sameConnection(id, url, read)),
     ),
 });
 
-function connectedOf(row: typeof ConnectedRowSchema.Type): ConnectedCustomMcpServer {
+function connectedOf(row: RowOf<typeof findConnected>): ConnectedCustomMcpServer {
   const { tools, ...held } = row;
 
   return { ...heldOf(held), tools };
@@ -444,11 +531,16 @@ export function readConnectedCustomMcpServer(
 
 export interface CustomMcpConnection {
   readonly id: string;
+  readonly url: string;
   readonly sealed: SealedCustomMcpCredential | undefined;
 }
 
 function readOf(connection: CustomMcpConnection) {
-  return { id: connection.id, read: connection.sealed?.sealedCredential ?? null };
+  return {
+    id: connection.id,
+    url: connection.url,
+    read: connection.sealed?.sealedCredential ?? null,
+  };
 }
 
 export function keepCustomMcpTools(

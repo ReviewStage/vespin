@@ -10,8 +10,8 @@ import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { PencilLineIcon } from "../../icons/icons.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
-import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
-import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
+import { REPLAY_PRIVATE, ReplayPrivate } from "../../session-replay-marks.js";
+import { type ContextMenuProps, withContextMenu, yieldingToInner } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
@@ -34,7 +34,13 @@ function ContinuedGutter({
   later: LaterMark | undefined;
   sentAt: number | undefined;
 }): React.JSX.Element | null {
-  if (later !== undefined) return <ReminderGlyph />;
+  if (later !== undefined) {
+    return (
+      <span className="inline-flex h-lh items-center text-body leading-reading">
+        <ReminderGlyph />
+      </span>
+    );
+  }
 
   if (sentAt === undefined) return null;
 
@@ -47,9 +53,11 @@ function ContinuedGutter({
 
 function PinnedLine({ words, by }: { words: string; by: ReactNode }): React.JSX.Element {
   return (
-    <span className="ui-channel-message-pinned flex min-w-0 basis-full items-center gap-icon-gap-compact ps-channel-text text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none [&_svg]:text-attention">
+    <span className="ui-channel-message-pinned flex min-w-0 basis-full items-center gap-icon-gap-compact ps-channel-text text-caption text-muted-foreground [&_svg]:size-caption-glyph [&_svg]:flex-none [&_svg]:text-attention">
       <GLYPH.PIN aria-hidden="true" />
-      <OneLine>{words}</OneLine>
+      <OneLine>
+        <ReplayPrivate>{words}</ReplayPrivate>
+      </OneLine>
       {by}
     </span>
   );
@@ -123,7 +131,7 @@ export function ChannelMessage({
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
-        {...withContextMenu<HTMLDivElement>(contextMenu, {})}
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(contextMenu), {})}
       >
         {joined ? null : settled !== undefined ? (
           <p className="ui-channel-message-head ui-channel-message-settled m-0 min-w-0 text-body text-muted-foreground">
@@ -241,7 +249,7 @@ export function ThreadReplies({
             </span>
           ) : (
             <>
-              <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-ui-12">
+              <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-caption-glyph">
                 {showDraft && count === 0 ? (
                   <>
                     <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>

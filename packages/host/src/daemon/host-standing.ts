@@ -1,7 +1,7 @@
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { HOST_WIRE, hostUpgradeCommand } from "@repo/features/host-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { HTTP_METHOD, HTTP_STATUS } from "@repo/wire";
+import { HTTP_STATUS } from "@repo/wire";
 import {
   Clock,
   Deferred,
@@ -48,7 +48,7 @@ function refusalReport(
 
   return refusal === HOST_STANDING.UPGRADE_NEEDED
     ? `${PRODUCT_NAME} host: upgrade needed: ${PRODUCT_NAME} no longer accepts this version. Rerun the install command to upgrade in place: ${hostUpgradeCommand(script)}`
-    : `${PRODUCT_NAME} host: ${PRODUCT_NAME} refused this box's secret, so it was removed in Settings › Your machines. Stopping its agents. Add it again with Add a machine, and rerun the install command it shows.`;
+    : `${PRODUCT_NAME} host: this box was removed in Settings › Your machines. Stopping its agents. Add it again with Add a machine, and rerun the install command it shows.`;
 }
 
 interface HostServiceStanding {
@@ -79,13 +79,9 @@ export const hostServiceStanding = Effect.fnUntraced(function* (options: HostSta
   const connected = yield* Ref.make(false);
   const refused = yield* Deferred.make<void>();
   const registerUrl = `${options.serviceOrigin}${HOSTED_SERVICE_PATH.DEVICE_AGENT_DEVICES}`;
-  const beatUrl = `${options.serviceOrigin}${HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE}`;
 
   const ofService = (request: HttpClientRequest.HttpClientRequest) =>
     request.url === options.serviceOrigin || request.url.startsWith(`${options.serviceOrigin}/`);
-
-  const ownCall = (request: HttpClientRequest.HttpClientRequest) =>
-    request.method === HTTP_METHOD.POST && (request.url === registerUrl || request.url === beatUrl);
 
   const heard = (status: number, removedSaid: boolean) =>
     Effect.gen(function* () {
@@ -179,7 +175,7 @@ export const hostServiceStanding = Effect.fnUntraced(function* (options: HostSta
     answer: HttpClientResponse.HttpClientResponse,
   ) =>
     Effect.gen(function* () {
-      if (!ownCall(request) || answer.status !== HTTP_STATUS.UNAUTHORIZED) {
+      if (answer.status !== HTTP_STATUS.UNAUTHORIZED) {
         yield* heard(answer.status, false);
         yield* registered(request, answer.status);
 

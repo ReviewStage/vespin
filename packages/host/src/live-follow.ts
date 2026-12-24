@@ -2,14 +2,21 @@ import { ServiceReach } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { SlicedLiveRows } from "@repo/features/live-read";
 import {
+  LIVE_READ_HOLD,
   LIVE_SIGNED_OUT,
   liveDigestOf,
   liveDigestOn,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { ForegroundClock, foregroundAfter, foregroundPassed } from "@repo/runtime/effect";
+import {
+  ForegroundClock,
+  failureKind,
+  foregroundAfter,
+  foregroundPassed,
+} from "@repo/runtime/effect";
 import { cappedExponential } from "@repo/wire/effect";
 import {
+  Array as Arr,
   Cause,
   Clock,
   Data,
@@ -17,13 +24,17 @@ import {
   Duration,
   Effect,
   Option,
+  Predicate,
   Queue,
   Random,
+  Result,
   Schedule,
   Schema,
+  SchemaAST,
   Stream,
   SubscriptionRef,
 } from "effect";
+import { type HostReporter, Reporter } from "./effect/seams.js";
 
 const serviceRegained: Stream.Stream<boolean> = Stream.unwrap(
   Effect.map(
@@ -131,6 +142,10 @@ export interface SyncStanding {
   readonly paged?: true;
   readonly carried?: ReadonlySet<string>;
   readonly heldBack?: true;
+}
+
+export function answersWhole(standing: SyncStanding | undefined): boolean {
+  return standing?.past === undefined || standing.paged === true;
 }
 
 function syncStandingOf<Part extends string>(read: SealedRead<Part>): SyncStanding | undefined {
@@ -320,9 +335,10 @@ export function droppedParts<Part extends string>(
   });
 }
 
-interface LiveAnswer<Part extends string> {
+export interface LiveAnswer<Part extends string> {
   readonly rows: Readonly<Record<Part, readonly unknown[]>>;
   readonly past: boolean;
+  readonly delta: boolean;
 }
 
 interface HandedAnswer<Part extends string> {
@@ -427,7 +443,8 @@ function liveAnswers<Part extends string>(
         Effect.gen(function* () {
           const rows = rowsOf(parts, read);
 
-          if (rows !== undefined) emit({ rows, past: pastOf(read) });
+          if (rows !== undefined)
+            emit({ rows, past: pastOf(read), delta: syncStandingOf(read)?.past !== undefined });
           const snapshots = snapshotsOf(parts, read);
 
           if (snapshots !== undefined) confirmations.see(snapshots);
@@ -508,8 +525,71 @@ function liveAnswers<Part extends string>(
 export function liveRows<Part extends string>(
   dependencies: StreamedFollowDependencies<Part>,
   first: FirstRead<SealedRead<Part>>,
-): Stream.Stream<Readonly<Record<Part, readonly unknown[]>>, LiveBroken> {
-  return Stream.map(liveAnswers(dependencies, first), (answer) => answer.rows);
+): Stream.Stream<LiveAnswer<Part>, LiveBroken> {
+  return liveAnswers(dependencies, first);
+}
+
+const reportedReads = new WeakMap<HostReporter, Set<string>>();
+
+function reportOnce(said: string, detail: string): Effect.Effect<void> {
+  return Effect.map(
+    Effect.serviceOption(Reporter),
+    Option.match({
+      onNone: () => undefined,
+      onSome: (reporter) => {
+        const reported = reportedReads.get(reporter) ?? new Set();
+
+        if (reported.has(said)) return;
+        reportedReads.set(reporter, reported.add(said));
+        reporter.report(`${said}: ${detail}`);
+      },
+    }),
+  );
+}
+
+function readNameOf(
+  schema: Schema.Decoder<unknown>,
+  carried: Readonly<Record<string, readonly unknown[]>>,
+): string {
+  return SchemaAST.resolveTitle(schema.ast) ?? Object.keys(carried).join(", ");
+}
+
+function reportDropped<Rows>(
+  read: string,
+  carried: Readonly<Record<string, readonly unknown[]>>,
+  decoded: Rows,
+): Effect.Effect<void> {
+  const dropped = Object.entries(carried).flatMap(([part, rows]) => {
+    const held = Predicate.hasProperty(decoded, part) ? decoded[part] : undefined;
+
+    return Arr.isArray(held) && held.length < rows.length
+      ? [`${part} ${rows.length - held.length}`]
+      : [];
+  });
+
+  return dropped.length === 0
+    ? Effect.void
+    : reportOnce(`The live read ${read} dropped rows`, dropped.join(", "));
+}
+
+export function reportingDecoder<Rows>(
+  schema: Schema.Decoder<Rows>,
+): (carried: Readonly<Record<string, readonly unknown[]>>) => Effect.Effect<Option.Option<Rows>> {
+  const decode = Schema.decodeUnknownResult(schema);
+
+  return (carried) =>
+    Effect.suspend(() => {
+      const read = readNameOf(schema, carried);
+
+      return Result.match(decode(carried), {
+        onFailure: (error) =>
+          Effect.as(
+            reportOnce(`The live read ${read} did not decode`, failureKind(error)),
+            Option.none(),
+          ),
+        onSuccess: (rows) => Effect.as(reportDropped(read, carried, rows), Option.some(rows)),
+      });
+    });
 }
 
 export function decodedLiveRows<Part extends string, Rows>(
@@ -518,14 +598,17 @@ export function decodedLiveRows<Part extends string, Rows>(
   schema: Schema.Decoder<Rows>,
   joined?: (held: Rows, past: Rows) => Rows,
 ): Stream.Stream<Rows, LiveBroken> {
-  const decode = Schema.decodeUnknownOption(schema);
+  const decode = rowsDecoder(schema);
 
   return liveAnswers(dependencies, first).pipe(
     Stream.mapEffect((answer) =>
-      Option.match(decode(answer.rows), {
-        onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
-        onSome: (rows) => Effect.succeed({ rows, past: answer.past }),
-      }),
+      Effect.flatMap(
+        decode(answer.rows),
+        Option.match({
+          onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
+          onSome: (rows) => Effect.succeed({ rows, past: answer.past }),
+        }),
+      ),
     ),
     Stream.mapAccum(
       (): Rows | undefined => undefined,
@@ -544,13 +627,12 @@ export function decodedLiveRows<Part extends string, Rows>(
 function rowsDecoder<Rows>(
   schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
 ): (carried: Readonly<Record<string, readonly unknown[]>>) => Effect.Effect<Option.Option<Rows>> {
-  if ("decodeInSlices" in schema) {
-    return (carried) => Effect.map(schema.decodeInSlices(carried), Option.some);
-  }
+  if (!("decodeInSlices" in schema)) return reportingDecoder(schema);
 
-  const decode = Schema.decodeUnknownOption(schema);
-
-  return (carried) => Effect.sync(() => decode(carried));
+  return (carried) =>
+    Effect.flatMap(schema.decodeInSlices(carried), (rows) =>
+      Effect.as(reportDropped(schema.name, carried, rows), Option.some(rows)),
+    );
 }
 
 export function followTakingRows<
@@ -644,7 +726,7 @@ export function followTakingRows<
   return Effect.flatMap(Effect.sync(first.take), followed);
 }
 
-const SYNC_STALL = Duration.seconds(30);
+const SYNC_STALL = Duration.sum(LIVE_READ_HOLD, Duration.seconds(5));
 
 export const FOLLOW_RESEAL = { FIRST: Duration.seconds(2), LONGEST: Duration.minutes(1) } as const;
 

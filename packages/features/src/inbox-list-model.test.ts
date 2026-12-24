@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { expect, test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
 import {
+  agentThreadsLine,
   INBOX_EVENT_WORDS,
   inboxPreviewMarkdown,
   inboxThreadEventsShown,
@@ -168,4 +169,45 @@ test("a member's reply an outside app sent names that app after them in the prev
     "Dana via CLI: Ship it",
   );
   expect(preview(replied({ clientId: "client-unnamed" }))).toBe("Dana via an app: Ship it");
+});
+
+test("an agent's Inbox chip counts its waiting threads from the attention rows before its own threads are read", () => {
+  const asking = (id: string, at: number): InboxItem => ({
+    ...notice(1),
+    id,
+    needsReply: true,
+    waitsOn: { userId: READER, name: "Dana" },
+    postedAt: at,
+    updatedAt: at,
+    thread: [
+      {
+        id: `${id.slice(0, -1)}9`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Ship without the audit log line?",
+        createdAt: at,
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+      },
+    ],
+  });
+
+  const waiting = [
+    inboxRowOf(asking("9a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a21", 2)),
+    inboxRowOf(asking("9a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a22", 1)),
+  ];
+
+  const settled = inboxRowOf(notice(1));
+  const agentId = settled.agentId;
+
+  expect(agentThreadsLine({ attending: waiting, posted: undefined }, agentId, READER, 3)).toEqual({
+    words: "Inbox",
+    waiting: 2,
+  });
+
+  expect(
+    agentThreadsLine({ attending: [settled], posted: undefined }, agentId, READER, 3),
+  ).toBeUndefined();
+
+  expect(agentThreadsLine({ attending: [], posted: [settled] }, agentId, READER, 3)?.waiting).toBe(
+    0,
+  );
 });

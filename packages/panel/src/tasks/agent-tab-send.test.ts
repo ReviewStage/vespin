@@ -8,21 +8,28 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
+  AGENT_FAILURE,
   AGENT_STATUS,
   type AgentStatus,
   type AgentSummary,
   type AgentTranscriptMessage,
+  type MessageComment,
 } from "@repo/features/agent-wire";
+import { TASKS_READ } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { loadMarkdown } from "@repo/ui/markdown-load";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes } from "@repo/wire/testing";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { messageFormatted } from "../message-clipboard.js";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
+import { handState, type ListedAppState, stateWith } from "../testing/app-state.js";
 import {
   composerEditor,
   editorBundleLanded,
@@ -36,10 +43,19 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
+import type { MessageSender } from "./use-agent-composer.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const KEY = "d16fbf9e-8c7d-42d0-9abb-be91cf7d8076";
+
+const WORKSPACE = {
+  id: "workspace-stage",
+  slug: "stage",
+  name: "Stage",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+} as const;
 
 const PRESSED_AT = Date.parse("2026-10-30T15:42:00Z");
 
@@ -110,10 +126,19 @@ async function drawnTab(
   later: readonly AgentTranscriptMessage[],
   agent = AGENT_SUMMARY,
   statuses: readonly [AgentStatus, AgentStatus] = [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
+  state?: Partial<ListedAppState>,
+  readOnly = false,
 ) {
   fakeAppBridge({});
+
+  if (state !== undefined) handState({}, state);
   const answers: ((answer: AgentAgentAnswer) => void)[] = [];
-  const sent: { text: string; clientKey: string; attachments?: unknown }[] = [];
+
+  const sent: Pick<
+    Parameters<MessageSender>[1],
+    "text" | "clientKey" | "attachments" | "comment"
+  >[] = [];
+
   let release: () => void = () => undefined;
 
   const released = new Promise<void>((resolve) => {
@@ -137,8 +162,13 @@ async function drawnTab(
 
   const control = agentsControl({
     agents: [agent],
-    onMessage: (_agentId, { text, clientKey, attachments }) => {
-      sent.push({ text, clientKey, ...(attachments === undefined ? undefined : { attachments }) });
+    onMessage: (_agentId, { text, clientKey, attachments, comment }) => {
+      sent.push({
+        text,
+        clientKey,
+        ...(attachments === undefined ? undefined : { attachments }),
+        ...(comment === undefined ? undefined : { comment }),
+      });
 
       return new Promise((resolve) => answers.push(resolve));
     },
@@ -161,6 +191,7 @@ async function drawnTab(
                   agent: drawn,
                   control,
                   shown: true,
+                  readOnly,
                   onOpenSubagent: () => undefined,
                   onOpenTarget: () => undefined,
                   onHeld: () => undefined,
@@ -181,6 +212,10 @@ async function drawnTab(
     send: async (words: string) => {
       typeInComposer(container, words);
       pressInComposer(container, "Enter");
+      await settle();
+    },
+    sendComment: async (text: string, comment: MessageComment) => {
+      act(() => void control.onMessage(AGENT, { text, clientKey: crypto.randomUUID(), comment }));
       await settle();
     },
     paste: async (
@@ -328,6 +363,16 @@ test("a message refused stays where it went, marked Not delivered, the box empty
   assert.equal(statusOf(tab.lines("Rebase on main")[0]), undefined, "and is on its way again");
 });
 
+test("a refused comment sent again on Try again keeps the comment it carried", async () => {
+  const tab = await drawnTab([]);
+  const comment = { title: "Pricing page", words: "Make this heading smaller" };
+  await tab.sendComment("Make this heading smaller", comment);
+  await tab.answer(0, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+  await tab.pick("Make this heading smaller", "Try again");
+
+  expect(tab.sent.map((each) => each.comment)).toEqual([comment, comment]);
+});
+
 test("a refused message carrying a video sent by upload sends the same upload again on Try again, and names the file only where its upload was not kept", async () => {
   const tab = await drawnTab([]);
   const video = new Uint8Array(4_000_000);
@@ -440,15 +485,33 @@ test("words copied from a line with a chip paste back into the box as that chip,
   const task = `https://vespin.dev/stage/task/${TASK}`;
   const written = `Ask [@Digest](${digest}) about [the tile](${task})`;
 
-  const tab = await drawnTab([
+  const listed = stateWith({}, {}).tasks;
+
+  const tab = await drawnTab(
+    [
+      {
+        id: "turn-2",
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [{ type: "step-start" }, { type: "text", text: written }],
+        startedAt: 81_000,
+        finishedAt: 82_000,
+      },
+    ],
+    AGENT_SUMMARY,
+    [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
     {
-      id: "turn-2",
-      role: MESSAGE_ROLE.ASSISTANT,
-      parts: [{ type: "step-start" }, { type: "text", text: written }],
-      startedAt: 81_000,
-      finishedAt: 82_000,
+      tasks: {
+        ...listed,
+        listed: true,
+        listStatus: TASKS_READ.READY,
+        workspaces: [WORKSPACE],
+        workspacesStatus: TASKS_READ.READY,
+        taskAgents: [
+          { ...AGENT_SUMMARY, title: "Digest", workspaceId: WORKSPACE.id, repository: null },
+        ],
+      },
     },
-  ]);
+  );
 
   await tab.landRow();
 
@@ -479,4 +542,140 @@ test("words copied from a line with a chip paste back into the box as that chip,
   expect(tab.sent.map((each) => each.text)).toEqual([
     `Ask [@Digest](${digest}) about [@the tile](${task})`,
   ]);
+});
+
+test("a formatted message copied whole pastes back into the box as its Markdown, its file a chip again", async () => {
+  const words = "## Plan\n\n- **Ship** `main`\n- See [File: notes.md]\n\n```ts\nrun();\n```";
+  const notes = { mediaType: "text/markdown", data: btoa("# Notes") };
+  const copied = messageFormatted(words, new Map([["notes.md", notes]]));
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], copied.text, new Map([["text/html", copied.html]]));
+
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent).toEqual([
+    expect.objectContaining({
+      text: words,
+      attachments: [expect.objectContaining({ name: "notes.md", data: notes.data })],
+    }),
+  ]);
+});
+
+test("a copied message edited in another app pastes as it now reads, not as it was copied", async () => {
+  const copied = messageFormatted("Ship **main** tonight", new Map());
+  const edited = `${copied.html.replace("tonight</p>", "tomorrow</p>")}<p>And tell Ada</p>`;
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], "", new Map([["text/html", edited]]));
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text)).toEqual([
+    expect.stringMatching(/^Ship \*\*main\*\* tomorrow\s+And tell Ada$/u),
+  ]);
+});
+
+test.each([
+  ["a space removed", "Ship tonight", "Ship tonight", "Shiptonight", "Shiptonight"],
+  [
+    "a link moved",
+    "[notes](https://a.example)",
+    "https://a.example",
+    "https://b.example",
+    "[notes](https://b.example)",
+  ],
+  ["bold taken off", "Ship **main**", "<strong>main</strong>", "main", "Ship main"],
+  [
+    "bold moved to a like word",
+    "**x** x",
+    "<strong>x</strong> x",
+    "x <strong>x</strong>",
+    "x **x**",
+  ],
+  [
+    "a mention moved",
+    "[@Due](mention://date/2026-12-23)",
+    'data-target="mention://date/2026-12-23"',
+    'data-target="mention://date/2026-12-24"',
+    "[@Due](mention://date/2026-12-24)",
+  ],
+])("a copied message pastes as edited with %s", async (_edit, words, from, to, expected) => {
+  const copied = messageFormatted(words, new Map()).html;
+  const body = copied.indexOf("<p>");
+  const edited = copied.slice(0, body) + copied.slice(body).replace(from, to);
+  const tab = await drawnTab([]);
+  await tab.landRow();
+  await tab.paste([], "", new Map([["text/html", edited]]));
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text.trim())).toEqual([expected]);
+});
+
+test("a turn held for an offline Mac draws its banner and no working line, offering Cancel only where the transcript can be written to", async () => {
+  const held: AgentSummary = {
+    ...AGENT_SUMMARY,
+    status: AGENT_STATUS.RUNNING,
+    mac: { name: "Studio" },
+    turn: { id: KEY, queuedAt: 90_000, status: TURN_STATUS.QUEUED, waitsOnDevice: true },
+  };
+
+  for (const readOnly of [false, true]) {
+    const { container } = await drawnTab(
+      [],
+      held,
+      [AGENT_STATUS.RUNNING, AGENT_STATUS.RUNNING],
+      undefined,
+      readOnly,
+    );
+
+    const cancels = [...container.querySelectorAll("button")].filter(
+      (each) => each.textContent === "Cancel",
+    );
+
+    assert.match(container.textContent ?? "", /Waiting for Studio to come online/u);
+    assert.equal(container.querySelector("[data-working]"), null);
+    assert.equal(cancels.length, readOnly ? 0 : 1);
+  }
+});
+
+test("a turn that stops at a usage limit right after a failover says both", async () => {
+  const stopped: AgentSummary = {
+    ...AGENT_SUMMARY,
+    status: AGENT_STATUS.FAILED,
+    turnId: "turn-2",
+    turn: {
+      id: "turn-2",
+      queuedAt: 90_000,
+      status: TURN_STATUS.FAILED,
+      failure: AGENT_FAILURE.PLAN_LIMIT,
+    },
+  };
+
+  const failover: AgentTranscriptMessage = {
+    id: "turn-2",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      {
+        type: USAGE_LIMIT_PART,
+        data: {
+          agent: USAGE_LIMIT_AGENT.CLAUDE,
+          resetsAt: null,
+          moved: { from: "Ultra", to: "API key" },
+        },
+      },
+    ],
+    startedAt: 90_000,
+    finishedAt: 95_000,
+  };
+
+  const tab = await drawnTab([failover], stopped, [AGENT_STATUS.FAILED, AGENT_STATUS.FAILED]);
+  await tab.landRow();
+
+  expect(tab.container.textContent).toContain("Ultra hit its limit. Continued on API key.");
+  expect(tab.container.textContent).toContain(
+    "Claude plan hit its limit. Send a message to continue.",
+  );
 });

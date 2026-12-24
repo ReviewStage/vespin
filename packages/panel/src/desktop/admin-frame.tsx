@@ -9,6 +9,7 @@ import {
   adminSectionView,
 } from "../admin/routing.js";
 import { appPlatform } from "../app-platform.js";
+import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 
 export const ADMIN_TITLE = "Admin";
@@ -18,10 +19,11 @@ const OPEN_IN_BROWSER = "Open in browser";
 const APP_SECTIONS = ADMIN_PLACES.map((place) => ({ value: place.tab, label: place.label }));
 
 function OpenInBrowser(): React.JSX.Element {
-  const way = appPlatform().adminDashboard();
+  const demo = useInDemo();
+  const way = demo ? { open: inviteFromDemo } : appPlatform().adminDashboard();
 
   return (
-    <Tooltip label={OPEN_IN_BROWSER}>
+    <Tooltip label={OPEN_IN_BROWSER} fixedCopy>
       {"href" in way ? (
         <IconButtonLink
           href={way.href}

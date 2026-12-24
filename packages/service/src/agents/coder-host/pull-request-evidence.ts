@@ -2,19 +2,25 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type AgentPullRequestRow,
   readAgentPullRequests,
+  readTaskPullRequests,
 } from "@repo/database/models/agent-pull-requests";
 import {
   type AgentRepositoryEntry,
   readAgentRepositories,
 } from "@repo/database/models/agent-repositories";
 import type { Agent, WithRepository } from "@repo/database/models/agent-store";
-import { readShownConversationPicture } from "@repo/database/models/conversation-pictures";
+import {
+  ATTACHMENT_BODY,
+  type PostableMedia,
+  postableMedia,
+} from "@repo/database/models/attachment-body";
+import { readShownWorkspacePicture } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   CONVERSATION_MEDIA_TYPE,
-  type ConversationMediaType,
   isAudioType,
+  isVideoType,
   MEDIA_EXTENSION,
 } from "@repo/features/conversation-picture-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -40,7 +46,11 @@ import { Effect, Option, Result, Schema } from "effect";
 import { type GitHubBearer, githubRead, readOptional } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import {
+  type BlobStoreFailure,
+  PublicBlobStore,
+  type PublicBlobStoreValues,
+} from "../../storage/blob-store.js";
 import type { RenderedComparison } from "../machine/agent-machine.js";
 import {
   formatComparisonEvidenceBlock,
@@ -97,7 +107,8 @@ const evidenceInputSchema = Schema.Struct({
           before_id: Schema.optionalKey(
             describeWire(
               PICTURE_ID,
-              `Optional id ${AGENT_TOOL.SHOW_MEDIA} answered for the before recording to pair side-by-side with \`id\`.`,
+              `Optional id ${AGENT_TOOL.SHOW_MEDIA} answered for the before recording, a WebM or MP4, to play beside the recording \`id\` names. ` +
+                "For a picture's before and after, leave it out and post them as two items, which are drawn side by side.",
             ),
           ),
           before_label: Schema.optionalKey(recordingComparisonLabelSchema),
@@ -108,7 +119,7 @@ const evidenceInputSchema = Schema.Struct({
           ),
         }),
       ).check(Schema.isMaxLength(EVIDENCE_BOUNDS.MAX_MEDIA)),
-      `Pictures and recordings you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript, by the ids it answered, in the order they are drawn.`,
+      `Pictures and recordings shown with ${AGENT_TOOL.SHOW_MEDIA}, by you or another agent of your workspace, by the ids it answered, in the order they are drawn.`,
     ),
   ),
 });
@@ -118,11 +129,11 @@ type EvidenceInput = typeof evidenceInputSchema.Type;
 export const PULL_REQUEST_EVIDENCE_TOOL = {
   name: AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE,
   description:
-    "Write the How I checked this section of your pull request's description, so a reviewer on GitHub sees how you checked it: " +
+    "Write the How I checked this section of the description of your pull request, or of one another agent on your task opened, so a reviewer on GitHub sees how you checked it: " +
     "a few short lines of what ran and what you clicked or reproduced, and the pictures and recordings you showed with " +
-    `${AGENT_TOOL.SHOW_MEDIA}, by the ids it answered. Call it once the pull request is open, and again after a push that changes what you checked: ` +
-    "each call replaces the section and leaves the rest of the description alone. Pictures go up only where the repository has a " +
-    `\`${ASSETS_BRANCH}\` branch, where whoever can read the repository reads them, the whole world on a public one, and they stay in its history: ` +
+    `${AGENT_TOOL.SHOW_MEDIA}, by the ids it answered, yours or another agent's of your workspace. Call it once the pull request is open, and again after a push that changes what you checked: ` +
+    "each call replaces the section and leaves the rest of the description alone. Pictures on a public repository go to a public file host where one is set up, " +
+    `and otherwise only where the repository has a \`${ASSETS_BRANCH}\` branch; whoever can read the repository reads them, the whole world on a public one, and they stay: ` +
     "post only pictures of the change itself on fixture or test data, never a transcript, a Slack message, a customer's or production data, " +
     "a credential, or a window of someone's Mac.",
   inputSchema: evidenceInputSchema,
@@ -135,13 +146,16 @@ export const EVIDENCE_WORDS = {
   UNAVAILABLE: "Not written: GitHub could not be reached. The call may be made again.",
   NO_PULL_REQUEST: "Not written: GitHub has no such pull request in that repository.",
   NOT_YOURS:
-    "Not written: that pull request is not yours. Write only on a pull request opened from the branch you work on, in that repository.",
-  NOT_SHOWN: `Not written: this id names no picture or recording you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript:`,
+    "Not written: that pull request is not yours. Write only on a pull request you or another agent on your task opened, in that repository.",
+  NOT_SHOWN: `Not written: this id names no picture or recording an agent of your workspace you can read showed with ${AGENT_TOOL.SHOW_MEDIA}:`,
   SOUND: "Not written: a pull request plays no sound clip:",
-  NOT_VIDEO_PAIR: "Not written: before_id pairs only WebM or MP4 recordings:",
+  NOT_VIDEO_PAIR:
+    "Not written: before_id pairs two WebM or MP4 recordings, so both it and id must be one. Post pictures as separate items; two pictures are drawn side by side:",
   TOO_LONG: `Not written: the description would pass GitHub's ${EVIDENCE_BOUNDS.MAX_BODY_CHARS} characters. Write fewer or shorter lines.`,
   NO_ASSETS_BRANCH: `Written in words alone: this repository has no \`${ASSETS_BRANCH}\` branch, so no picture went up. Tell the developer that making one turns pictures on.`,
   NOT_COPIED: `Written in words alone: the pictures could not be put on \`${ASSETS_BRANCH}\`. The call may be made again.`,
+  NOT_UPLOADED:
+    "Written in words alone: the pictures could not be uploaded. The call may be made again.",
 } as const;
 
 export type EvidenceToolResult =
@@ -200,19 +214,31 @@ const DRAWN = {
 
 type Drawn = (typeof DRAWN)[keyof typeof DRAWN];
 
-interface PostedFile {
+const GIF_MEDIA_TYPE = "image/gif";
+
+interface PostedMedia {
   readonly bytes: Uint8Array;
+  readonly contentType: string;
   readonly name: string;
+  readonly blobName: string;
+}
+
+interface RecordingPlace {
+  readonly shownBy: Pick<Agent, "id" | "taskId">;
+  readonly messageId: string | undefined;
+}
+
+interface PostedFile extends PostedMedia {
   readonly drawn: Drawn;
   readonly caption: string;
-  readonly messageId: string | undefined;
+  readonly place: RecordingPlace;
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly comparison?: {
     readonly beforeMarks: readonly RecordingMark[];
     readonly beforeLabel?: string | undefined;
     readonly afterLabel?: string | undefined;
   };
-  readonly preview?: { readonly bytes: Uint8Array; readonly name: string } | undefined;
+  readonly preview?: PostedMedia | undefined;
 }
 
 const PullRequestSchema = Schema.Struct({
@@ -220,8 +246,22 @@ const PullRequestSchema = Schema.Struct({
   body: Schema.NullOr(Schema.String),
   head: Schema.Struct({
     ref: Schema.String,
-    repo: Schema.NullOr(Schema.Struct({ full_name: Schema.String })),
+    repo: Schema.NullOr(
+      Schema.Struct({
+        full_name: Schema.String,
+        private: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
   }),
+  base: Schema.optionalKey(
+    Schema.Struct({
+      repo: Schema.NullOr(
+        Schema.Struct({
+          private: Schema.Boolean,
+        }),
+      ),
+    }),
+  ),
 });
 
 type PullRequestRead = typeof PullRequestSchema.Type;
@@ -257,6 +297,16 @@ function fileAddress(fullName: string, number: number, name: string): string {
   return `https://github.com/${fullName}/blob/${ASSETS_BRANCH}/pr-${number}/${name}?raw=true`;
 }
 
+function publicBlobPath(fullName: string, number: number, blobName: string): string {
+  const { owner, repo } = repositoryParts(fullName);
+
+  return `pr-evidence/${owner}/${repo}/pr-${number}/${blobName}`;
+}
+
+function isPublicPullRequest(pullRequest: PullRequestRead): boolean {
+  return pullRequest.base?.repo?.private === false && pullRequest.head.repo?.private !== true;
+}
+
 function itemOf(line: string): string {
   return `- ${unmarked(line)
     .trim()
@@ -267,7 +317,7 @@ function evidenceSection(
   lines: readonly string[],
   files: readonly PostedFile[],
   address: (name: string) => string,
-  vespinUrl: (messageId: string | undefined) => string | undefined,
+  vespinUrl: (place: RecordingPlace) => string | undefined,
 ): string {
   const stills = files.flatMap((each) =>
     each.drawn === DRAWN.STILL
@@ -284,7 +334,7 @@ function evidenceSection(
             ? formatRecordingEvidenceBlock({
                 caption: unmarked(each.caption),
                 mediaUrl: address(each.name),
-                vespinUrl: vespinUrl(each.messageId),
+                vespinUrl: vespinUrl(each.place),
                 marks: each.marks,
                 asGif: each.drawn === DRAWN.RECORDING_GIF,
               })
@@ -292,7 +342,7 @@ function evidenceSection(
                 caption: unmarked(each.caption),
                 videoUrl: address(each.name),
                 previewUrl: each.preview === undefined ? undefined : address(each.preview.name),
-                vespinUrl: vespinUrl(each.messageId),
+                vespinUrl: vespinUrl(each.place),
                 beforeMarks: each.comparison.beforeMarks,
                 afterMarks: each.marks ?? [],
                 beforeLabel: each.comparison.beforeLabel,
@@ -392,8 +442,11 @@ const renderedComparisonOf = (
   );
 };
 
+const postedBytes = (posted: PostableMedia) =>
+  attachmentBytes({ kind: ATTACHMENT_BODY.STORED, blobKey: posted.blobKey });
+
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
-  target: ConversationTarget,
+  reader: { readonly userId: string; readonly organizationId: string },
   input: EvidenceInput,
   sandbox: InboxSandboxDoor | undefined,
 ): Effect.fn.Return<
@@ -404,53 +457,41 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
   const files: PostedFile[] = [];
 
   for (const [index, each] of (input.media ?? []).entries()) {
-    const shown = yield* readShownConversationPicture(target.conversationId, each.id);
+    const shown = yield* readShownWorkspacePicture(reader, each.id);
 
     if (Option.isNone(shown)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
-    const { contentType, body, phone, marks, messageId } = shown.value;
-    const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
-    const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
+    const { contentType, stored, marks, shownBy, messageId } = shown.value;
+    const place = { shownBy, messageId };
+    const posted = postableMedia(contentType, stored);
+    const type = posted.contentType;
 
     if (isAudioType(type)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.id}`);
-    const bytes = yield* attachmentBytes(recording ? phone : body);
+    const bytes = yield* postedBytes(posted);
 
     if (Option.isNone(bytes)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
     const extension = MEDIA_EXTENSION[type];
-    const isVideo = type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM;
+    const isVideo = isVideoType(type);
 
     if (each.before_id !== undefined && !isVideo) {
       return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.id}`);
     }
 
     if (isVideo && each.before_id !== undefined) {
-      const shownBefore = yield* readShownConversationPicture(
-        target.conversationId,
-        each.before_id,
-      );
+      const shownBefore = yield* readShownWorkspacePicture(reader, each.before_id);
 
       if (Option.isNone(shownBefore))
         return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
 
-      const beforeRec =
-        shownBefore.value.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
-        shownBefore.value.phone !== undefined;
-
-      const beforeType: ConversationMediaType = beforeRec
-        ? CONVERSATION_MEDIA_TYPE.MP4
-        : shownBefore.value.contentType;
+      const beforePosted = postableMedia(shownBefore.value.contentType, shownBefore.value.stored);
+      const beforeType = beforePosted.contentType;
 
       if (isAudioType(beforeType)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.before_id}`);
 
-      if (
-        beforeType !== CONVERSATION_MEDIA_TYPE.MP4 &&
-        beforeType !== CONVERSATION_MEDIA_TYPE.WEBM
-      ) {
+      if (!isVideoType(beforeType)) {
         return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.before_id}`);
       }
 
-      const beforeBytes = yield* attachmentBytes(
-        beforeRec ? shownBefore.value.phone : shownBefore.value.body,
-      );
+      const beforeBytes = yield* postedBytes(beforePosted);
 
       if (Option.isNone(beforeBytes)) {
         return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
@@ -477,33 +518,49 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
       if (rendered !== undefined) {
         const { video, preview } = rendered;
-        const named = `${index + 1}-${slugOf(each.caption)}`;
+        const slug = slugOf(each.caption);
+        const named = `${index + 1}-${slug}`;
+        const videoHash = sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
+        const previewHash =
+          preview === undefined
+            ? undefined
+            : sha256Hex(preview).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
 
         files.push({
           bytes: video,
-          name: `${named}-${sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.mp4`,
+          contentType: CONVERSATION_MEDIA_TYPE.MP4,
+          name: `${named}-${videoHash}.mp4`,
+          blobName: `${slug}.${videoHash}.mp4`,
           drawn: DRAWN.RECORDING,
           caption: each.caption,
-          messageId,
+          place,
           marks,
           comparison,
           preview:
-            preview === undefined
+            preview === undefined || previewHash === undefined
               ? undefined
               : {
                   bytes: preview,
-                  name: `${named}-${sha256Hex(preview).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+                  contentType: GIF_MEDIA_TYPE,
+                  name: `${named}-${previewHash}.gif`,
+                  blobName: `${slug}.${previewHash}.gif`,
                 },
         });
         continue;
       }
 
+      const fallbackSlug = slugOf(each.caption);
+      const fallbackHash = sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
       files.push({
         bytes: bytes.value,
-        name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
+        contentType: type,
+        name: `${index + 1}-${fallbackSlug}-${fallbackHash}.${extension}`,
+        blobName: `${fallbackSlug}.${fallbackHash}.${extension}`,
         drawn: DRAWN.RECORDING,
         caption: each.caption,
-        messageId,
+        place,
         marks,
         comparison,
       });
@@ -514,24 +571,34 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       const gif = yield* renderedGifOf(sandbox, bytes.value, extension, marks ?? []);
 
       if (gif !== undefined) {
+        const slug = slugOf(each.caption);
+        const hash = sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
         files.push({
           bytes: gif,
-          name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+          contentType: GIF_MEDIA_TYPE,
+          name: `${index + 1}-${slug}-${hash}.gif`,
+          blobName: `${slug}.${hash}.gif`,
           drawn: DRAWN.RECORDING_GIF,
           caption: each.caption,
-          messageId,
+          place,
           marks,
         });
         continue;
       }
     }
 
+    const slug = slugOf(each.caption);
+    const hash = sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
     files.push({
       bytes: bytes.value,
-      name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
+      contentType: type,
+      name: `${index + 1}-${slug}-${hash}.${extension}`,
+      blobName: `${slug}.${hash}.${extension}`,
       drawn: isVideo ? DRAWN.RECORDING : DRAWN.STILL,
       caption: each.caption,
-      messageId,
+      place,
       ...(isVideo && marks !== undefined ? { marks } : undefined),
     });
   }
@@ -643,6 +710,57 @@ const commitFiles = /* @__PURE__ */ Effect.fn("web/evidenceCommitFiles")(functio
   return yield* commitOnHead(bearer, fullName, number, committed);
 });
 
+interface UploadedMedia {
+  readonly addresses: ReadonlyMap<string, string>;
+  readonly note?: string;
+}
+
+const uploadPublicFiles = /* @__PURE__ */ Effect.fn("web/evidenceUploadPublicFiles")(function* (
+  publicBlobs: PublicBlobStoreValues,
+  fullName: string,
+  number: number,
+  files: readonly PostedFile[],
+): Effect.fn.Return<UploadedMedia> {
+  const entries = files.flatMap((file) =>
+    file.preview === undefined ? [file] : [file, file.preview],
+  );
+
+  return yield* Effect.forEach(entries, (file) =>
+    publicBlobs
+      .put(publicBlobPath(fullName, number, file.blobName), file.bytes, file.contentType)
+      .pipe(Effect.map((url): readonly [string, string] => [file.name, url])),
+  ).pipe(
+    Effect.map((pairs): UploadedMedia => ({ addresses: new Map(pairs) })),
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          `A pull request's pictures were not uploaded to public blob storage: ${failure.reason}`,
+        ),
+        { addresses: new Map<string, string>(), note: EVIDENCE_WORDS.NOT_UPLOADED },
+      ),
+    ),
+  );
+});
+
+function uploadEvidenceMedia(
+  bearer: GitHubBearer,
+  fullName: string,
+  number: number,
+  files: readonly PostedFile[],
+  publicBlobs: PublicBlobStoreValues | undefined,
+): Effect.Effect<UploadedMedia> {
+  if (files.length === 0) return Effect.succeed({ addresses: new Map<string, string>() });
+
+  if (publicBlobs !== undefined) {
+    return uploadPublicFiles(publicBlobs, fullName, number, files);
+  }
+
+  return Effect.map(copiedNote(bearer, fullName, number, files), (note) => ({
+    addresses: new Map<string, string>(),
+    ...(note === undefined ? undefined : { note }),
+  }));
+}
+
 function copiedNote(
   bearer: GitHubBearer,
   fullName: string,
@@ -751,7 +869,12 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   if (Option.isNone(read.success)) return evidenceRejected(EVIDENCE_WORDS.NO_PULL_REQUEST);
 
   const linked = yield* Effect.result(
-    Effect.tapError(readAgentPullRequests(target.userId, agent.id), logStoreFailure),
+    Effect.tapError(
+      agent.taskId === null
+        ? readAgentPullRequests(target.userId, agent.id)
+        : readTaskPullRequests(target.userId, agent.taskId),
+      logStoreFailure,
+    ),
   );
 
   if (Result.isFailure(linked)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
@@ -763,7 +886,9 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     return evidenceRejected(EVIDENCE_WORDS.NOT_YOURS);
   }
 
-  const files = yield* Effect.result(postedFiles(target, input, sandbox));
+  const files = yield* Effect.result(
+    postedFiles({ userId: target.userId, organizationId: agent.organizationId }, input, sandbox),
+  );
 
   if (Result.isFailure(files)) {
     yield* logStoreFailure(files.failure);
@@ -780,14 +905,17 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     Effect.orElseSucceed(() => undefined),
   );
 
-  const vespinUrl = (messageId: string | undefined) =>
-    step === undefined ? undefined : linkOf(recordingPlaceOf(agent, messageId), step);
+  const vespinUrl = (place: RecordingPlace) =>
+    step === undefined ? undefined : linkOf(recordingPlaceOf(place.shownBy, place.messageId), step);
 
-  const sectionWith = (posted: readonly PostedFile[]) =>
+  const sectionWith = (
+    posted: readonly PostedFile[],
+    addresses: ReadonlyMap<string, string> = new Map(),
+  ) =>
     evidenceSection(
       input.lines,
       posted,
-      (name) => fileAddress(fullName, input.number, name),
+      (name) => addresses.get(name) ?? fileAddress(fullName, input.number, name),
       vespinUrl,
     );
 
@@ -798,9 +926,25 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     return evidenceRejected(EVIDENCE_WORDS.TOO_LONG);
   }
 
-  const note = yield* copiedNote(bearer, fullName, input.number, named.success);
-  const posted = note === undefined ? named.success : [];
-  const written = yield* writeDescription(bearer, fullName, input.number, sectionWith(posted));
+  const publicBlobs = yield* PublicBlobStore;
+  const usePublicBlobs = publicBlobs.configured && isPublicPullRequest(read.success.value);
+
+  const uploaded = yield* uploadEvidenceMedia(
+    bearer,
+    fullName,
+    input.number,
+    named.success,
+    usePublicBlobs ? publicBlobs : undefined,
+  );
+
+  const posted = uploaded.note === undefined ? named.success : [];
+
+  const written = yield* writeDescription(
+    bearer,
+    fullName,
+    input.number,
+    sectionWith(posted, uploaded.addresses),
+  );
 
   if (Result.isFailure(written)) return evidenceRejected(written.failure);
 
@@ -808,7 +952,7 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     status: ACTION_RESULT_STATUS.ACCEPTED,
     url: written.success,
     posted: posted.length,
-    ...(note === undefined ? undefined : { note }),
+    ...(uploaded.note === undefined ? undefined : { note: uploaded.note }),
   };
 });
 

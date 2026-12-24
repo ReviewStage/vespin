@@ -1,7 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { failAgentBoot } from "@repo/database/models/agent-boot-store";
-import { latestTurnsOf, RUNNING_TURN_STATUSES, readAgent } from "@repo/database/models/agent-store";
+import { latestTurnOf, RUNNING_TURN_STATUSES, readAgent } from "@repo/database/models/agent-store";
 import {
   claimDeviceAgentLine,
   deviceAgentLineStanding,
@@ -18,6 +18,7 @@ import {
   sandboxRequestsWaiting,
   withdrawExpiredSandboxRequests,
 } from "@repo/database/models/sandbox-request-store";
+import { turnUnstarted } from "@repo/database/models/turn-standing";
 import { storeWriter } from "@repo/database/models/writer";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
@@ -180,14 +181,20 @@ export function settledDeviceAgentLine(
 
     if (Option.isNone(agent)) return true;
     const { conversationId } = agent.value;
-    const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
+    const turn = yield* latestTurnOf(userId, conversationId);
 
     const held =
-      turn?.waitsUntil != null &&
+      turn !== undefined &&
+      (turn.waitsUntil != null || turn.waitsOnDevice === true) &&
       turn.cancelRequestedAt === null &&
       RUNNING_TURN_STATUSES.has(turn.status);
 
-    if (held) return true;
+    const awaitsNextLaunch =
+      newest.value.stopped &&
+      turn?.status === TURN_STATUS.QUEUED &&
+      turn.cancelRequestedAt === null;
+
+    if (held || awaitsNextLaunch) return true;
     const now = yield* DateTime.nowAsDate;
     const bootFailed = yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, now);
 
@@ -204,7 +211,7 @@ export function settledDeviceAgentLine(
     }
 
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    const unopened = !newest.value.stopped && turn?.status === TURN_STATUS.QUEUED;
+    const unopened = !newest.value.stopped && turn !== undefined && turnUnstarted(turn);
     const detail = unopened ? launchStoppedDetail(newest.value.step, unstarted) : undefined;
     const failure = unopened ? TURN_FAILURE.MODEL : TURN_FAILURE.RUNNER_LOST;
 

@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [agents]
 ---
 - launchApp:
     clearState: true
@@ -12,7 +13,7 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - scrollUntilVisible:
     element: "New agent"
     direction: DOWN
@@ -78,7 +79,9 @@ appId: dev.vespin.ios
 - takeScreenshot: new-agent-picked
 - tapOn:
     id: "new-agent-attach"
-- assertVisible: "Photos"
+- assertVisible: "Take Photo or Video"
+- assertVisible: "Photo Library"
+- assertVisible: "Choose Files"
 - assertVisible: "Machine"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-add
@@ -86,7 +89,7 @@ appId: dev.vespin.ios
     file: subflows/dismiss.yaml
     env:
       POINT: "50%, 40%"
-- assertNotVisible: "Photos"
+- assertNotVisible: "Photo Library"
 - tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Ask to make changes"

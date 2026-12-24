@@ -31,19 +31,13 @@ export function ViewOptions({
     <>
       {asked === undefined ? (
         <span className="view-options relative inline-flex">
-          <Tooltip label={VIEW_OPTIONS}>
+          <Tooltip label={VIEW_OPTIONS} fixedCopy>
             <IconButton icon={<SlidersHorizontalIcon />} label={VIEW_OPTIONS} {...menu.trigger()} />
           </Tooltip>
         </span>
       ) : null}
       {menu.drawn === undefined ? null : (
-        <ActionMenu
-          label={VIEW_OPTIONS}
-          menu={menu.drawn}
-          replayUnmasked
-          groups={groups()}
-          onClose={menu.close}
-        />
+        <ActionMenu label={VIEW_OPTIONS} menu={menu.drawn} groups={groups()} onClose={menu.close} />
       )}
     </>
   );

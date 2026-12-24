@@ -15,15 +15,19 @@ import { LAUNCH_PATH, type LaunchPath } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type AgentRunnerRecord,
+  type AgentRunnerRecordWrite,
   forgetAgentRunnerRecord,
   readAgentRunnerRecord,
   writeAgentRunnerRecord,
 } from "@repo/database/models/agent-runner-record";
 import {
+  forgetSessionSandboxCheckedOut,
   forgetSessionSandboxReadied,
+  recordSessionSandboxCheckedOut,
   recordSessionSandboxReadied,
   recordSessionSourceMissed,
   type SessionSandboxRunning,
+  sessionSandboxCheckedOut,
   sessionSandboxReadiedRunner,
 } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
@@ -42,7 +46,6 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   type CommandAsk,
-  type CommandRun,
   ENDED_STATUSES,
   type OpenedSandbox,
   SANDBOX_GIT_CREDENTIAL,
@@ -53,6 +56,7 @@ import {
   SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
+  type SandboxStatus,
   SandboxUnavailable,
   scrubbedOutput,
   UP_STATUSES,
@@ -74,7 +78,7 @@ import {
 } from "effect";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { logBlobStoreFailure } from "../../storage/blob-store.js";
+import { isBlobStoreUnconfigured, logBlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryCopyStarted, copiesInBackground } from "../agent-repository-copy.js";
 import {
   type AgentSandbox,
@@ -83,6 +87,7 @@ import {
   discardedSessionForgotten,
   isRecordedSandbox,
   openAgentSandbox,
+  pausedResumed,
   putAwaySandbox,
   recordedSandboxName,
   reopenedOf,
@@ -93,26 +98,30 @@ import {
 } from "../agent-sandbox-open.js";
 import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
+import { keptFailureWords } from "../coder-host/agent-log.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentCheckoutPlan,
   type AgentRepositoryRead,
+  agentBootCheckout,
   agentCheckoutPlan,
   agentGitHubCredential,
   agentRepositoryRead,
+  bootCheckoutFellBack,
+  bootCheckoutRefused,
   CheckoutRefused,
-  claimAgentCheckout,
   cloneAgentRepository,
   finishCheckoutWith,
   openWorkingFolder,
   repositoryCredentialOf,
 } from "../coder-host/checkout.js";
-import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
+import { diffCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { carriesSourceWork } from "../coder-host/source-missed.js";
 import { ownDriveReleased } from "../drive-era.js";
 import {
   boxRunnerEnv,
+  cloneCommandEnv,
   githubCommandEnv,
   githubHeaderFiles,
   githubSecrets,
@@ -122,10 +131,11 @@ import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
 import { BURN_LAYOUT } from "../recording-burn.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
+  bootCheckoutScript,
+  CHECKOUT_SOURCE,
+  type CheckoutSource,
   GROUP_WRITES,
   REPOSITORY_REFUSAL,
-  type RepositorySandbox,
-  runInSandbox,
 } from "../repository-shell.js";
 import {
   boxGitCredential,
@@ -170,8 +180,10 @@ import {
   type MachinePlace,
   type MachineRunning,
   PHONE_COPY,
-  type RecordedRunner,
+  RUNNER_ABSENCE,
   RUNNER_RECORD,
+  type RunnerAbsence,
+  type RunnerDigests,
   type RunnerHandle,
   type RunnerMark,
   type RunnerRecord,
@@ -179,30 +191,29 @@ import {
 } from "./agent-machine.js";
 import { runsInCloudSandbox, runsOnHostVm } from "./in-sandbox.js";
 import { LAUNCH_STEP, launchStepsSummed, launchStepTimed } from "./launch-steps.js";
-import {
-  copyUploaded,
-  phoneAudioAsk,
-  phoneAudioOf,
-  phoneAudioUploadAsk,
-  phoneVideoAsk,
-  phoneVideoOf,
-  phoneVideoUploadAsk,
-} from "./phone-video.js";
+import { copyUploaded, phoneAudioUploadAsk, phoneVideoUploadAsk } from "./phone-video.js";
 import {
   burnComparisonAsk,
-  burnComparisonMp4Ask,
   burnComparisonMp4UploadAsk,
   burnedComparisonSizesOf,
   burnedGifOf,
-  burnedMp4Of,
   burnRecordingGifAsk,
-  burnRecordingMp4Ask,
   burnRecordingMp4UploadAsk,
   validBurnedGifBytes,
 } from "./recording-burn-script.js";
 import {
+  BOOT_BOUND,
+  BOOT_STAGE,
+  bootFailedOf,
+  bootStepsLogged,
+  bootstrapFile,
+  checkoutCommand,
+  landedThenRoot,
+} from "./sandbox-bootstrap.js";
+import {
   HOST_NAMED_WORKSPACE_TO_AGENT,
   handoverWarned,
+  NEW_BOX_HANDOVER_SCRIPT,
   repositorySandboxOver,
   SAFE_DIRECTORY_DECLARED,
   type SandboxRunner,
@@ -214,7 +225,6 @@ import {
   fetchFileAsk,
   fileFetched,
   fileFetches,
-  isBlobStoreUnconfigured,
   withStagedFiles,
 } from "./stored-file-fetch.js";
 
@@ -233,7 +243,7 @@ const STATE_FOLDERS_MADE = [
   `[ -e ${SHARED_FILES_DIRECTORY} ] || [ -L ${SHARED_FILES_DIRECTORY} ] || ln -s ${STATE_SHARED_FILES} ${SHARED_FILES_DIRECTORY}`,
 ];
 
-const SANDBOX_LAYOUT: MachineLayout = {
+export const SANDBOX_LAYOUT: MachineLayout = {
   checkoutPath: CODER.CHECKOUT_PATH,
   installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
   skillsUpload: NATIVE_SKILLS_PATH.UPLOAD,
@@ -248,6 +258,7 @@ const SANDBOX_LAYOUT: MachineLayout = {
   diskSessions: false,
   permissionModes: true,
   fetchesFiles: true,
+  fileImages: true,
 };
 
 const HOST_VM_LAYOUT: MachineLayout = {
@@ -260,6 +271,8 @@ const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
 const RUNNER_UPLOAD = "/tmp/agent-runner";
 
 const RUNNER_UPLOAD_MODE = 0o644;
+
+const NO_SKILLS: Effect.Effect<readonly SandboxFile[]> = Effect.succeed([]);
 
 const RUNNER_UPLOADS = Object.values(RUNNER_UNIT).map((name) => `${RUNNER_UPLOAD}/${name}`);
 
@@ -332,18 +345,25 @@ type StandingHostName = (typeof STANDING_HOST_NAME)[keyof typeof STANDING_HOST_N
 
 const RUNNER_DIGEST_LINE = /^([0-9a-f]{64}) [ *](.+)$/u;
 
-function runnerStanding(files: readonly ImageFile[], listed: CommandRun): boolean {
-  if (listed.exitCode !== 0 || files.length === 0) return false;
+function runnerDigestsIn(listing: string): RunnerDigests {
   const standing = new Map<string, string>();
 
-  for (const line of listed.stdout.split("\n")) {
+  for (const line of listing.split("\n")) {
     const found = RUNNER_DIGEST_LINE.exec(line.trim());
 
     if (found?.[1] !== undefined && found[2] !== undefined) standing.set(found[2], found[1]);
   }
 
-  return files.every(
-    (file) => standing.get(file.name) === createHash("sha256").update(file.contents).digest("hex"),
+  return standing;
+}
+
+function runnerStanding(files: readonly ImageFile[], standing: RunnerDigests): boolean {
+  return (
+    files.length > 0 &&
+    files.every(
+      (file) =>
+        standing.get(file.name) === createHash("sha256").update(file.contents).digest("hex"),
+    )
   );
 }
 
@@ -383,7 +403,33 @@ const READIED_UNFORGOTTEN = "the sandbox's readied runner could not be forgotten
 
 const readiedForgotten = (session: string, name: string) =>
   forgetSessionSandboxReadied(session, name).pipe(
-    Effect.mapError(() => new SandboxUnavailable({ detail: READIED_UNFORGOTTEN })),
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: READIED_UNFORGOTTEN })),
+  );
+
+const checkoutRecorded = (place: MachinePlace) =>
+  sessionSandboxCheckedOut(readiedPlaceOf(place)).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`A sandbox's finished checkout was not read: ${failure._tag}`),
+        false,
+      ),
+    ),
+  );
+
+const checkedOutRecorded = (running: SessionSandboxRunning) =>
+  recordSessionSandboxCheckedOut(running).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`A sandbox's finished checkout was not recorded: ${failure._tag}`),
+    ),
+  );
+
+const CHECKOUT_UNFORGOTTEN = "the sandbox's finished checkout could not be forgotten";
+
+const checkoutForgotten = (session: string, name: string) =>
+  forgetSessionSandboxCheckedOut(session, name).pipe(
+    Effect.mapError(
+      () => new SandboxUnavailable({ retryable: true, detail: CHECKOUT_UNFORGOTTEN }),
+    ),
   );
 
 const WORKING_FOLDER_MADE = `sudo ${AGENT_USER_SUDO.join(" ")} -- mkdir -p ${CODER.CHECKOUT_PATH}`;
@@ -571,7 +617,46 @@ function snapshotUnusable(failure: { readonly _tag: string }): boolean {
 interface AgentCheckoutReads {
   readonly agent: WithRepository<Agent>;
   readonly read: AgentRepositoryRead;
-  readonly setup: Effect.Effect<SandboxSetup | undefined>;
+}
+
+interface BoxBoot {
+  readonly runner: readonly ImageFile[];
+  readonly skills: readonly SandboxFile[];
+  readonly setup: SandboxSetup | undefined;
+  readonly credential: RepositoryCredential | undefined;
+  readonly plan: AgentCheckoutPlan | undefined;
+}
+
+function runnerFilesOf(runner: readonly ImageFile[]): readonly SandboxFile[] {
+  return runner.map((file) => ({
+    path: `${RUNNER_UPLOAD}/${file.name}`,
+    contents: file.contents,
+    mode: RUNNER_UPLOAD_MODE,
+  }));
+}
+
+function setupFilesOf(setup: SandboxSetup | undefined): readonly SandboxFile[] {
+  const encoder = new TextEncoder();
+
+  return [
+    { path: SETUP_FILE.INSTALL, script: setup?.install },
+    { path: SETUP_FILE.REPOSITORY, script: setup?.repository },
+  ].flatMap(({ path, script }) =>
+    script === undefined ? [] : [{ path, contents: encoder.encode(script), mode: 0o644 }],
+  );
+}
+
+function checkoutSourceOf(attempt: CreateAttempt, read: AgentRepositoryRead): CheckoutSource {
+  if (attempt.from === CREATED_FROM.IMAGE) return { kind: CHECKOUT_SOURCE.ORIGIN };
+
+  if (attempt.from !== CREATED_FROM.WORKSPACE) return { kind: CHECKOUT_SOURCE.SNAPSHOT };
+  const folder = workspaceFolderOf(read.fullName);
+
+  return {
+    kind: CHECKOUT_SOURCE.WORKSPACE,
+    folder,
+    heldAt: attempt.drive === undefined ? folder : `${attempt.drive.at}/${folder}`,
+  };
 }
 
 function markOf(record: AgentRunnerRecord): RunnerMark {
@@ -587,7 +672,7 @@ function storedRecord(
   name: string,
   agentId: string,
   record: RunnerRecord,
-): AgentRunnerRecord | undefined {
+): AgentRunnerRecordWrite | undefined {
   if (record.kind === RUNNER_RECORD.NONE) return undefined;
   const mark = record.kind === RUNNER_RECORD.LAUNCHED ? record.mark : record.runner.mark;
   const runner = record.kind === RUNNER_RECORD.RUNNING ? record.runner.handle : undefined;
@@ -599,7 +684,7 @@ function storedRecord(
     fingerprint: mark.fingerprint ?? null,
     permissionMode: mark.permissionMode ?? null,
     sandboxSessionId: runner?.running ?? null,
-    commandId: runner?.command ?? null,
+    ...(runner !== undefined && { commandId: runner.command }),
   };
 }
 
@@ -619,25 +704,42 @@ function recordedIn(
     : writeAgentRunnerRecord(place.userId, place.session, stored);
 }
 
+const ABSENCE_OF_STATUS = {
+  [SANDBOX_STATUS.STARTING]: RUNNER_ABSENCE.SANDBOX_STARTING,
+  [SANDBOX_STATUS.STOPPING]: RUNNER_ABSENCE.SANDBOX_DOWN,
+  [SANDBOX_STATUS.STOPPED]: RUNNER_ABSENCE.SANDBOX_DOWN,
+  [SANDBOX_STATUS.FAILED]: RUNNER_ABSENCE.SANDBOX_FAILED,
+} as const satisfies Record<Exclude<SandboxStatus, typeof SANDBOX_STATUS.RUNNING>, RunnerAbsence>;
+
 function runnerInSession(
   session: string,
   sandbox: AgentSandbox,
-  record: AgentRunnerRecord,
-): RecordedRunner | undefined {
-  const { sandboxSessionId, commandId } = record;
+  record: AgentRunnerRecord | undefined,
+): Pick<FoundPlace, "runner" | "runnerAbsence"> {
+  if (record === undefined || record.sandboxSessionId === null || record.commandId === null) {
+    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.UNRECORDED };
+  }
 
-  if (
-    sandboxSessionId === null ||
-    commandId === null ||
-    sandbox.status !== SANDBOX_STATUS.RUNNING ||
-    sandbox.running !== sandboxSessionId
-  ) {
-    return undefined;
+  if (sandbox.status === undefined) {
+    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.SANDBOX_UNKNOWN };
+  }
+
+  if (sandbox.status !== SANDBOX_STATUS.RUNNING) {
+    return { runner: undefined, runnerAbsence: ABSENCE_OF_STATUS[sandbox.status] };
+  }
+
+  if (sandbox.running !== record.sandboxSessionId) {
+    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.SANDBOX_RESTARTED };
   }
 
   return {
-    handle: { ...sandboxPlace(session, sandbox.name, sandboxSessionId), command: commandId },
-    mark: markOf(record),
+    runner: {
+      handle: {
+        ...sandboxPlace(session, sandbox.name, record.sandboxSessionId),
+        command: record.commandId,
+      },
+      mark: markOf(record),
+    },
   };
 }
 
@@ -651,6 +753,7 @@ function foundOf(
   session: string,
   sandbox: AgentSandbox,
   record: Option.Option<AgentRunnerRecord>,
+  keepsRunner: boolean,
 ): FoundPlace {
   const own = Option.getOrUndefined(
     Option.filter(record, (each) => each.sandboxName === sandbox.name),
@@ -662,6 +765,7 @@ function foundOf(
       : undefined;
 
   const kept: KeptPlace = { userId, sandbox };
+  const ended = ENDED_STATUSES.has(sandbox.status);
 
   return {
     machine: AGENT_MACHINE.VERCEL,
@@ -669,8 +773,10 @@ function foundOf(
     agentId: sandbox.agentId,
     name: nameOfSandbox(sandbox.name),
     running,
-    ended: ENDED_STATUSES.has(sandbox.status),
-    runner: own === undefined ? undefined : runnerInSession(session, sandbox, own),
+    ended,
+    pauseKeepsRunner: keepsRunner,
+    frozen: keepsRunner && ended && own !== undefined && own.commandId !== null,
+    ...runnerInSession(session, sandbox, own),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
     kept: kept as KeptPlace & MachineKept,
@@ -760,6 +866,40 @@ interface AgentFile {
   readonly contents: Uint8Array | undefined;
 }
 
+function homeFileContents(file: HomeFile): Uint8Array | undefined {
+  return file.contents === undefined
+    ? undefined
+    : new TextEncoder().encode(Redacted.value(file.contents));
+}
+
+function stagedHomeFiles(staging: string, files: readonly AgentFile[]): readonly SandboxFile[] {
+  return files.flatMap((file, index) =>
+    file.contents === undefined
+      ? []
+      : [{ path: `${staging}/${index}`, contents: file.contents, mode: HOME_STAGING_MODE }],
+  );
+}
+
+function homeWriteArgs(
+  staging: string,
+  root: string,
+  mode: number,
+  files: readonly AgentFile[],
+): readonly string[] {
+  return [
+    "-c",
+    HOME_WRITE_SCRIPT,
+    "home-write",
+    staging,
+    root,
+    mode.toString(8),
+    ...files.flatMap((file) => [
+      file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
+      file.path,
+    ]),
+  ];
+}
+
 const agentFilesWritten = (
   api: SandboxService,
   place: SandboxRunning,
@@ -771,29 +911,14 @@ const agentFilesWritten = (
     if (files.length === 0) return;
     const staging = `${HOME_STAGING_FOLDER}/${HOME_STAGING_PREFIX}${randomUUID()}`;
 
-    const staged = files.flatMap((file, index) =>
-      file.contents === undefined
-        ? []
-        : [{ path: `${staging}/${index}`, contents: file.contents, mode: HOME_STAGING_MODE }],
-    );
+    const staged = stagedHomeFiles(staging, files);
 
     const written = Effect.gen(function* () {
       if (staged.length > 0) yield* api.writeFiles(place, staged);
 
       const ran = yield* api.run(place, {
         command: "bash",
-        args: [
-          "-c",
-          HOME_WRITE_SCRIPT,
-          "home-write",
-          staging,
-          root,
-          mode.toString(8),
-          ...files.flatMap((file) => [
-            file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
-            file.path,
-          ]),
-        ],
+        args: homeWriteArgs(staging, root, mode, files),
       });
 
       if (ran.exitCode === 0) return;
@@ -819,13 +944,7 @@ const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: rea
     place,
     AGENT_HOME,
     HOME_FILE_MODE,
-    files.map((file) => ({
-      path: file.path,
-      contents:
-        file.contents === undefined
-          ? undefined
-          : new TextEncoder().encode(Redacted.value(file.contents)),
-    })),
+    files.map((file) => ({ path: file.path, contents: homeFileContents(file) })),
   );
 
 const githubCredentialWritten = <E, R>(
@@ -925,13 +1044,18 @@ function lifecycleOver(
         }),
         ([sandbox, record]) =>
           Option.map(Option.fromNullishOr(sandbox), (found) =>
-            foundOf(userId, session, found, record),
+            foundOf(userId, session, found, record, api.capabilities.pauseKeepsMemory),
           ),
       ),
 
     recordRunner: recordedIn,
 
     writeGitHubCredential: (place, credential) => githubCredentialWritten(api, place, credential),
+
+    wake: (found) =>
+      Effect.asVoid(Effect.provideContext(pausedResumed(api, found.session), context)).pipe(
+        Effect.withSpan("web/wakeFrozenRunner"),
+      ),
 
     stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 
@@ -1015,29 +1139,9 @@ function lifecycleOver(
         return path;
       }),
 
-    restoreCheckout: (session, snapshot) =>
-      restoreCheckout(api, { sessionId: session, snapshot }).pipe(
-        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
-      ),
-
     diffCheckout: (session, range) =>
       diffCheckout(api, { sessionId: session, range }).pipe(
         Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
-      ),
-
-    phoneVideo: (session, path) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, phoneVideoAsk(path)), phoneVideoOf),
-      ),
-
-    phoneAudio: (session, path) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, phoneAudioAsk(path)), phoneAudioOf),
-      ),
-
-    burnedVideo: (session, path, marks) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, burnRecordingMp4Ask(path, marks)), burnedMp4Of),
       ),
 
     renderRecordingGif: (session, options) =>
@@ -1059,22 +1163,6 @@ function lifecycleOver(
             ),
           );
         }),
-      ),
-
-    burnedComparisonVideo: (session, options) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(
-          api.run(
-            running,
-            burnComparisonMp4Ask(options.beforePath, options.afterPath, {
-              beforeMarks: options.beforeMarks,
-              afterMarks: options.afterMarks,
-              beforeLabel: options.beforeLabel,
-              afterLabel: options.afterLabel,
-            }),
-          ),
-          burnedMp4Of,
-        ),
       ),
 
     renderComparison: (session, options) =>
@@ -1207,43 +1295,6 @@ function machineOver(
     running: opened.running,
   });
 
-  const checkedOutAs = (
-    agent: WithRepository<Agent>,
-    sandbox: RepositorySandbox,
-    read: AgentRepositoryRead,
-    attempt: CreateAttempt,
-    cloning: boolean,
-  ) =>
-    Effect.gen(function* () {
-      const { from } = attempt;
-
-      if (from === CREATED_FROM.IMAGE) {
-        return yield* cloning
-          ? openWorkingFolder(sandbox)
-          : cloneAgentRepository(agent, sandbox, read);
-      }
-
-      if (from === CREATED_FROM.WORKSPACE) {
-        const folder = workspaceFolderOf(read.fullName);
-        const heldAt = attempt.drive === undefined ? folder : `${attempt.drive.at}/${folder}`;
-
-        return yield* claimAgentCheckout(agent, sandbox, read, folder, heldAt);
-      }
-
-      const holds = yield* runInSandbox(
-        sandbox,
-        { command: `test -d ${CHECKOUT_GIT_PATH}` },
-        REPOSITORY_REFUSAL.CHECKOUT_FAILED,
-      ).pipe(
-        Effect.mapError(
-          (failure) => new CheckoutRefused({ reason: failure.reason, detail: failure.detail }),
-        ),
-        Effect.withSpan("web/checkoutHeld"),
-      );
-
-      if (holds.exitCode !== 0) yield* cloneAgentRepository(agent, sandbox, read);
-    });
-
   const recordedSetup = (
     context: Context.Context<DatabaseServices | SandboxRegistry>,
     later: Option.Option<AfterResponse["Service"]>,
@@ -1284,7 +1335,7 @@ function machineOver(
     opened: SandboxRunning,
     setup: SandboxSetup | undefined,
     github?: RepositoryCredential,
-    awaitsCheckout = false,
+    landed?: { readonly awaitsCheckout: boolean },
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
@@ -1297,22 +1348,13 @@ function machineOver(
         ...(github === undefined ? [] : githubSecrets(github)),
       ];
 
-      const encoder = new TextEncoder();
-
-      const files = [
-        { path: SETUP_FILE.INSTALL, script: setup.install },
-        { path: SETUP_FILE.REPOSITORY, script: setup.repository },
-      ].flatMap(({ path, script }) =>
-        script === undefined ? [] : [{ path, contents: encoder.encode(script), mode: 0o644 }],
-      );
-
-      yield* api.writeFiles(opened, files);
+      if (landed === undefined) yield* api.writeFiles(opened, setupFilesOf(setup));
 
       const commandId = yield* api.start(opened, {
         command: "bash",
         args: [
           "-c",
-          awaitsCheckout
+          landed?.awaitsCheckout === true
             ? checkoutAwaited(setupRunScript(Object.keys(held)), CHECKOUT_AWAIT_STOP.ON_FAILURE)
             : setupRunScript(Object.keys(held)),
         ],
@@ -1347,39 +1389,119 @@ function machineOver(
       Effect.andThen(
         hostNameWarned(ran),
         ran.exitCode === 0
-          ? handoverWarned(ran)
+          ? Effect.as(handoverWarned(ran), runnerDigestsIn(ran.stdout))
           : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
       ),
     );
 
-  const checkedOutIn = (
-    context: Context.Context<DatabaseServices | SandboxRegistry>,
-    later: Option.Option<AfterResponse["Service"]>,
-    checkout: AgentCheckoutReads,
+  const bootstrapped = (
+    checkout: AgentCheckoutReads | undefined,
     attempt: CreateAttempt,
     opened: SandboxRunning,
+    boot: BoxBoot,
     cloning: boolean,
   ) =>
     Effect.gen(function* () {
-      const sandbox = checkoutIn(opened);
-      yield* Effect.provideContext(
-        recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
-        context,
-      );
-      yield* checkedOutAs(checkout.agent, sandbox, checkout.read, attempt, cloning);
+      const id = randomUUID();
+      const homeStaging = `${HOME_STAGING_FOLDER}/${HOME_STAGING_PREFIX}${id}`;
 
-      yield* setUp(
-        context,
-        later,
-        checkout.agent,
-        opened,
-        yield* checkout.setup,
-        repositoryCredentialOf(checkout.read),
-        cloning,
-      );
-    });
+      const credential =
+        api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
+          ? githubHeaderFiles(boot.credential).map((file) => ({
+              path: file.path,
+              contents: homeFileContents(file),
+            }))
+          : [];
 
-  const identityAwaited = (opened: SandboxRunning, plan: AgentCheckoutPlan) =>
+      const cloned =
+        checkout === undefined || boot.plan === undefined || cloning
+          ? undefined
+          : {
+              env: cloneCommandEnv([repositoryCredentialOf(checkout.read)]),
+              script: bootCheckoutScript(
+                agentBootCheckout(
+                  checkout.agent,
+                  checkout.read,
+                  boot.plan,
+                  checkoutSourceOf(attempt, checkout.read),
+                ),
+              ),
+            };
+
+      const bootstrap = bootstrapFile(id, [
+        { stage: BOOT_STAGE.HANDOVER, command: ["bash", "-c", NEW_BOX_HANDOVER_SCRIPT] },
+        ...(cloned === undefined
+          ? []
+          : [
+              {
+                stage: BOOT_STAGE.CHECKOUT,
+                command: checkoutCommand(cloned.script, Object.keys(cloned.env)),
+              },
+            ]),
+        ...(credential.length === 0
+          ? []
+          : [
+              {
+                stage: BOOT_STAGE.CREDENTIAL,
+                command: [
+                  "bash",
+                  ...homeWriteArgs(homeStaging, AGENT_HOME, HOME_FILE_MODE, credential),
+                ],
+              },
+            ]),
+        { stage: BOOT_STAGE.READY, command: ["bash", "-c", readyScript(true)] },
+      ]);
+
+      const landing = yield* api
+        .stageFiles(opened, [
+          bootstrap,
+          ...runnerFilesOf(boot.runner),
+          ...boot.skills,
+          ...setupFilesOf(boot.setup),
+          ...stagedHomeFiles(homeStaging, credential),
+        ])
+        .pipe(
+          launchStepTimed(
+            boot.skills.length === 0
+              ? LAUNCH_STEP.RUNNER_UPLOAD
+              : LAUNCH_STEP.RUNNER_AND_SKILLS_UPLOAD,
+          ),
+        );
+
+      const ran = yield* api
+        .run(opened, {
+          ...landedThenRoot(landing, ["bash", bootstrap.path], cloned?.env),
+          within: BOOT_BOUND,
+        })
+        .pipe(launchStepTimed(LAUNCH_STEP.BOOTSTRAP));
+
+      yield* bootStepsLogged(ran);
+      yield* hostNameWarned(ran);
+
+      if (ran.exitCode === 0) {
+        yield* bootCheckoutFellBack(ran.stdout);
+
+        return yield* handoverWarned(ran);
+      }
+
+      const failed = bootFailedOf(ran);
+
+      if (failed?.stage === BOOT_STAGE.CHECKOUT) {
+        return yield* bootCheckoutRefused({ ...ran, exitCode: failed.exitCode });
+      }
+
+      yield* Effect.logWarning(
+        `A new sandbox's bootstrap failed at ${failed?.stage ?? "its start"}: exit ${failed?.exitCode ?? ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-HOME_COPY_STDERR_CHARS)}`,
+      );
+
+      return yield* new SandboxUnavailable({ detail: NOT_READIED });
+    }).pipe(Effect.withSpan("web/bootstrapSandbox"));
+
+  const identityAwaited = (
+    opened: SandboxRunning,
+    plan: AgentCheckoutPlan,
+    recorded: Effect.Effect<void>,
+  ) =>
     Effect.gen(function* () {
       const commandId = yield* api.start(opened, {
         command: "bash",
@@ -1396,11 +1518,13 @@ function machineOver(
         "A background checkout's identity",
         api.commandExit(opened, commandId, SETUP_RECORD_WAIT).pipe(
           Effect.flatMap((exit) =>
-            Predicate.isNumber(exit) && exit !== 0
-              ? Effect.logWarning(
-                  `A checkout cloned in the background was not handed its identity: it exited ${exit}`,
-                )
-              : Effect.void,
+            exit === 0
+              ? recorded
+              : Predicate.isNumber(exit)
+                ? Effect.logWarning(
+                    `A checkout cloned in the background was not handed its identity: it exited ${exit}`,
+                  )
+                : Effect.void,
           ),
           Effect.catch((failure) =>
             Effect.logDebug(`A background checkout's identity was not read: ${failure._tag}`),
@@ -1424,16 +1548,16 @@ function machineOver(
         ),
       );
 
-  const gotOn = (
+  const gotOn = <BE extends { readonly _tag: string }>(
     agent: Agent,
     sessionId: string,
     attempt: CreateAttempt,
     checkout: AgentCheckoutReads | undefined,
+    boot: Effect.Effect<BoxBoot, BE> | undefined,
     standing: StandingHostName,
   ) =>
     Effect.gen(function* () {
       const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
-      const later = yield* Effect.serviceOption(AfterResponse);
 
       const { sandbox, created } = yield* openAgentSandbox({
         sessionId,
@@ -1453,54 +1577,66 @@ function machineOver(
 
       const opened = runningOf(sandbox);
 
-      if (created) {
-        yield* recordedSandboxBooting(agent.id, opened.name);
-        yield* workspaceHanded(opened, HOST_NAMED_WORKSPACE_TO_AGENT).pipe(
-          launchStepTimed(LAUNCH_STEP.WORKSPACE_HANDOVER),
-          Effect.tapError(() => setUpFailedDeleted(opened.name)),
-        );
-      } else if (standing === STANDING_HOST_NAME.RESOLVED_ON_OPEN) {
+      const place = sandboxPlace(sessionId, opened.name, opened.running);
+
+      const cloning =
+        created &&
+        checkout !== undefined &&
+        attempt.from === CREATED_FROM.IMAGE &&
+        runsInCloudSandbox(agent) &&
+        (yield* copiesInBackground);
+
+      if (created) yield* recordedSandboxBooting(agent.id, opened.name);
+
+      const booted =
+        created && boot !== undefined
+          ? yield* Effect.gen(function* () {
+              if (checkout !== undefined) {
+                yield* recordedBootStep(agent.id, BOOT_STEP.REPOSITORY);
+              }
+
+              const held = yield* boot;
+              yield* bootstrapped(checkout, attempt, opened, held, cloning);
+              yield* readiedRecorded(place, runnerDigestOf(held.runner));
+
+              return held;
+            }).pipe(Effect.tapError(() => setUpFailedDeleted(opened.name)))
+          : undefined;
+
+      const runnerDigests =
+        created && boot === undefined
+          ? yield* workspaceHanded(opened, HOST_NAMED_WORKSPACE_TO_AGENT).pipe(
+              launchStepTimed(LAUNCH_STEP.WORKSPACE_HANDOVER),
+              Effect.tapError(() => setUpFailedDeleted(opened.name)),
+            )
+          : undefined;
+
+      if (!created && standing === STANDING_HOST_NAME.RESOLVED_ON_OPEN) {
         yield* hostNameResolved(api, opened).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME));
       }
 
-      const recordedOpen = recordedSandboxOpen(
+      yield* recordedSandboxOpen(
         agent.id,
         opened.name,
         created && attempt.from !== CREATED_FROM.SAVED,
       );
 
-      if (!created || checkout === undefined) {
-        yield* recordedOpen;
-
-        return { ...opened, created, from: attempt.from, checkedOut: Effect.void, cloning: false };
-      }
-
-      const cloning =
-        attempt.from === CREATED_FROM.IMAGE &&
-        runsInCloudSandbox(agent) &&
-        (yield* copiesInBackground);
-
-      const checkedOut = checkedOutIn(context, later, checkout, attempt, opened, cloning).pipe(
-        launchStepTimed(LAUNCH_STEP.CHECKOUT),
-        Effect.tapError(() => setUpFailedDeleted(opened.name)),
-        Effect.andThen(recordedOpen),
-        Effect.provideService(Sandbox, api),
-        Effect.provideContext(context),
-      );
-
-      return { ...opened, created, from: attempt.from, checkedOut, cloning };
+      return { ...opened, created, from: attempt.from, runnerDigests, booted, cloning };
     });
 
-  const openedFromFirst = (
+  const openedFromFirst = <BE extends { readonly _tag: string }>(
     agent: Agent,
     sessionId: string,
     attempts: readonly CreateAttempt[],
     checkout: AgentCheckoutReads | undefined,
+    boot: Effect.Effect<BoxBoot, BE> | undefined,
     standing: StandingHostName,
   ) =>
     Effect.gen(function* () {
       for (const attempt of attempts) {
-        const opened = yield* Effect.result(gotOn(agent, sessionId, attempt, checkout, standing));
+        const opened = yield* Effect.result(
+          gotOn(agent, sessionId, attempt, checkout, boot, standing),
+        );
 
         const gone =
           Result.isFailure(opened) &&
@@ -1534,11 +1670,11 @@ function machineOver(
       return yield* Effect.die(new Error("an agent's sandbox was opened from nothing"));
     });
 
-  const openedCheckout = (
+  const openedCheckout = <BE extends { readonly _tag: string }>(
     agent: Agent,
     sessionId: string,
     repositoryRead: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
-    setup: Effect.Effect<SandboxSetup | undefined>,
+    boot: Effect.Effect<BoxBoot, BE>,
   ) =>
     Effect.gen(function* () {
       const read = yield* repositoryRead;
@@ -1552,8 +1688,7 @@ function machineOver(
         );
       }
 
-      const checkout =
-        hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
+      const checkout = hasRepository(agent) && read !== undefined ? { agent, read } : undefined;
 
       const workspaceId =
         checkout !== undefined
@@ -1614,6 +1749,7 @@ function machineOver(
         sessionId,
         attempts,
         checkout,
+        boot,
         STANDING_HOST_NAME.RESOLVED_ON_OPEN,
       );
 
@@ -1696,63 +1832,122 @@ function machineOver(
             ),
           );
 
-          const [{ name, running, created, from, checkedOut, cloning }, [plan, beside]] =
+          const booting = yield* Effect.forkChild(
+            Effect.exit(
+              Effect.all(
+                {
+                  runner: Effect.flatMap(AgentImage, (agentImage) => agentImage.runner),
+                  skills: ask.skills ?? NO_SKILLS,
+                  setup: ask.setup ?? Effect.succeed(undefined),
+                  credential:
+                    api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
+                      ? (ask.credential ?? Effect.succeed(undefined))
+                      : Effect.succeed(undefined),
+                  plan: Effect.flatten(Fiber.join(identifying)),
+                },
+                { concurrency: "unbounded" },
+              ),
+            ),
+          );
+
+          const [{ name, running, created, from, booted, cloning }, [plan, beside]] =
             yield* Effect.all(
               [
                 openedCheckout(
                   agent,
                   ask.session,
                   ask.repositoryToken,
-                  ask.setup ?? Effect.succeed(undefined),
+                  Effect.flatten(Fiber.join(booting)),
                 ),
                 Effect.all([Fiber.join(identifying), ask.beside], { concurrency: "unbounded" }),
               ],
               { concurrency: "unbounded" },
             );
 
-          const copyContext = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
+          const services = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
+          const opened = { name, running };
 
-          const copyStarted = created
-            ? agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
-                launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
-                Effect.provideContext(copyContext),
-              )
-            : Effect.void;
+          const checkoutFinished = checkedOutRecorded({
+            sessionId: ask.session,
+            instanceId: name,
+            running,
+          });
 
-          const repositorySandbox = checkoutIn({ name, running });
-
-          const finishCheckout = checkedOut.pipe(
-            Effect.andThen(copyStarted),
-            Effect.andThen(
-              created
-                ? Effect.void
-                : readiedForgotten(ask.session, name).pipe(Effect.provideContext(copyContext)),
-            ),
-            Effect.andThen(plan),
-            Effect.flatMap((read) =>
-              read === undefined
-                ? Effect.void
-                : cloning
-                  ? identityAwaited({ name, running }, read)
-                  : finishCheckoutWith(repositorySandbox, read),
-            ),
+          const copyStarted = agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
+            launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
           );
+
+          const standingCheckout = Effect.gen(function* () {
+            yield* checkoutForgotten(ask.session, name);
+            yield* readiedForgotten(ask.session, name);
+            const read = yield* plan;
+
+            if (read === undefined) return;
+            yield* finishCheckoutWith(checkoutIn(opened), read);
+            yield* checkoutFinished;
+          });
+
+          const finishCheckout =
+            booted === undefined
+              ? standingCheckout
+              : Effect.andThen(
+                  copyStarted,
+                  booted.plan === undefined || cloning ? Effect.void : checkoutFinished,
+                );
+
+          const besideRunner =
+            booted === undefined
+              ? Effect.void
+              : Effect.gen(function* () {
+                  const read = yield* ask.repositoryToken;
+
+                  yield* Effect.all(
+                    [
+                      setUp(
+                        context,
+                        yield* Effect.serviceOption(AfterResponse),
+                        agent,
+                        opened,
+                        booted.setup,
+                        read === undefined ? undefined : repositoryCredentialOf(read),
+                        { awaitsCheckout: cloning },
+                      ),
+                      cloning && booted.plan !== undefined
+                        ? identityAwaited(
+                            opened,
+                            booted.plan,
+                            Effect.provideContext(checkoutFinished, services),
+                          )
+                        : Effect.void,
+                    ],
+                    { concurrency: "unbounded", discard: true },
+                  );
+                });
 
           yield* launching;
           yield* recordedBootStep(agent.id, BOOT_STEP.AGENT);
 
-          return yield* use(
-            {
-              place: sandboxPlace(ask.session, name, running),
-              name: nameOfSandbox(name),
-              checkoutPath: SANDBOX_LAYOUT.checkoutPath,
-              finishCheckout,
-              path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
-              sourceMissed:
-                created && carriesSourceWork(agent.startedFrom) && from !== CREATED_FROM.SOURCE,
-            },
-            beside,
+          const [used] = yield* Effect.all(
+            [
+              use(
+                {
+                  place: sandboxPlace(ask.session, name, running),
+                  name: nameOfSandbox(name),
+                  checkoutPath: SANDBOX_LAYOUT.checkoutPath,
+                  finishCheckout: Effect.provideContext(finishCheckout, services),
+                  path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
+                  booted: booted !== undefined,
+                  sourceMissed:
+                    created && carriesSourceWork(agent.startedFrom) && from !== CREATED_FROM.SOURCE,
+                },
+                beside,
+              ),
+              Effect.uninterruptible(besideRunner),
+            ],
+            { concurrency: "unbounded" },
           );
+
+          return used;
         }),
       ).pipe(
         Effect.annotateLogs({ agentId: ask.agent.id, provider: api.provider }),
@@ -1783,16 +1978,17 @@ function machineOver(
               ? [{ from: CREATED_FROM.SOURCE, snapshot }, FROM_IMAGE]
               : [{ from: CREATED_FROM.SAVED, snapshot, savedAs }];
 
-        const opened = yield* openedFromFirst(
+        const opened = yield* openedFromFirst<never>(
           agent,
           found.session,
           attempts,
+          undefined,
           undefined,
           STANDING_HOST_NAME.RESOLVED_WITH_PROBE,
         );
 
         if (Result.isFailure(opened)) return yield* opened.failure;
-        const { name, running, created, from } = opened.success;
+        const { name, running, created, from, runnerDigests } = opened.success;
 
         const readied =
           !created &&
@@ -1814,6 +2010,7 @@ function machineOver(
 
         return {
           place: sandboxPlace(found.session, name, running),
+          runnerDigests,
           created: (created && from === CREATED_FROM.IMAGE) || remade,
           setUpDue: remade,
         };
@@ -1831,9 +2028,17 @@ function machineOver(
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
         if (!hasRepository(agent) && setUpDue) yield* openWorkingFolder(checkoutIn(place));
-        const restored = hasRepository(agent) && (yield* ownCheckoutRestored(place, target, agent));
+        const checkedOut = hasRepository(agent) && !setUpDue && (yield* checkoutRecorded(place));
 
-        if (restored) yield* readiedForgotten(place.session, place.name);
+        if (hasRepository(agent) && !checkedOut) {
+          yield* checkoutForgotten(place.session, place.name);
+          yield* readiedForgotten(place.session, place.name);
+        }
+
+        const restored =
+          hasRepository(agent) && !checkedOut && (yield* ownCheckoutRestored(place, target, agent));
+
+        if (hasRepository(agent) && !checkedOut) yield* checkedOutRecorded(readiedPlaceOf(place));
 
         if (restored || setUpDue) {
           yield* setUpAgain(agent, place, setup, yield* agentGitHubCredential(target, agent));
@@ -1842,58 +2047,88 @@ function machineOver(
 
     launchRunner: (place, launch) =>
       Effect.gen(function* () {
+        const earlier = Option.getOrUndefined(
+          yield* readAgentRunnerRecord(launch.userId, place.session),
+        );
+
         const runner = yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.runner);
         const digest = runnerDigestOf(runner);
         const readied = yield* readiedRunnerIn(place);
 
-        const uploaded = Effect.gen(function* () {
-          if (readied === digest) return false;
-
-          const standing =
-            readied === undefined &&
-            (yield* api
-              .run(place, {
-                command: "sudo",
-                args: [
-                  "-n",
-                  "-u",
-                  AGENT_USER,
-                  "sha256sum",
-                  "--",
-                  ...runner.map((file) => file.name),
-                ],
-                cwd: RUNNER_DIRECTORY,
-              })
-              .pipe(
-                Effect.map((listed) => runnerStanding(runner, listed)),
-                Effect.orElseSucceed(() => false),
-              ));
-
-          if (standing) return false;
-          yield* readiedForgotten(place.session, place.name);
-          yield* api.writeFiles(
-            place,
-            runner.map((file) => ({
-              path: `${RUNNER_UPLOAD}/${file.name}`,
-              contents: file.contents,
-              mode: RUNNER_UPLOAD_MODE,
-            })),
+        const runnerListed = api
+          .run(place, {
+            command: "sudo",
+            args: ["-n", "-u", AGENT_USER, "sha256sum", "--", ...runner.map((file) => file.name)],
+            cwd: RUNNER_DIRECTORY,
+          })
+          .pipe(
+            Effect.map((listed) => runnerDigestsIn(listed.stdout)),
+            Effect.orElseSucceed((): RunnerDigests => new Map()),
+            launchStepTimed(LAUNCH_STEP.RUNNER_CHECK),
           );
 
-          return true;
-        }).pipe(launchStepTimed(LAUNCH_STEP.RUNNER_UPLOAD), Effect.withSpan("web/uploadRunner"));
+        const runnerDue = Effect.gen(function* () {
+          if (readied !== undefined) return readied !== digest;
+
+          return !runnerStanding(runner, launch.runnerDigests ?? (yield* runnerListed));
+        });
+
+        const uploaded = Effect.gen(function* () {
+          const [due, skills] = yield* Effect.all([runnerDue, launch.skills ?? NO_SKILLS], {
+            concurrency: "unbounded",
+          });
+
+          if (due) {
+            yield* readiedForgotten(place.session, place.name);
+
+            const landing = yield* api
+              .stageFiles(place, [...runnerFilesOf(runner), ...skills])
+              .pipe(
+                launchStepTimed(
+                  skills.length === 0
+                    ? LAUNCH_STEP.RUNNER_UPLOAD
+                    : LAUNCH_STEP.RUNNER_AND_SKILLS_UPLOAD,
+                ),
+              );
+
+            return { landing, skills: skills.length > 0 };
+          }
+
+          if (skills.length > 0) {
+            yield* api.writeFiles(place, skills).pipe(
+              launchStepTimed(LAUNCH_STEP.SKILLS_UPLOAD),
+              Effect.catch((failure) =>
+                Effect.logWarning(
+                  `An agent's installed skills were not written: ${keptFailureWords(failure.message)}`,
+                ),
+              ),
+            );
+          }
+
+          return { landing: undefined, skills: skills.length > 0 };
+        }).pipe(Effect.withSpan("web/uploadRunner"));
 
         const started = Effect.gen(function* () {
           const [, wrote] = yield* Effect.all([launch.started ?? Effect.void, uploaded], {
             concurrency: "unbounded",
           });
 
-          if (!wrote && readied === digest && (yield* readiedRunnerIn(place)) === digest) return;
+          if (
+            wrote.landing === undefined &&
+            !wrote.skills &&
+            readied === digest &&
+            (yield* readiedRunnerIn(place)) === digest
+          ) {
+            return;
+          }
+
           yield* api
-            .run(place, {
-              command: "sudo",
-              args: ["-n", "bash", "-c", readyScript(wrote)],
-            })
+            .run(
+              place,
+              wrote.landing === undefined
+                ? { command: "sudo", args: ["-n", "bash", "-c", readyScript(false)] }
+                : landedThenRoot(wrote.landing, ["bash", "-c", readyScript(true)]),
+            )
             .pipe(
               Effect.flatMap((readied) =>
                 readied.exitCode === 0
@@ -1906,7 +2141,12 @@ function machineOver(
           yield* readiedRecorded(place, digest);
         });
 
-        const [readyExit] = yield* Effect.all([Effect.exit(launch.ready), started], {
+        const earlierEnded =
+          earlier?.sandboxName === launch.name && earlier.commandId !== null
+            ? api.kill(place, earlier.commandId)
+            : Effect.void;
+
+        const [readyExit] = yield* Effect.all([Effect.exit(launch.ready), started, earlierEnded], {
           concurrency: "unbounded",
         });
 
@@ -1989,6 +2229,8 @@ export function sandboxLifecycle(
     writeGitHubCredential: (place, credential) =>
       at(place.session, (on) => on.writeGitHubCredential(place, credential)),
 
+    wake: (found) => at(found.session, (on) => on.wake(found)),
+
     stop: (place) => at(place.session, (on) => on.stop(place)),
 
     discard: (found) => at(found.session, (on) => on.discard(found)),
@@ -2013,23 +2255,10 @@ export function sandboxLifecycle(
 
     writeFile: (session, file) => at(session, (on) => on.writeFile(session, file)),
 
-    restoreCheckout: (session, snapshot) =>
-      at(session, (on) => on.restoreCheckout(session, snapshot)),
-
     diffCheckout: (session, range) => at(session, (on) => on.diffCheckout(session, range)),
-
-    phoneVideo: (session, path) => at(session, (on) => on.phoneVideo(session, path)),
-
-    phoneAudio: (session, path) => at(session, (on) => on.phoneAudio(session, path)),
-
-    burnedVideo: (session, path, marks) =>
-      at(session, (on) => on.burnedVideo(session, path, marks)),
 
     renderRecordingGif: (session, options) =>
       at(session, (on) => on.renderRecordingGif(session, options)),
-
-    burnedComparisonVideo: (session, options) =>
-      at(session, (on) => on.burnedComparisonVideo(session, options)),
 
     renderComparison: (session, options) =>
       at(session, (on) => on.renderComparison(session, options)),

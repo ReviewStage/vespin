@@ -1,11 +1,11 @@
-import { isLinkOpen, LINK_OPEN, LINK_OPEN_LABEL, LINK_OPEN_LIST } from "@repo/features/link-open";
+import { LINK_OPEN, LINK_OPEN_LABEL, LINK_OPEN_LIST } from "@repo/features/link-open";
 import {
   MACHINE_COMMAND_MODE,
   MACHINE_COMMAND_MODE_LIST,
+  machineCommandModeSchema,
 } from "@repo/features/machine-command-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
-import type { UnparsedWireValue } from "@repo/wire";
 import {
   APP_SETTING_ID,
   COMPLETION_SOUND,
@@ -20,130 +20,88 @@ import {
   AGENT_ENTER_DETAIL,
   AGENT_ENTER_LABEL,
   AGENT_ENTER_LIST,
-  isAgentEnter,
 } from "./agent-enter.js";
 import { HOST_CAPABILITY } from "./capabilities.js";
 import {
   COMMIT_AUTHOR_DEFAULT,
-  COMMIT_AUTHOR_DETAIL,
   COMMIT_AUTHOR_LABEL,
   COMMIT_AUTHOR_LIST,
-  isCommitAuthor,
+  COMMIT_AUTHOR_RETIRED,
 } from "./commit-author.js";
-import { COMPUTER_USE_DETAIL, COMPUTER_USE_LABEL, isComputerUseAppsJson } from "./computer-use.js";
+import { COMPUTER_USE_DETAIL, COMPUTER_USE_LABEL, computerUseAppsJson } from "./computer-use.js";
 import {
   DIFF_FONT,
-  DIFF_FONT_LABEL,
   DIFF_FONT_SIZES,
   DIFF_INDICATORS,
-  DIFF_INDICATORS_LABEL,
   DIFF_LAYOUT,
-  DIFF_LAYOUT_LABEL,
   DIFF_LINE_HEIGHT,
-  DIFF_LINE_HEIGHT_LABEL,
   DIFF_THEMES,
   INLINE_DIFF,
-  INLINE_DIFF_LABEL,
 } from "./diff-view.js";
-import { isGitHubWakesOffJson } from "./github-wakes.js";
-import { isIntrosSeenJson } from "./intros.js";
+import { githubWakesOffJson } from "./github-wakes.js";
 import {
-  isKeepAwake,
+  KEEP_AWAKE,
   KEEP_AWAKE_DEFAULT,
-  KEEP_AWAKE_DETAIL,
   KEEP_AWAKE_LABEL,
   KEEP_AWAKE_LIST,
   KEEP_AWAKE_OPTION_LABEL,
 } from "./keep-awake.js";
+import { MACHINE_COMMAND_MODE_LABEL, MACHINE_COMMANDS_LABEL } from "./machine-commands.js";
+import { newAgentServersOffJson } from "./new-agent-servers.js";
+import { onboardingSurveyJson } from "./onboarding-survey.js";
 import {
-  isMachineCommandMode,
-  MACHINE_COMMAND_MODE_LABEL,
-  MACHINE_COMMANDS_LABEL,
-} from "./machine-commands.js";
-import { isNewAgentServersOffJson } from "./new-agent-servers.js";
-import { isOnboardingSurveyJson } from "./onboarding-survey.js";
-import {
-  isPermissionMode,
   PERMISSION_MODE_DEFAULT,
   PERMISSION_MODE_HINT,
   PERMISSION_MODE_LABEL,
   PERMISSION_MODE_LIST,
 } from "./permission-mode.js";
 import {
-  isPullRequestOpen,
   PULL_REQUEST_OPEN_DEFAULT,
   PULL_REQUEST_OPEN_LABEL,
   PULL_REQUEST_OPEN_LIST,
 } from "./pull-request-open.js";
 import {
   accountToggleSetting,
+  booleanChoiceSetting,
   buildToggleSetting,
   choiceSetting,
   hiddenSetting,
-  optional,
   toggleSetting,
 } from "./schema-builders.js";
 import {
   SETTING_SECTION,
-  SETTING_SIDE_EFFECT,
   SETTING_TIER,
   SETTINGS_PAGE,
-  SETTINGS_RESET_SCOPE,
   type SettingsVisibility,
 } from "./schema-types.js";
-import { isSetupPlaceJson } from "./setup-place.js";
-import { isSoundWhen, SOUND_WHEN, SOUND_WHEN_LABEL, SOUND_WHEN_LIST } from "./sound-when.js";
-import { isTheme, THEME, THEME_LIST, type Theme } from "./theme.js";
-import { isTipsSeenJson } from "./tips.js";
+import { seenIdsJson } from "./seen-ids.js";
+import { setupPlaceJson } from "./setup-place.js";
+import { SOUND_WHEN, SOUND_WHEN_LABEL, SOUND_WHEN_LIST } from "./sound-when.js";
+import { THEME, THEME_LIST, type Theme } from "./theme.js";
+import { OFFERED_VOICE_LIST, voiceGroup, voiceOptionLabel, voiceTag } from "./voice-choice.js";
 import {
-  isLiveVoice,
-  OFFERED_VOICE_LIST,
-  voiceGroup,
-  voiceOptionLabel,
-  voiceTag,
-} from "./voice-choice.js";
-import {
-  isWorkingStyle,
   WORKING_STYLE_DEFAULT,
-  WORKING_STYLE_DETAIL,
   WORKING_STYLE_HINT,
   WORKING_STYLE_LABEL,
   WORKING_STYLE_LIST,
 } from "./working-style.js";
-import { isWorkspaceOrderJson } from "./workspace-order.js";
-import { isZoomPercent, ZOOM_ACTUAL_SIZE, ZOOM_PERCENTS } from "./zoom.js";
+import { workspaceOrderJson } from "./workspace-order.js";
+import { ZOOM_ACTUAL_SIZE, ZOOM_PERCENTS } from "./zoom.js";
 
 export {
   SETTING_SECTION,
-  SETTING_SIDE_EFFECT,
   SETTING_TIER,
   SETTINGS_PAGE,
-  SETTINGS_RESET_SCOPE,
   type SettingSection,
-  type SettingSideEffectId,
+  type SettingSwitch,
   type SettingsPage,
-  type SettingsResetScope,
   type SettingTier,
 } from "./schema-types.js";
 
 export { APP_SETTING_ID, isAppSettingId };
 
-export const DIFF_SETTING_GROUPS = [
-  { section: SETTING_SECTION.DIFF, title: "Diff" },
-  { section: SETTING_SECTION.LINES, title: "Lines" },
-  { section: SETTING_SECTION.TEXT, title: "Text" },
-] as const;
-
-export type DiffSettingSection = (typeof DIFF_SETTING_GROUPS)[number]["section"];
-
 function themeOptionLabel(theme: Theme): string {
   return theme.charAt(0).toUpperCase() + theme.slice(1);
-}
-
-function oneOf<Value extends string>(values: readonly Value[]) {
-  const reads = Schema.is(Schema.Literals(values));
-
-  return (value: UnparsedWireValue): value is Value => reads(value);
 }
 
 const RECIPE_SOUNDS = COMPLETION_SOUNDS.filter((sound) => !isCustomCompletionSound(sound));
@@ -160,17 +118,11 @@ const DIFF_LINE_HEIGHT_LIST = Object.values(DIFF_LINE_HEIGHT);
 const DIFF_DARK_THEME_LIST = DIFF_THEMES.DARK.map((theme) => theme.id);
 const DIFF_LIGHT_THEME_LIST = DIFF_THEMES.LIGHT.map((theme) => theme.id);
 
-function themeLabel(themes: readonly { readonly id: string; readonly label: string }[]) {
-  return (id: string): string => themes.find((theme) => theme.id === id)?.label ?? id;
-}
-
-function machineCommandModeGuard(value: UnparsedWireValue) {
-  if (value === true) return optional(MACHINE_COMMAND_MODE.ASK, isMachineCommandMode);
-
-  if (value === false) return optional(MACHINE_COMMAND_MODE.NEVER, isMachineCommandMode);
-
-  return optional(value, isMachineCommandMode);
-}
+const storedMachineCommandModeSchema = Schema.Union([
+  machineCommandModeSchema,
+  Schema.Literal(true).transform(MACHINE_COMMAND_MODE.ASK),
+  Schema.Literal(false).transform(MACHINE_COMMAND_MODE.NEVER),
+]);
 
 const microphoneRouteDrawn = (view: SettingsVisibility): boolean =>
   view.capabilities.includes(HOST_CAPABILITY.MICROPHONE);
@@ -183,6 +135,8 @@ const updatesDrawn = (view: SettingsVisibility): boolean =>
 
 const accountDrawn = (view: SettingsVisibility): boolean => view.accountDrawn;
 
+const inFileViewOnly = (): boolean => false;
+
 export const APP_SETTING_SCHEMA = {
   theme: choiceSetting({
     field: "theme",
@@ -191,12 +145,10 @@ export const APP_SETTING_SCHEMA = {
     values: THEME_LIST,
     token: (theme) => theme,
     optionLabel: themeOptionLabel,
-    guard: (value: UnparsedWireValue) => optional(value, isTheme),
     default: THEME.SYSTEM,
-    page: SETTINGS_PAGE.APPEARANCE,
+    page: SETTINGS_PAGE.PREFERENCES,
+    section: SETTING_SECTION.GENERAL,
     order: 5,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   zoom: choiceSetting({
@@ -206,13 +158,11 @@ export const APP_SETTING_SCHEMA = {
     values: ZOOM_PERCENTS,
     token: (percent) => String(percent),
     optionLabel: (percent) => `${percent}%`,
-    guard: (value: UnparsedWireValue) => optional(value, isZoomPercent),
     default: ZOOM_ACTUAL_SIZE,
-    page: SETTINGS_PAGE.APPEARANCE,
+    page: SETTINGS_PAGE.PREFERENCES,
+    section: SETTING_SECTION.GENERAL,
     order: 7,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     visible: desktopAppDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   openAtLogin: toggleSetting({
@@ -223,7 +173,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.THIS_MAC,
     order: 1,
     visible: desktopAppDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.LOGIN_ITEM,
     tier: SETTING_TIER.JUST_DO,
   }),
   installUpdates: toggleSetting({
@@ -234,7 +183,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.ABOUT,
     order: 1,
     visible: updatesDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   macCommands: choiceSetting({
@@ -244,12 +192,11 @@ export const APP_SETTING_SCHEMA = {
     values: MACHINE_COMMAND_MODE_LIST,
     token: (mode) => mode,
     optionLabel: (mode) => MACHINE_COMMAND_MODE_LABEL[mode],
-    guard: machineCommandModeGuard,
+    schema: storedMachineCommandModeSchema,
     default: MACHINE_COMMAND_MODE.ASK,
     page: SETTINGS_PAGE.THIS_MAC,
     order: 2,
     visible: () => false,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
   }),
   computerUse: toggleSetting({
@@ -261,7 +208,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.THIS_MAC,
     order: 3,
     visible: () => false,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
   }),
   computerUseApps: hiddenSetting({
@@ -269,45 +215,36 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.COMPUTER_USE_APPS,
     page: SETTINGS_PAGE.THIS_MAC,
     order: 4,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    guard: isComputerUseAppsJson,
+    json: computerUseAppsJson,
   }),
   keepAwake: choiceSetting({
     field: "keepAwake",
     id: APP_SETTING_ID.KEEP_AWAKE,
     label: KEEP_AWAKE_LABEL,
-    detail: (settings) =>
-      KEEP_AWAKE_DETAIL[
-        KEEP_AWAKE_LIST.find((choice) => choice === settings("keepAwake")) ?? KEEP_AWAKE_DEFAULT
-      ],
     values: KEEP_AWAKE_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => KEEP_AWAKE_OPTION_LABEL[choice],
-    guard: (value: UnparsedWireValue) => optional(value, isKeepAwake),
+    switch: { on: KEEP_AWAKE.WORKING, off: KEEP_AWAKE.NEVER },
     default: KEEP_AWAKE_DEFAULT,
     page: SETTINGS_PAGE.THIS_MAC,
     order: 3,
     visible: desktopAppDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   voice: choiceSetting({
     field: "voice",
     id: APP_SETTING_ID.VOICE,
-    label: "Voice",
-    detail: "A new voice applies on the next call.",
+    label: "Default voice",
     values: OFFERED_VOICE_LIST,
     token: (voice) => voice,
     optionLabel: voiceOptionLabel,
     optionGroup: voiceGroup,
     optionTag: voiceTag,
     search: "Search voices",
-    guard: (value: UnparsedWireValue) => optional(value, isLiveVoice),
     default: DEFAULT_LIVE_VOICE,
     page: SETTINGS_PAGE.AGENTS,
     section: SETTING_SECTION.VOICE,
     order: 30,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -318,12 +255,10 @@ export const APP_SETTING_SCHEMA = {
     values: LINK_OPEN_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => LINK_OPEN_LABEL[choice],
-    guard: (value: UnparsedWireValue) => optional(value, isLinkOpen),
     default: LINK_OPEN.BROWSER,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.GENERAL,
     order: 300,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -334,12 +269,10 @@ export const APP_SETTING_SCHEMA = {
     values: PULL_REQUEST_OPEN_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => PULL_REQUEST_OPEN_LABEL[choice],
-    guard: (value: UnparsedWireValue) => optional(value, isPullRequestOpen),
     default: PULL_REQUEST_OPEN_DEFAULT,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.GENERAL,
     order: 302,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -352,32 +285,28 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.GENERAL,
     order: 305,
     visible: () => false,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
   }),
   usageData: buildToggleSetting({
     field: "usageData",
     id: APP_SETTING_ID.USAGE_DATA,
     label: "Share usage data",
-    detail:
-      "Counts of the features you use, recordings of this window with your words masked, and error and crash reports, from this device.",
     default: true,
     unpackagedDefault: false,
     page: SETTINGS_PAGE.ACCOUNT,
     section: SETTING_SECTION.PRIVACY,
     order: 310,
     visible: accountDrawn,
-    sideEffect: SETTING_SIDE_EFFECT.USAGE_DATA,
     tier: SETTING_TIER.ASK,
   }),
-  preferBuiltInMicrophone: toggleSetting({
+  preferBuiltInMicrophone: booleanChoiceSetting({
     field: "preferBuiltInMicrophone",
     id: APP_SETTING_ID.PREFER_BUILT_IN_MICROPHONE,
-    label: "Prefer the Mac's microphone",
-    detail: "Dictation listens on it even when headphones are connected.",
+    label: "Microphone",
+    on: { label: "Built-in microphone", hint: "Recommended" },
+    off: { label: "System default" },
     default: true,
     page: SETTINGS_PAGE.THIS_MAC,
     order: 4,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: microphoneRouteDrawn,
   }),
@@ -392,12 +321,10 @@ export const APP_SETTING_SCHEMA = {
     values: AGENT_ENTER_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => AGENT_ENTER_LABEL[choice],
-    guard: (value: UnparsedWireValue) => optional(value, isAgentEnter),
     default: AGENT_ENTER.STEER,
-    page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.AGENTS,
+    page: SETTINGS_PAGE.AGENTS,
+    section: SETTING_SECTION.AGENT_PREFERENCES,
     order: 400,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -405,20 +332,13 @@ export const APP_SETTING_SCHEMA = {
     field: "commitAuthor",
     id: APP_SETTING_ID.COMMIT_AUTHOR,
     label: "Commit author",
-    detail: (settings) => {
-      const chosen = settings("commitAuthor");
-
-      return COMMIT_AUTHOR_DETAIL[isCommitAuthor(chosen) ? chosen : COMMIT_AUTHOR_DEFAULT];
-    },
     values: COMMIT_AUTHOR_LIST,
+    retired: COMMIT_AUTHOR_RETIRED,
     token: (choice) => choice,
     optionLabel: (choice) => COMMIT_AUTHOR_LABEL[choice],
-    guard: (value: UnparsedWireValue) => optional(value, isCommitAuthor),
     default: COMMIT_AUTHOR_DEFAULT,
-    page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.AGENTS,
+    page: SETTINGS_PAGE.GIT,
     order: 450,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -426,17 +346,14 @@ export const APP_SETTING_SCHEMA = {
     field: "workingStyle",
     id: APP_SETTING_ID.WORKING_STYLE,
     label: "Working style",
-    detail: WORKING_STYLE_DETAIL,
     values: WORKING_STYLE_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => WORKING_STYLE_LABEL[choice],
     optionHint: (choice) => WORKING_STYLE_HINT[choice],
-    guard: (value: UnparsedWireValue) => optional(value, isWorkingStyle),
     default: WORKING_STYLE_DEFAULT,
     page: SETTINGS_PAGE.AGENTS,
     section: SETTING_SECTION.MANAGERS,
     order: 50,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
     visible: accountDrawn,
   }),
@@ -448,75 +365,66 @@ export const APP_SETTING_SCHEMA = {
     token: (choice) => choice,
     optionLabel: (choice) => PERMISSION_MODE_LABEL[choice],
     optionHint: (choice) => PERMISSION_MODE_HINT[choice],
-    guard: (value: UnparsedWireValue) => optional(value, isPermissionMode),
     default: PERMISSION_MODE_DEFAULT,
     page: SETTINGS_PAGE.AGENTS,
-    section: SETTING_SECTION.NEW_AGENTS,
+    section: SETTING_SECTION.AGENT_PREFERENCES,
     order: 100,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
     visible: accountDrawn,
   }),
   soundWhen: choiceSetting({
     field: "soundWhen",
     id: APP_SETTING_ID.SOUND_WHEN,
-    label: "Play a sound",
+    label: "Sounds",
     values: SOUND_WHEN_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => SOUND_WHEN_LABEL[choice],
-    guard: (value: UnparsedWireValue) => optional(value, isSoundWhen),
-    default: SOUND_WHEN.OFF,
+    switch: { on: SOUND_WHEN.BACKGROUND, off: SOUND_WHEN.OFF },
+    default: SOUND_WHEN.BACKGROUND,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 500,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   completionSound: choiceSetting({
     field: "completionSound",
     id: APP_SETTING_ID.COMPLETION_SOUND,
-    label: "When an agent finishes",
+    label: "Replies and updates",
     values: FINISH_SOUNDS,
     token: (sound) => sound,
     optionLabel: (sound) => COMPLETION_SOUND_LABEL[sound],
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(FINISH_SOUNDS)),
     default: COMPLETION_SOUND.CHIME,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 510,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: (view) =>
-      view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.OFF) !== SOUND_WHEN.OFF,
+      view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.BACKGROUND) !== SOUND_WHEN.OFF,
   }),
   askSound: choiceSetting({
     field: "askSound",
     id: APP_SETTING_ID.ASK_SOUND,
     label: "When something needs you",
-    detail: "A question for you, or a command waiting on your Mac",
     values: ASK_SOUNDS,
     token: (sound) => sound,
     optionLabel: (sound) => COMPLETION_SOUND_LABEL[sound],
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(ASK_SOUNDS)),
     default: COMPLETION_SOUND.KNOCK,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 515,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: (view) =>
-      view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.OFF) !== SOUND_WHEN.OFF,
+      view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.BACKGROUND) !== SOUND_WHEN.OFF,
   }),
   turnNotifications: accountToggleSetting({
     field: "turnNotifications",
     id: APP_SETTING_ID.TURN_NOTIFICATIONS,
-    label: "Show a notification",
-    default: false,
+    label: "Desktop notifications",
+    default: true,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 520,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
@@ -527,7 +435,6 @@ export const APP_SETTING_SCHEMA = {
     default: false,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 900,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     visible: () => false,
   }),
   setupPlace: hiddenSetting({
@@ -535,56 +442,49 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.SETUP_PLACE,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 910,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    guard: isSetupPlaceJson,
+    json: setupPlaceJson,
   }),
   onboardingSurvey: hiddenSetting({
     field: "onboardingSurvey",
     id: APP_SETTING_ID.ONBOARDING_SURVEY,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 920,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    guard: isOnboardingSurveyJson,
+    json: onboardingSurveyJson,
   }),
   introsSeen: hiddenSetting({
     field: "introsSeen",
     id: APP_SETTING_ID.INTROS_SEEN,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 930,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    guard: isIntrosSeenJson,
+    json: seenIdsJson,
   }),
   tipsSeen: hiddenSetting({
     field: "tipsSeen",
     id: APP_SETTING_ID.TIPS_SEEN,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 935,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    guard: isTipsSeenJson,
+    json: seenIdsJson,
   }),
   githubWakesOff: hiddenSetting({
     field: "githubWakesOff",
     id: APP_SETTING_ID.GITHUB_WAKES_OFF,
-    page: SETTINGS_PAGE.PREFERENCES,
+    page: SETTINGS_PAGE.GIT,
     order: 940,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    guard: isGitHubWakesOffJson,
+    json: githubWakesOffJson,
   }),
   newAgentServersOff: hiddenSetting({
     field: "newAgentServersOff",
     id: APP_SETTING_ID.NEW_AGENT_SERVERS_OFF,
     page: SETTINGS_PAGE.AGENTS,
     order: 950,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    guard: isNewAgentServersOffJson,
+    json: newAgentServersOffJson,
   }),
   workspaceOrder: hiddenSetting({
     field: "workspaceOrder",
     id: APP_SETTING_ID.WORKSPACE_ORDER,
     page: SETTINGS_PAGE.ACCOUNT,
     order: 960,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    guard: isWorkspaceOrderJson,
+    json: workspaceOrderJson,
   }),
   inbox: accountToggleSetting({
     field: "inbox",
@@ -592,35 +492,26 @@ export const APP_SETTING_SCHEMA = {
     label: "Use the Inbox",
     default: true,
     page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.GENERAL,
     order: 306,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
-    visible: accountDrawn,
+    visible: () => false,
   }),
   lineNumbers: accountToggleSetting({
     field: "lineNumbers",
     id: APP_SETTING_ID.LINE_NUMBERS,
     label: "Line numbers",
     default: true,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.LINES,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 225,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   wordWrap: accountToggleSetting({
     field: "wordWrap",
     id: APP_SETTING_ID.WORD_WRAP,
     label: "Word wrap",
     default: true,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.LINES,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 220,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffLayout: choiceSetting({
     field: "diffLayout",
@@ -628,15 +519,10 @@ export const APP_SETTING_SCHEMA = {
     label: "Layout",
     values: DIFF_LAYOUT_LIST,
     token: (layout) => layout,
-    optionLabel: (layout) => DIFF_LAYOUT_LABEL[layout],
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_LAYOUT_LIST)),
     default: DIFF_LAYOUT.UNIFIED,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.DIFF,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 200,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffIndicators: choiceSetting({
     field: "diffIndicators",
@@ -644,15 +530,10 @@ export const APP_SETTING_SCHEMA = {
     label: "Indicators",
     values: DIFF_INDICATORS_LIST,
     token: (indicators) => indicators,
-    optionLabel: (indicators) => DIFF_INDICATORS_LABEL[indicators],
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_INDICATORS_LIST)),
     default: DIFF_INDICATORS.BARS,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.DIFF,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 210,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   inlineDiff: choiceSetting({
     field: "inlineDiff",
@@ -660,27 +541,19 @@ export const APP_SETTING_SCHEMA = {
     label: "Changed words",
     values: INLINE_DIFF_LIST,
     token: (inline) => inline,
-    optionLabel: (inline) => INLINE_DIFF_LABEL[inline],
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(INLINE_DIFF_LIST)),
     default: INLINE_DIFF.WORD_ALT,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.DIFF,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 205,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffBackgrounds: accountToggleSetting({
     field: "diffBackgrounds",
     id: APP_SETTING_ID.DIFF_BACKGROUNDS,
     label: "Backgrounds",
     default: true,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.DIFF,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 215,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffDarkTheme: choiceSetting({
     field: "diffDarkTheme",
@@ -688,16 +561,10 @@ export const APP_SETTING_SCHEMA = {
     label: "Dark theme",
     values: DIFF_DARK_THEME_LIST,
     token: (theme) => theme,
-    optionLabel: themeLabel(DIFF_THEMES.DARK),
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_DARK_THEME_LIST)),
     default: "github-dark-default",
-    search: "Search themes",
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 235,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffLightTheme: choiceSetting({
     field: "diffLightTheme",
@@ -705,16 +572,10 @@ export const APP_SETTING_SCHEMA = {
     label: "Light theme",
     values: DIFF_LIGHT_THEME_LIST,
     token: (theme) => theme,
-    optionLabel: themeLabel(DIFF_THEMES.LIGHT),
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_LIGHT_THEME_LIST)),
     default: "github-light-default",
-    search: "Search themes",
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 240,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffFont: choiceSetting({
     field: "diffFont",
@@ -722,15 +583,10 @@ export const APP_SETTING_SCHEMA = {
     label: "Font",
     values: DIFF_FONT_LIST,
     token: (font) => font,
-    optionLabel: (font) => DIFF_FONT_LABEL[font],
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_FONT_LIST)),
     default: DIFF_FONT.SF_MONO,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 245,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffFontSize: choiceSetting({
     field: "diffFontSize",
@@ -738,15 +594,10 @@ export const APP_SETTING_SCHEMA = {
     label: "Font size",
     values: DIFF_FONT_SIZES,
     token: (size) => size,
-    optionLabel: (size) => `${size}px`,
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_FONT_SIZES)),
     default: "11.5",
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 250,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffLineHeight: choiceSetting({
     field: "diffLineHeight",
@@ -754,39 +605,28 @@ export const APP_SETTING_SCHEMA = {
     label: "Line height",
     values: DIFF_LINE_HEIGHT_LIST,
     token: (height) => height,
-    optionLabel: (height) => DIFF_LINE_HEIGHT_LABEL[height],
-    guard: (value: UnparsedWireValue) => optional(value, oneOf(DIFF_LINE_HEIGHT_LIST)),
     default: DIFF_LINE_HEIGHT.NORMAL,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 255,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffLigatures: accountToggleSetting({
     field: "diffLigatures",
     id: APP_SETTING_ID.DIFF_LIGATURES,
     label: "Ligatures",
     default: false,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.TEXT,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 260,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   diffMinimizeComments: accountToggleSetting({
     field: "diffMinimizeComments",
     id: APP_SETTING_ID.DIFF_MINIMIZE_COMMENTS,
     label: "Minimize inline comments",
     default: false,
-    page: SETTINGS_PAGE.APPEARANCE,
-    section: SETTING_SECTION.LINES,
+    page: SETTINGS_PAGE.PREFERENCES,
+    visible: inFileViewOnly,
     order: 230,
-    resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
   }),
   developerMode: toggleSetting({
     field: "developerMode",
@@ -796,7 +636,6 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.ABOUT,
     section: SETTING_SECTION.DEVELOPER,
     order: 900,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
 } as const;

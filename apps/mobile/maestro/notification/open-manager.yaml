@@ -1,15 +1,13 @@
 appId: dev.vespin.ios
+tags: [notifications]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - stopApp
-- swipe:
-    start: 30%, 0%
-    end: 30%, 70%
-- waitForAnimationToEnd
-- extendedWaitUntil:
-    visible: ".*Cut the release.*"
-    timeout: 15000
+- runFlow:
+    file: ../subflows/notification-center.yaml
+    env:
+      PUSH: ".*Cut the release.*"
 - takeScreenshot: notification-center-manager
 - runFlow:
     when:

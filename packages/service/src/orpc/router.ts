@@ -21,6 +21,7 @@ import {
   type AgentBrowserTabsProcedureSeams,
   agentBrowserTabsProcedures,
 } from "../agents/agent-browser-tabs-procedures.js";
+import { agentEnvironmentProcedures } from "../agents/agent-environment-procedures.js";
 import {
   type AgentFollowersProcedureSeams,
   agentFollowersProcedures,
@@ -37,8 +38,11 @@ import {
   type AgentPullRequestProcedureSeams,
   agentPullRequestProcedures,
 } from "../agents/agent-pull-request-procedures.js";
+import {
+  type AgentViewersProcedureSeams,
+  agentViewersProcedures,
+} from "../agents/agent-viewers-procedures.js";
 import { type AgentsProcedureSeams, agentsProcedures } from "../agents/agents-procedures.js";
-import { instancePublishedCache } from "../agents/coder-host/published.js";
 import {
   type DeviceAgentsProcedureSeams,
   deviceAgentsProcedures,
@@ -48,6 +52,7 @@ import {
   type MachineCommandsProcedureSeams,
   machineCommandsProcedures,
 } from "../agents/machine-commands-procedures.js";
+import { managerMembersProcedures } from "../agents/manager-members-procedures.js";
 import { type MessagesProcedureSeams, messagesProcedures } from "../agents/messages-procedures.js";
 import {
   type AutomationsProcedureSeams,
@@ -122,6 +127,10 @@ import {
   slackManagerAppProcedures,
 } from "../slack/slack-manager-app-procedures.js";
 import {
+  type SlackMemberTokenProcedureSeams,
+  slackMemberTokenProcedures,
+} from "../slack/slack-member-token-procedures.js";
+import {
   type DescriptionCommentsProcedureSeams,
   descriptionCommentsProcedures,
 } from "../tasks/description-comments-procedures.js";
@@ -159,10 +168,6 @@ import {
   type WorkspaceEnvironmentProcedureSeams,
   workspaceEnvironmentProcedures,
 } from "../workspace-environment/workspace-environment-procedures.js";
-import {
-  type WorkspaceRulesProcedureSeams,
-  workspaceRulesProcedures,
-} from "../workspace-rules/workspace-rules-procedures.js";
 import {
   type WorkspaceSandboxSetupProcedureSeams,
   workspaceSandboxSetupProcedures,
@@ -210,6 +215,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TaskFilesProcedureSeams &
   TaskFollowersProcedureSeams &
   AgentFollowersProcedureSeams &
+  AgentViewersProcedureSeams &
   TaskSectionsProcedureSeams &
   ComposerDraftsProcedureSeams &
   LaterProcedureSeams &
@@ -217,7 +223,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TasksProcedureSeams &
   WorkspaceEnvironmentProcedureSeams &
   CustomMcpProcedureSeams &
-  WorkspaceRulesProcedureSeams &
   WorkspaceSandboxSetupProcedureSeams &
   WorkspaceSandboxSizeProcedureSeams &
   WorkspaceGithubProcedureSeams &
@@ -227,20 +232,22 @@ export type HostedRouterSeams = AccountProcedureSeams &
   SlackBotProcedureSeams &
   SlackConfigTokenProcedureSeams &
   SlackManagerAppProcedureSeams &
+  SlackMemberTokenProcedureSeams &
   WorkspacesProcedureSeams;
 
 export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
-  const published = { ...seams, published: instancePublishedCache() };
-
   return hostedRoot.router({
     account: accountProcedures(seams),
     admin: adminProcedures(seams),
     agentBrowserTabs: agentBrowserTabsProcedures(seams),
+    agentEnvironment: agentEnvironmentProcedures(seams),
     agentFollowers: agentFollowersProcedures(seams),
+    managerMembers: managerMembersProcedures(seams),
     agentPages: agentPagesProcedures(seams),
     agentPorts: agentPortsProcedures(seams),
-    agentPullRequests: agentPullRequestProcedures(published),
-    agents: agentsProcedures(published),
+    agentPullRequests: agentPullRequestProcedures(seams),
+    agentViewers: agentViewersProcedures(seams),
+    agents: agentsProcedures(seams),
     automations: automationsProcedures(seams),
     billing: billingProcedures(seams),
     customMcpServers: customMcpProcedures(seams),
@@ -264,12 +271,13 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     mediaComments: mediaCommentsProcedures(seams),
     pageComments: pageCommentsProcedures(seams),
     tasks: tasksProcedures(seams),
-    pullRequestChapters: pullRequestChaptersProcedures(published),
+    pullRequestChapters: pullRequestChaptersProcedures(seams),
     pullRequests: repositoryPullRequestProcedures(seams),
     pushDevices: pushDevicesProcedures(seams),
     repositoryPins: repositoryPinsProcedures(seams),
     slackConfigToken: slackConfigTokenProcedures(seams),
     slackManagerApp: slackManagerAppProcedures(seams),
+    slackMemberToken: slackMemberTokenProcedures(seams),
     supportAccess: supportAccessProcedures(seams),
     taskFiles: taskFilesProcedures(seams),
     taskFollowers: taskFollowersProcedures(seams),
@@ -284,7 +292,6 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     workspaceGithub: workspaceGithubProcedures(seams),
     workspaceInvitations: workspaceInvitationsProcedures(seams),
     workspaceLinear: linearInstallProcedures(seams),
-    workspaceRules: workspaceRulesProcedures(seams),
     workspaceSentry: sentryInstallProcedures(seams),
     workspaceSlackBot: slackBotProcedures(seams),
     workspaces: workspacesProcedures(seams),

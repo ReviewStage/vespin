@@ -63,6 +63,7 @@ import { useRowInset } from "./layout-margin.js";
 import { LineCounts } from "./line-counts.js";
 import { RowFrame, RowHead } from "./list-row.js";
 import { Avatar, FACE_KIND, type Face, ToneGlyph } from "./marks.js";
+import { useMinute } from "./minute.js";
 import { REVIEW_LOOK } from "./pull-request-look.js";
 import { PULL_REQUEST_SKELETON } from "./pull-request-skeleton-words.js";
 import { GoesMark, PUSH_ROW_GOES } from "./settings-form.js";
@@ -104,7 +105,7 @@ function QuietTag({ words }: { readonly words: string }) {
   );
 }
 
-export function BotTag() {
+function BotTag() {
   return <QuietTag words={BOT_TAG_WORDS} />;
 }
 
@@ -175,7 +176,7 @@ function OpenedLine({ opened, wraps }: { readonly opened: Opened; readonly wraps
   const face = useScaledSize(MARK_SIZE.FACE);
   const by = opened.by;
   const verb = by === undefined ? "Opened" : "opened";
-  const now = Date.now();
+  const now = useMinute();
   const tagged = by?.bot === true;
 
   const when =

@@ -33,7 +33,7 @@ function ExpandToggle({ expand }: { expand: ThreadPaneExpand }): React.JSX.Eleme
   const label = expand.expanded ? THREAD_PANE_WORDS.COLLAPSE : THREAD_PANE_WORDS.EXPAND;
 
   return (
-    <Tooltip label={label}>
+    <Tooltip label={label} fixedCopy>
       <IconButton
         icon={expand.expanded ? <CollapseIcon /> : <ExpandIcon />}
         label={label}
@@ -47,7 +47,7 @@ export function ThreadPane({
   tab,
   alone,
   findable,
-  standing,
+  doneKey,
   detail,
   back,
   expand,
@@ -57,7 +57,7 @@ export function ThreadPane({
   tab: ThreadStripTab | InboxThreadStripTab;
   alone: boolean;
   findable: boolean;
-  standing: ReactNode;
+  doneKey: ReactNode;
   detail?: ReactNode;
   back: { readonly label: string; readonly place: string };
   expand: ThreadPaneExpand | undefined;
@@ -74,26 +74,22 @@ export function ThreadPane({
       <PaneBar
         size={PANE_BAR_SIZE.HEAD}
         start={
-          <>
-            {alone ? (
-              <BackButton
-                look={BACK_BUTTON_LOOK.GLYPH}
-                label={back.label}
-                place={back.place}
-                command={NO_BACK_KEY}
-                onBack={onClose}
-              />
-            ) : undefined}
-            {standing}
-          </>
+          alone ? (
+            <BackButton
+              look={BACK_BUTTON_LOOK.GLYPH}
+              label={back.label}
+              place={back.place}
+              command={NO_BACK_KEY}
+              onBack={onClose}
+            />
+          ) : undefined
         }
         title={TAB_WORDS.THREAD}
-        titleReplayUnmasked
         detail={detail}
         end={
           <>
             {expand === undefined ? undefined : <ExpandToggle expand={expand} />}
-            <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
+            <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD} fixedCopy>
               <IconButton
                 icon={<GLYPH.CLOSE />}
                 label={THREAD_PANE_WORDS.CLOSE}
@@ -104,6 +100,7 @@ export function ThreadPane({
         }
       />
       {children}
+      {doneKey}
     </FindScope>
   );
 }

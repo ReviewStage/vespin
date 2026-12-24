@@ -14,7 +14,8 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { showsInReplay } from "@repo/ui/session-replay-marks";
+import { SLACK_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { expect, test } from "vitest";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -222,6 +223,67 @@ test("a workspace's earlier runs that could not be read say so under the runs wi
   );
 });
 
+test("Back from a run opened under Failed lands on the runs with Failed still chosen", async () => {
+  const digest = automation(2, { name: "Morning digest" });
+  world.workspaceRuns = [
+    {
+      id: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      firing: { kind: AUTOMATION_FIRING.MANUAL },
+      status: AUTOMATION_RUN_STATUS.SKIPPED,
+      reason: null,
+      agent: null,
+      firedAt: 2,
+      settledAt: 3,
+      automation: { id: digest.id, name: digest.name },
+    },
+    {
+      id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+      firing: { kind: AUTOMATION_FIRING.MANUAL },
+      status: AUTOMATION_RUN_STATUS.FAILED,
+      reason: null,
+      agent: null,
+      firedAt: 1,
+      settledAt: 2,
+      automation: { id: SWEEP.id, name: SWEEP.name },
+    },
+  ];
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.RUNS });
+  await settle();
+
+  const shown = () => [
+    ...page.querySelectorAll<HTMLElement>("[aria-label='Runs shown'] [role=radio]"),
+  ];
+
+  const chosen = () =>
+    shown().find((each) => each.getAttribute("aria-checked") === "true")?.textContent;
+
+  const rows = () =>
+    [...page.querySelectorAll("[aria-label='Runs'] .ui-list-row-lead")].map(
+      (lead) => lead.textContent,
+    );
+
+  act(() =>
+    shown()
+      .find((each) => each.textContent?.startsWith("Failed"))
+      ?.click(),
+  );
+  await settle();
+  const picked = { chosen: chosen(), rows: rows() };
+
+  act(() => page.querySelector<HTMLElement>("[aria-label='Runs'] .ui-list-row button")?.click());
+  await settle();
+  const left = world.windowPath().endsWith(`/automation/${SWEEP.id}`);
+
+  act(() => world.back());
+  await settle();
+
+  expect({ picked, left, back: { chosen: chosen(), rows: rows() } }).toEqual({
+    picked: { chosen: "Failed1", rows: [SWEEP.name] },
+    left: true,
+    back: { chosen: "Failed1", rows: [SWEEP.name] },
+  });
+});
+
 test("webhook curl snippet includes live secret only during reveal wrapped in ReplayPrivate and falls back to placeholder", async () => {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
   await settle();
@@ -235,7 +297,7 @@ test("webhook curl snippet includes live secret only during reveal wrapped in Re
   const curlCard = page.querySelector("[aria-label='Example request']");
   expect(curlCard).not.toBeNull();
   expect(curlCard?.textContent).toContain(`Authorization: Bearer ${MADE_SECRET}`);
-  expect(showsInReplay(curlCard)).toBe(false);
+  expect(curlCard?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
 
   act(() => button("Done").click());
   const curlAfterDone = page.querySelector("[aria-label='Example request']");
@@ -283,7 +345,6 @@ test("Send test payload popover sends custom payload and 1-click Replay last pay
 
   const textarea = page.querySelector<HTMLTextAreaElement>("textarea[aria-label='Payload body']");
   expect(textarea).not.toBeNull();
-  expect(showsInReplay(textarea)).toBe(false);
   type(textarea, '{"event":"dispute.created"}');
 
   act(() => button("Send").click());
@@ -295,4 +356,71 @@ test("Send test payload popover sends custom payload and 1-click Replay last pay
     replayRunId: undefined,
   });
   expect(page.querySelector("textarea[aria-label='Payload body']")).toBeNull();
+});
+
+const slackTrigger = (channel: readonly string[]) => ({
+  kind: AUTOMATION_TRIGGER.INTEGRATION,
+  provider: TRIGGER_PROVIDER.SLACK,
+  event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+  filters: { channel },
+});
+
+test("a Slack trigger's channels are picked in the list, which names a saved id, stays open, and unpicks a channel it doesn't list", async () => {
+  world.slackChannels = ["feedback", "general", "releases"].map((name, index) => ({
+    id: `C000${index}`,
+    name,
+    private: false,
+    joined: name === "general",
+  }));
+
+  const listening = automation(7, { trigger: slackTrigger(["C0001", "#founders"]) });
+  world.standing = [listening];
+
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: listening.id });
+  await settle();
+
+  button("Channels: #general, #founders");
+  pick(page, "Channels", "#founders");
+  expect(document.querySelector("[role=listbox]")?.getAttribute("aria-multiselectable")).toBe(
+    "true",
+  );
+
+  type(document.querySelector("input[placeholder='Search channels']"), "Releases");
+  expect(document.body.textContent).not.toContain("Add #releases");
+  type(document.querySelector("input[placeholder='Search channels']"), "C0002");
+  expect(document.body.textContent).toContain("#releases");
+  expect(document.body.textContent).not.toContain("Add C0002");
+  type(document.querySelector("input[placeholder='Search channels']"), "#feedback, #releases");
+  expect(document.body.textContent).not.toContain("Add #");
+  type(document.querySelector("input[placeholder='Search channels']"), "Customer-escalations");
+  act(() => button("Add #customer-escalations").click());
+  button("Channels: 2 channels");
+
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.changes).toEqual([
+    {
+      automationId: listening.id,
+      change: { trigger: slackTrigger(["C0001", "#customer-escalations"]) },
+    },
+  ]);
+});
+
+test("without Slack's channel list, a channel saved by its id can still be unpicked, and one typed by its id is saved as typed", async () => {
+  const listening = automation(7, { trigger: slackTrigger(["C0123456789"]) });
+  world.standing = [listening];
+
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: listening.id });
+  await settle();
+
+  pick(page, "Channels", "Unlisted channel");
+  type(document.querySelector("input[placeholder='Search channels']"), "G0123456789");
+  act(() => button("Add G0123456789").click());
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.changes).toEqual([
+    { automationId: listening.id, change: { trigger: slackTrigger(["G0123456789"]) } },
+  ]);
 });

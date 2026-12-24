@@ -3,6 +3,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Automation,
   pauseAutomationsOfLeaver,
+  pauseAutomationsOfManager,
   readAutomationToRun,
   recordAutomationRun,
   type ScheduledAutomation,
@@ -132,6 +133,8 @@ function vercelCall<A>(
 
 const NOT_FOUND = "not_found";
 
+const PUBLISH_TIMED_OUT = "timed_out";
+
 const REWRITE_REFUSED: readonly string[] = [
   "schedule_type_change_not_allowed",
   "schedule_single_at_passed",
@@ -216,6 +219,17 @@ const VERCEL_CADENCE: AutomationCadenceService = {
           firing,
           delay === undefined ? undefined : { delaySeconds: Duration.toSeconds(delay) },
         ),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: AUTOMATION_RUNS.PUBLISH_WAIT,
+          orElse: () =>
+            Effect.fail(
+              new AutomationCadenceUnavailable({
+                operation: CADENCE_OPERATION.PUBLISH,
+                code: PUBLISH_TIMED_OUT,
+              }),
+            ),
+        }),
       ),
     ),
 };
@@ -259,26 +273,34 @@ const creatorLeftRecorded = Effect.fnUntraced(function* (automation: Automation)
   });
 });
 
+export const pauseKept = Effect.fnUntraced(function* (automation: Automation) {
+  yield* (yield* AutomationCadence)
+    .keep(automation)
+    .pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(
+          `a paused automation's schedule stands: ${failure.code ?? "unreachable"}`,
+        ),
+      ),
+    );
+});
+
+export const managerAutomationsPaused = (managerId: string) =>
+  Effect.flatMap(pauseAutomationsOfManager(managerId), (paused) =>
+    Effect.forEach(paused, pauseKept, { discard: true }),
+  );
+
 export const leaverAutomationsPaused = Effect.fnUntraced(function* (
   organizationId: string,
   userId: string,
   fired?: string,
 ) {
-  const cadence = yield* AutomationCadence;
   const paused = yield* pauseAutomationsOfLeaver(organizationId, userId);
   yield* Effect.forEach(
     paused,
     (automation) =>
       Effect.andThen(
-        cadence
-          .keep(automation)
-          .pipe(
-            Effect.catch((failure) =>
-              Effect.logWarning(
-                `a paused automation's schedule stands: ${failure.code ?? "unreachable"}`,
-              ),
-            ),
-          ),
+        pauseKept(automation),
         automation.id === fired ? Effect.void : creatorLeftRecorded(automation),
       ),
     { discard: true },

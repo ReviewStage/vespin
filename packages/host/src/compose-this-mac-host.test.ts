@@ -9,7 +9,7 @@ import { GATEWAY_EVENT } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { KEEP_AWAKE, type KeepAwake } from "@repo/settings";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Duration, Effect, Layer, Option, Predicate, PubSub, Result, Stream } from "effect";
+import { Duration, Effect, Layer, Option, Predicate, PubSub, Result, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import { systemError } from "effect/PlatformError";
@@ -24,8 +24,11 @@ import {
   type ThisMacAgentStatus,
   ThisMacHost,
 } from "./effect/seams.js";
+import { GATEWAY_PAYLOAD } from "./gateway-payloads.js";
 import { type HostDevice, readHostDevice, writeHostDevice } from "./host-device-record.js";
 import { scriptedSpawner } from "./testing/scripted-spawner.js";
+
+const isThisMacHosts = Schema.is(GATEWAY_PAYLOAD[GATEWAY_EVENT.THIS_MAC_HOST_CHANGED]);
 
 const USER_ID = "user-fixture";
 const MINTED_ID = "5f0c7a1e-2b3d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -149,9 +152,8 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
         hostedServiceBaseUrl: SERVICE,
         createId: () => MINTED_ID,
         emit: (kind, payload) => {
-          if (kind === GATEWAY_EVENT.THIS_MAC_HOST_CHANGED) {
-            // SAFETY: what the composer tells on this event is the windows' This Mac, built as `AppThisMacHosts`.
-            told = payload as AppThisMacHosts;
+          if (kind === GATEWAY_EVENT.THIS_MAC_HOST_CHANGED && isThisMacHosts(payload)) {
+            told = payload;
           }
         },
         runMode: { sendsNetwork: true },

@@ -23,6 +23,7 @@ import {
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { DEVICE_KIND, DEVICE_PLATFORM } from "./device-agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
+import { INSTALLED_SKILL_SCOPE, type InstalledSkillScope } from "./installed-skill-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { modelProviderSchema } from "./models-wire.js";
@@ -793,6 +794,7 @@ export const taskRestoreAnswerSchema = EffectSchema.Struct({
 const taskAgentRefusalSchema = EffectSchema.Struct({
   error: EffectSchema.String,
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  capped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   provider: optionalReadingUnknown(modelProviderSchema),
   localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   ...billingRequiredDataSchema.fields,
@@ -1016,6 +1018,11 @@ export const TASK_SKILL_SOURCE = {
 } as const;
 
 export type TaskSkillSource = (typeof TASK_SKILL_SOURCE)[keyof typeof TASK_SKILL_SOURCE];
+
+export const TASK_SKILL_SOURCE_OF_SCOPE = {
+  [INSTALLED_SKILL_SCOPE.PERSONAL]: TASK_SKILL_SOURCE.PERSONAL,
+  [INSTALLED_SKILL_SCOPE.WORKSPACE]: TASK_SKILL_SOURCE.WORKSPACE,
+} as const satisfies Record<InstalledSkillScope, TaskSkillSource>;
 
 const taskSkillSchema = EffectSchema.Struct({
   name: EffectSchema.String.check(

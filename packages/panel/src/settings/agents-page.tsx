@@ -33,6 +33,7 @@ import type { ProviderKeyStatus, ProviderKeySummary } from "@repo/features/provi
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
@@ -53,6 +54,7 @@ import {
   ChoiceBar,
   HarnessMark,
   SavedTick,
+  SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsLine,
   SettingsRow,
@@ -69,7 +71,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
-import { modelsRetryMutation } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
@@ -84,9 +85,7 @@ import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection } from "./agent-auth-section.js";
-import { AlwaysAllowedSection } from "./always-allowed-section.js";
 import { ReadFailed } from "./marks.js";
-import { NewAgentServersRow } from "./new-agent-servers-row.js";
 import { PickerRow } from "./picker-row.js";
 import { type RowWrite, rowWrite } from "./row-write.js";
 import { SchemaSettingRows } from "./schema-rows.js";
@@ -107,6 +106,8 @@ const DEFAULT_SKELETON: readonly SettingsRowSkeletonLayout[] = [
 ];
 
 const FAST_ACCESS_WORD = "Request access";
+
+const PROVIDERS_CAPTION = "Plans and API keys are used in the order listed.";
 
 function choiceRefused<Answer extends object>(answer: Answer): string | undefined {
   return "failure" in answer ? PAGE_LINE.WRITE_FAILED : undefined;
@@ -186,7 +187,6 @@ function DefaultRows({
       <PickerRow
         replayUnmasked
         label="Model"
-        labelReplayUnmasked
         detail={note}
         saves={modelWrite.savedAt}
         error={refusalShown(modelWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
@@ -233,7 +233,6 @@ function DefaultRows({
       ) : (
         <SwitchRow
           label={FAST_WORD}
-          labelReplayUnmasked
           detail={
             fastNote === undefined ? undefined : (
               <>
@@ -349,19 +348,17 @@ function AgentsSection({
 }): React.JSX.Element {
   const drawn = useAgentDefault();
   const offered = useOfferedModels(signedIn);
-  const listed = offered.data?.models;
+  const listed = heldValue(offered.held)?.models;
 
   const models = useMemo(
     () => (listed === undefined ? undefined : withoutPersistent(listed)),
     [listed],
   );
 
-  const modelsFailed = offered.isError;
-  const { mutate: retryModels, isPending: modelsRetrying } = useMutation(modelsRetryMutation());
-  const onRetryModels = useCallback(() => retryModels(), [retryModels]);
+  const modelsFailed = offered.held.standing === HELD_STANDING.NEVER_FAILED;
 
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.NEW_AGENTS)}>
+    <SettingsSection {...settingsSectionHead(SECTION.AGENT_PREFERENCES)}>
       {!signedIn ? (
         <SettingsLine>{PAGE_LINE.SIGNED_OUT}</SettingsLine>
       ) : drawn.choice !== undefined && (models !== undefined || modelsFailed) ? (
@@ -369,8 +366,8 @@ function AgentsSection({
           choice={drawn.choice}
           models={models}
           ownKeys={ownKeys ?? new Map()}
-          modelsRetrying={modelsRetrying}
-          onRetryModels={onRetryModels}
+          modelsRetrying={offered.retrying}
+          onRetryModels={offered.retry}
         />
       ) : drawn.failed ? (
         <ReadFailed
@@ -385,12 +382,11 @@ function AgentsSection({
       {signedIn && view !== undefined ? (
         <SchemaSettingRows
           page={SCHEMA_SETTINGS_PAGE.AGENTS}
-          section={SETTING_SECTION.NEW_AGENTS}
+          section={SETTING_SECTION.AGENT_PREFERENCES}
           view={view}
           icons={modeGlyph}
         />
       ) : null}
-      {signedIn && view !== undefined ? <NewAgentServersRow view={view} /> : null}
     </SettingsSection>
   );
 }
@@ -423,11 +419,16 @@ export function AgentsPage({
 
   return (
     <>
-      <AgentAuthSection signedIn={signedIn} onKeys={onKeys} />
+      <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
+      <SettingsSection
+        {...settingsSectionHead(SECTION.PROVIDERS)}
+        caption={PROVIDERS_CAPTION}
+        frame={SETTINGS_SECTION_FRAME.NONE}
+      >
+        <AgentAuthSection signedIn={signedIn} onKeys={onKeys} />
+      </SettingsSection>
       {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
       {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
-      <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
-      {signedIn ? <AlwaysAllowedSection /> : null}
     </>
   );
 }

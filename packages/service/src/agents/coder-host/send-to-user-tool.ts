@@ -1,11 +1,19 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import { ATTACHMENT_BODY, type StoredAttachment } from "@repo/database/models/attachment-body";
+import {
+  ATTACHMENT_BODY,
+  postableMedia,
+  type StoredAttachment,
+} from "@repo/database/models/attachment-body";
 import {
   type PictureToKeep,
   readConversationPicture,
 } from "@repo/database/models/conversation-pictures";
-import { readManagerChatMessageByKey } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatMessageByKey,
+  readRunningTurnCallThread,
+} from "@repo/database/models/manager-chat-messages";
+import { askAddressee } from "@repo/database/models/turn-asker";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -43,6 +51,7 @@ import { isLowercaseUuid, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
+import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   agentInboxItemOfKey,
@@ -50,9 +59,14 @@ import {
   type KeptRecordingPair,
   sampleOf,
 } from "../../inbox/inbox-store.js";
-import { burnedKeptRecording, readReachedKeptMedia } from "../../slack/kept-recording-burn.js";
+import { noticeManagerSaid } from "../../push/inbox-pushes.js";
+import {
+  burnedKeptRecording,
+  keptFromSlack,
+  readSharedKeptMedia,
+} from "../../slack/kept-recording-burn.js";
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
-import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
+import { managerWordsNamed, postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import { keepStoredPictures, pictureToKeep } from "../../storage/attachment-keeps.js";
 import {
@@ -60,14 +74,13 @@ import {
   copyAttachment,
   withAttachmentUploads,
 } from "../../storage/attachment-uploads.js";
-import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import { type BlobStoreFailure, isBlobStoreUnconfigured } from "../../storage/blob-store.js";
 import {
   type AgentCall,
   agentToolRejected,
   callerAgent,
   FROM_MESSAGE_INPUT,
 } from "../agent-tools.js";
-import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { causeOfChatAsk } from "./from-message.js";
 import {
@@ -99,11 +112,11 @@ const SEND_TO_USER_REFUSAL = {
   SPOKEN:
     "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
   UNKEPT: "Not sent: the message could not be kept just now. The call may be made again.",
+  UNCONFIGURED:
+    "Not sent: file storage is not configured on this server, so no message can carry a picture, a recording, or a sound clip. Do not retry with one; send the words as plain text.",
   NO_THREAD: (id: string) =>
     `Not sent: No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
   UNASKED: "Not sent: to and title name an ask's; add the ask, or leave them out.",
-  NO_INBOX:
-    "Not sent: the member your asks would wait on keeps no Inbox, so a message takes no ask; ask in its words instead.",
   ASK_REFUSED: (reason: string) => `Not sent: its ask was refused. ${reason}`,
 } as const;
 
@@ -135,6 +148,12 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   replaces: inboxThreadPostInputSchema.fields.replaces,
   fromMessage: FROM_MESSAGE_INPUT,
 });
+
+const NOTICED_INTENTS: ReadonlySet<ManagerChatIntent> = new Set([
+  MANAGER_CHAT_INTENT.ANSWER,
+  MANAGER_CHAT_INTENT.RESULT,
+  MANAGER_CHAT_INTENT.ALERT,
+]);
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 
@@ -173,12 +192,6 @@ export const SEND_TO_USER_TOOL = {
   description: `${SEND_TO_USER_WORDS} ${CHAT_ASK_WORDS}`,
   inputSchema: SEND_TO_USER_INPUT,
 } as const;
-
-export function sendToUserToolOf(on: { readonly inboxOn: boolean }) {
-  if (on.inboxOn) return SEND_TO_USER_TOOL;
-
-  return { ...SEND_TO_USER_TOOL, description: SEND_TO_USER_WORDS };
-}
 
 function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_INPUT.Type, string> {
   const read = readInput(input);
@@ -402,7 +415,7 @@ function keptSlackVideo(
   if (!isLowercaseUuid(path)) return Effect.succeed(undefined);
 
   return Effect.gen(function* () {
-    const media = yield* readReachedKeptMedia(manager, path);
+    const media = yield* readSharedKeptMedia(manager, path);
 
     if (Option.isNone(media) || !isVideoType(media.value.picture.contentType)) return undefined;
     const { picture, comparison } = media.value;
@@ -411,7 +424,7 @@ function keptSlackVideo(
     const before =
       beforeId === undefined
         ? undefined
-        : Option.getOrUndefined(yield* readReachedKeptMedia(manager, beforeId));
+        : Option.getOrUndefined(yield* readSharedKeptMedia(manager, beforeId));
 
     const burned = yield* burnedKeptRecording(sandbox, media.value, before, {});
 
@@ -421,11 +434,9 @@ function keptSlackVideo(
       return { stored: burned, before: paired ? before.id : undefined };
     }
 
-    const phone = picture.stored.phone;
+    const { contentType, blobKey, byteCount } = postableMedia(picture.contentType, picture.stored);
 
-    return picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined
-      ? { stored: phone }
-      : undefined;
+    return contentType === picture.contentType ? undefined : { stored: { blobKey, byteCount } };
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
@@ -444,6 +455,8 @@ function slackPictureOf(
     if (!("id" in attachment) || extension === undefined) return undefined;
     const title = attachment.caption ?? attachment.name;
     const titled = title === undefined || title === "" ? undefined : { title };
+
+    if (isLowercaseUuid(path) && (yield* keptFromSlack(manager, path))) return undefined;
     const video = yield* keptSlackVideo(manager, sandbox, path);
 
     if (video !== undefined) {
@@ -507,7 +520,7 @@ function slackPicturesOf(
   });
 }
 
-function posterOf(manager: Agent): ThreadPoster {
+export function posterOf(manager: Agent): ThreadPoster {
   const { userId, taskId, id: agentId, organizationId, conversationId, managerRole } = manager;
 
   return {
@@ -536,6 +549,19 @@ export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
   readonly ask?: InboxAskPosted | undefined;
 };
 
+const callThreadOf = (manager: Agent, poster: ThreadPoster, asking: boolean) =>
+  Effect.gen(function* () {
+    const root = yield* readRunningTurnCallThread(manager.userId, manager.id);
+
+    if (Option.isNone(root)) return undefined;
+
+    if (asking && (yield* openAskStanding(poster, root.value, undefined)) !== undefined) {
+      return undefined;
+    }
+
+    return root.value;
+  });
+
 export function sentToUser(
   call: AgentCall,
   send: ChatSend,
@@ -549,7 +575,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
+  const { thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -558,23 +584,22 @@ export function sentToUser(
   const intent: ManagerChatIntent | undefined =
     ask === undefined ? send.intent : MANAGER_CHAT_INTENT.ASK;
 
-  const said = {
-    clientKey: call.clientKey,
-    ...(threadTs === undefined ? undefined : { inReplyTo: threadTs }),
-    ...(intent === undefined ? undefined : { intent }),
-  };
-
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
+    const placed = threadTs ?? (yield* callThreadOf(manager, poster, ask !== undefined));
+
+    const said = {
+      clientKey: call.clientKey,
+      ...(placed === undefined ? undefined : { inReplyTo: placed }),
+      ...(intent === undefined ? undefined : { intent }),
+    };
+
+    const text = yield* managerWordsNamed(manager, send.text);
     const handed = yield* readNativeTurnHanded(target);
 
     if (handed.spoken === true && ask === undefined) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.SPOKEN);
-    }
-
-    if (ask !== undefined && !(yield* experimentsOnIn(manager)).inboxOn) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_INBOX);
     }
 
     const sentBefore = yield* readManagerChatMessageByKey(
@@ -658,13 +683,28 @@ export function sentToUser(
     const attachments = pictures.map((each) => placedAttachment(each, cut.places));
     const words = cut.text;
 
+    const noticeTo =
+      intent !== undefined && NOTICED_INTENTS.has(intent) ? yield* askAddressee(target) : undefined;
+
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
     if (written.kind === MANAGER_SAID.NO_THREAD) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_THREAD(threadTs ?? ""));
+      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_THREAD(placed ?? ""));
     }
 
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
+
+    if (noticeTo !== undefined && !written.repeated) {
+      yield* afterResponse(
+        "a Manager's message notice",
+        noticeManagerSaid(manager, {
+          messageId: written.id,
+          to: noticeTo,
+          text: words,
+          needsYou: intent === MANAGER_CHAT_INTENT.ALERT,
+        }),
+      );
+    }
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -708,6 +748,14 @@ export function sentToUser(
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
+    Effect.catch((failure) =>
+      Effect.succeed(
+        agentToolRejected(
+          isBlobStoreUnconfigured(failure)
+            ? SEND_TO_USER_REFUSAL.UNCONFIGURED
+            : SEND_TO_USER_REFUSAL.UNKEPT,
+        ),
+      ),
+    ),
   );
 }

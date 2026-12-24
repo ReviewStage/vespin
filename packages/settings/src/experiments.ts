@@ -3,15 +3,11 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
 export const EXPERIMENT = {
-  REWIND_FILES: "rewind-files",
-  TURN_CHANGES: "turn-changes",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  INBOX_PRIORITY_VIEW: "inbox-priority-view",
-  INBOX_FOCUS_VIEW: "inbox-focus-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
-  INBOX_MAIL_VIEW: "inbox-mail-view",
-  TIPS: "tips",
+  CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
+  SUGGESTED_REPLIES: "suggested-replies",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -37,6 +33,7 @@ const GRADUATED_ACCOUNT_EXPERIMENT = {
   SKILLS: "skills",
   INBOX_FEED: "inbox-feed",
   CURSOR: "cursor",
+  TIPS: "tips",
 } as const;
 
 type GraduatedAccountExperiment =
@@ -47,6 +44,7 @@ export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountE
     [GRADUATED_ACCOUNT_EXPERIMENT.SKILLS]: true,
     [GRADUATED_ACCOUNT_EXPERIMENT.INBOX_FEED]: true,
     [GRADUATED_ACCOUNT_EXPERIMENT.CURSOR]: true,
+    [GRADUATED_ACCOUNT_EXPERIMENT.TIPS]: true,
   };
 
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
@@ -88,15 +86,6 @@ export const EXPERIMENTS = [
     since: "2026-12-08",
   },
   {
-    key: EXPERIMENT.TURN_CHANGES,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Turn changes",
-    detail: "Show the files each turn changed under it, and open them in a tab.",
-    owner: "Dean",
-    since: "2026-11-12",
-  },
-  {
     key: EXPERIMENT.QUIET_TASK_NUDGES,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
     listed: true,
@@ -120,57 +109,29 @@ export const EXPERIMENTS = [
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
     name: "Inbox views",
+    detail: "Add the prototype Mail view beside Focus and Feed in the Inbox's view menu.",
+    owner: "Dean",
+    since: "2026-12-11",
+  },
+  {
+    key: EXPERIMENT.CHIEF_OF_STAFF_ROUNDS,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: false,
+    name: "Chief of Staff rounds",
     detail:
-      "Add the prototype Mail and Priority views beside Focus and Feed in the Inbox's view menu.",
+      "Your Chief of Staff looks over your work on its own through the day, from an 8 AM morning round, and speaks only when something is worth your time.",
     owner: "Dean",
-    since: "2026-12-11",
+    since: "2026-12-18",
   },
   {
-    key: EXPERIMENT.INBOX_PRIORITY_VIEW,
+    key: EXPERIMENT.SUGGESTED_REPLIES,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
-    name: "Priority Inbox",
+    listed: true,
+    name: "Suggested replies",
     detail:
-      "Open the Inbox on Chief of Staff's ranking: Now, Next, and Later, each ask with its reason.",
-    owner: "Dean",
-    since: "2026-12-11",
-  },
-  {
-    key: EXPERIMENT.INBOX_FOCUS_VIEW,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
-    name: "Inbox Focus view",
-    detail: "Open the Inbox on Focus, one card at a time.",
-    owner: "Dean",
-    since: "2026-12-11",
-  },
-  {
-    key: EXPERIMENT.INBOX_MAIL_VIEW,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
-    name: "Inbox Mail view",
-    detail: "Open the Inbox on Mail: a list of threads beside the one you picked.",
+      "After a Manager replies in a thread, suggest your likely next reply as gray text in the reply box. Press Tab to accept it.",
     owner: "Charles",
-    since: "2026-12-13",
-  },
-  {
-    key: EXPERIMENT.TIPS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Tips",
-    detail: "Show tips about features you haven't tried yet at the bottom of the sidebar.",
-    owner: "Dean",
-    since: "2026-12-16",
-  },
-  {
-    key: EXPERIMENT.REWIND_FILES,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Rewind restores files",
-    detail:
-      "Rewinding or editing a message can also put the agent's files back to how they stood before it.",
-    owner: "Dean",
-    since: "2026-11-10",
+    since: "2026-12-20",
   },
 ] as const satisfies readonly ExperimentEntry[];
 

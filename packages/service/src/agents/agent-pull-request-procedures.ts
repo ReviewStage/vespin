@@ -1,4 +1,5 @@
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
   type AgentPullRequest,
   PULL_REQUEST_STATE,
@@ -16,7 +17,6 @@ import {
   SERVER_EVENT,
   SERVER_PULL_REQUEST_ACTION,
 } from "../events/server-events.js";
-import type { ConversationPaging } from "../github/conversation-pages.js";
 import type { GitHubBearer } from "../github/github-app.js";
 import {
   namedOverviewConversation,
@@ -74,12 +74,7 @@ import {
   type PullRequestSubject,
   pullRequestNumberOf,
 } from "./asked-pull-request.js";
-import {
-  agentPullRequestReach,
-  instancePublishedCache,
-  type PublishedCache,
-  type PublishedReach,
-} from "./coder-host/published.js";
+import { agentPullRequestReach } from "./coder-host/published.js";
 import {
   type MemberPullRequest,
   type MemberWritten,
@@ -88,29 +83,21 @@ import {
   writeAnswerOf,
 } from "./pull-request-write.js";
 
-export interface AgentPullRequestProcedureSeams extends PublishedReach {
+export interface AgentPullRequestProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
 const numberNamed = (number: string | undefined) =>
   pullRequestNumberOf(number === undefined ? [] : [number]);
 
-export const askedOfAgent = (
-  published: Effect.Effect<PublishedCache>,
-  userId: string,
-  agent: Agent,
-  number: number | undefined,
-) => Effect.flatMap(published, (kept) => askedPublished(kept, userId, agent, number));
-
 const reachedAndAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
-  published: Effect.Effect<PublishedCache>,
   userId: string,
   id: string,
   named: string | undefined,
 ) {
   const { agent } = yield* reachedAgentById(userId, id);
   const number = yield* numberNamed(named);
-  const { pullRequest } = yield* askedOfAgent(published, userId, agent, number);
+  const { pullRequest } = yield* askedPublished(userId, agent, number);
 
   return { agent, pullRequest };
 });
@@ -397,19 +384,17 @@ export function actionWrite(
 }
 
 export const agentPullRequestAction = /* @__PURE__ */ Effect.fnUntraced(function* (
-  published: Effect.Effect<PublishedCache>,
   userId: string,
   agent: Agent,
   number: number | undefined,
   request: PullRequestActionRequest,
 ) {
-  const { pullRequest } = yield* askedOfAgent(published, userId, agent, number);
+  const { pullRequest } = yield* askedPublished(userId, agent, number);
 
-  return yield* actionOnAgentPullRequest(published, userId, agent, pullRequest, request);
+  return yield* actionOnAgentPullRequest(userId, agent, pullRequest, request);
 });
 
 export const actionOnAgentPullRequest = /* @__PURE__ */ Effect.fnUntraced(function* (
-  published: Effect.Effect<PublishedCache>,
   userId: string,
   agent: Agent,
   pullRequest: AgentPullRequest | null,
@@ -424,9 +409,7 @@ export const actionOnAgentPullRequest = /* @__PURE__ */ Effect.fnUntraced(functi
     agent,
     pullRequest.number,
     actionWrite(request),
-  ).pipe(
-    Effect.ensuring(Effect.flatMap(published, (kept) => forgetPublished(kept, userId, agent.id))),
-  );
+  ).pipe(Effect.ensuring(forgetPublished(userId, agent.id)));
 
   yield* countedWrite(userId, agent.organizationId, request, written);
 
@@ -479,7 +462,6 @@ export const viewedOfAgent = (
       );
 
 export function agentPullRequestProcedures(seams: AgentPullRequestProcedureSeams) {
-  const published = seams.published ?? instancePublishedCache();
   const signedIn = hosted.agentPullRequests.use(accountMiddleware(seams.resolveUserId));
 
   return {
@@ -487,51 +469,31 @@ export function agentPullRequestProcedures(seams: AgentPullRequestProcedureSeams
       const { agent } = yield* reachedAgentById(context.userId, input.id);
       const number = yield* numberNamed(input.number);
 
-      return yield* askedPublished(yield* published, context.userId, agent, number);
+      return yield* askedPublished(context.userId, agent, number);
     }),
     action: signedIn.action.effect(function* ({ input, context }) {
       const { agent } = yield* reachedAgentById(context.userId, input.params.id);
       const number = yield* numberNamed(input.query?.number);
 
-      return yield* agentPullRequestAction(published, context.userId, agent, number, input.body);
+      return yield* agentPullRequestAction(context.userId, agent, number, input.body);
     }),
     viewed: signedIn.viewed.effect(function* ({ input, context }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(
-        published,
-        context.userId,
-        input.id,
-        input.number,
-      );
+      const { agent, pullRequest } = yield* reachedAndAsked(context.userId, input.id, input.number);
 
       return yield* viewedOfAgent(context.userId, agent, pullRequest);
     }),
     overviewPullRequest: signedIn.overviewPullRequest.effect(function* ({ input, context }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(
-        published,
-        context.userId,
-        input.id,
-        input.number,
-      );
+      const { agent, pullRequest } = yield* reachedAndAsked(context.userId, input.id, input.number);
 
       return yield* overviewPart(agent, pullRequest, context.userId, overviewPullRequestRead);
     }),
     overviewChecks: signedIn.overviewChecks.effect(function* ({ input, context }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(
-        published,
-        context.userId,
-        input.id,
-        input.number,
-      );
+      const { agent, pullRequest } = yield* reachedAndAsked(context.userId, input.id, input.number);
 
       return yield* overviewPart(agent, pullRequest, context.userId, overviewChecksRead);
     }),
     overviewConversation: signedIn.overviewConversation.effect(function* ({ input, context }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(
-        published,
-        context.userId,
-        input.id,
-        input.number,
-      );
+      const { agent, pullRequest } = yield* reachedAndAsked(context.userId, input.id, input.number);
 
       return yield* overviewPart(agent, pullRequest, context.userId, overviewConversationRead);
     }),

@@ -11,10 +11,12 @@ import {
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { OWN_TRANSCRIPT } from "@repo/host/app-state";
-import { act, createElement } from "react";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { TURN_STATUS } from "@repo/wire";
+import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
-import { listedRowSubject } from "../tasks/agent-ref.js";
+import { afterEach, expect, test, vi } from "vitest";
+import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { type HandedDrop, useHandedDrops } from "../tasks/handed-drops.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
@@ -44,6 +46,7 @@ const roots: Root[] = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
+  vi.useRealTimers();
   document.body.innerHTML = "";
 });
 
@@ -120,7 +123,7 @@ test("a sidebar agent row whose message was refused is marked Not delivered unti
   assert.equal(marked(DELIVERED), false);
 });
 
-test("the Chief of Staff's sidebar row offers a new agent in it, as every Manager's row does", () => {
+test("the Chief of Staff's sidebar row is marked private and offers a new agent in it", () => {
   const chief: ListedAgent = {
     ...coder("7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2f10", "Chief of Staff"),
     taskId: null,
@@ -160,7 +163,105 @@ test("the Chief of Staff's sidebar row offers a new agent in it, as every Manage
   expect(
     container.querySelector('button[aria-label="New agent in Chief of Staff"]'),
   ).not.toBeNull();
+  expect(container.querySelector('[role="img"][aria-label="Private"]')).not.toBeNull();
 });
+
+test("the card of an agent held at a usage cap says when it resets, and does not count it as working", () => {
+  vi.useFakeTimers({ now: AT, toFake: ["Date"] });
+  const agents = agentsControl();
+
+  const held: AgentSummary = {
+    ...coder("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "Send the digest"),
+    status: AGENT_STATUS.RUNNING,
+    runStartedAt: AT - 60_000,
+    turn: {
+      id: "5d9f3b7c-2e4a-4f6b-8c8d-3e5f7a9b1c2d",
+      queuedAt: AT,
+      status: TURN_STATUS.QUEUED,
+      waitsUntil: AT + 47 * 60_000,
+      waitsOnCap: true,
+    },
+  };
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(AgentCard, { subject: listedRowSubject(held, AT, agents), models: [] }),
+      ),
+    ),
+  );
+
+  expect(container.textContent).toContain("At usage cap. Resets ");
+  expect(container.textContent).not.toContain("Working");
+  expect(container.querySelector('[aria-label="Working"]')).toBeNull();
+});
+
+test.each(Object.values(AGENT_ROW_LOOK))(
+  "a %s row of an agent held at a usage cap says when it resets in place of its age",
+  (look) => {
+    vi.useFakeTimers({ now: AT, toFake: ["Date"] });
+    const rested = coder("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "Send the digest");
+
+    const held: AgentSummary = {
+      ...rested,
+      status: AGENT_STATUS.RUNNING,
+      turn: {
+        id: "5d9f3b7c-2e4a-4f6b-8c8d-3e5f7a9b1c2d",
+        queuedAt: AT,
+        status: TURN_STATUS.QUEUED,
+        waitsUntil: AT + 47 * 60_000,
+        waitsOnCap: true,
+      },
+    };
+
+    const at = AT - 4 * 60 * 60_000;
+
+    writeAppState(stateWith({}, {}));
+    const agents = agentsControl();
+    const container = document.body.appendChild(document.createElement("ul"));
+    const root = createRoot(container);
+    roots.push(root);
+
+    const draw = (agent: AgentSummary) =>
+      act(() =>
+        root.render(
+          withQueryClient(
+            createElement(AgentListRow, {
+              agent,
+              agents,
+              shown: true,
+              subject: listedRowSubject(agent, at, agents),
+              at,
+              card: undefined,
+              pullRequest: undefined,
+              chosen: undefined,
+              current: false,
+              look,
+              onPress: () => undefined,
+              onOpenPullRequest: () => undefined,
+            }),
+          ),
+        ),
+      );
+
+    draw(held);
+    expect(container.textContent).toContain("in 47m");
+    expect(container.textContent).toContain("At usage cap. Resets ");
+    expect(container.textContent).not.toContain("4h");
+
+    vi.setSystemTime(AT + 50 * 60_000);
+    draw({ ...held });
+    expect(container.textContent).not.toContain("ago");
+
+    draw(rested);
+    expect(container.textContent).not.toContain("in 47m");
+    expect(container.textContent).toContain("4h");
+  },
+);
 
 function dropFile(on: Element, file: File): void {
   for (const type of ["dragover", "drop"]) {
@@ -247,4 +348,128 @@ test("a continued coding agent's row takes no drop, since its tab has no box to 
   };
 
   expect(droppedOnRow(continued)).toEqual({ opened: false, took: [] });
+});
+
+function drawSidebarRow(agent: AgentSummary): HTMLElement {
+  writeAppState(stateWith({}, {}));
+  const agents = agentsControl();
+  const container = document.body.appendChild(document.createElement("ul"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(AgentListRow, {
+          agent,
+          agents,
+          shown: true,
+          subject: listedRowSubject(agent, AT, agents),
+          at: AT,
+          card: undefined,
+          pullRequest: undefined,
+          waits: 2,
+          chosen: undefined,
+          current: false,
+          look: AGENT_ROW_LOOK.SIDEBAR,
+          onPress: () => undefined,
+          onOpenPullRequest: () => undefined,
+        }),
+      ),
+    ),
+  );
+
+  return container;
+}
+
+function maskedWords(container: HTMLElement): readonly (string | null)[] {
+  return [...container.querySelectorAll(`.${REPLAY_PRIVATE}`)].map((each) => each.textContent);
+}
+
+test("a sidebar agent row shows its waiting count and time in a replay, never its name", () => {
+  const row = drawSidebarRow(
+    coder("6b5a4f3e-2d1c-4b0a-9f8e-7d6c5b4a3f2e", "Fix the flaky login test"),
+  );
+
+  expect(row.querySelector("time")?.closest(`.${REPLAY_PRIVATE}`)).toBeNull();
+  expect(row.querySelector(".ui-row-count")?.closest(`.${REPLAY_PRIVATE}`)).toBeNull();
+  expect(maskedWords(row)).toContain("Fix the flaky login test");
+});
+
+test("a replay shows the built-in Chief of Staff's name and masks a Manager's that a member gave", () => {
+  const manager = (id: string, title: string): AgentSummary => ({
+    ...coder(id, title),
+    kind: AGENT_KIND.MANAGER,
+  });
+
+  const chief = drawSidebarRow({
+    ...manager("7c6b5a4f-3e2d-4c1b-8a9f-8e7d6c5b4a3f", "Chief of Staff"),
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  });
+
+  expect(chief.textContent).toContain("Chief of Staff");
+  expect(maskedWords(chief)).not.toContain("Chief of Staff");
+
+  const named = drawSidebarRow(manager("8d7c6b5a-4f3e-4d2c-9b1a-9f8e7d6c5b4a", "Chief of Staff"));
+  expect(maskedWords(named)).toContain("Chief of Staff");
+});
+
+function markedFailed(
+  agent: AgentSummary,
+  parent?: Pick<ComponentProps<typeof AgentListRow>, "started" | "fold">,
+): boolean {
+  writeAppState(stateWith({}, {}));
+  const agents = agentsControl();
+  const container = document.body.appendChild(document.createElement("ul"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(AgentListRow, {
+          agent,
+          agents,
+          shown: true,
+          subject: listedRowSubject(agent, AT, agents),
+          at: AT,
+          card: undefined,
+          pullRequest: undefined,
+          chosen: undefined,
+          current: false,
+          look: AGENT_ROW_LOOK.SIDEBAR,
+          onPress: () => undefined,
+          onOpenPullRequest: () => undefined,
+          ...parent,
+        }),
+      ),
+    ),
+  );
+
+  return container.querySelector('[aria-label*="ailed"]') !== null;
+}
+
+test("a failed agent's sidebar row is marked failed until another agent continues it, and a fork leaves the mark", () => {
+  const failed: AgentSummary = {
+    ...coder("1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "Fix the scroll jump"),
+    status: AGENT_STATUS.FAILED,
+  };
+
+  const by = { agentId: "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a", title: null };
+
+  expect(markedFailed(failed)).toBe(true);
+  expect(markedFailed({ ...failed, continuedBy: [{ ...by, forked: true }] })).toBe(true);
+  expect(markedFailed({ ...failed, continuedBy: [{ ...by, forked: false }] })).toBe(false);
+});
+
+test("an agent's row is marked for a failed agent it started only while that agent is folded away, and for its own failure always", () => {
+  const parent = coder("4e5f6a7b-8c9d-4e0f-8a1b-2c3d4e5f6a7b", "Split the importer");
+  const started = { working: 0, failed: 1 };
+  const fold = (open: boolean) => ({ open, label: "Agents", onOpenChange: () => undefined });
+
+  expect(markedFailed(parent, { started, fold: fold(false) })).toBe(true);
+  expect(markedFailed(parent, { started, fold: fold(true) })).toBe(false);
+  expect(
+    markedFailed({ ...parent, status: AGENT_STATUS.FAILED }, { started, fold: fold(true) }),
+  ).toBe(true);
 });

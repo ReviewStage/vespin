@@ -50,7 +50,7 @@ import {
   zIndex,
 } from "@expo/ui/swift-ui/modifiers";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { type InboxLineKind, NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
+import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -69,6 +69,7 @@ import {
   useSizeScale,
   useVoiceOver,
 } from "./accessibility.js";
+import type { RowLineage } from "./agent-tree-model.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
 import { FoldCaretButton } from "./fold-caret.js";
 import { font } from "./font.js";
@@ -99,7 +100,8 @@ import {
   type Face,
   FailedMark,
   ManagerFace,
-  NeedsYouDot,
+  PRIVATE_WORD,
+  PrivateMark,
   SubTaskProgress,
   subTasksHeard,
   TaskStatusMark,
@@ -111,6 +113,7 @@ import {
 import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
+import { LineagedRow } from "./row-lineage.js";
 import {
   choiceLook,
   filledGroups,
@@ -125,13 +128,13 @@ import {
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
-  type RowMenuGroup,
   type RowSubmenu,
   type RowSwipe,
   saysUnder,
   swipeTree,
 } from "./row-menu-model.js";
 import {
+  RowApartContext,
   RowChoosingContext,
   RowGroupedContext,
   RowOpenContext,
@@ -157,6 +160,7 @@ import {
   LAYOUT_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
+  LINEAGE_SIZE,
   MARK_SIZE,
   PRESS_SIZE,
   RADIUS,
@@ -175,7 +179,6 @@ export {
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
-  type RowMenuGroup,
   type RowSubmenu,
   type RowSwipe,
 };
@@ -195,6 +198,7 @@ export const ROW_HEAD_LOOK = {
     mark: MARK_SIZE.GLYPH,
     vertical: ROW_INSET.VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
+    nest: undefined,
     rule: true,
     sidebarVertical: undefined,
   },
@@ -203,6 +207,7 @@ export const ROW_HEAD_LOOK = {
     mark: MARK_SIZE.ROW_MARK,
     vertical: ROW_INSET.MARKED_VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
+    nest: undefined,
     rule: true,
     sidebarVertical: undefined,
   },
@@ -211,6 +216,7 @@ export const ROW_HEAD_LOOK = {
     mark: MARK_SIZE.ROW_MARK,
     vertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
     gap: LAYOUT_SIZE.HOME_ROW.GAP,
+    nest: LAYOUT_SIZE.HOME_ROW.NEST,
     rule: false,
     sidebarVertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
   },
@@ -221,6 +227,7 @@ export const ROW_HEAD_LOOK = {
     readonly mark: number;
     readonly vertical: number;
     readonly gap: number;
+    readonly nest: number | undefined;
     readonly rule: boolean;
     readonly sidebarVertical: number | undefined;
   }
@@ -229,6 +236,14 @@ export const ROW_HEAD_LOOK = {
 export type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
 
 export const TaskRowLookContext = createContext<RowHeadLook>(ROW_HEAD_LOOK.HOME);
+
+export function useOnHomeColumn(): boolean {
+  const look = useContext(TaskRowLookContext);
+  const grouped = useContext(RowGroupedContext);
+  const system = useContext(RowSystemLookContext);
+
+  return look === ROW_HEAD_LOOK.AGENTS && !grouped && !system;
+}
 
 const TITLE_LOOK = {
   PLAIN: "plain",
@@ -276,19 +291,12 @@ const SWIPE_FILL = {
   [ROW_ACTION_TONE.ARCHIVE]: SYSTEM_COLOR.PURPLE,
 } as const satisfies Record<RowActionTone, SystemColor>;
 
-function menuGroupFilled(group: RowMenuGroup): boolean {
-  return (group.submenus?.length ?? 0) + (group.actions?.length ?? 0) > 0;
-}
-
 const EMPTY_TREE = JSON.stringify({ groups: [] });
 
 export type RowActs = {
   readonly heard?: RowHeard | undefined;
   readonly trailingActions?: readonly RowSwipe[] | undefined;
   readonly leadingActions?: readonly RowSwipe[] | undefined;
-  readonly menuSubmenus?: readonly RowSubmenu[] | undefined;
-  readonly menuActions?: readonly RowAction[] | undefined;
-  readonly menuGroups?: readonly RowMenuGroup[] | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly preview?: RowPreview | undefined;
   readonly link?: string | undefined;
@@ -382,6 +390,7 @@ type TaskRowLead =
         readonly face?: ManagerFaceValue | undefined;
         readonly harness?: ModelProvider | undefined;
         readonly working: boolean;
+        readonly isPrivate?: boolean | undefined;
       };
     };
 
@@ -391,7 +400,6 @@ type TaskRowProps = RowActs &
     readonly name: string;
     readonly unread?: boolean | undefined;
     readonly finished?: boolean | undefined;
-    readonly needsYou?: number | undefined;
     readonly agents?: TaskAgentsStatus | undefined;
     readonly pullRequest?: TaskRowPullRequest | undefined;
     readonly blocked?: boolean | undefined;
@@ -403,6 +411,7 @@ type TaskRowProps = RowActs &
     readonly fold?: RowFold | undefined;
     readonly agentsFold?: RowFold | undefined;
     readonly depth?: number | undefined;
+    readonly lineage?: RowLineage | undefined;
   };
 
 export function actionButton(
@@ -517,6 +526,7 @@ export function rowPlacement(
     grouped = false,
     sidebarVertical,
     rule = true,
+    apart = false,
   }: {
     readonly selected?: boolean | undefined;
     readonly vertical?: number | undefined;
@@ -528,6 +538,7 @@ export function rowPlacement(
     readonly grouped?: boolean | undefined;
     readonly sidebarVertical?: number | undefined;
     readonly rule?: boolean | undefined;
+    readonly apart?: boolean | undefined;
   } = {},
 ) {
   if (system) {
@@ -589,7 +600,7 @@ export function rowPlacement(
 
   return [
     listRowBackground("clear"),
-    listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+    listRowInsets({ leading: 0, trailing: 0, top: apart ? SPACE.S4 : 0, bottom: 0 }),
     padding({
       leading: leading - ROW_INSET.FILL,
       trailing: inset.margin - ROW_INSET.FILL,
@@ -744,10 +755,7 @@ export function RowFrame({
   heard,
   trailingActions = [],
   leadingActions = [],
-  menuSubmenus = [],
-  menuActions = [],
-  menuGroups = [],
-  menu: ordered,
+  menu: given,
   preview,
   link,
   question,
@@ -778,6 +786,7 @@ export function RowFrame({
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
   const grouped = useContext(RowGroupedContext);
+  const apart = useContext(RowApartContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
   const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
@@ -787,7 +796,7 @@ export function RowFrame({
   const scale = useSizeScale();
   const dark = useColorScheme() === "dark";
   const swiped = [...trailingActions, ...leadingActions];
-  const groups = menuGroups.filter(menuGroupFilled);
+  const groups: readonly LongPressGroup[] = given ?? [swiped];
 
   const opening: readonly RowAction[] =
     preview === undefined || open === undefined
@@ -801,21 +810,9 @@ export function RowFrame({
           },
         ];
 
-  const menuGroupsDrawn: readonly LongPressGroup[] =
-    ordered === undefined
-      ? [
-          opening,
-          [...swiped, ...menuSubmenus, ...menuActions],
-          ...groups.map((group) => [...(group.submenus ?? []), ...(group.actions ?? [])]),
-        ]
-      : [opening, ...ordered];
+  const drawn: readonly LongPressGroup[] = [opening, ...groups];
 
-  const ownGroup =
-    ordered === undefined
-      ? swiped.length + menuSubmenus.length + menuActions.length > 0
-      : ordered.some((group) => group.length > 0);
-
-  const plain = choosing || (!ownGroup && groups.length === 0 && preview === undefined);
+  const plain = choosing || (filledGroups(groups).length === 0 && preview === undefined);
 
   const inks: MenuInks = {
     act: colors.TEXT_MUTED,
@@ -826,7 +823,7 @@ export function RowFrame({
   const tree = plain
     ? EMPTY_TREE
     : JSON.stringify({
-        groups: menuTree(menuGroupsDrawn, inks),
+        groups: menuTree(drawn, inks),
         preview:
           preview === undefined
             ? undefined
@@ -839,7 +836,7 @@ export function RowFrame({
               }),
       });
 
-  const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
+  const pressMenu = (path: readonly number[]) => menuPressAt(drawn, path)?.();
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
@@ -880,6 +877,7 @@ export function RowFrame({
       system,
       grouped,
       sidebarVertical,
+      apart,
     }),
     ...(onDrop === undefined || choosing
       ? []
@@ -1601,7 +1599,6 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
     agent,
     agentsFold,
     unread = false,
-    needsYou = 0,
     blocked = false,
     agents,
     pullRequest,
@@ -1617,11 +1614,11 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
     label: name,
     value: [
       agent === undefined ? undefined : KIND_BADGE_HEARD[agent.kind],
+      agent?.isPrivate === true && PRIVATE_WORD,
       unread && UNREAD_WORDS,
       status === undefined ? undefined : TASK_STATUS_WORDS[status],
       agent?.working === true && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
       blocked && BLOCKED_WORDS,
-      needsYou > 0 && needsYouWords(needsYou),
       subTasks === undefined ? undefined : subTasksHeard(subTasks.finished, subTasks.total),
       ...taskRowAgentsHeard(agents, pullRequest),
       assignee?.name,
@@ -1639,10 +1636,9 @@ const NO_ASSIGNEE_HEARD = "No assignee";
 const BLOCKED_WORDS = "Blocked";
 
 const SPARED_PIECE = {
+  PRIVATE: "private",
   BADGE: "badge",
-  CARET: "caret",
   BLOCKED: "blocked",
-  NEEDS_YOU: "needs-you",
   SUB_TASKS: "sub-tasks",
   PULL_REQUEST: "pull-request",
   AGENTS: "agents",
@@ -1651,10 +1647,9 @@ const SPARED_PIECE = {
 type SparedPiece = (typeof SPARED_PIECE)[keyof typeof SPARED_PIECE];
 
 const SPARED_DROPS: Readonly<Record<SparedPiece, number | undefined>> = {
+  [SPARED_PIECE.PRIVATE]: undefined,
   [SPARED_PIECE.BADGE]: 1,
-  [SPARED_PIECE.CARET]: undefined,
   [SPARED_PIECE.BLOCKED]: undefined,
-  [SPARED_PIECE.NEEDS_YOU]: undefined,
   [SPARED_PIECE.SUB_TASKS]: undefined,
   [SPARED_PIECE.PULL_REQUEST]: 2,
   [SPARED_PIECE.AGENTS]: 3,
@@ -1737,6 +1732,8 @@ export function RowDisclosure({
 }
 
 const SUB_TASK_FOLD: FoldWords = { show: "Show sub-tasks", hide: "Hide sub-tasks" };
+
+const SUB_TASKS_OF = "Sub-tasks of";
 
 const AGENTS_FOLD: FoldWords = { show: "Show agents", hide: "Hide agents" };
 
@@ -1863,7 +1860,10 @@ export function foldActions(fold: RowFold | undefined, words: FoldWords): readon
 }
 
 export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
-  return useScaledSize(look.column.width) + look.gap;
+  const column = useScaledSize(look.column.width) + look.gap;
+  const nest = useScaledSize(look.nest ?? 0);
+
+  return look.nest === undefined ? column : nest;
 }
 
 export function TaskRow(props: TaskRowProps) {
@@ -1876,19 +1876,29 @@ export function TaskRow(props: TaskRowProps) {
     fold,
     agentsFold,
     depth = 0,
+    lineage,
   } = props;
 
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
+  const disclosed = useContext(RowDisclosedContext);
   const minute = useAgeWhile(props.at, useVoiceOver());
   const look = useContext(TaskRowLookContext);
   const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : look.column.width);
   const column = useNestColumn(look);
-  const needsYou = props.needsYou ?? 0;
   const folds = [...foldActions(fold, SUB_TASK_FOLD), ...foldActions(agentsFold, AGENTS_FOLD)];
 
-  const caret =
+  const subTasksCaret =
+    fold === undefined || disclosed ? undefined : (
+      <FoldCaretButton
+        open={fold.open}
+        label={`${SUB_TASKS_OF} ${name}`}
+        onToggle={fold.onToggle}
+      />
+    );
+
+  const agentsCaret =
     agentsFold === undefined ? undefined : (
       <FoldCaretButton
         open={agentsFold.open}
@@ -1912,8 +1922,6 @@ export function TaskRow(props: TaskRowProps) {
       <ToneGlyph glyph={GLYPH.BLOCKED_BY} tone={STATUS_TONE.NEUTRAL} hidden />
     ) : null;
 
-  const needsYouMark = needsYou > 0 ? <NeedsYouDot count={needsYou} /> : null;
-
   const subTasksMark =
     props.subTasks === undefined ? null : (
       <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
@@ -1929,15 +1937,14 @@ export function TaskRow(props: TaskRowProps) {
 
   const spared: RowSpared = {
     after: [
+      ...pieceOf(SPARED_PIECE.PRIVATE, props.agent?.isPrivate === true ? <PrivateMark /> : null),
       ...pieceOf(
         SPARED_PIECE.BADGE,
         props.agent === undefined || !badged ? null : <KindBadge kind={props.agent.kind} />,
       ),
-      ...pieceOf(SPARED_PIECE.CARET, caret),
     ],
     end: [
       ...pieceOf(SPARED_PIECE.BLOCKED, blockedMark),
-      ...pieceOf(SPARED_PIECE.NEEDS_YOU, needsYouMark),
       ...pieceOf(SPARED_PIECE.SUB_TASKS, subTasksMark),
       ...pieceOf(
         SPARED_PIECE.PULL_REQUEST,
@@ -1981,6 +1988,16 @@ export function TaskRow(props: TaskRowProps) {
         title={name}
         ink={titleInk(colors, unread, finished)}
         spared={spared}
+        trail={
+          subTasksCaret === undefined || agentsCaret === undefined ? (
+            (subTasksCaret ?? agentsCaret)
+          ) : (
+            <HStack spacing={SPACE.S3}>
+              {agentsCaret}
+              {subTasksCaret}
+            </HStack>
+          )
+        }
         end={
           !kept ? null : (
             <HStack spacing={END_GAP}>
@@ -2013,20 +2030,35 @@ export function TaskRow(props: TaskRowProps) {
     </HStack>
   );
 
+  const lined =
+    lineage === undefined ? (
+      row
+    ) : (
+      <LineagedRow
+        id={id}
+        lineage={lineage}
+        step={column}
+        lead={lead}
+        fill={look.vertical}
+        past={system ? LINEAGE_SIZE.SIDEBAR_REACH : 0}
+      >
+        {row}
+      </LineagedRow>
+    );
+
   return (
     <RowFrame
       {...props}
       id={id}
       testId={ROW_TEST_ID.TASK}
-      row={row}
+      row={lined}
       vertical={grouped ? ROW_INSET.CARD_VERTICAL : look.vertical}
       indent={indent}
       dot={false}
       column={grouped ? LEAD_COLUMN.RAIL : look.column}
       rule={grouped ? true : look.rule}
       sidebarVertical={look.sidebarVertical}
-      menuActions={[...folds, ...(props.menuActions ?? [])]}
-      menu={props.menu === undefined ? undefined : [folds, ...props.menu]}
+      menu={[folds, ...(props.menu ?? [])]}
       heard={props.heard ?? taskHeard(props, minute)}
     />
   );

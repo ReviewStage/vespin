@@ -25,6 +25,14 @@ final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
   }
 }
 
+private final class ShareNavigationController: UINavigationController {
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    guard let page = topViewController?.viewIfLoaded else { return }
+    ShareExtensionBridge.tellBarRoom(navigationBar.convert(navigationBar.bounds, to: page).maxY)
+  }
+}
+
 final class ShareViewController: UIViewController, ShareExtensionHost {
   private let gate = ShareGate()
   private var factory: ExpoReactNativeFactory?
@@ -34,6 +42,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
   private var page: UIViewController?
   private var ended = false
   private var bundleLoaded: NSObjectProtocol?
+  private var renewal: DispatchSemaphore?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -83,7 +92,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     page.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "share-close"
     self.page = page
 
-    let navigation = UINavigationController(rootViewController: page)
+    let navigation = ShareNavigationController(rootViewController: page)
     navigation.view.tintColor = .label
     addChild(navigation)
     navigation.view.translatesAutoresizingMaskIntoConstraints = false
@@ -119,6 +128,21 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
 
   func keepRenewed(_ tokens: String, token: String, expiresAt: Double) -> Bool {
     ShareToken.keepRenewed(tokens, token: token, expiresAt: expiresAt)
+  }
+
+  func renewalBegan() {
+    let done = DispatchSemaphore(value: 0)
+    renewal = done
+    ProcessInfo.processInfo.performExpiringActivity(withReason: "Renewing the sign-in") {
+      @Sendable expired in
+      if expired { done.signal() } else { done.wait() }
+    }
+  }
+
+  func renewalEnded() {
+    renewal?.signal()
+    renewal = nil
+    if ended { tearDown() }
   }
 
   func picture(_ address: String) -> String? {
@@ -186,6 +210,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
   }
 
   private func tearDown() {
+    guard renewal == nil else { return }
     gate.end()
     if let bundleLoaded { NotificationCenter.default.removeObserver(bundleLoaded) }
     items?.cancel()

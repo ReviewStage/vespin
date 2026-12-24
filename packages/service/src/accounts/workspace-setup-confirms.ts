@@ -68,7 +68,7 @@ const invitationCanceled: SetupConfirm = ({ userId, workspaceId }, ask) =>
     return Effect.asVoid(workspaceInvitationCancel(userId, workspaceId, invitationId, origin));
   });
 
-const integrationDisconnected: SetupConfirm = ({ userId }, ask) =>
+const integrationDisconnected: SetupConfirm = ({ userId, workspaceId }, ask) =>
   Effect.gen(function* () {
     const connectionName = yield* subjectOf(ask);
     const account = integrationConnectionOf(connectionName);
@@ -76,10 +76,14 @@ const integrationDisconnected: SetupConfirm = ({ userId }, ask) =>
     if (account === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
     return Effect.asVoid(
-      disconnectAccount(integrationAccountSeams(), userId, {
-        provider: account.provider,
-        connectionName,
-      }),
+      disconnectAccount(
+        integrationAccountSeams(),
+        { organizationId: workspaceId, userId },
+        {
+          provider: account.provider,
+          connectionName,
+        },
+      ),
     );
   });
 
@@ -94,7 +98,7 @@ const variableDeleted: SetupConfirm = ({ userId, workspaceId }, ask) =>
   );
 
 const serverDeleted: SetupConfirm = ({ userId }, ask) =>
-  Effect.map(subjectOf(ask), (name) => Effect.asVoid(deleteCustomMcpServer(userId, name)));
+  Effect.map(subjectOf(ask), (name) => deleteCustomMcpServer(userId, name));
 
 const clientRevoked: SetupConfirm = ({ userId }, ask) =>
   Effect.gen(function* () {

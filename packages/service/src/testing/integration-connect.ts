@@ -1,3 +1,4 @@
+import { openWorkspace } from "@repo/database/testing";
 import {
   INTEGRATION_PROVIDER_LIST,
   type IntegrationProvider,
@@ -11,7 +12,7 @@ import {
   type IntegrationConnectService,
   integrationConnectFromEnvironment,
 } from "../integrations/integration-connect.js";
-import type { IntegrationAccountKey } from "../integrations/integration-store.js";
+import type { IntegrationAccountKey, IntegrationOwner } from "../integrations/integration-store.js";
 
 export function firstIntegrationAccount(
   userId: string,
@@ -19,6 +20,12 @@ export function firstIntegrationAccount(
 ): IntegrationAccountKey {
   return { provider, connectionName: provider, connectSubject: userId };
 }
+
+export const openIntegrationOwner = (userId: string) =>
+  Effect.map(
+    openWorkspace(userId),
+    (organizationId): IntegrationOwner => ({ organizationId, userId }),
+  );
 
 export function integrationConnectOf(
   connectorOf: (provider: IntegrationProvider) => ConnectorService,

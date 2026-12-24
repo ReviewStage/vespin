@@ -198,12 +198,6 @@ export const AGENT_MACHINE = {
 
 export type AgentMachineKind = (typeof AGENT_MACHINE)[keyof typeof AGENT_MACHINE];
 
-export function agentMachineOf(agent: {
-  readonly machine?: AgentMachineKind | undefined;
-}): AgentMachineKind {
-  return agent.machine ?? AGENT_MACHINE.VERCEL;
-}
-
 export const LOCAL_AGENT_REFUSAL = {
   MAC_AWAY: "mac-away",
   CODEX: "codex",
@@ -242,8 +236,6 @@ export const MAC_PRESENCE = {
   READ_TIMEOUT_MS: 12_000,
 } as const;
 
-const PRESENCE_READ_STANDS_MS = MAC_PRESENCE.POLL_MS + MAC_PRESENCE.READ_TIMEOUT_MS;
-
 export const DEVICE_LEASE = {
   MS: 5 * 60 * 1_000,
 } as const;
@@ -259,22 +251,6 @@ export const DEVICE_STANDING = {
 } as const;
 
 export type DeviceStanding = (typeof DEVICE_STANDING)[keyof typeof DEVICE_STANDING];
-
-export interface BeatReading {
-  readonly sinceBeatMs: number;
-  readonly sinceReadMs: number;
-}
-
-export function deviceStanding(beat: BeatReading, readFailed: boolean): DeviceStanding {
-  if (beat.sinceBeatMs <= MAC_PRESENCE.FRESH_MS) return DEVICE_STANDING.ONLINE;
-
-  if (readFailed) return DEVICE_STANDING.UNKNOWN;
-  const ageAtRead = beat.sinceBeatMs - beat.sinceReadMs;
-
-  return beat.sinceReadMs <= PRESENCE_READ_STANDS_MS && ageAtRead > MAC_PRESENCE.FRESH_MS
-    ? DEVICE_STANDING.OFFLINE
-    : DEVICE_STANDING.UNKNOWN;
-}
 
 export const AGENT_BRIEF = {
   DESCRIPTION: "plan",
@@ -322,6 +298,7 @@ export const AGENT_FAILURE = {
   PLAN_UNREADABLE: "plan_unreadable",
   PLAN_UNREACHABLE: "plan_unreachable",
   PLAN_INELIGIBLE: "plan_ineligible",
+  MODEL_NOT_IN_PLAN: "model_not_in_plan",
   CREDENTIAL_MISSING: "credential_missing",
   MACHINE_REMOVED: "machine_removed",
   MACHINE_AWAY: "machine_away",
@@ -356,6 +333,8 @@ const agentTurnSchema = EffectSchema.Struct({
   stopAsked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   failure: EffectSchema.optionalKey(agentFailureSchema),
   waitsUntil: EffectSchema.optionalKey(countedNumber),
+  waitsOnCap: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  waitsOnDevice: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type AgentTurn = typeof agentTurnSchema.Type;
@@ -508,6 +487,10 @@ export const agentAttachmentSchema = EffectSchema.Struct({
 export type AgentAttachment = typeof agentAttachmentSchema.Type;
 
 export const UPLOADED_ATTACHMENT_TYPES = [
+  AGENT_ATTACHMENT_TYPE.PNG,
+  AGENT_ATTACHMENT_TYPE.JPEG,
+  AGENT_ATTACHMENT_TYPE.WEBP,
+  AGENT_ATTACHMENT_TYPE.GIF,
   AGENT_ATTACHMENT_TYPE.WEBM,
   AGENT_ATTACHMENT_TYPE.MP4,
   ...Object.values(AUDIO_TYPE),
@@ -515,12 +498,32 @@ export const UPLOADED_ATTACHMENT_TYPES = [
 
 export type UploadedAttachmentType = (typeof UPLOADED_ATTACHMENT_TYPES)[number];
 
+const UPLOADED_IMAGE_TYPES: ReadonlySet<string> = new Set([
+  AGENT_ATTACHMENT_TYPE.PNG,
+  AGENT_ATTACHMENT_TYPE.JPEG,
+  AGENT_ATTACHMENT_TYPE.WEBP,
+  AGENT_ATTACHMENT_TYPE.GIF,
+]);
+
+export function isUploadedImageType(mediaType: string): mediaType is UploadedAttachmentType {
+  return UPLOADED_IMAGE_TYPES.has(mediaType);
+}
+
+export function uploadedMaxBytes(mediaType: UploadedAttachmentType): number {
+  return isUploadedImageType(mediaType) ? AGENT_BOUNDS.MAX_IMAGE_BYTES : MAX_MEDIA_FILE_BYTES;
+}
+
 const UPLOAD_TOKEN_CHARS = 2_048;
 
 const uploadedAttachmentTypeSchema = EffectSchema.Literals(UPLOADED_ATTACHMENT_TYPES);
 
 const uploadedByteCountSchema = EffectSchema.Int.check(
   EffectSchema.isBetween({ minimum: 1, maximum: MAX_MEDIA_FILE_BYTES }),
+);
+
+const withinUploadedTypeBytes = EffectSchema.makeFilter(
+  (file: { readonly mediaType: UploadedAttachmentType; readonly byteCount: number }) =>
+    file.byteCount <= uploadedMaxBytes(file.mediaType),
 );
 
 const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectSchema.Struct({
@@ -531,7 +534,7 @@ const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectS
     EffectSchema.isMaxLength(UPLOAD_TOKEN_CHARS),
   ),
   byteCount: uploadedByteCountSchema,
-});
+}).check(withinUploadedTypeBytes);
 
 export type UploadedAttachment = {
   readonly name: string;
@@ -555,7 +558,7 @@ export function inlineAttachmentsOf(
 export const attachmentUploadRequestSchema = EffectSchema.Struct({
   mediaType: uploadedAttachmentTypeSchema,
   byteCount: uploadedByteCountSchema,
-});
+}).check(withinUploadedTypeBytes);
 
 export type AttachmentUploadRequest = typeof attachmentUploadRequestSchema.Type;
 
@@ -1007,6 +1010,16 @@ export function agentOwnerOf(read: AgentOwnerRead): AgentOwner | undefined {
   return undefined;
 }
 
+export const managerNoticeSchema = EffectSchema.Struct({
+  messageId: EffectSchema.String,
+  to: EffectSchema.String,
+  text: EffectSchema.String,
+  at: countedNumber,
+  needsYou: EffectSchema.Boolean,
+});
+
+export type ManagerNotice = typeof managerNoticeSchema.Type;
+
 export const agentSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
@@ -1018,9 +1031,11 @@ export const agentSummarySchema = EffectSchema.Struct({
   kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   face: EffectSchema.optionalKey(managerFaceSchema),
   managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
+  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   saidAt: EffectSchema.optionalKey(countedNumber),
+  notice: optionalReadingUnknown(managerNoticeSchema),
   machine: optionalReadingUnknown(EffectSchema.Literal(AGENT_MACHINE.DEVICE)),
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   mac: EffectSchema.optionalKey(
@@ -1265,12 +1280,51 @@ export const agentPullRequestAnswerSchema = EffectSchema.Struct({
 
 export type AgentPullRequestAnswer = typeof agentPullRequestAnswerSchema.Type;
 
+export const AGENT_MILESTONE = {
+  STARTED: "started",
+  FAILED: "failed",
+  CONTINUED: "continued",
+  PULL_REQUEST_OPENED: "pull-request-opened",
+  CHECKS_FAILED: "checks-failed",
+  CHECKS_RERUN: "checks-rerun",
+  CHECKS_PASSED: "checks-passed",
+  REVIEWED: "reviewed",
+  QUEUED: "queued",
+  DEQUEUED: "dequeued",
+  MERGED: "merged",
+  CLOSED: "closed",
+} as const;
+
+export type AgentMilestoneKind = (typeof AGENT_MILESTONE)[keyof typeof AGENT_MILESTONE];
+
+export const REVIEW_STATE = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes-requested",
+  DISMISSED: "dismissed",
+  COMMENTED: "commented",
+  REQUESTED: "requested",
+} as const;
+
+export type ReviewState = (typeof REVIEW_STATE)[keyof typeof REVIEW_STATE];
+
+export const agentMilestoneSchema = EffectSchema.Struct({
+  kind: itemKind(EffectSchema.Literals(Object.values(AGENT_MILESTONE))),
+  at: countedNumber,
+  number: EffectSchema.optionalKey(countedNumber),
+  failedChecks: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  by: EffectSchema.optionalKey(EffectSchema.String),
+  review: optionalReadingUnknown(EffectSchema.Literals(Object.values(REVIEW_STATE))),
+});
+
+export type AgentMilestone = typeof agentMilestoneSchema.Type;
+
 export const listedAgentSchema = EffectSchema.Struct({
   ...agentSummarySchema.fields,
   workspaceId: agentPageSchema.fields.workspaceId,
   repository: agentPageSchema.fields.repository,
   settledAt: EffectSchema.optionalKey(countedNumber),
   messagedAt: EffectSchema.optionalKey(countedNumber),
+  milestones: EffectSchema.optionalKey(arrayReadingKnown(agentMilestoneSchema)),
 });
 
 export type ListedAgent = typeof listedAgentSchema.Type;
@@ -1334,14 +1388,6 @@ const changedFileSchema = EffectSchema.Struct({
 
 export type AgentChangedFile = typeof changedFileSchema.Type;
 
-export const REVIEW_STATE = {
-  APPROVED: "approved",
-  CHANGES_REQUESTED: "changes-requested",
-  DISMISSED: "dismissed",
-  COMMENTED: "commented",
-  REQUESTED: "requested",
-} as const;
-
 const githubPersonSchema = EffectSchema.Struct({
   login: EffectSchema.String,
   avatarUrl: EffectSchema.optionalKey(EffectSchema.String),
@@ -1350,8 +1396,6 @@ const githubPersonSchema = EffectSchema.Struct({
 });
 
 export type GitHubPerson = typeof githubPersonSchema.Type;
-
-export type ReviewState = (typeof REVIEW_STATE)[keyof typeof REVIEW_STATE];
 
 const reviewStateSchema = literalsReadingUnknown(
   Object.values(REVIEW_STATE),
@@ -1605,6 +1649,11 @@ export const CONVERSATION_PAGE = {
 } as const;
 
 export type ConversationPage = (typeof CONVERSATION_PAGE)[keyof typeof CONVERSATION_PAGE];
+
+export interface ConversationPaging {
+  readonly page: ConversationPage;
+  readonly cursor?: string | undefined;
+}
 
 export const CONVERSATION_CURSOR_MAX_CHARS = 1024;
 

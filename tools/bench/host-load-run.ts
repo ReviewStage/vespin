@@ -33,7 +33,6 @@ import {
 import { createOperatorClient } from "../../packages/host/src/client/operator-client.js";
 import { hostAssemblyLayer } from "../../packages/host/src/compose-host.js";
 import { PUSH } from "../../packages/host/src/contract/pushes.js";
-import { DrawsGaps, ReadsThreadsApart } from "../../packages/host/src/draws-gaps.js";
 import { HostAssemblyTag, hostStandingLayer } from "../../packages/host/src/effect/host.js";
 import {
   ALL_CLIENT_CAPABILITIES,
@@ -692,8 +691,6 @@ const program = Effect.gen(function* () {
           machineOver(stateRoot, { service: service.layer }),
           fixedAccountSource({ account: SIGNED_IN }),
           nodeSqliteDriverLayer,
-          Layer.succeed(DrawsGaps, true),
-          Layer.succeed(ReadsThreadsApart, true),
         ),
       ),
     ),
@@ -722,8 +719,6 @@ const program = Effect.gen(function* () {
     report: () => undefined,
     gateway: assembly.gateway,
     acts: assembly.acts,
-    nodes: assembly.nodes,
-    node: { openExternal: async () => undefined },
     state,
   });
 

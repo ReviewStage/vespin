@@ -21,6 +21,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { pictureUnread } from "../failure-report.js";
 import { type GitHubPictureScope, githubPictureQuery } from "./pull-request-pictures.js";
@@ -130,11 +131,12 @@ export function CheckRow({
       }
       title={
         <>
-          {check.name}
+          <ReplayPrivate>{check.name}</ReplayPrivate>
           <VisuallyHidden>, {CHECK_WORDS[check.state]}</VisuallyHidden>
         </>
       }
       description={says ?? check.app ?? undefined}
+      descriptionReplayMasked
       meta={running ? live ? <Time at={startedAt} look={TIME_LOOK.DURATION} /> : null : duration}
       onPress={url === null ? undefined : () => openLink(url)}
       linkHref={url ?? undefined}

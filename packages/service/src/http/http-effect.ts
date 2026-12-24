@@ -79,7 +79,8 @@ export const HOSTED_REFUSAL_STATUS = {
   [HOSTED_API_ERROR.ID_TAKEN]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: HOSTED_HTTP_STATUS.CONFLICT,
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: HOSTED_HTTP_STATUS.CONFLICT,
-  [HOSTED_API_ERROR.WORKSPACE_RULES_FULL]: HOSTED_HTTP_STATUS.CONFLICT,
+  [HOSTED_API_ERROR.TRIGGER_UNAVAILABLE]: HOSTED_HTTP_STATUS.CONFLICT,
+  [HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED]: HOSTED_HTTP_STATUS.CONFLICT,
 } as const;
 
 type HostedRefusalSlug = keyof typeof HOSTED_REFUSAL_STATUS;
@@ -89,6 +90,7 @@ export type HostedRefusal = {
   readonly unreached?: RepositoryUnreached;
   readonly upstreamStatus?: number;
   readonly resetsAt?: number;
+  readonly capped?: true;
   readonly provider?: ModelProvider;
   readonly skillName?: string;
   readonly skillRefusal?: InstalledSkillRefusal;
@@ -159,19 +161,23 @@ export const HOSTED_REFUSAL = {
   ALREADY_WRITTEN: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
   MEMORY_OFF: { error: HOSTED_API_ERROR.MEMORY_OFF },
   MEMORY_CREDENTIAL: { error: HOSTED_API_ERROR.MEMORY_CREDENTIAL },
+  MEMORY_FULL: { error: HOSTED_API_ERROR.MEMORY_FULL },
   APPROVAL_SETTLED: { error: HOSTED_API_ERROR.APPROVAL_SETTLED },
   PERMISSION_MODE_REFUSED: { error: HOSTED_API_ERROR.PERMISSION_MODE_REFUSED },
   ALLOWED_COMMANDS_FULL: { error: HOSTED_API_ERROR.ALLOWED_COMMANDS_FULL },
   ID_TAKEN: { error: HOSTED_API_ERROR.ID_TAKEN },
   UPLOAD_NOT_KEPT: { error: HOSTED_API_ERROR.UPLOAD_NOT_KEPT },
   SANDBOX_SIZE_FIXED: { error: HOSTED_API_ERROR.SANDBOX_SIZE_FIXED },
-  WORKSPACE_RULES_FULL: { error: HOSTED_API_ERROR.WORKSPACE_RULES_FULL },
+  TRIGGER_UNAVAILABLE: { error: HOSTED_API_ERROR.TRIGGER_UNAVAILABLE },
+  TRIGGER_NOT_CONNECTED: { error: HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED },
 } as const satisfies Record<string, HostedRefusal>;
 
-export function planLimitReached(resetsAt: number | undefined): HostedRefusal {
-  return resetsAt === undefined
-    ? HOSTED_REFUSAL.AGENT_PLAN_LIMIT_REACHED
-    : { ...HOSTED_REFUSAL.AGENT_PLAN_LIMIT_REACHED, resetsAt };
+export function planLimitReached(resetsAt: number | undefined, capped = false): HostedRefusal {
+  return {
+    ...HOSTED_REFUSAL.AGENT_PLAN_LIMIT_REACHED,
+    ...(resetsAt === undefined ? undefined : { resetsAt }),
+    ...(capped ? { capped: true } : undefined),
+  };
 }
 
 export function localAgentRefused(

@@ -1,0 +1,19 @@
+{
+  "name": "@repo/prompt-size",
+  "version": "0.24.0",
+  "private": true,
+  "type": "module",
+  "description": "Renders the system prompt and workspace MCP tools each agent receives at every commit on main that changed them, and charts their size over time as one HTML page",
+  "scripts": {
+    "measure": "tsx src/cli.ts",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}

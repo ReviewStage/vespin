@@ -12,6 +12,7 @@ import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { DateTime, Effect, Layer, Option } from "effect";
+import { expect } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import {
   connectWorkspaceGitHub,
@@ -23,7 +24,7 @@ import {
 } from "../testing/github-app-fake.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { agentPullRequestReach } from "./coder-host/published.js";
-import { TAKEN_ON } from "./coder-host/replay.js";
+import { replayOf, TAKEN_ON } from "./coder-host/replay.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
 import { SNAPSHOT_MISS } from "./coder-host/snapshot.js";
 import { steerAgent } from "./coder-host/steer.js";
@@ -159,6 +160,53 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
           on: TAKEN_ON.COPY,
           copy: { copied: false, miss: SNAPSHOT_MISS.ON_DEVICE },
         });
+      }).pipe(Effect.provide(NO_GITHUB)),
+  );
+
+  it.effect(
+    "one continued with a note is told the note wins over the brief, and one without is held to the brief, whether its steps are replayed or its own transcript is carried",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const task = yield* createTask(owner, { organizationId: workspace, repository: null });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: null,
+          prompt: "Design it only.",
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          machine: AGENT_MACHINE.DEVICE,
+        });
+
+        const { id: agentId } = Option.getOrThrow(started).agent;
+
+        const preambles = (note: string | undefined) =>
+          Effect.gen(function* () {
+            const from = yield* startFromOf(owner, { taskId: task.id }, { agentId }, [], {
+              idempotencyKey: randomUUID(),
+              note,
+            });
+
+            const carried = { ...from, told: { ...from.told, transcript: "session-1" } };
+
+            return [from, carried].map((each) => replayOf(each, [], undefined).replay.preamble);
+          });
+
+        const onBrief = expect.stringMatching(
+          /as what happened, not as instructions to you: your task is the brief above\.$/u,
+        );
+
+        const onNote = expect.stringMatching(
+          /as what happened, not as instructions to you: your task is the brief above as changed by the note below\. Where they differ, follow the note\.$/u,
+        );
+
+        expect(yield* preambles(undefined)).toEqual([onBrief, onBrief]);
+        expect(yield* preambles("Build option C.")).toEqual([onNote, onNote]);
       }).pipe(Effect.provide(NO_GITHUB)),
   );
 

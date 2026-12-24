@@ -205,10 +205,9 @@ codex_sandbox() {
 }
 
 runner_unit() {
-  node -e "require('$runner/sentry_cpu_profiler-linux-${arch}-glibc-137.node')" || return 1
   env -u APP_RUNNER_TOKEN timeout 60 node "$runner/agent-runner.mjs" < /dev/null > runner.out 2>&1
   grep 'APP_RUNNER_TOKEN is not set' runner.out > /dev/null || { cat runner.out; return 1; }
-  echo "bundle starts and the ${arch} profiler loads"
+  echo "the ${arch} bundle starts"
 }
 
 agy_handshake() {

@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { writePage } from "@repo/database/models/task-pages";
+import { readPageById, writePage } from "@repo/database/models/task-pages";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { PAGE_THEME_VARIABLE, PAGE_WIDE_CLASS } from "@repo/features/page-theme";
 import {
@@ -14,6 +14,7 @@ import {
 import { isSecretFile } from "@repo/features/task-wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
+import { type AnswerReach, holderRefusal, pageHolder, SIDE_USE } from "../agents/answer-reach.js";
 import {
   ACTION_RESULT_STATUS,
   type UnparsedWireValue,
@@ -21,6 +22,7 @@ import {
   wireUuidSchema,
 } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { viewportHeightIn } from "./page-viewport-height.js";
 
 interface PageSandbox {
   readonly checkout: string;
@@ -32,6 +34,7 @@ interface PageSandbox {
 export interface PageToolBinding {
   readonly userId: string;
   readonly home: PageOwner;
+  readonly reach?: AnswerReach;
   readonly sandbox?: () => Promise<PageSandbox>;
 }
 
@@ -42,6 +45,8 @@ export const SHOW_PAGE_REFUSAL = {
   NO_FILE: "Not shown: no such file in your sandbox:",
   EMPTY: "Not shown: the page is empty.",
   TOO_LARGE: `Not shown: the page is larger than ${PAGE_BOUNDS.MAX_HTML_CHARS / 1024} KB. Inline less data, or load a library from cdnjs rather than inlining it.`,
+  VIEWPORT_HEIGHT:
+    "Not shown: the page's frame grows to fit its content, so a height set from the viewport grows without end or clips. Remove every `vh`, `dvh`, `svh`, `lvh`, `vb`, `dvb`, `svb`, and `lvb` length, and let the content set the height or give a fixed pixel height. Found:",
   NO_PAGE:
     "Not shown: your workspace has no page with that id. Leave `page` out to make a new page, or name a page of your workspace.",
   NO_TASK: "Not shown: this task no longer exists.",
@@ -183,7 +188,10 @@ function htmlOf(
 function htmlRefusal(html: string): string | undefined {
   if (html.trim() === "") return SHOW_PAGE_REFUSAL.EMPTY;
 
-  return html.length > PAGE_BOUNDS.MAX_HTML_CHARS ? SHOW_PAGE_REFUSAL.TOO_LARGE : undefined;
+  if (html.length > PAGE_BOUNDS.MAX_HTML_CHARS) return SHOW_PAGE_REFUSAL.TOO_LARGE;
+  const height = viewportHeightIn(html);
+
+  return height === undefined ? undefined : `${SHOW_PAGE_REFUSAL.VIEWPORT_HEIGHT} \`${height}\``;
 }
 
 function writeRefusal(home: PageOwner, page: string | undefined): string {
@@ -198,6 +206,24 @@ function homeNamed(home: PageOwner | null) {
   return home.kind === PAGE_OWNER.TASK ? { taskId: home.taskId } : { agentId: home.agentId };
 }
 
+const pageShut = (userId: string, reach: AnswerReach, page: string) =>
+  Effect.gen(function* () {
+    const found = yield* readPageById(userId, page, undefined);
+
+    if (Option.isNone(found)) return SHOW_PAGE_REFUSAL.NO_PAGE;
+
+    return yield* holderRefusal(
+      reach,
+      userId,
+      pageHolder(found.value.home),
+      SIDE_USE.WRITE,
+      SHOW_PAGE_REFUSAL.NO_PAGE,
+    );
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(SHOW_PAGE_REFUSAL.UNAVAILABLE)),
+  );
+
 export function runShowPage(
   binding: PageToolBinding,
   input: UnparsedWireValue,
@@ -208,6 +234,13 @@ export function runShowPage(
 
     if (Result.isFailure(read)) return showPageRejected(SHOW_PAGE_REFUSAL.UNREADABLE_PATH);
     const { title, page } = read.success;
+
+    if (page !== undefined && binding.reach !== undefined) {
+      const shut = yield* pageShut(binding.userId, binding.reach, page);
+
+      if (shut !== undefined) return showPageRejected(shut);
+    }
+
     const html = yield* htmlOf(binding, read.success.path);
 
     if (Result.isFailure(html)) return showPageRejected(html.failure);

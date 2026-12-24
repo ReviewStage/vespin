@@ -39,6 +39,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import type { AppManagerChat, AppTranscript } from "./app-state.js";
+import { FIXTURE_IDS } from "./fixture-stage.js";
 
 const MINUTE = 60_000;
 
@@ -48,7 +49,7 @@ const SETTINGS_TOOL = "settings";
 
 const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 
-const FIXTURE_SETUP_ACCOUNT = "ada@example.com";
+const FIXTURE_SETUP_ACCOUNT = "dean@example.com";
 
 type SetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 
@@ -63,7 +64,7 @@ interface SetupCase {
 const DIGEST_PROPOSAL: AutomationProposal = {
   kind: SETUP_PROPOSAL_KIND.AUTOMATION,
   request: {
-    repositories: ["acme/storefront"],
+    repositories: ["ReviewStage/storefront"],
     name: "Daily PR digest",
     trigger: {
       kind: AUTOMATION_TRIGGER.SCHEDULE,
@@ -73,7 +74,7 @@ const DIGEST_PROPOSAL: AutomationProposal = {
     action: {
       kind: AUTOMATION_ACTION.AGENT,
       prompt:
-        "Summarize the pull requests merged yesterday in acme/storefront, grouped by area, and name the three open ones that most need a reviewer, with who should review each. Post nothing when nothing merged.",
+        "Summarize the pull requests merged yesterday in ReviewStage/storefront, grouped by area, and name the three open ones that most need a reviewer, with who should review each. Post nothing when nothing merged.",
     },
   },
   runsOn: null,
@@ -107,6 +108,27 @@ const RELEASE_ASK: Omit<SetupAsk, "type"> = {
       effort: AGENT_DEFAULT_CHOICE.effort,
       face: { character: MANAGER_FACE_CHARACTER.BACKPACK, color: MANAGER_FACE_COLOR.TEAL },
       instructions: RELEASE_INSTRUCTIONS,
+    },
+  },
+};
+
+const FUNDRAISING_ASK: Omit<SetupAsk, "type"> = {
+  card: SETUP_CARD.CONFIRM,
+  key: PROPOSAL_SETUP_KEY.MANAGER,
+  title: "New Manager: Fundraising Manager",
+  detail: "Private to you and Charles Pan",
+  change: { from: "", to: "Fundraising Manager" },
+  subject: "5e7c0a12-0000-4ab7-92df-00000000d1a4",
+  proposal: {
+    kind: SETUP_PROPOSAL_KIND.MANAGER,
+    request: {
+      name: "Fundraising Manager",
+      runsOn: { machine: AGENT_MACHINE.VERCEL },
+      model: AGENT_DEFAULT_CHOICE.model,
+      effort: AGENT_DEFAULT_CHOICE.effort,
+      face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PINK },
+      instructions: "You own the raise: the deck, the data room, and investor replies.",
+      privateTo: ["user-charles"],
     },
   },
 };
@@ -212,10 +234,10 @@ const SETUP_CASES: readonly SetupCase[] = [
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
       title: "release-notes, changelog-voice, test-plan, screenshot-diff, triage-labels",
-      detail: "For you at 4f2c9d1, from acme/skills",
+      detail: "For you at 4f2c9d1, from ReviewStage/skills",
       change: {
         from: "",
-        to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill release-notes --skill changelog-voice --skill test-plan --skill screenshot-diff --skill triage-labels",
+        to: "npx skills add https://github.com/ReviewStage/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill release-notes --skill changelog-voice --skill test-plan --skill screenshot-diff --skill triage-labels",
       },
     },
   },
@@ -227,7 +249,7 @@ const SETUP_CASES: readonly SetupCase[] = [
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.REMOVE,
       title: "pr-style",
-      detail: "Installed for you from acme/skills/pr-style",
+      detail: "Installed for you from ReviewStage/skills/pr-style",
       change: { from: "8d0f3b52-6a1e-4c7d-9b2a-5e4f3c2d1b0a", to: "" },
     },
     reply: INBOX_REPLY.APPROVED,
@@ -235,29 +257,15 @@ const SETUP_CASES: readonly SetupCase[] = [
   {
     chatId: "c0a1e20b",
     n: 11,
-    said: "Remove Grace Hopper from the workspace?",
+    said: "Remove Charles Pan from the workspace?",
     ask: {
       card: SETUP_CARD.CONFIRM,
       key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
-      title: "Grace Hopper",
+      title: "Charles Pan",
       detail: "They lose the workspace at once; coming back takes a new invitation.",
       change: { from: "member", to: "removed" },
-      subject: "user-grace",
+      subject: "user-charles",
     },
-  },
-  {
-    chatId: "c0a1e20c",
-    n: 12,
-    said: "Remove Alan Turing from the workspace?",
-    ask: {
-      card: SETUP_CARD.CONFIRM,
-      key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
-      title: "Alan Turing",
-      detail: "They lose the workspace at once; coming back takes a new invitation.",
-      change: { from: "admin", to: "removed" },
-      subject: "user-alan",
-    },
-    reply: INBOX_REPLY.APPROVED,
   },
   {
     chatId: "c0a1e213",
@@ -267,10 +275,10 @@ const SETUP_CASES: readonly SetupCase[] = [
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
       title: "changelog, test-plan, migration-guide",
-      detail: "For you at 4f2c9d1, from acme/skills",
+      detail: "For you at 4f2c9d1, from ReviewStage/skills",
       change: {
         from: "",
-        to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill changelog --skill test-plan --skill migration-guide",
+        to: "npx skills add https://github.com/ReviewStage/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill changelog --skill test-plan --skill migration-guide",
       },
     },
     reply: INBOX_REPLY.APPROVED,
@@ -302,13 +310,40 @@ const SETUP_CASES: readonly SetupCase[] = [
     },
     reply: INBOX_REPLY.DONE,
   },
+  {
+    chatId: "c0a1e217",
+    n: 17,
+    said: "A Release manager could own the changelog, tags, and TestFlight.",
+    ask: {
+      ...RELEASE_ASK,
+      title: "New Manager: Release manager",
+      change: { from: "", to: "Release manager" },
+      subject: FIXTURE_IDS.MANAGER,
+      proposal: {
+        kind: SETUP_PROPOSAL_KIND.MANAGER,
+        request: {
+          name: "Release manager",
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: AGENT_DEFAULT_CHOICE.effort,
+        },
+      },
+    },
+    reply: INBOX_REPLY.APPROVED,
+  },
+  {
+    chatId: "c0a1e218",
+    n: 18,
+    said: "The raise needs one place for the deck, the data room, and investor replies. A Fundraising Manager could own it.",
+    ask: FUNDRAISING_ASK,
+  },
 ];
 
 const RESULTS: readonly SetupResult[] = [
   {
     kind: SETUP_RESULT.DONE,
     key: "soundWhen",
-    title: "Play a sound",
+    title: "Sounds",
     change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
   },
   {
@@ -325,8 +360,8 @@ const WORKSPACE_RESULTS: readonly SetupResult[] = [
   {
     kind: SETUP_RESULT.DONE,
     key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
-    title: "acme/storefront",
-    subject: "acme/storefront",
+    title: "ReviewStage/storefront",
+    subject: "ReviewStage/storefront",
     change: { from: "not pinned", to: "pinned" },
   },
   {

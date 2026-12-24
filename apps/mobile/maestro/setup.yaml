@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [account]
 ---
 - launchApp:
     clearState: true
@@ -6,11 +7,11 @@ appId: dev.vespin.ios
       fixture: inbox
       setupOwed: "true"
 - extendedWaitUntil:
-    visible: "You're joining Relay"
+    visible: "You're joining Stage"
     timeout: 30000
 - assertNotVisible: "Recorded the invite flow"
 - assertNotVisible: "Share usage data"
-- assertVisible: "Invited by Grace Hopper"
+- assertVisible: "Invited by Charles Pan"
 - assertNotVisible: "Just me"
 - assertNotVisible: "With my team"
 - waitForAnimationToEnd

@@ -116,7 +116,7 @@ function LinkedQuote({
 
   return (
     <MessageQuoteCard
-      face={author.face ?? drawing.face(linked.agentId, preview)}
+      face={author.face ?? drawing.face(preview.authorAgentId ?? linked.agentId, preview)}
       name={preview.authorName}
       at={preview.at}
       source={sourceLine(target, linked, preview, drawing.chip, elsewhere)}

@@ -41,24 +41,10 @@ interface InboxSandbox {
   readonly readFile: (options: {
     readonly path: string;
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
-  readonly phoneVideo?: (options: { readonly path: string }) => PromiseLike<Uint8Array | null>;
-  readonly phoneAudio?: (options: { readonly path: string }) => PromiseLike<Uint8Array | null>;
-  readonly burnedVideo?: (options: {
-    readonly path: string;
-    readonly marks: readonly RecordingMark[];
-  }) => PromiseLike<Uint8Array | null>;
   readonly renderRecordingGif?: (options: {
     readonly bytes: Uint8Array;
     readonly extension: string;
     readonly marks: readonly RecordingMark[];
-  }) => PromiseLike<Uint8Array | null>;
-  readonly burnedComparisonVideo?: (options: {
-    readonly beforePath: string;
-    readonly afterPath: string;
-    readonly beforeMarks: readonly RecordingMark[];
-    readonly afterMarks: readonly RecordingMark[];
-    readonly beforeLabel?: string | undefined;
-    readonly afterLabel?: string | undefined;
   }) => PromiseLike<Uint8Array | null>;
   readonly renderComparison?: (options: {
     readonly beforeBytes: Uint8Array;
@@ -210,23 +196,6 @@ function readSandboxImage<Type extends string>(
 
     return Result.isFailure(read) ? streamRefused<Type>(read.failure, terms.refusals, path) : read;
   }).pipe(Effect.catch(() => Effect.succeed(refused(terms.refusals.UNREADABLE, path))));
-}
-
-function phoneCopyOfSandbox(
-  door: InboxSandboxDoor,
-  path: string,
-  contentType: PostedFileType,
-): Effect.Effect<Uint8Array | undefined> {
-  const video = contentType === CONVERSATION_MEDIA_TYPE.WEBM;
-
-  if (!video && contentType !== CONVERSATION_MEDIA_TYPE.OGG) return Effect.succeed(undefined);
-
-  return Effect.tryPromise(async () => {
-    const sandbox = await door();
-    const made = video ? sandbox.phoneVideo : sandbox.phoneAudio;
-
-    return (await made?.({ path: posix.resolve(sandbox.checkout, path) })) ?? undefined;
-  }).pipe(Effect.catch(() => Effect.succeed(undefined)));
 }
 
 function postedBytesOf(type: PostedFileType): number {
@@ -474,22 +443,12 @@ export function storePhoneCopy(
     const sandbox = yield* Effect.tryPromise(() => door());
     const { selfUpload } = sandbox;
 
-    if (selfUpload !== undefined) {
-      const resolved = posix.resolve(sandbox.checkout, path);
+    if (selfUpload === undefined) return undefined;
+    const resolved = posix.resolve(sandbox.checkout, path);
 
-      return yield* storeSandboxPhoneCopy(copyType, reserved, (presigned) =>
-        Effect.tryPromise(() => selfUpload.uploadPhoneCopy(resolved, kind, presigned)),
-      );
-    }
-
-    const bytes = yield* phoneCopyOfSandbox(door, path, contentType);
-
-    if (bytes === undefined) return undefined;
-    const store = yield* BlobStore;
-    yield* reserved.recordPhone;
-    yield* store.put(reserved.phoneBlobKey, bytes, copyType);
-
-    return { blobKey: reserved.phoneBlobKey, byteCount: bytes.byteLength };
+    return yield* storeSandboxPhoneCopy(copyType, reserved, (presigned) =>
+      Effect.tryPromise(() => selfUpload.uploadPhoneCopy(resolved, kind, presigned)),
+    );
   }).pipe(
     Effect.tapError(logStoreFailureAmong),
     Effect.orElseSucceed(() => undefined),

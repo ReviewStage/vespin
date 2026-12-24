@@ -301,6 +301,7 @@ const LIVE_ACTIVITY: AppExtension = {
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
+    "ProductMark",
     "Orbit",
     "Split",
     "SquareCheck",
@@ -435,11 +436,13 @@ const OTA_CHANNEL = otaChannel(process.env.VESPIN_IOS_OTA_CHANNEL);
 
 const SENTRY = {
   ORGANIZATION: "stage-review",
-  PROJECT: "vespin-desktop",
+  PROJECT: "vespin-ios",
   URL: "https://sentry.io/",
-  DSN: process.env.SENTRY_DSN ?? "",
+  DSN: process.env.SENTRY_IOS_DSN ?? "",
   RELEASED: process.env.VESPIN_IOS_BUILD_NUMBER !== undefined || OTA_CHANNEL !== undefined,
 } as const;
+
+const POSTHOG_PROJECT_API_KEY = process.env.POSTHOG_PROJECT_API_KEY ?? "";
 
 const SENTRY_LAUNCH_ENVIRONMENT: SentryEnvironment = SENTRY.RELEASED ? "production" : "test";
 
@@ -753,6 +756,18 @@ const EXTENSION_POST_INSTALL = `
     end
 `;
 
+const SHARED_PRODUCTS_MODULE_MAPS = `
+    installer.pod_targets.each do |pod|
+      native = installer.pods_project.targets.find { |target| target.name == pod.label }
+      next unless pod.defines_module? && native
+      next unless native.build_configurations.any? { |configuration| configuration.build_settings['CONFIGURATION_BUILD_DIR'] == '\${PODS_CONFIGURATION_BUILD_DIR}' }
+      map = pod.module_map_path.to_s
+      next unless File.exist?(map)
+      kept = File.read(map).lines.reject { |line| line.strip == 'module * { export * }' }.join
+      File.write(map, kept.sub('umbrella header', 'header'))
+    end
+`;
+
 const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoConfig =>
   withDangerousMod(config, [
     "ios",
@@ -771,7 +786,10 @@ const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoCon
 
       const written = contents
         .replace(appModules, `$1use_expo_modules!(exclude: ['${SHARE_EXTENSION_MODULE}'])`)
-        .replace(postInstall, (call) => `${call}${EXTENSION_POST_INSTALL}`);
+        .replace(
+          postInstall,
+          (call) => `${call}${EXTENSION_POST_INSTALL}${SHARED_PRODUCTS_MODULE_MAPS}`,
+        );
 
       writeFileSync(podfile, `${written.trimEnd()}\n${extensionPodfileTarget(extension)}`);
 
@@ -782,9 +800,11 @@ const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoCon
 const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConfig => {
   const colors = Object.entries(extension.COLORS ?? {});
 
-  const symbols = [...LUCIDE_SYMBOL_TEMPLATES, ...TASK_STATUS_SYMBOL_TEMPLATES].filter(({ name }) =>
-    (extension.SYMBOLS ?? []).includes(name),
-  );
+  const symbols = [
+    ...LUCIDE_SYMBOL_TEMPLATES,
+    ...TASK_STATUS_SYMBOL_TEMPLATES,
+    PRODUCT_MARK_SYMBOL_TEMPLATE,
+  ].filter(({ name }) => (extension.SYMBOLS ?? []).includes(name));
 
   const missing = (extension.SYMBOLS ?? []).filter(
     (name) => !symbols.some((symbol) => symbol.name === name),
@@ -1301,7 +1321,10 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
         },
       ],
     ],
-    extra: { sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED } },
+    extra: {
+      sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED },
+      posthog: { projectApiKey: POSTHOG_PROJECT_API_KEY, released: SENTRY.RELEASED },
+    },
     runtimeVersion: { policy: "fingerprint" },
     updates:
       OTA_CHANNEL === undefined

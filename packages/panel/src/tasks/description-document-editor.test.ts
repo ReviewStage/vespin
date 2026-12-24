@@ -102,6 +102,7 @@ const STAND_IN: DescriptionEditorModule = {
       },
       selectionBox: () => undefined,
       toggleMark: () => undefined,
+      toggleQuote: () => undefined,
       turnInto: () => undefined,
       setLink: () => undefined,
       focus: () => undefined,
@@ -112,7 +113,6 @@ const STAND_IN: DescriptionEditorModule = {
   },
   mountComposer: () => assert.fail("the description document mounts no message box"),
   mountPrompt: () => assert.fail("the description document mounts no prompt editor"),
-  messageClipboard: () => assert.fail("the description document copies no message"),
 };
 
 const diagramPicture = (code: string, appearance: string) =>
@@ -620,7 +620,7 @@ test("words whose save is refused as the developer leaves the description are ke
   await settle();
 
   assert.equal(sent.length, 1, "the save went as the description was left");
-  assert.equal(newestToastSays(), "Your description edits could not be saved.Try again");
+  assert.equal(newestToastSays(), "Couldn't save your description edits.Try again");
 
   render(DOCUMENT_TASK);
   await settle();

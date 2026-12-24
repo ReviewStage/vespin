@@ -83,7 +83,7 @@ function UploadingRow(): React.JSX.Element {
   return (
     <>
       <ul className="catalog-attachments" aria-label="Files going up">
-        <AttachmentChip name="screenshot.png" image={PICTURE} state={state} progress={64} />
+        <AttachmentChip name="screenshot.png" image={PICTURE} state={state} />
         <AttachmentChip name="spec.pdf" icon={<ImageIcon />} detail="48 kB" state={state} />
       </ul>
       <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setLanded((now) => !now)}>

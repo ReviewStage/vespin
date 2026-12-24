@@ -2,12 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  readAccountAccess,
-  readAccountCreatedAt,
-  readAccountPreferences,
-  writeAccountPreferences,
-} from "@repo/database/models/account-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
@@ -16,29 +10,17 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { USER_ROLE } from "../admin/admin-access.js";
-import { accountFastOffer } from "../agents/coder-host/agent-runtime-choice.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
+import { accountProcedureSeams } from "./account-seams.js";
 
 const ORIGIN = "https://app.test";
 const ACCESS_PATH = "/api/account/access";
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
-};
 
 interface Answer {
   readonly status: number;
@@ -63,21 +45,17 @@ const openAccounts = () =>
     ]);
 
     const procedures = accountProcedures({
+      ...accountProcedureSeams(),
       resolveUserId: (incoming) =>
         Effect.succeed(
           Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
         ),
-      readPreferences: readAccountPreferences,
-      readCreatedAt: readAccountCreatedAt,
-      readAccess: readAccountAccess,
-      accountFastOffer,
-      writePreferences: writeAccountPreferences,
     });
 
     return {
       admin,
       member,
-      ask: (request: Request, environment: HostedEnvironmentValues = NO_ENVIRONMENT) =>
+      ask: (request: Request, environment: HostedEnvironmentValues = noHostedEnvironment) =>
         answer(procedures, request, environment),
     };
   });

@@ -8,7 +8,6 @@ import {
   ListRow,
   SELECT_BOX_PLACE,
   SelectionBar,
-  SelectionPicker,
   SelectionRegion,
   SelectionToolbar,
   Stack,
@@ -130,33 +129,7 @@ function ChoosingMail(): React.JSX.Element {
   return (
     <div className="catalog-column">
       <Toolbar
-        lead={
-          count === 0 ? null : (
-            <SelectionPicker
-              count={count}
-              total={MAIL.length}
-              onAll={() => setSelected(new Set(MAIL.map((item) => item.id)))}
-              onNone={clear}
-              controls="selection-mail-list"
-              by={[
-                {
-                  label: "Read",
-                  count: MAIL.filter((item) => !item.unread).length,
-                  onSelect: () =>
-                    setSelected(new Set(MAIL.flatMap((item) => (item.unread ? [] : [item.id])))),
-                },
-                {
-                  label: "Unread",
-                  count: MAIL.filter((item) => item.unread).length,
-                  onSelect: () =>
-                    setSelected(new Set(MAIL.flatMap((item) => (item.unread ? [item.id] : [])))),
-                },
-              ]}
-            />
-          )
-        }
         title={count === 0 ? "Inbox" : `${count} selected`}
-        titleReplayUnmasked
         actions={
           <SelectionToolbar
             count={count}

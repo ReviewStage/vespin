@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
+import { composerFieldInsets, pillStandsApart, stashHandBack } from "./composer-model.js";
 import { ROW_INSET, SPACE } from "./tokens/space.js";
 
 describe("pillStandsApart", () => {
@@ -26,7 +26,7 @@ describe("pillStandsApart", () => {
 
 describe("composerFieldInsets", () => {
   it("drops bottom inset and balances horizontal padding when standing apart", () => {
-    expect(composerFieldInsets({ page: false, pill: true, apart: true, leads: false })).toEqual({
+    expect(composerFieldInsets({ pill: true, apart: true, leads: false })).toEqual({
       top: ROW_INSET.VERTICAL,
       bottom: 0,
       leading: SPACE.S3,
@@ -35,20 +35,31 @@ describe("composerFieldInsets", () => {
   });
 
   it("centers vertically and leaves tight trailing gap when inline beside controls", () => {
-    expect(composerFieldInsets({ page: false, pill: true, apart: false, leads: true })).toEqual({
+    expect(composerFieldInsets({ pill: true, apart: false, leads: true })).toEqual({
       top: ROW_INSET.VERTICAL,
       bottom: ROW_INSET.VERTICAL,
       leading: 0,
       trailing: SPACE.S1,
     });
   });
+});
 
-  it("uses zero insets on page fields", () => {
-    expect(composerFieldInsets({ page: true, pill: false, apart: false, leads: false })).toEqual({
-      top: 0,
-      bottom: 0,
-      leading: 0,
-      trailing: 0,
+describe("stashHandBack", () => {
+  it("keeps a refused message's words and pictures in the draft a canceled rewrite restores", () => {
+    const rewritingA = {
+      line: { messageId: "message-a", words: "Ship it today" },
+      words: "Then update the changelog",
+      pictures: ["own-draft.png"],
+    };
+
+    const refusedB = { words: "Check the failing build", pictures: ["build.png"] };
+
+    const laid = stashHandBack({ editing: undefined, rewriting: rewritingA }, refusedB);
+
+    expect(laid?.(rewritingA)).toEqual({
+      line: rewritingA.line,
+      words: "Check the failing build\nThen update the changelog",
+      pictures: ["build.png", "own-draft.png"],
     });
   });
 });

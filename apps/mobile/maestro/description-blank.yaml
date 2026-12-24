@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [descriptions]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -13,7 +14,7 @@ env:
 - scrollUntilVisible:
     element: "Weekly digest email"
 - tapOn: "Weekly digest email"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - runFlow:
     file: subflows/scroll-in.yaml
     env:

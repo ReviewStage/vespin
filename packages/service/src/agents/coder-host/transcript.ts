@@ -9,6 +9,7 @@ import {
   delegationTitlesOf,
   type LinePlace,
   type LineSent,
+  latestTurnOf,
   latestTurnsOf,
   linePlacesOf,
   lineSendersOf,
@@ -64,7 +65,7 @@ import {
 } from "@repo/features/agent-wire";
 import { DEVICE_LAUNCH_STEPS, type DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SENDER_NAME } from "@repo/features/transcript-window";
 import { turnRecordOf } from "@repo/features/turn-record";
 import type { ToolSet } from "ai";
 import { Clock, Duration, Effect, Option, Semaphore } from "effect";
@@ -149,7 +150,7 @@ type TranscriptEffect<A, R = never> = Effect.Effect<A, StoreFailure, DatabaseSer
 
 type NewestTurn = LatestTurn | undefined;
 
-type OwnAgent = Pick<Agent, "id" | "machine" | "deviceId" | "sandboxProvider">;
+type OwnAgent = Pick<Agent, "id" | "organizationId" | "machine" | "deviceId" | "sandboxProvider">;
 
 export type ReadGate = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
@@ -180,9 +181,9 @@ const hostAsleepOn = (deviceId: string | null | undefined): TranscriptEffect<Hos
 
 const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart, own?: OwnAgent) =>
   Effect.gen(function* () {
-    const { turns, booted } = yield* Effect.all(
+    const { turn, booted } = yield* Effect.all(
       {
-        turns: latestTurnsOf(target.userId, [target.conversationId]),
+        turn: latestTurnOf(target.userId, target.conversationId),
         booted:
           own === undefined ? Effect.succeed(Option.none<AgentBootRow>()) : agentBootOf(own.id),
       },
@@ -190,7 +191,6 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     );
 
     const now = yield* Clock.currentTimeMillis;
-    const turn = turns.get(target.conversationId);
     const bootRow = Option.getOrUndefined(booted);
     const standing = { createdAt, now, blank, boot: bootRow?.phase };
 
@@ -293,11 +293,6 @@ const journalTurnsOf = (userId: string, records: readonly StoredMessageRecord[])
       ),
   );
 };
-
-const SENDER_NAME = {
-  APP: PRODUCT_NAME,
-  FORMER_MEMBER: "Former member",
-} as const;
 
 function senderOf(sent: LineSent): AgentSender {
   switch (sent.kind) {
@@ -468,7 +463,7 @@ const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
       return { paidProviders: [], macProviders: mac?.providers ?? [] };
     }
 
-    const missing = yield* unconnectedProviders(target.userId);
+    const missing = yield* unconnectedProviders(target.userId, own.organizationId);
 
     return { paidProviders: Object.values(MODEL_PROVIDER).filter((each) => !missing.has(each)) };
   }).pipe(
@@ -735,8 +730,7 @@ function ownTitleWindow(
     const own = yield* readAgentHeaderOfConversation(target.userId, target.conversationId);
 
     if (Option.isNone(own) || own.value.title !== null) return Option.none();
-    const turns = yield* latestTurnsOf(target.userId, [target.conversationId]);
-    const newest = turns.get(target.conversationId);
+    const newest = yield* latestTurnOf(target.userId, target.conversationId);
 
     const completed =
       newest?.status === TURN_STATUS.SETTLED &&

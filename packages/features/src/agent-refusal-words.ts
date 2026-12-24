@@ -1,3 +1,4 @@
+import { Equal } from "effect";
 import { LIMIT_REACHED_WORDS } from "./agent-failure-words.js";
 import { harnessNameOf } from "./agent-runtime-models.js";
 import { teammateStarter } from "./agent-starter.js";
@@ -25,6 +26,7 @@ import { PRODUCT_NAME } from "./product-name.js";
 import { REPOSITORY_UNREACHED, type RepositoryUnreached } from "./repository-reach-wire.js";
 import type { DescriptionEditor } from "./task-wire.js";
 import { dayAndTimeText } from "./time-format.js";
+import { PLAN_CAPS_WORDS } from "./usage-limit-words.js";
 import { orList } from "./words.js";
 
 const START_NEEDS_REPOSITORY = "Choose a repository";
@@ -86,6 +88,7 @@ export interface RefusedCall {
   readonly failure: AgentCallFailure;
   readonly unreached?: RepositoryUnreached | undefined;
   readonly resetsAt?: number | undefined;
+  readonly capped?: true | undefined;
   readonly provider?: ModelProvider | undefined;
   readonly localAgentRefusal?: LocalAgentRefusal | undefined;
   readonly refusedDevice?: RefusedDevice | undefined;
@@ -109,7 +112,7 @@ const DEVICE_WAKE = {
   [DEVICE_PLATFORM.LINUX]: "Check that it's on, connected, and running vespin-host",
 } as const satisfies Record<DevicePlatform, string>;
 
-export function localAgentRefusalWords(
+function localAgentRefusalWords(
   refusal: LocalAgentRefusal | undefined,
   device: RefusingDevice | undefined,
 ): string {
@@ -151,7 +154,11 @@ function deviceAwayWords(device: RefusingDevice | undefined): string {
   return `${device?.name ?? UNNAMED_DEVICE} is offline. Unpushed changes stay on it.`;
 }
 
-const ACTION = { START: "start an agent", MESSAGE: "message this agent" } as const;
+const ACTION = {
+  START: "start an agent",
+  MESSAGE: "message this agent",
+  CALL: "call this agent",
+} as const;
 
 function credentialMissingWords(
   provider: ModelProvider | undefined,
@@ -399,9 +406,18 @@ function limitResetsWords(resetsAt: number): string {
   return `${LIMIT_REACHED_WORDS} · Resets ${dayAndTimeText(resetsAt)}`;
 }
 
+function capsResumeWords(resetsAt: number): string {
+  return `${PLAN_CAPS_WORDS.REACHED} · ${PLAN_CAPS_WORDS.RESUMES_AT} ${dayAndTimeText(resetsAt)}`;
+}
+
 function planRefusalWords(refused: RefusedCall, payer: AgentPayer | undefined): string | undefined {
   if (refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED) {
-    return refused.resetsAt === undefined ? undefined : limitResetsWords(refused.resetsAt);
+    if (refused.resetsAt === undefined)
+      return refused.capped === true ? PLAN_CAPS_WORDS.REACHED : undefined;
+
+    return refused.capped === true
+      ? capsResumeWords(refused.resetsAt)
+      : limitResetsWords(refused.resetsAt);
   }
 
   if (refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT && planPayer(payer)) {
@@ -594,6 +610,18 @@ function starterKeyWords(failure: AgentCallFailure, starter: string): string | u
   return undefined;
 }
 
+export function callRefusalWords(
+  refused: RefusedCall,
+  starter: string | undefined,
+): string | undefined {
+  if (refused.failure !== AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING) return undefined;
+
+  return (
+    (starter === undefined ? undefined : starterKeyWords(refused.failure, starter)) ??
+    credentialMissingWords(refused.provider, ACTION.CALL)
+  );
+}
+
 export function messageRefusalNote(
   refused: RefusedCall,
   taskId: string | null,
@@ -632,6 +660,19 @@ export interface RefusedAgent {
   readonly taskId: string | null;
   readonly runtime?: AgentRuntime | undefined;
   readonly startedBy?: DescriptionEditor | undefined;
+}
+
+export function keptRefusedAgent(
+  held: RefusedAgent | undefined,
+  built: RefusedAgent | undefined,
+): RefusedAgent | undefined {
+  return held !== undefined &&
+    built !== undefined &&
+    held.taskId === built.taskId &&
+    held.runtime === built.runtime &&
+    Equal.equals(held.startedBy, built.startedBy)
+    ? held
+    : built;
 }
 
 export function messageRefusalWords(

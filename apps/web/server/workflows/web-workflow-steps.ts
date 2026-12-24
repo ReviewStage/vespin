@@ -53,6 +53,7 @@ function seedStep<A, E>(deviceId: string, step: Effect.Effect<A, E, WebServices>
               Effect.annotateLogs({ deviceId }),
             ),
       ),
+      Effect.catch(stepFailed),
     ),
   );
 }

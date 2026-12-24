@@ -35,8 +35,6 @@ import {
 import { VERSION_CHANGE } from "@repo/features/description-version-change";
 import type { VersionUnit } from "@repo/features/description-version-diff";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { needsYouWords } from "@repo/features/inbox-list-model";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -67,7 +65,8 @@ import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import type { RowDrop } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import { LineCounts, lineCountsHeard } from "./line-counts.js";
+import { LineCounts } from "./line-counts.js";
+import { lineCountsHeard } from "./line-counts-model.js";
 import {
   FoldChevron,
   type FoldWords,
@@ -89,6 +88,7 @@ import {
   rowPlacement,
   StatusRing,
   useNestColumn,
+  useOnHomeColumn,
 } from "./list-row.js";
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkedWords } from "./markdown-model.js";
@@ -112,7 +112,6 @@ import {
   PRESS_SIZE,
   RADIUS,
   ROW_INSET,
-  ROW_MIN_HEIGHT,
   RULED_WORDS_INSET,
   SPACE,
   SPACE_OFF_GRID,
@@ -215,13 +214,20 @@ function RowLine({
   readonly children: ReactNode;
 }) {
   const grouped = useContext(RowGroupedContext);
+  const home = useOnHomeColumn();
   const stacked = useAccessibilitySize();
-  const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : MARK_SIZE.LEAD);
+
+  const lead = useScaledSize(
+    grouped ? MARK_SIZE.ROW_RAIL : home ? ROW_HEAD_LOOK.AGENTS.column.width : MARK_SIZE.LEAD,
+  );
+
   const dot = useScaledSize(MARK_SIZE.UNREAD);
 
   const leading = grouped
     ? lead + SPACE_OFF_GRID.S2_5 + past
-    : dot + ROW_INSET.GUTTER + lead + SPACE_OFF_GRID.S2_5 + past;
+    : home
+      ? lead + ROW_HEAD_LOOK.AGENTS.gap + past
+      : dot + ROW_INSET.GUTTER + lead + SPACE_OFF_GRID.S2_5 + past;
 
   const inset = padding({ leading });
 
@@ -316,7 +322,6 @@ type AgentRowProps = {
   readonly state: AgentRowState;
   readonly runsOn?: string | undefined;
   readonly runsOnGlyph?: Glyph | undefined;
-  readonly waiting: number;
   readonly task?: string | undefined;
   readonly pullRequest?:
     | {
@@ -350,7 +355,7 @@ function startedFold(name: string): FoldWords {
 }
 
 function agentHeard(props: AgentRowProps) {
-  const { name, state, runsOn, task, started, pullRequest, waiting, fold, unread } = props;
+  const { name, state, runsOn, task, started, pullRequest, fold, unread } = props;
 
   return {
     label: name,
@@ -364,7 +369,6 @@ function agentHeard(props: AgentRowProps) {
       (started?.failed ?? 0) > 0 && startedHeard(started?.failed ?? 0, STARTED_STANDING.FAILED),
       pullRequest !== undefined &&
         `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}, ${lineCountsHeard(pullRequest.additions, pullRequest.deletions)}`,
-      waiting > 0 && needsYouWords(waiting),
       fold !== undefined && (fold.open ? STARTED_SHOWN : STARTED_HIDDEN),
     ],
   };
@@ -441,7 +445,7 @@ function AgentStateWords({
 }
 
 export function AgentRow(props: AgentRowProps) {
-  const { id, name, harness, state, runsOn, waiting, pullRequest, task, fold, started } = props;
+  const { id, name, harness, state, runsOn, pullRequest, task, fold, started } = props;
   const depth = props.depth ?? 0;
   const colors = useColors();
   const grouped = useContext(RowGroupedContext);
@@ -450,7 +454,10 @@ export function AgentRow(props: AgentRowProps) {
   const startedFailed = started?.failed ?? 0;
   const told = !resting || pullRequest !== undefined || startedWorking + startedFailed > 0;
   const stacked = useAccessibilitySize();
-  const tile = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : MARK_SIZE.LEAD);
+  const home = useOnHomeColumn();
+  const look = home ? ROW_HEAD_LOOK.AGENTS : ROW_HEAD_LOOK.LIST;
+  const unread = props.unread === true;
+  const tile = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : home ? look.mark : MARK_SIZE.LEAD);
   const column = useNestColumn();
   const folding = startedFold(name);
 
@@ -464,7 +471,9 @@ export function AgentRow(props: AgentRowProps) {
       ]}
     >
       <RowHead
-        unread={props.unread === true}
+        look={look}
+        dot={!home}
+        unread={unread}
         faded={false}
         fold={fold === undefined ? undefined : <FoldChevron fold={fold} words={folding} />}
         lead={
@@ -476,7 +485,7 @@ export function AgentRow(props: AgentRowProps) {
           />
         }
         title={name}
-        ink={colors.TEXT}
+        ink={home && !unread ? colors.TEXT_BODY : colors.TEXT}
         end={
           <HStack spacing={GLYPH_GAP.COMPACT}>
             {props.runsOnGlyph === undefined ? null : (
@@ -486,7 +495,7 @@ export function AgentRow(props: AgentRowProps) {
           </HStack>
         }
       />
-      {!told && waiting === 0 && task === undefined ? null : (
+      {!told && task === undefined ? null : (
         <RowLine past={fold === undefined ? 0 : column}>
           {task === undefined ? null : (
             <Text
@@ -499,7 +508,7 @@ export function AgentRow(props: AgentRowProps) {
               {task}
             </Text>
           )}
-          {task === undefined || (!told && waiting === 0) || stacked ? null : (
+          {task === undefined || !told || stacked ? null : (
             <Text
               modifiers={[
                 font({ textStyle: TYPE_ROLE.ROW_LINE }),
@@ -532,17 +541,6 @@ export function AgentRow(props: AgentRowProps) {
             />
           )}
           {pullRequest === undefined ? null : <PullRequestMark pullRequest={pullRequest} />}
-          {waiting === 0 ? null : (
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                foregroundStyle(colors.ACCENT_TEXT),
-                layoutPriority(1),
-              ]}
-            >
-              {`${told && !stacked ? LINE_PART : ""}${needsYouWords(waiting)}`}
-            </Text>
-          )}
         </RowLine>
       )}
     </VStack>
@@ -552,6 +550,10 @@ export function AgentRow(props: AgentRowProps) {
     <RowFrame
       id={id}
       row={row}
+      vertical={look.vertical}
+      dot={!home}
+      column={look.column}
+      rule={look.rule}
       indent={(depth + (fold === undefined ? 0 : 1)) * column}
       trailingActions={props.trailingActions}
       leadingActions={props.leadingActions}
@@ -575,7 +577,6 @@ type RelationRowProps = {
   readonly relationMark?: { readonly glyph: Glyph; readonly attention: boolean } | undefined;
   readonly faded?: boolean | undefined;
   readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly menuSubmenus?: readonly RowSubmenu[] | undefined;
   readonly statusMenu?: RowSubmenu | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly question?: RowQuestion | undefined;
@@ -589,7 +590,6 @@ export function RelationRow({
   relationMark,
   faded = false,
   trailingActions,
-  menuSubmenus,
   statusMenu,
   menu,
   question,
@@ -635,7 +635,6 @@ export function RelationRow({
       id={id}
       row={row}
       trailingActions={trailingActions}
-      menuSubmenus={menuSubmenus}
       menu={menu}
       question={question}
       heard={{
@@ -665,14 +664,16 @@ export function LinkRow({
   disabled: off = false,
   onPress,
   menu,
-  look: rowLook = LINK_ROW_LOOK.LIST,
+  look: given,
 }: LinkRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
   const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
   const ink = linkInk(colors, tone);
-  const look = LINK_HEAD_LOOK[rowLook];
+  const home = useOnHomeColumn() && given === undefined;
+  const rowLook = given ?? (home ? LINK_ROW_LOOK.HOME : LINK_ROW_LOOK.LIST);
+  const look = home ? ROW_HEAD_LOOK.AGENTS : LINK_HEAD_LOOK[rowLook];
 
   const dot = !grouped && look === ROW_HEAD_LOOK.LIST;
 
@@ -681,6 +682,7 @@ export function LinkRow({
     column: grouped ? LEAD_COLUMN.RAIL : look.column,
     vertical: grouped ? ROW_INSET.CARD_VERTICAL : look.vertical,
     grouped,
+    rule: look.rule,
   });
 
   const placed = menu === undefined ? placement : [];
@@ -1110,11 +1112,9 @@ type WordsRowProps = {
   readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   readonly fileAt?: ((written: string) => MarkdownFile | undefined) | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   readonly githubWords?: boolean | undefined;
   readonly change?: VersionUnit["change"] | undefined;
   readonly onPressAt?: ((x: number, y: number) => void) | undefined;
-  readonly onRoom?: ((room: number) => void) | undefined;
   readonly placeholder?: string | undefined;
   readonly edge?: WordsEdge | undefined;
   readonly menuGroups?: readonly LongPressGroup[] | undefined;
@@ -1284,11 +1284,9 @@ export function WordsRow({
   pictureSource,
   videoAt,
   fileAt,
-  linkStanding,
   githubWords,
   change = VERSION_CHANGE.SAME,
   onPressAt,
-  onRoom,
   placeholder,
   folded = false,
   menuGroups = [],
@@ -1318,17 +1316,6 @@ export function WordsRow({
           const { x, y } = pressWithin(event, pressed.current);
           onPressAt?.(x, y);
         }}
-        onLayout={
-          onRoom === undefined
-            ? undefined
-            : ({ nativeEvent }) =>
-                onRoom(
-                  Math.max(
-                    ROW_MIN_HEIGHT,
-                    nativeEvent.layout.height + SPACE.S1 + (last ? SPACE.S5 : SPACE.S1),
-                  ),
-                )
-        }
       >
         <ChangedWords change={change}>
           <Markdown
@@ -1339,7 +1326,6 @@ export function WordsRow({
             pictureSource={pictureSource}
             videoAt={videoAt}
             fileAt={fileAt}
-            linkStanding={linkStanding}
             githubWords={githubWords}
             marked={marked}
             onOpenMarked={onOpenMarked}

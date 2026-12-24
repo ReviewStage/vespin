@@ -54,7 +54,7 @@ function useShowerActor(shownBy: PageShower | undefined, place: PagePlace): Acto
   const drawn =
     model === undefined
       ? { kind: ACTOR_KIND.AGENT, name, provider: undefined, state: ACTOR_STATE.REST }
-      : agentActor({ model, status: listed?.status, face: listed?.face }, name);
+      : agentActor({ model, status: listed?.status, turn: listed?.turn, face: listed?.face }, name);
 
   return { ...drawn, agentId, taskId };
 }

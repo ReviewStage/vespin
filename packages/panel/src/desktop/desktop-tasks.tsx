@@ -12,8 +12,14 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskBlockRequest, TaskStanding, TaskSummary } from "@repo/features/task-wire";
 import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
+import {
+  placeOfCommentTarget,
+  placeOfTaskTarget,
+  TOOL_TARGET,
+  type ToolTarget,
+} from "@repo/features/tool-call-model";
 import { taskKey } from "@repo/features/workspace-key";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -45,12 +51,21 @@ import {
   sameTab,
   subagentTab,
   TAB_WORDS,
-  turnChangesTab,
 } from "@repo/ui/tab-strip-model";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
 import { Struct } from "effect";
-import { Activity, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  Fragment,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -65,9 +80,10 @@ import { HERE } from "../places/pressed-address.js";
 import { useAutomationsDoor, useVersionHistoryDoor } from "../places/routed-doors.js";
 import { renameWrite } from "../rename-write.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { useSteadyDoor } from "../steady-door.js";
+import { useSteadyDoor, useSteadyDrawRead } from "../steady-door.js";
 import { useNamedTask, useParentTask, useTaskListCollections } from "../task-list-collections.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
+import { AgentViewers } from "../tasks/agent-viewers.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
 import { startCloudDraft, useCloudBrowserTabs } from "../tasks/cloud-browser-tabs.js";
@@ -82,6 +98,7 @@ import {
 import { useDescriptionEdit, useDescriptionRetry } from "../tasks/description-doors.js";
 import { useDescriptionOutlineDoor } from "../tasks/description-outline.js";
 import { editAgentsOf, useEditAgents } from "../tasks/edit-ref.js";
+import type { FeedTasks } from "../tasks/inbox-feed.js";
 import { keyedItem } from "../tasks/inbox-model.js";
 import { MediaCommentsProvider } from "../tasks/media-comments-context.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
@@ -94,18 +111,18 @@ import { TaskMentions, useHeldTaskMentions } from "../tasks/task-mentions.js";
 import { taskLinkDestination, useOfferTaskRename } from "../tasks/task-menu-items.js";
 import type { TaskRelationsDoor } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
-import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
+import { TASK_OPEN_MENU, useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
-import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
+import { isOverviewTab, MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
-import { isOverviewTab, type MainTab } from "../tasks/use-main-tabs.js";
+import type { MainTab } from "../tasks/use-main-tabs.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import { usePins } from "../tasks/use-pin-writes.js";
-import type { SidePanelTab } from "../tasks/use-side-panel.js";
+import type { SidePanelControl, SidePanelTab } from "../tasks/use-side-panel.js";
 import { useTaskInbox } from "../tasks/use-task-inbox.js";
-import type { TaskLooks } from "../tasks/use-task-looks.js";
+import { type TaskLooks, useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskRelationWrites } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
@@ -130,6 +147,7 @@ import {
   mainTabLabel,
   newAgentStarts,
   showAgentsColumn,
+  TabCallButton,
   TaskTopbar,
 } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
@@ -142,10 +160,11 @@ import {
   phoneFindGroups,
   type TaskHeadBack,
 } from "./phone-head.js";
+import type { RelatedTasksControl } from "./related-tasks.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
   listedAgentOf,
-  SIDE_PANEL_HOLDER,
+  SIDE_PANEL_HOST,
   SidePanel,
   type SidePanelDrawing,
   SidePanelSkeleton,
@@ -157,7 +176,7 @@ import {
 import { useStrandedTaskBanner } from "./stranded-task-banner.js";
 import { type DocumentMenu, type ShownTab, useTabViews } from "./strip-tabs.js";
 import { tabCard } from "./tab-card.js";
-import { TaskActions, type TaskMenuItems } from "./task-actions.js";
+import { openedTaskOf, useTaskMenuItems, useTaskRowTab, useTaskShortcuts } from "./task-actions.js";
 import { taskCardOf } from "./task-card.js";
 import {
   HOME_BACK,
@@ -401,13 +420,82 @@ function useDocumentDrawn(taskId: string | undefined, shown: boolean): boolean {
   return drawn;
 }
 
+function openedOf(
+  region: TasksControl["region"],
+  listed: TaskSummary | undefined,
+): TaskSummary | undefined {
+  switch (region.kind) {
+    case TASK_REGION.MISSING:
+      return undefined;
+    case TASK_REGION.READY:
+      return region.task;
+    default:
+      return listed;
+  }
+}
+
+function homeOf(
+  workspaces: TasksControl["workspaces"],
+  opened: TaskSummary | undefined,
+): Workspace | undefined {
+  return opened === undefined
+    ? undefined
+    : workspaces.find((each) => each.id === opened.workspaceId);
+}
+
+function OpenedTaskMembers({
+  tasks,
+  children,
+}: {
+  tasks: Pick<TasksControl, "region" | "activeTaskId" | "typedNames" | "workspaces" | "me">;
+  children: ReactNode;
+}): React.JSX.Element {
+  const opened = openedOf(tasks.region, useNamedTask(tasks.activeTaskId, tasks.typedNames));
+
+  return (
+    <MemberDirectory workspace={homeOf(tasks.workspaces, opened)} readerId={tasks.me}>
+      {children}
+    </MemberDirectory>
+  );
+}
+
+type DescriptionTasks = FeedTasks &
+  RelatedTasksControl &
+  Pick<
+    TasksControl,
+    | "activeTaskId"
+    | "agentThreads"
+    | "agentsCarried"
+    | "commentReveal"
+    | "history"
+    | "inboxShown"
+    | "mainTabs"
+    | "onCloseMenu"
+    | "onCommentRevealed"
+    | "onDraftName"
+    | "onLeaveTask"
+    | "onSectionRevealed"
+    | "onSelect"
+    | "onShowInbox"
+    | "onThreadsLeft"
+    | "onThreadsShown"
+    | "openMenu"
+    | "placeLeave"
+    | "sectionReveal"
+    | "sidePanel"
+    | "tabKeys"
+    | "takeTabKeys"
+    | "taskOnScreen"
+    | "unreadTabs"
+  >;
+
 function DescriptionDocument({
   tasks,
   looks,
   room,
   away,
 }: {
-  tasks: TasksControl;
+  tasks: DescriptionTasks;
   looks: TaskLooks;
   room: ShellRoom;
   away: TaskHeadBack;
@@ -489,8 +577,7 @@ function DescriptionDocument({
   const [refusal, setRefusal] = useState<{ taskId: string; note: string } | undefined>(undefined);
   const read = region.kind === TASK_REGION.READY ? region.task : undefined;
 
-  const opened: TaskSummary | undefined =
-    region.kind === TASK_REGION.MISSING ? undefined : (read ?? listedActive);
+  const opened = openedOf(region, listedActive);
 
   const taskId = opened?.id;
   const documentDrawn = useDocumentDrawn(taskId, isOverviewTab(tasks.mainTabs.tab));
@@ -524,6 +611,11 @@ function DescriptionDocument({
   const openMention = tasks.onShowMention;
   const revealed = tasks.sectionReveal;
   const { mainTabs, sidePanel, agents, agentThreads } = tasks;
+
+  const viewedAgent = phone
+    ? undefined
+    : followedAgent(mainTabs.tab, { shown: tasks.shown, covered: sidePanel.fullScreen });
+
   const backToOr = useBackToOr();
 
   const onPressTab = (pressed: TabPressed) =>
@@ -546,10 +638,7 @@ function DescriptionDocument({
   const runPullRequest = runPlace === undefined ? undefined : runPullRequestUrl(runPlace);
   const { tab } = mainTabs;
 
-  const home =
-    opened === undefined
-      ? undefined
-      : tasks.workspaces.find((each) => each.id === opened.workspaceId);
+  const home = homeOf(tasks.workspaces, opened);
 
   const workspace =
     opened === undefined ? undefined : taskLinkDestination(tasks.workspaces, opened).workspace;
@@ -630,6 +719,8 @@ function DescriptionDocument({
         if (target.agent === undefined && target.task === taskId) return openOverview();
 
         return openPlace?.(placeOfTaskTarget(target));
+      case TOOL_TARGET.COMMENT:
+        return openPlace?.(placeOfCommentTarget(target));
     }
   };
 
@@ -698,13 +789,9 @@ function DescriptionDocument({
 
   const openAgent = useSteadyDoor(openAgentColumn);
   const openAgentTab = useSteadyDoor(openColumnTab);
-  const agentLookDoor = useSteadyDoor(agentLook);
-  const pullRequestCardDoor = useSteadyDoor(pullRequestCard);
+  const agentLookDoor = useSteadyDrawRead(agentLook);
+  const pullRequestCardDoor = useSteadyDrawRead(pullRequestCard);
   const openMentionedFileDoor = useSteadyDoor(openMentionedFile);
-
-  const openTurnChangesDoor = useSteadyDoor((agentId: string, messageId: string) => {
-    onPressTab({ kind: TAB_PRESS.PANEL, tab: turnChangesTab(agentId, messageId) });
-  });
 
   const { onFork: forkDoor, onContinue: continueDoor } = useAgentDraftDoors(
     agents,
@@ -747,11 +834,6 @@ function DescriptionDocument({
   );
 
   const openedId = opened?.id;
-
-  const openedPagePlace = useMemo(
-    () => (openedId === undefined ? undefined : { taskId: openedId }),
-    [openedId],
-  );
 
   const openedRepository = opened?.repository ?? null;
   const waitingOf = useMemo(() => waitingByAgent(inbox.board.waiting), [inbox.board.waiting]);
@@ -797,20 +879,20 @@ function DescriptionDocument({
 
   const reader = useMemo(() => ({ readerId: tasks.me }), [tasks.me]);
   const editAgents = useEditAgents(agents, openAgent);
-  const taskMenuHand = useRef<TaskMenuItems | undefined>(undefined);
+  const taskRow = useTaskRowTab(tasks);
 
-  const descriptionMenu = useMemo<DocumentMenu>(
-    () => ({
-      groups: () => taskMenuHand.current?.groups() ?? [],
-      get subject() {
-        return taskMenuHand.current?.subject;
-      },
-      get footer() {
-        return taskMenuHand.current?.footer;
-      },
-    }),
-    [],
-  );
+  const taskMenu = useTaskMenuItems(taskRow, openedId ?? "", {
+    rename: beginRename,
+    drawn: openedId !== undefined,
+    unread: useMarkedUnread(openedId ?? ""),
+    opened: openedTaskOf(tasks),
+  });
+
+  const descriptionMenu: DocumentMenu = {
+    groups: taskMenu.groups,
+    subject: taskMenu.subject,
+    footer: taskMenu.footer,
+  };
 
   const relationWrites = useTaskRelationWrites();
 
@@ -828,21 +910,19 @@ function DescriptionDocument({
     refusal !== undefined && refusal.taskId === openedId ? refusal.note : undefined;
 
   const repositories = useRepositoryChooser(opened?.workspaceId ?? tasks.workspace?.id);
-  const { repositoryMenu } = tasks;
-  const [answeredRequest, setAnsweredRequest] = useState(0);
+  const { openMenu, onCloseMenu } = tasks;
 
-  const menuRequest =
-    repositoryMenu !== undefined &&
-    repositoryMenu.taskId === openedId &&
-    repositoryMenu.request > answeredRequest
-      ? repositoryMenu.request
+  const menuForTask =
+    descriptionShown && openMenu !== undefined && openMenu.taskId === openedId
+      ? openMenu.kind
       : undefined;
 
-  useEffect(() => {
-    if (menuRequest === undefined || descriptionShown) return;
-    showOverview();
-  }, [menuRequest, descriptionShown, showOverview]);
-  const openRequest = descriptionShown ? menuRequest : undefined;
+  const repositoryOpen = menuForTask === TASK_OPEN_MENU.REPOSITORY;
+
+  const relationKind =
+    menuForTask !== undefined && menuForTask !== TASK_OPEN_MENU.REPOSITORY
+      ? menuForTask
+      : undefined;
 
   const repositoryDoor = useMemo<TaskRepositoryDoor | undefined>(
     () =>
@@ -851,16 +931,16 @@ function DescriptionDocument({
         : {
             chooser: repositories,
             onChoose: chooseRepository,
-            openRequest,
-            onAsked: setAnsweredRequest,
+            open: repositoryOpen,
+            onClose: onCloseMenu,
             note: repositoryNote,
           },
-    [openedId, repositories, chooseRepository, openRequest, repositoryNote],
+    [openedId, repositories, chooseRepository, repositoryOpen, onCloseMenu, repositoryNote],
   );
 
   const workspaceName = home?.name ?? "";
   const openedWorkspace = opened?.workspaceId;
-  const { onSelect: selectTask, relationMenu } = tasks;
+  const { onSelect: selectTask } = tasks;
   const { onSetTaskBlock, onSetTaskParent } = relationWrites;
 
   const openTask = useSteadyDoor(selectTask);
@@ -873,21 +953,6 @@ function DescriptionDocument({
 
   const setParent = useSteadyDoor(openedId === undefined ? undefined : onSetTaskParent);
 
-  const [answeredRelation, setAnsweredRelation] = useState(0);
-
-  const relationPending =
-    relationMenu !== undefined &&
-    relationMenu.taskId === openedId &&
-    relationMenu.request > answeredRelation
-      ? relationMenu
-      : undefined;
-
-  const relationAsk = descriptionShown ? relationPending : undefined;
-  useEffect(() => {
-    if (relationPending === undefined || descriptionShown) return;
-    showOverview();
-  }, [relationPending, descriptionShown, showOverview]);
-
   const relations = useMemo<TaskRelationsDoor>(
     () => ({
       workspaceName,
@@ -895,10 +960,18 @@ function DescriptionDocument({
       typedNames: tasks.typedNames,
       onChange: changeBlock,
       onSetParent: setParent,
-      ask: relationAsk,
-      onAsked: setAnsweredRelation,
+      openKind: relationKind,
+      onClose: onCloseMenu,
     }),
-    [workspaceName, openedWorkspace, tasks.typedNames, changeBlock, setParent, relationAsk],
+    [
+      workspaceName,
+      openedWorkspace,
+      tasks.typedNames,
+      changeBlock,
+      setParent,
+      relationKind,
+      onCloseMenu,
+    ],
   );
 
   const standing = useMemo<TaskStandingDoor>(
@@ -935,7 +1008,6 @@ function DescriptionDocument({
             workspace,
             onOpen: openMention,
             onOpenFile: openMentionedFileDoor,
-            onOpenTurnChanges: openTurnChangesDoor,
             reveal,
             onRevealed: onSectionRevealed,
             agentOf: agentLookDoor,
@@ -945,7 +1017,6 @@ function DescriptionDocument({
       workspace,
       openMention,
       openMentionedFileDoor,
-      openTurnChangesDoor,
       reveal,
       onSectionRevealed,
       agentLookDoor,
@@ -1082,11 +1153,21 @@ function DescriptionDocument({
     {
       onOpenTask: openMention,
       onOpenFile: openMentionedFileDoor,
-      onOpenTurnChanges: openTurnChangesDoor,
       agentOf: agentLookDoor,
       pullRequestOf: pullRequestCardDoor,
     },
   );
+
+  const readyTaskId =
+    opened === undefined ||
+    workspace === undefined ||
+    cards === undefined ||
+    mentions === undefined ||
+    sectionLinks === undefined
+      ? undefined
+      : opened.id;
+
+  useTaskShortcuts(readyTaskId, taskMenu, tasks.onOpenHistory);
 
   if (
     opened === undefined ||
@@ -1124,7 +1205,8 @@ function DescriptionDocument({
             <ErrorState
               failure={unreadShown(FAILURE_SURFACE.TASK_DOCUMENT_READ)}
               onRetry={retryDescription}
-              remedy={close}
+              exit={close}
+              placement={ERROR_STATE_PLACEMENT.CENTERED}
             >
               {line}
             </ErrorState>
@@ -1191,7 +1273,7 @@ function DescriptionDocument({
         <ListedDescriptionBody
           task={task}
           standing={standing}
-          origin={<TaskOrigin task={task} />}
+          origin={<TaskOrigin task={task} readerId={reader.readerId} />}
           head={descriptionHead}
           onRetry={region.kind === TASK_REGION.FAILED ? retryDescription : undefined}
         />
@@ -1209,7 +1291,7 @@ function DescriptionDocument({
           looks={looks}
           sectionLinks={sectionLinks}
           standing={standing}
-          origin={<TaskOrigin task={read} />}
+          origin={<TaskOrigin task={read} readerId={reader.readerId} />}
           head={descriptionHead}
           intro={OVERVIEW_INTRO}
           titleActions={!phone}
@@ -1308,6 +1390,9 @@ function DescriptionDocument({
       }}
       actions={
         <>
+          {pane === TASK_PANE.AGENT ? (
+            <TabCallButton tab={tab} agents={agents} views={views} />
+          ) : null}
           <PlaceMore
             thing={PHONE_THING[pane]}
             shown={tasks.shown}
@@ -1337,190 +1422,186 @@ function DescriptionDocument({
             taskId={inboxTaskId}
             reveal={tasks.commentReveal?.taskId === inboxTaskId ? tasks.commentReveal : undefined}
           >
-            <MemberDirectory workspace={home} readerId={tasks.me}>
-              <AutomationDirectory workspace={home} wanted={run.any} onOpen={openAutomation}>
-                <TaskMentions value={mentions}>
-                  <OpenAddressesHere value={openHere}>
-                    <TaskActions
-                      key={task.id}
-                      tasks={tasks}
-                      task={task}
-                      onRename={beginRename}
-                      hand={taskMenuHand}
-                    />
-                    {head}
-                    <TaskTopbarRow
-                      hidden={phone || nameOnlyBar}
-                      tabbed={!phone && !detailsWide}
-                      besidePanel={
-                        sidePanel.open && !sidePanel.fullScreen && !detailsWide
-                          ? sidePanel.width
-                          : undefined
+            <AutomationDirectory workspace={home} wanted={run.any} onOpen={openAutomation}>
+              <TaskMentions value={mentions}>
+                <OpenAddressesHere value={openHere}>
+                  {taskMenu.dialog}
+                  {head}
+                  <TaskTopbarRow
+                    hidden={phone || nameOnlyBar}
+                    tabbed={!phone && !detailsWide}
+                    besidePanel={
+                      sidePanel.open && !sidePanel.fullScreen && !detailsWide
+                        ? sidePanel.width
+                        : undefined
+                    }
+                  >
+                    <TaskTopbar
+                      task={listed}
+                      trail={
+                        runAgent === undefined
+                          ? undefined
+                          : automationTrail(runAgent, task.workspaceId, onOpenAutomations)
                       }
-                    >
-                      <TaskTopbar
-                        task={listed}
-                        trail={
-                          runAgent === undefined
-                            ? undefined
-                            : automationTrail(runAgent, task.workspaceId, onOpenAutomations)
-                        }
-                        tag={
-                          runPullRequest === undefined ? undefined : (
-                            <RunPullRequestChip url={runPullRequest} />
-                          )
-                        }
-                        detail={
-                          runPlace === undefined || runPullRequest !== undefined ? undefined : (
-                            <RunFiringWords place={runPlace} />
-                          )
-                        }
-                        details={
-                          phone ? undefined : { shown: overviewShown, onToggle: toggleDetails }
-                        }
-                        descriptionMenu={phone ? undefined : descriptionMenu}
-                        rename={phone ? undefined : barRename}
-                        shown={tasks.shown}
-                        actions={
-                          <>
-                            {rename.refused || barRename.refused ? (
-                              <ErrorState
-                                placement={ERROR_STATE_PLACEMENT.TOOLBAR}
-                                failure={failureShown({
-                                  surface: FAILURE_SURFACE.TASK_RENAME,
-                                  cause: FAILURE_CONDITION.REFUSED,
-                                  refused: true,
-                                })}
-                              >
-                                {RENAME_FAILED_NOTE}
-                              </ErrorState>
-                            ) : null}
-                            {runPlace === undefined ? null : (
-                              <AutomationRunSteps
-                                place={runPlace}
-                                onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
-                              />
-                            )}
-                            <CopyChord copy={tasks.copy} />
-                            {tasks.history.viewing === undefined ? (
-                              <NewTabChord
-                                onNewTab={
-                                  phone
-                                    ? newAgentOnPhone
-                                    : sideFocused
-                                      ? sidePanel.onNewTab
-                                      : mainTabs.onNewTab
-                                }
-                              />
-                            ) : null}
-                          </>
-                        }
-                      />
-                    </TaskTopbarRow>
-                    <TaskPage
-                      areaRef={setArea}
-                      columnRef={setColumn}
-                      panelOpen={sidePanel.open && !detailsWide}
-                      fullScreen={sidePanel.fullScreen}
-                      barless={detailsWide}
-                      tabs={
-                        <TaskTabsRow hidden={phone || detailsWide}>
-                          <MainTabBars
-                            task={listed}
-                            main={mainTabs}
-                            agents={agents}
-                            unread={tasks.unreadTabs}
-                            views={views}
-                            pins={{
-                              pinned: (agentId) =>
-                                pins.taskAgentPins.some((pin) => pin.agentId === agentId),
-                              onPin: pins.onPinAgent,
-                            }}
-                            keys={!phone && !sideFocused}
-                            shown={tasks.shown}
-                            onOpenLocal={terminalDoors.onOpenLocal}
-                            onOpenBrowser={phone ? openBrowser : undefined}
-                            onShowShell={terminalDoors.onShowShell}
-                            onShown={phone ? setShownAgentTab : undefined}
-                            onOpenAgent={openAgentColumn}
-                            waiting={waitingOf}
-                          />
-                        </TaskTabsRow>
+                      tag={
+                        runPullRequest === undefined ? undefined : (
+                          <RunPullRequestChip url={runPullRequest} />
+                        )
                       }
-                      column={
+                      detail={
+                        runPlace === undefined || runPullRequest !== undefined ? undefined : (
+                          <RunFiringWords place={runPlace} />
+                        )
+                      }
+                      details={
+                        phone ? undefined : { shown: overviewShown, onToggle: toggleDetails }
+                      }
+                      descriptionMenu={phone ? undefined : descriptionMenu}
+                      rename={phone ? undefined : barRename}
+                      shown={tasks.shown}
+                      actions={
                         <>
-                          {sidePanel.fullScreen ? null : stranded.banner}
-                          {phone && runPlace !== undefined && runAgent !== undefined ? (
-                            <TaskRunStrip agents={agents} agentId={runAgent.id} place={runPlace} />
-                          ) : null}
-                          <TaskBody>
-                            <FindScope
-                              className="desktop-task-column"
-                              active={tasks.shown && !sideFocused}
-                              subject={{ task: task.id, tab: tab ?? MAIN_TAB.OVERVIEW }}
+                          {viewedAgent === undefined ? null : (
+                            <AgentViewers agentId={viewedAgent} />
+                          )}
+                          {rename.refused || barRename.refused ? (
+                            <ErrorState
+                              placement={ERROR_STATE_PLACEMENT.TOOLBAR}
+                              failure={failureShown({
+                                surface: FAILURE_SURFACE.TASK_RENAME,
+                                cause: FAILURE_CONDITION.REFUSED,
+                                refused: true,
+                              })}
                             >
-                              {documentBody}
-                              {tab === undefined || isOverviewTab(tab) ? (
-                                tab === undefined ? (
-                                  <AgentColumn>{null}</AgentColumn>
-                                ) : null
-                              ) : (
-                                <AgentPane
-                                  label={mainTabLabel(tab, tabAgentName)}
-                                  tabbed
-                                  tab={tab}
-                                  agents={agents}
-                                  shown={tasks.shown && !sidePanel.fullScreen}
-                                  views={views}
-                                  onOpenDelegation={openDelegationDoor}
-                                  onOpenPullRequest={openPullRequestDoor}
-                                  onOpenTarget={openTargetDoor}
-                                  cards={cards}
-                                  onFork={forkDoor}
-                                  onContinue={continueDoor}
-                                  threads={threads}
-                                  hidden={agentThreadsView !== undefined}
-                                />
-                              )}
-                              {agentThreadsView}
-                            </FindScope>
-                          </TaskBody>
+                              {RENAME_FAILED_NOTE}
+                            </ErrorState>
+                          ) : null}
+                          {runPlace === undefined ? null : (
+                            <AutomationRunSteps
+                              place={runPlace}
+                              onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
+                            />
+                          )}
+                          <CopyChord copy={tasks.copy} />
+                          {tasks.history.viewing === undefined ? (
+                            <NewTabChord
+                              onNewTab={
+                                phone
+                                  ? newAgentOnPhone
+                                  : sideFocused
+                                    ? sidePanel.onNewTab
+                                    : mainTabs.onNewTab
+                              }
+                            />
+                          ) : null}
                         </>
                       }
-                    >
-                      {drawing.panel !== undefined || sidePanel.toggleAsked ? (
-                        <Activity mode={detailsWide ? "hidden" : "visible"}>
-                          <SidePanel
-                            {...drawing}
-                            panel={drawing.panel ?? sidePanel}
-                            unread={tasks.unreadTabs}
-                            holder={SIDE_PANEL_HOLDER.TASK}
-                            taskId={task.id}
-                            workspaceId={openedWorkspace}
-                            repository={task.repository}
-                            pages={openedPagePlace}
-                            agents={agents}
-                            openAgents={mainTabs.openAgents}
-                            shownAgent={followedAgent(mainTabs.tab, {
+                    />
+                  </TaskTopbarRow>
+                  <TaskPage
+                    areaRef={setArea}
+                    columnRef={setColumn}
+                    panelOpen={sidePanel.open && !detailsWide}
+                    fullScreen={sidePanel.fullScreen}
+                    barless={detailsWide}
+                    tabs={
+                      <TaskTabsRow hidden={phone || detailsWide}>
+                        <MainTabBars
+                          task={listed}
+                          main={mainTabs}
+                          agents={agents}
+                          unread={tasks.unreadTabs}
+                          views={views}
+                          pins={{
+                            pinned: (agentId) =>
+                              pins.taskAgentPins.some((pin) => pin.agentId === agentId),
+                            onPin: pins.onPinAgent,
+                          }}
+                          keys={!phone && !sideFocused}
+                          shown={tasks.shown}
+                          onOpenLocal={terminalDoors.onOpenLocal}
+                          onOpenBrowser={phone ? openBrowser : undefined}
+                          onShowShell={terminalDoors.onShowShell}
+                          onShown={phone ? setShownAgentTab : undefined}
+                          onOpenAgent={openAgentColumn}
+                          waiting={waitingOf}
+                        />
+                      </TaskTabsRow>
+                    }
+                    column={
+                      <>
+                        {sidePanel.fullScreen ? null : stranded.banner}
+                        {phone && runPlace !== undefined && runAgent !== undefined ? (
+                          <TaskRunStrip agents={agents} agentId={runAgent.id} place={runPlace} />
+                        ) : null}
+                        <TaskBody>
+                          <FindScope
+                            className="desktop-task-column"
+                            active={tasks.shown && !sideFocused}
+                            subject={{ task: task.id, tab: tab ?? MAIN_TAB.OVERVIEW }}
+                          >
+                            {documentBody}
+                            {tab === undefined || isOverviewTab(tab) ? (
+                              tab === undefined ? (
+                                <AgentColumn>{null}</AgentColumn>
+                              ) : null
+                            ) : (
+                              <AgentPane
+                                label={mainTabLabel(tab, tabAgentName)}
+                                tabbed
+                                tab={tab}
+                                agents={agents}
+                                shown={tasks.shown && !sidePanel.fullScreen}
+                                views={views}
+                                onOpenDelegation={openDelegationDoor}
+                                onOpenPullRequest={openPullRequestDoor}
+                                onOpenTarget={openTargetDoor}
+                                cards={cards}
+                                onFork={forkDoor}
+                                onContinue={continueDoor}
+                                threads={threads}
+                                hidden={agentThreadsView !== undefined}
+                              />
+                            )}
+                            {agentThreadsView}
+                          </FindScope>
+                        </TaskBody>
+                      </>
+                    }
+                  >
+                    {drawing.panel !== undefined || sidePanel.toggleAsked ? (
+                      <Activity mode={detailsWide ? "hidden" : "visible"}>
+                        <SidePanel
+                          {...drawing}
+                          panel={drawing.panel ?? sidePanel}
+                          host={{
+                            kind: SIDE_PANEL_HOST.TASK,
+                            taskId: task.id,
+                            repository: task.repository,
+                            unread: tasks.unreadTabs,
+                            openAgents: mainTabs.openAgents,
+                            shownAgent: followedAgent(mainTabs.tab, {
                               shown: tasks.shown,
                               covered: sidePanel.fullScreen,
-                            })}
-                            views={views}
-                            shown={tasks.shown}
-                            focused={sideFocused}
-                            onOpenTarget={openTarget}
-                            banner={stranded.banner}
-                            activity={phone ? { onShown: setShownTab } : undefined}
-                          />
-                        </Activity>
-                      ) : null}
-                      {stranded.dialog}
-                      {standingDoor.dialog}
-                    </TaskPage>
-                  </OpenAddressesHere>
-                </TaskMentions>
-              </AutomationDirectory>
-            </MemberDirectory>
+                            }),
+                            banner: stranded.banner,
+                            activity: phone ? { onShown: setShownTab } : undefined,
+                          }}
+                          workspaceId={openedWorkspace}
+                          agents={agents}
+                          views={views}
+                          shown={tasks.shown}
+                          focused={sideFocused}
+                          onOpenTarget={openTarget}
+                        />
+                      </Activity>
+                    ) : null}
+                    {stranded.dialog}
+                    {standingDoor.dialog}
+                  </TaskPage>
+                </OpenAddressesHere>
+              </TaskMentions>
+            </AutomationDirectory>
           </CommentFocusScope>
         </DescriptionCommentsProvider>
       </MediaCommentsProvider>
@@ -1529,20 +1610,20 @@ function DescriptionDocument({
 }
 
 function TaskOpening({
-  tasks,
+  sidePanel,
+  onGoHome,
   room = SHELL_ROOM.WIDE,
   away,
 }: {
-  tasks: TasksControl;
+  sidePanel: SidePanelControl;
+  onGoHome: () => void;
   room?: ShellRoom;
   away?: TaskHeadBack | undefined;
 }): React.JSX.Element {
-  const drawing = useSidePanelDrawing(tasks.sidePanel);
+  const drawing = useSidePanelDrawing(sidePanel);
 
   const phoneAway =
-    room === SHELL_ROOM.NARROW
-      ? (away ?? { label: HOME_BACK, onPress: tasks.onGoHome })
-      : undefined;
+    room === SHELL_ROOM.NARROW ? (away ?? { label: HOME_BACK, onPress: onGoHome }) : undefined;
 
   return (
     <TaskPageSkeleton
@@ -1589,7 +1670,12 @@ export const DesktopTasks = memo(function DesktopTasks({
   return (
     <PlaceholderScope surfaces={TASK_PAGE_SURFACES}>
       {tasks.page === TASKS_PAGE.HOME ? (
-        <TaskOpening tasks={tasks} room={room} away={away} />
+        <TaskOpening
+          sidePanel={tasks.sidePanel}
+          onGoHome={tasks.onGoHome}
+          room={room}
+          away={away}
+        />
       ) : (
         <SkillFiles
           source={tasks.agents.readSkills}
@@ -1600,12 +1686,14 @@ export const DesktopTasks = memo(function DesktopTasks({
             )
           }
         >
-          <DescriptionDocument
-            tasks={tasks}
-            looks={looks}
-            room={room}
-            away={away ?? { label: HOME_BACK, onPress: tasks.onGoHome }}
-          />
+          <OpenedTaskMembers tasks={tasks}>
+            <DescriptionDocument
+              tasks={tasks}
+              looks={looks}
+              room={room}
+              away={away ?? { label: HOME_BACK, onPress: tasks.onGoHome }}
+            />
+          </OpenedTaskMembers>
         </SkillFiles>
       )}
     </PlaceholderScope>

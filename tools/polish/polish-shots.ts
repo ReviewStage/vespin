@@ -9,7 +9,6 @@ import { parseArgs } from "node:util";
 import {
   type ElectronApplication,
   FIRST_LOAD_TIMEOUT_MS,
-  loadPlaywright,
   type Playwright,
   type PlaywrightBrowser,
   type PlaywrightHandle,
@@ -29,6 +28,7 @@ import {
   viteOf,
   waitForAppReady,
 } from "./driver.ts";
+import { loadPlaywright } from "./playwright.ts";
 import { flattenPng, type Rgb } from "./png.ts";
 import { CLIENT, type Client, drawsOn, PLACES, SCENES, type Scene } from "./scenes.ts";
 import {
@@ -685,7 +685,7 @@ async function main(): Promise<void> {
     throw new Error("The desktop is driven through --electron <path to the Electron binary>");
   }
 
-  const playwright = loadPlaywright(WEB_ROOT);
+  const playwright = loadPlaywright<Playwright>();
   const catalogBuild = mkdtempSync(path.join(tmpdir(), "polish-catalog-"));
   const served: Served[] = [];
   let browser: PlaywrightBrowser | undefined;

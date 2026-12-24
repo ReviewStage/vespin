@@ -3,8 +3,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import {
+  linkIntegrationInstallation,
+  markIntegrationInstallationDeleted,
+} from "@repo/database/models/integration-installation-store";
 import { readAgentOriginsUngated } from "@repo/database/models/origins";
+import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member as memberTable } from "@repo/database/schemas/auth";
 import {
   automationRun as automationRunTable,
@@ -16,10 +22,12 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openChiefOfStaff,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
 import { automationPath, HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_FAILURE, AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUNS_READ,
@@ -41,11 +49,18 @@ import {
   automationAnswerSchema,
   automationListAnswerSchema,
   automationRunAnswerSchema,
+  automationRunDailyAnswerSchema,
   automationRunsAnswerSchema,
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  LINEAR_TRIGGER_EVENT,
+  SENTRY_TRIGGER_EVENT,
+  SLACK_TRIGGER_EVENT,
+  TRIGGER_PROVIDER,
+} from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
   TURN_ORIGIN,
@@ -56,7 +71,7 @@ import {
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { eq } from "drizzle-orm";
-import { Clock, type Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, type Context, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
@@ -79,6 +94,7 @@ import {
   type OfferedModel,
 } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
+import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import {
   connectWorkspaceGitHub,
@@ -88,11 +104,16 @@ import {
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { harnessFor, openedOnBoot, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
+import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
+import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
 const automationRunPath = (automationId: string): string => `${automationPath(automationId)}/run`;
 
 const automationRunsPath = (automationId: string): string => `${automationPath(automationId)}/runs`;
+
+const automationRunsDailyPath = (automationId: string, query?: string): string =>
+  `${automationPath(automationId)}/runs/daily${query === undefined ? "" : `?${query}`}`;
 
 const ANALYTICS = recordingProductAnalytics();
 
@@ -119,6 +140,24 @@ const CATALOG: readonly OfferedModel[] = [
 
 const PROMPT = "Triage the issues opened since yesterday and fix the smallest one.";
 
+const SECRET = Redacted.make("secret");
+
+const TRIGGER_APPS = Layer.mergeAll(
+  Layer.succeed(
+    SentryApp,
+    sentryAppService({ slug: "vespin", clientId: "client", clientSecret: SECRET }, []),
+  ),
+  Layer.succeed(
+    LinearApp,
+    linearAppService({ clientId: "client", clientSecret: SECRET, webhookSecret: SECRET }, []),
+  ),
+);
+
+const NO_TRIGGER_APPS = Layer.mergeAll(
+  Layer.succeed(SentryApp, sentryAppService(undefined, [])),
+  Layer.succeed(LinearApp, linearAppService(undefined, [])),
+);
+
 interface Answer {
   readonly status: number;
   readonly body: WireBoundaryInput;
@@ -128,7 +167,7 @@ function sessionCookieOf(userId: string): string {
   return `better-auth.session_token=${userId}`;
 }
 
-const standing = (bearers: ReadonlyMap<string, string>) =>
+const standing = (bearers: ReadonlyMap<string, string>, triggerApps = TRIGGER_APPS) =>
   Effect.gen(function* () {
     const opened: string[] = [];
     const openedAs: string[] = [];
@@ -152,7 +191,13 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
     );
 
     const services = yield* Effect.context<
-      DatabaseServices | GitHubApp | HttpClient.HttpClient | ModelCatalog
+      | DatabaseServices
+      | GitHubApp
+      | HttpClient.HttpClient
+      | ModelCatalog
+      | SentryApp
+      | LinearApp
+      | SlackBot
     >().pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -162,12 +207,14 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
           githubReaching(INSTALLATIONS).layer,
           ANALYTICS.layer,
           modelCatalogOf(CATALOG),
+          triggerApps,
+          Layer.succeed(SlackBot, slackBotOver(undefined)),
           scriptedHarnessLayer((account) => sessionsAs(harnessFor(account))),
         ),
       ),
     );
 
-    // SAFETY: the automation procedures yield the database, the clock, GitHub, its HTTP client, and the catalog alone, which is all a test provides of the web runtime's services.
+    // SAFETY: the automation procedures yield the database, the clock, GitHub, its HTTP client, the catalog, the trigger apps, and the Slack bot alone, which is all a test provides of the web runtime's services.
     const webServices = services as Context.Context<WebServices>;
 
     const handle = hostedFetchAsClient({
@@ -243,14 +290,16 @@ function readAnswer<S extends Schema.ConstraintDecoder<unknown>>(
 
 const openAccounts = Effect.gen(function* () {
   const owner = yield* openGithubUser();
-  yield* connectAgentApiKeys(owner);
   const other = yield* openGithubUser();
-  yield* connectAgentApiKeys(other);
 
   const task = yield* startTask(owner, {
     name: "Issue triage",
     repository: `${RELAY.owner}/${RELAY.name}`,
   });
+
+  yield* connectAgentApiKeys(owner);
+  yield* openWorkspace(other);
+  yield* connectAgentApiKeys(other);
 
   const installation = INSTALLATIONS[installationsConnected++];
   assert.ok(installation);
@@ -289,7 +338,99 @@ const pausedByAnOlderBuild = (id: string) =>
       .where(eq(automationTable.id, id)),
   );
 
+const TRIGGERS = [
+  {
+    kind: AUTOMATION_TRIGGER.INTEGRATION,
+    provider: TRIGGER_PROVIDER.SENTRY,
+    event: SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
+  },
+  {
+    kind: AUTOMATION_TRIGGER.INTEGRATION,
+    provider: TRIGGER_PROVIDER.LINEAR,
+    event: LINEAR_TRIGGER_EVENT.ISSUE_CREATED,
+  },
+  {
+    kind: AUTOMATION_TRIGGER.INTEGRATION,
+    provider: TRIGGER_PROVIDER.SLACK,
+    event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+  },
+] as const;
+
 it.layer(getTestDB())("the automation routes", (it) => {
+  for (const trigger of TRIGGERS) {
+    const { provider } = trigger;
+
+    it.effect(
+      `an automation is made on or moved to a ${provider} trigger only once its workspace connects ${provider}, and one saved on it still changes once disconnected`,
+      () =>
+        Effect.gen(function* () {
+          const { owner, task, ask } = yield* openAccounts;
+          const { workspaceId } = task;
+          const scheduled = weekdays(workspaceId, []);
+
+          const post = (body: WireBoundaryInput) =>
+            ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, { method: "POST", body });
+
+          const { automation } = readAnswer(
+            automationAnswerSchema,
+            HOSTED_HTTP_STATUS.CREATED,
+            yield* post(scheduled),
+          );
+
+          const change = (body: WireBoundaryInput) =>
+            ask(automationPath(automation.id), owner, { method: "PATCH", body });
+
+          const refused = {
+            status: HOSTED_HTTP_STATUS.CONFLICT,
+            body: { error: HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED },
+          };
+
+          expect(yield* post({ ...scheduled, trigger })).toEqual(refused);
+          expect(yield* change({ trigger })).toEqual(refused);
+
+          const externalId = randomUUID();
+
+          if (provider === TRIGGER_PROVIDER.SLACK) {
+            yield* linkSlackInstallation({
+              organizationId: workspaceId,
+              teamId: externalId,
+              teamName: "Team",
+              userId: owner,
+            });
+          } else {
+            yield* linkIntegrationInstallation({
+              provider,
+              externalId,
+              organizationId: workspaceId,
+              userId: owner,
+            });
+          }
+
+          expect((yield* post({ ...scheduled, trigger })).status).toBe(HOSTED_HTTP_STATUS.CREATED);
+          expect((yield* change({ trigger })).status).toBe(HOSTED_HTTP_STATUS.OK);
+
+          if (provider === TRIGGER_PROVIDER.SLACK) return;
+          yield* markIntegrationInstallationDeleted(provider, externalId);
+          expect((yield* change({ trigger, name: "Renamed" })).status).toBe(HOSTED_HTTP_STATUS.OK);
+
+          const unconfigured = yield* standing(
+            new Map([[`Bearer ${owner}`, owner]]),
+            NO_TRIGGER_APPS,
+          );
+
+          expect(
+            yield* unconfigured.ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+              method: "POST",
+              body: { ...scheduled, trigger },
+            }),
+          ).toEqual({
+            status: HOSTED_HTTP_STATUS.CONFLICT,
+            body: { error: HOSTED_API_ERROR.TRIGGER_UNAVAILABLE },
+          });
+        }),
+    );
+  }
+
   it.effect(
     "an automation on a workspace is refused for an account outside it, one naming a plan, not naming its repositories, on a repository its installation does not reach, or on a GitHub event with no repository, and is made on a GitHub event, and in no repository on any other trigger",
     () =>
@@ -791,6 +932,66 @@ it.layer(getTestDB())("the automation routes", (it) => {
         );
 
         assert.deepEqual(yield* run(outsiders.runs), []);
+
+        yield* joinWorkspace(plan.workspaceId, other, WORKSPACE_ROLE.MEMBER);
+        const chief = yield* openChiefOfStaff(owner, plan.workspaceId);
+        const privateAutomation = yield* made("Private brief");
+
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values({
+            automationId: privateAutomation.id,
+            userId: owner,
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.MANUAL },
+            status: AUTOMATION_RUN_STATUS.STARTED,
+            agentId: chief.id,
+            firedAt: new Date(now),
+          }),
+        );
+
+        const teammateLiveList = Option.getOrThrow(
+          automationsRead.statements({ userId: other, workspaceId: plan.workspaceId }),
+        );
+
+        const teammateListRows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+          automations: yield* run(teammateLiveList.automations),
+        });
+
+        const teammateHttpList = readAnswer(
+          automationListAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(`${HOSTED_SERVICE_PATH.AUTOMATIONS}?workspaceId=${plan.workspaceId}`, other),
+        );
+
+        const teammateLiveRuns = Option.getOrThrow(
+          automationRunsRead.statements({
+            userId: other,
+            id: privateAutomation.id,
+            workspaceId: plan.workspaceId,
+          }),
+        );
+
+        const teammateRunsRows = yield* Schema.decodeUnknownEffect(AUTOMATION_RUNS_READ.rows)({
+          runs: yield* run(teammateLiveRuns.runs),
+        });
+
+        const teammateHttpRuns = readAnswer(
+          automationRunsAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(automationRunsPath(privateAutomation.id), other),
+        );
+
+        assert.deepEqual(
+          automationsOfLiveRows(teammateListRows, now, ORIGIN),
+          teammateHttpList.automations,
+        );
+        assert.deepEqual(automationRunsOfLiveRows(teammateRunsRows, now), teammateHttpRuns.runs);
+        assert.equal(
+          teammateHttpList.automations.find((item) => item.id === privateAutomation.id)?.lastRun
+            ?.agent ?? null,
+          null,
+        );
+        assert.equal(teammateHttpRuns.runs[0]?.agent ?? null, null);
       }),
   );
 
@@ -944,6 +1145,25 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.ok(installation);
         yield* connectWorkspaceGitHub(personal, installation);
 
+        const foreignTargetCreate = yield* made({
+          ...weekdays(personal),
+          target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId },
+        });
+
+        const personalAutomation = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* made(weekdays(personal)),
+        ).automation;
+
+        const foreignTargetPatch = yield* ask(automationPath(personalAutomation.id), owner, {
+          method: "PATCH",
+          body: { target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId } },
+        });
+
+        assert.equal(foreignTargetCreate.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+        assert.equal(foreignTargetPatch.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
         const inPersonalWorkspace = yield* made({
           ...weekdays(personal),
           scope: AUTOMATION_SCOPE.WORKSPACE,
@@ -986,11 +1206,11 @@ it.layer(getTestDB())("the automation routes", (it) => {
       Effect.gen(function* () {
         const { owner, task } = yield* openAccounts;
         const member = yield* openGithubUser();
-        yield* connectAgentApiKeys(member);
         const admin = yield* openGithubUser();
-        yield* connectAgentApiKeys(admin);
         yield* joinWorkspace(task.workspaceId, member, WORKSPACE_ROLE.MEMBER);
         yield* joinWorkspace(task.workspaceId, admin, WORKSPACE_ROLE.MEMBER);
+        yield* connectAgentApiKeys(member);
+        yield* connectAgentApiKeys(admin);
         yield* Database.use((db) =>
           db
             .update(memberTable)
@@ -1053,8 +1273,8 @@ it.layer(getTestDB())("the automation routes", (it) => {
       Effect.gen(function* () {
         const { owner, task } = yield* openAccounts;
         const member = yield* openGithubUser();
-        yield* connectAgentApiKeys(member);
         yield* joinWorkspace(task.workspaceId, member, WORKSPACE_ROLE.MEMBER);
+        yield* connectAgentApiKeys(member);
 
         const { ask } = yield* standing(
           new Map([
@@ -1280,6 +1500,187 @@ it.layer(getTestDB())("the automation routes", (it) => {
         });
 
         expect(replayManual.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+      }),
+  );
+
+  it.effect(
+    "aggregates daily automation runs by outcome within a range and isolates across workspaces",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const { automation } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: weekdays(task.workspaceId),
+          }),
+        );
+
+        const now = yield* Clock.currentTimeMillis;
+        const dayMs = 86_400_000;
+        const todayStart = Math.floor(now / dayMs) * dayMs;
+        const dayTwoAgo = new Date(todayStart - 2 * dayMs + 3_600_000);
+        const dayOneAgo = new Date(todayStart - dayMs + 3_600_000);
+        const dayOutside = new Date(todayStart - 10 * dayMs + 3_600_000);
+        const dayKey = (at: Date) => at.toISOString().slice(0, 10);
+
+        yield* Database.use((tx) =>
+          tx.insert(automationRunTable).values([
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `ok-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.STARTED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 60_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `fail-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.FAILED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 1_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `skip-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.SKIPPED,
+              firedAt: dayTwoAgo,
+              settledAt: new Date(dayTwoAgo.getTime() + 1_000),
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `queued-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.QUEUED,
+              firedAt: dayOneAgo,
+              settledAt: null,
+            },
+            {
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `old-${randomUUID()}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.STARTED,
+              firedAt: dayOutside,
+              settledAt: new Date(dayOutside.getTime() + 60_000),
+            },
+          ]),
+        );
+
+        const from = dayKey(new Date(todayStart - 3 * dayMs));
+        const to = dayKey(new Date(todayStart));
+
+        const startRun = () =>
+          Effect.map(
+            ask(automationRunPath(automation.id), owner, {
+              method: "POST",
+              body: { idempotencyKey: randomUUID() },
+            }),
+            (answer) =>
+              readAnswer(automationRunAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).run,
+          );
+
+        const startingRun = yield* startRun();
+        const bootFailedRun = yield* startRun();
+        const pausedRun = yield* startRun();
+        const failedTurnRun = yield* startRun();
+
+        const startingAgent = Option.getOrThrow(
+          yield* readAgent(owner, startingRun.agent?.id ?? ""),
+        );
+
+        const bootFailedAgent = Option.getOrThrow(
+          yield* readAgent(owner, bootFailedRun.agent?.id ?? ""),
+        );
+
+        const pausedAgent = Option.getOrThrow(yield* readAgent(owner, pausedRun.agent?.id ?? ""));
+
+        const failedTurnAgent = Option.getOrThrow(
+          yield* readAgent(owner, failedTurnRun.agent?.id ?? ""),
+        );
+
+        const deadlineAt = new Date(now + 60_000);
+
+        yield* Database.use((tx) => tx.delete(turns).where(eq(turns.userId, owner)));
+
+        yield* Database.use((tx) =>
+          tx
+            .insert(agentBootTable)
+            .values([
+              {
+                agentId: startingAgent.id,
+                phase: BOOT_PHASE.STARTING,
+                phaseAt: new Date(now),
+                deadlineAt,
+              },
+              {
+                agentId: bootFailedAgent.id,
+                phase: BOOT_PHASE.FAILED,
+                phaseAt: new Date(now),
+                deadlineAt,
+              },
+            ])
+            .onConflictDoUpdate({
+              target: agentBootTable.agentId,
+              set: { phase: BOOT_PHASE.FAILED },
+            }),
+        );
+
+        yield* Database.use((tx) =>
+          tx
+            .update(agentBootTable)
+            .set({ phase: BOOT_PHASE.STARTING })
+            .where(eq(agentBootTable.agentId, startingAgent.id)),
+        );
+
+        yield* Database.use((tx) =>
+          tx.insert(turns).values([
+            {
+              userId: owner,
+              conversationId: pausedAgent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.PAUSED,
+            },
+            {
+              userId: owner,
+              conversationId: failedTurnAgent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.FAILED,
+              failure: TURN_FAILURE.MODEL,
+              settledAt: new Date(now),
+            },
+          ]),
+        );
+
+        const answer = readAnswer(
+          automationRunDailyAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(automationRunsDailyPath(automation.id, `from=${from}&to=${to}`), owner),
+        );
+
+        expect(answer.from).toBe(from);
+        expect(answer.to).toBe(to);
+        expect(answer.days).toEqual([
+          { day: dayKey(dayTwoAgo), succeeded: 1, failed: 1, skipped: 1, inProgress: 0 },
+          { day: dayKey(dayOneAgo), succeeded: 0, failed: 0, skipped: 0, inProgress: 1 },
+          { day: dayKey(new Date(todayStart)), succeeded: 0, failed: 2, skipped: 0, inProgress: 2 },
+        ]);
+
+        const outsiderRead = yield* ask(
+          automationRunsDailyPath(automation.id, `from=${from}&to=${to}`),
+          other,
+        );
+
+        expect(outsiderRead.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
       }),
   );
 });

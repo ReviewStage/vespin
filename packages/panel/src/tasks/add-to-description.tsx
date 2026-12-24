@@ -44,7 +44,7 @@ const ADD_WORDS = {
   VIDEO_TOO_LARGE: `This video is over ${String(PICTURE_BOUNDS.MAX_SENT_VIDEO_BYTES / 1_000_000)} MB, too large to add to the description from here.`,
   CLIP_TOO_LARGE: `This sound clip is over ${String(PICTURE_BOUNDS.MAX_SENT_VIDEO_BYTES / 1_000_000)} MB, too large to add to the description from here.`,
   TOO_MANY: "This description already holds as many pictures as it can.",
-  NOT_SAVED: "The description could not be saved.",
+  NOT_SAVED: "Couldn't save the description.",
   NOT_UNDONE: "The description changed since, so the picture stays in it.",
 } as const;
 
@@ -186,7 +186,6 @@ function lineStands(text: string, { known }: PictureLine): boolean {
 
 const PICTURE_ADD = {
   words: ADD_WORDS.ADDED,
-  unmasked: () => true,
   kind: ACT_KIND.TASKS_EDIT,
   read: (_text, asked) => asked,
   act: (send, change) =>

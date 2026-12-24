@@ -12,6 +12,12 @@ export type UpdateStatus = (typeof UPDATE_STATUS)[keyof typeof UPDATE_STATUS];
 export const UPDATE_FAILURE = {
   READ_ONLY_VOLUME: "read-only-volume",
   SIGNATURE: "signature",
+  DISK_SPACE: "disk-space",
+  CHECKSUM: "checksum",
+  HTTP: "http",
+  NETWORK: "network",
+  EXTRACT: "extract",
+  INSTALL: "install",
 } as const;
 
 export type UpdateFailure = (typeof UPDATE_FAILURE)[keyof typeof UPDATE_FAILURE];

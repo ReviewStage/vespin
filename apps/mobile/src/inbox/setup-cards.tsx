@@ -9,6 +9,7 @@ import {
   type IntegrationProvider,
   integrationAccountLabel,
 } from "@repo/features/integration-wire";
+import type { ManagerFace } from "@repo/features/manager-face";
 import {
   SETUP_ACT,
   SETUP_ACT_WORDS,
@@ -19,10 +20,12 @@ import {
   type SetupCardView,
   setupAskCard,
   setupItemAsked,
+  setupManagerFace,
+  setupManagerId,
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
-import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
@@ -45,6 +48,7 @@ import {
 import { connectWrite } from "../integrations/use-integrations-page.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { proposalEditRoute } from "./proposal-edit-route.js";
 import type { InboxThreadHeld } from "./use-inbox.js";
@@ -72,14 +76,17 @@ function newestConnected(
         .findLast((account) => account.status === INTEGRATION_STATUS.CONNECTED);
 }
 
-function markOf(view: SetupCardView, mac: boolean): SetupCardMark {
+function markOf(
+  view: SetupCardView,
+  mac: boolean,
+  managerFace: ManagerFace | undefined,
+): SetupCardMark {
   if (view.provider !== undefined) return { asset: INTEGRATION_MARK_ASSET[view.provider] };
 
   if (view.key === PROPOSAL_SETUP_KEY.AUTOMATION) return { glyph: GLYPH.AUTOMATION };
 
   if (view.key === PROPOSAL_SETUP_KEY.MANAGER) {
-    const face =
-      view.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER ? view.proposal.request.face : undefined;
+    const face = setupManagerFace(view, managerFace);
 
     return face === undefined ? { glyph: GLYPH.MANAGER } : { face };
   }
@@ -142,9 +149,11 @@ function DrawnSetupCard({
   onDismiss,
   note,
   pending,
+  managerFace,
 }: {
   readonly view: SetupCardView;
   readonly mac: boolean;
+  readonly managerFace?: ManagerFace | undefined;
   readonly onAct: (() => void) | undefined;
   readonly onEdit?: (() => void) | undefined;
   readonly onSettings: (() => void) | undefined;
@@ -169,7 +178,7 @@ function DrawnSetupCard({
 
   return (
     <SetupCard
-      mark={markOf(view, mac)}
+      mark={markOf(view, mac, managerFace)}
       title={
         view.account === undefined ? view.title : `${view.title}${ACCOUNT_PART}${view.account}`
       }
@@ -201,6 +210,7 @@ export function SetupAskCard({
   const provider = asked === undefined ? undefined : setupAskCard(asked.ask, asked.reply).provider;
   const doors = useSetupDoors(provider);
   const router = useRouter();
+  const manager = useAgentRow(asked === undefined ? undefined : setupManagerId(asked.ask));
 
   if (asked === undefined) return null;
 
@@ -252,6 +262,7 @@ export function SetupAskCard({
     <DrawnSetupCard
       view={view}
       mac={mac}
+      managerFace={manager?.face}
       onAct={onAct}
       onEdit={editRoute === undefined ? undefined : () => router.push(editRoute)}
       onSettings={settings}

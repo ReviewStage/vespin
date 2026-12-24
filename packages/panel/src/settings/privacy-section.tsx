@@ -1,92 +1,46 @@
-import { LINK_PAGE } from "@repo/features/link-home";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE,
   SETTING_SECTION,
   type SettingsRowsInput,
 } from "@repo/settings";
-import {
-  BUTTON_VARIANT,
-  Button,
-  SettingsRow,
-  SettingsSection,
-  TEXT_LINK_LOOK,
-  TextLink,
-} from "@repo/ui";
+import { SettingsSection } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
-import { pressMutation } from "../act-mutations.js";
-import { appPlatform } from "../app-platform.js";
-import { linkPressOf } from "../tasks/use-open-link.js";
+import { actMutation } from "../act-mutations.js";
 import {
   selectSupportAccessInputs,
   supportAccessStanding,
   useAppStateSlice,
 } from "../use-app-state.js";
+import { rowWrite } from "./row-write.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import type { SettingsWrites } from "./writes.js";
+import { SwitchRow } from "./switch-row.js";
 
 function SupportAccessRow(): React.JSX.Element {
   const inputs = useAppStateSlice(selectSupportAccessInputs);
   const standing = inputs === undefined ? undefined : supportAccessStanding(inputs, Date.now());
-
-  const supportAccess = useMutation(pressMutation(ACT_KIND.ACCOUNT_SUPPORT_ACCESS));
+  const mutation = useMutation(actMutation(ACT_KIND.ACCOUNT_SUPPORT_ACCESS));
   const granted = standing?.granted === true;
 
-  const press = {
-    busy: supportAccess.isPending,
-    onPress: () => supportAccess.mutate({ grant: !granted }),
-  };
-
   return (
-    <SettingsRow label="Support access" description={standing?.words}>
-      {() =>
-        granted ? (
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            busy={press.busy}
-            busyLabel="Revoking"
-            onClick={press.onPress}
-          >
-            Revoke
-          </Button>
-        ) : standing?.grantable === true ? (
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            busy={press.busy}
-            busyLabel="Granting"
-            onClick={press.onPress}
-          >
-            Grant for 7 days
-          </Button>
-        ) : null
-      }
-    </SettingsRow>
+    <SwitchRow
+      label="Support access"
+      detail={standing?.words}
+      checked={granted}
+      disabled={mutation.isPending || (!granted && standing?.grantable !== true)}
+      write={rowWrite(mutation, {
+        ask: (grant: boolean) => ({ grant }),
+        refused: () => undefined,
+        drawn: (asked) => asked.grant,
+      })}
+    />
   );
 }
 
-export function PrivacySection({
-  view,
-  writes,
-}: {
-  view: SettingsRowsInput;
-  writes: SettingsWrites;
-}): React.JSX.Element {
+export function PrivacySection({ view }: { view: SettingsRowsInput }): React.JSX.Element {
   return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.PRIVACY)}
-      caption={
-        <TextLink
-          href={LINK_PAGE.PRIVACY}
-          look={TEXT_LINK_LOOK.UNDERLINED}
-          external
-          newTab
-          onClick={linkPressOf((href) => appPlatform().openWeb(href), LINK_PAGE.PRIVACY)}
-        >
-          Privacy policy
-        </TextLink>
-      }
-    >
+    <SettingsSection {...settingsSectionHead(SECTION.PRIVACY)}>
       <SchemaSettingRows
         page={SCHEMA_SETTINGS_PAGE.ACCOUNT}
         section={SETTING_SECTION.PRIVACY}

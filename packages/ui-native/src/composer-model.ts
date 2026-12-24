@@ -30,18 +30,14 @@ export interface ComposerFieldInsets {
 }
 
 export function composerFieldInsets({
-  page,
   pill,
   apart,
   leads,
 }: {
-  readonly page: boolean;
   readonly pill: boolean;
   readonly apart: boolean;
   readonly leads: boolean;
 }): ComposerFieldInsets {
-  if (page) return { top: 0, bottom: 0, leading: 0, trailing: 0 };
-
   const inline = pill && !apart;
 
   return {
@@ -50,4 +46,32 @@ export function composerFieldInsets({
     leading: leads ? 0 : FIELD_LEADING,
     trailing: inline ? FIELD_TRAILING : FIELD_LEADING,
   };
+}
+
+export function wordsHandedBack(words: string, typed: string): string {
+  return typed.trim() === "" ? words : `${words}\n${typed}`;
+}
+
+interface HeldDraft<Picture> {
+  readonly words: string;
+  readonly pictures: readonly Picture[];
+}
+
+export function stashHandBack<Picture>(
+  open: {
+    readonly editing: HeldDraft<Picture> | undefined;
+    readonly rewriting: HeldDraft<Picture> | undefined;
+  },
+  sent: HeldDraft<Picture>,
+): (<Stash extends HeldDraft<Picture>>(stash: Stash | undefined) => Stash | undefined) | undefined {
+  if (open.editing === undefined && open.rewriting === undefined) return undefined;
+
+  return (stash) =>
+    stash === undefined
+      ? stash
+      : {
+          ...stash,
+          words: wordsHandedBack(sent.words, stash.words),
+          pictures: [...sent.pictures, ...stash.pictures],
+        };
 }

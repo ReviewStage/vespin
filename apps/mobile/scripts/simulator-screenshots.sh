@@ -2,16 +2,39 @@
 set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-USAGE="usage: $0 [--flows <name>,...] <path to Vespin.app> <output directory> <simulator name>..."
+USAGE="usage: $0 [--flows <name>,... | --tags <tag>,...] <path to Vespin.app> <output directory> <simulator name>..."
+
+flows_tagged() {
+    local tag file tagged
+    while IFS= read -r tag; do
+        [[ -n "$tag" ]] || continue
+        tagged=$(grep -lE "^tags: \\[(.*, )?$tag(,.*)?\\]\$" \
+            "$APP_DIRECTORY"/maestro/*.yaml "$APP_DIRECTORY"/maestro/notification/*.yaml) || {
+            echo "error: no flow under maestro/ is tagged \"$tag\"" >&2
+            return 1
+        }
+        while IFS= read -r file; do
+            if [[ "$file" == */notification/* ]]; then
+                echo notification
+            else
+                basename "$file" .yaml
+            fi
+        done <<<"$tagged"
+    done < <(printf '%s\n' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//') | sort -u
+}
 
 all_flows=1
 flows=()
 notification=1
-if [[ "${1:-}" == "--flows" ]]; then
+if [[ "${1:-}" == "--flows" || "${1:-}" == "--tags" ]]; then
     (($# >= 2)) || {
         echo "$USAGE" >&2
         exit 2
     }
+    names=$2
+    if [[ "$1" == "--tags" ]]; then
+        names=$(flows_tagged "$2") || exit 2
+    fi
     all_flows=0
     notification=0
     while IFS= read -r name; do
@@ -25,11 +48,12 @@ if [[ "${1:-}" == "--flows" ]]; then
             echo "error: no flow named \"$name\" under maestro/" >&2
             exit 2
         fi
-    done < <(printf '%s\n' "$2" | tr ',' '\n' | sed 's/^ *//; s/ *$//')
+    done < <(printf '%s\n' "$names" | tr ',' '\n' | sed 's/^ *//; s/ *$//')
     if ((${#flows[@]} == 0 && notification == 0)); then
-        echo "error: --flows named no flow" >&2
+        echo "error: $1 named no flow" >&2
         exit 2
     fi
+    echo "==> flows: ${names//$'\n'/,}" >&2
     shift 2
 fi
 if (($# < 3)); then

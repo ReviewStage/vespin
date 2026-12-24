@@ -357,6 +357,35 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
     }),
   );
 
+  it.effect("a member's new name wakes a teammate's read of the pins they made, and is in it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const pinner = yield* openAccount("Charles Pan");
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, pinner);
+      const agentId = yield* openManager(owner, workspace);
+      const messageId = yield* say(owner, agentId, "Cut the release?", 0);
+
+      yield* pinManagerChat(pinner, {
+        agentId,
+        messageId,
+        by: MANAGER_CHAT_AUTHOR.PERSON,
+        pinned: true,
+        now: at(1),
+      });
+
+      const topics = managerChatPinsRead.topics({ userId: owner, id: agentId });
+      const watched = Effect.isEffect(topics) ? yield* topics : topics;
+      const listening = yield* (yield* SyncListener).listen;
+
+      yield* (yield* Database).update(user).set({ name: "Charlie Pan" }).where(eq(user.id, pinner));
+
+      assert.ok(wakes(yield* changesSent(listening), watched), "the new name wakes the read");
+      const [thread] = yield* pinnedOf(owner, agentId);
+      assert.equal(thread?.root.pinnedByName, "Charlie Pan");
+    }),
+  );
+
   it.effect("a reaction wakes the read of a member in its thread and is answered in it", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount("Dean Stratakos");

@@ -124,8 +124,8 @@ pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts
 node "$APP_REPO_ROOT/apps/docs/scripts/style-check.mjs"
 pnpm --dir "$APP_REPO_ROOT/packages/service" exec tsx scripts/agent-plugin.ts --check
 
-pnpm --dir "$APP_REPO_ROOT/packages/service" exec tsx scripts/member-mcp-docs.ts
-pnpm --dir "$APP_REPO_ROOT/apps/cli" exec tsx scripts/cli-docs.ts
+pnpm --dir "$APP_REPO_ROOT/packages/service" exec tsx scripts/member-mcp-docs.ts --check
+pnpm --dir "$APP_REPO_ROOT/apps/cli" exec tsx scripts/cli-docs.ts --check
 
 node "$APP_REPO_ROOT/scripts/maestro-launch-waits.mjs"
 
@@ -207,6 +207,15 @@ untyped_flow_arguments=$(awk '
 if [[ -n "$untyped_flow_arguments" ]]; then
     printf 'error: a Maestro flow passes a launchApp argument YAML reads as a boolean, number, or null, which Maestro does not hand to the app as written; quote it as a string:\n%s\n' \
         "$untyped_flow_arguments" >&2
+    exit 1
+fi
+
+untagged_flows=$(find "$APP_REPO_ROOT/apps/mobile/maestro" "$APP_REPO_ROOT/apps/mobile/maestro/notification" \
+    -maxdepth 1 -name '*.yaml' ! -name config.yaml \
+    -exec grep -LE '^tags: \[[a-z-]+(, [a-z-]+)*\]$' {} + | sort | sed "s#^$APP_REPO_ROOT/##" || true)
+if [[ -n "$untagged_flows" ]]; then
+    printf 'error: a Maestro flow names no features on a `tags: [<tag>, <tag>]` line, which `simulator-screenshots.sh --tags` picks it by:\n%s\n' \
+        "$untagged_flows" >&2
     exit 1
 fi
 
@@ -506,7 +515,7 @@ fi
 share_token_asks=$(grep -rno 'accessToken()' "$APP_REPO_ROOT/apps/mobile/src/share" "$APP_REPO_ROOT/apps/mobile/share.ts" |
     sed "s|^$APP_REPO_ROOT/||" | grep -v '^apps/mobile/src/share/share-extension-module.ts:' || true)
 if [[ "$(grep -c . <<<"$share_token_asks")" != 1 || "$share_token_asks" != apps/mobile/src/share/share-extension-page.tsx:* ]]; then
-    printf 'error: the share page asks for the token only as it sends, in share-extension-page.tsx; found:\n%s\n' \
+    printf 'error: the share page asks for the token in one place, share-extension-page.tsx'"'"'s currentToken; found:\n%s\n' \
         "$share_token_asks" >&2
     exit 1
 fi
@@ -526,19 +535,18 @@ if [[ -z "$api_floor" ]]; then
     printf 'error: HOSTED_API_FLOOR is no longer a literal in packages/service/src/orpc/handler.ts\n' >&2
     exit 1
 fi
-released_tags=$(git ls-remote --tags --refs https://github.com/ReviewStage/vespin.git | sed -n 's|^.*refs/tags/||p')
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    git -C "$APP_REPO_ROOT" fetch --quiet --depth=1 --filter=blob:none origin 'refs/tags/*:refs/tags/*'
+fi
+released_tags=$(git -C "$APP_REPO_ROOT" tag --list)
+client_identity=packages/features/src/client-identity.ts
 for client_prefix in v host-v cli-v ios-v; do
     newest_tag=$(grep -E "^${client_prefix}[0-9]+\.[0-9]+\.[0-9]+$" <<<"$released_tags" | sort -V | tail -n 1 || true)
     [[ -z "$newest_tag" ]] && continue
-    identity_response=$(curl -sS -w '\n%{http_code}' \
-        "https://raw.githubusercontent.com/ReviewStage/vespin/$newest_tag/packages/features/src/client-identity.ts")
-    identity_status=${identity_response##*$'\n'}
-    [[ "$identity_status" == 404 ]] && continue
-    if [[ "$identity_status" != 200 ]]; then
-        printf 'error: could not read client-identity.ts at %s (HTTP %s)\n' "$newest_tag" "$identity_status" >&2
-        exit 1
-    fi
-    released_version=$(sed -n 's/^export const HOSTED_API_VERSION = \([0-9][0-9]*\)[^0-9].*$/\1/p' <<<"${identity_response%$'\n'*}")
+    identity_entry=$(git -C "$APP_REPO_ROOT" ls-tree --full-tree "refs/tags/$newest_tag" -- "$client_identity")
+    [[ -z "$identity_entry" ]] && continue
+    identity_source=$(git -C "$APP_REPO_ROOT" show "refs/tags/$newest_tag:$client_identity")
+    released_version=$(sed -n 's/^export const HOSTED_API_VERSION = \([0-9][0-9]*\)[^0-9].*$/\1/p' <<<"$identity_source")
     if [[ -z "$released_version" ]]; then
         printf 'error: HOSTED_API_VERSION can no longer be read from client-identity.ts at %s\n' "$newest_tag" >&2
         exit 1
@@ -557,7 +565,6 @@ node --input-type=module -e '
   const allowed = new Set([
     "packages/service/src/agents/agent-change.ts",
     "packages/service/src/agents/coder-host/switch.ts",
-    "apps/web/tests/agent-store.test.ts",
   ]);
   const imports = /import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["\x27]@repo\/database\/models\/agent-store["\x27]/g;
   const repository = process.argv[1];

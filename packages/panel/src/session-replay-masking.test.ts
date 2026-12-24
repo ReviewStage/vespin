@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import assert from "node:assert/strict";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { afterEach, expect, test, vi } from "vitest";
 import { sessionReplay } from "./session-replay.js";
 
@@ -10,7 +10,7 @@ type Mask = (name: string, value: string, element?: Element) => string;
 const client = {
   init: vi.fn(),
   opt_in_capturing: vi.fn(),
-  register: vi.fn(),
+  capture: () => expect.unreachable("a recording counts no product event"),
   identify: vi.fn(),
   startSessionRecording: vi.fn(),
   opt_out_capturing: () => expect.unreachable("a recording opts nobody out"),
@@ -37,7 +37,7 @@ async function mask(): Promise<Mask> {
     namesOwnAddress: () => false,
     importRecorder: () => Promise.resolve(undefined),
     importClient: () => Promise.resolve(client),
-  })({ permitted: true, appVersion: "0.0.0", packaged: true, accountId: "user-1" });
+  }).apply({ permitted: true, appVersion: "0.0.0", packaged: true, accountId: "user-1" });
   await vi.waitFor(() => expect(client.init).toHaveBeenCalledOnce());
 
   // SAFETY: `init` is handed the client's options second, as PostHog's own signature takes them.
@@ -48,54 +48,74 @@ async function mask(): Promise<Mask> {
   return options.session_recording.maskAttributeFn;
 }
 
-test("a recording asterisks every attribute it does not lay out by, those that carry words, names, and ids among them", async () => {
+test("a recording masks the attributes that carry words or addresses, on any element", async () => {
   const masked = await mask();
   const row = document.createElement("div");
 
   for (const name of [
     "title",
     "aria-label",
+    "aria-description",
     "aria-valuetext",
     "alt",
-    "placeholder",
     "src",
     "srcset",
     "content",
     "data-value",
-    "data-threads",
-    "id",
-    "aria-labelledby",
-    "for",
-    "name",
+    "data-file",
+    "data-task-id",
+    "data-message-id",
+    "data-call-id",
+    "data-place-key",
+    "data-thread",
     "value",
+    "href",
     "xlink:href",
     "rr_src",
+    "rr_dataURL",
     "download",
   ]) {
-    assert.equal(masked(name, "acme/launch", row), "***********", name);
+    expect(masked(name, "acme/launch", row), name).toBe("***********");
   }
 
   const address = `data:image/png;base64,${"A".repeat(100_000)}`;
-  assert.equal(masked("src", address, document.createElement("img")), "****************");
+  expect(masked("src", address, document.createElement("img"))).toBe("****************");
 });
 
-test("a recording leaves the attributes it lays out by, a link's address only where it is an icon's or a stylesheet's, and an id only where an icon draws through it", async () => {
+test("a recording leaves layout attributes, and an address only where an icon or a stylesheet draws through it", async () => {
   const masked = await mask();
   const svg = (tag: string) => document.createElementNS("http://www.w3.org/2000/svg", tag);
-  assert.equal(masked("class", "ui-one-line"), "ui-one-line");
-  assert.equal(masked("style", "width: 40%;"), "width: 40%;");
-  assert.equal(masked("role", "menuitem"), "menuitem");
-  assert.equal(masked("aria-expanded", "true"), "true");
-  assert.equal(masked("data-ui-theme", "dark"), "dark");
-  assert.equal(masked("viewBox", "0 0 16 16", svg("svg")), "0 0 16 16");
-  assert.equal(masked("rr_width", "120px"), "120px");
-  assert.equal(masked("_cssText", ".row { margin: 0; }"), ".row { margin: 0; }");
-  assert.equal(
-    masked("href", "https://x.test/?t=1", document.createElement("a")),
+
+  for (const [name, value] of [
+    ["class", "ui-one-line"],
+    ["style", "width: 40%;"],
+    ["role", "menuitem"],
+    ["aria-expanded", "true"],
+    ["data-ui-theme", "dark"],
+    ["rr_width", "120px"],
+    ["_cssText", ".row { margin: 0; }"],
+  ] as const) {
+    expect(masked(name, value, document.createElement("div")), name).toBe(value);
+  }
+
+  expect(masked("href", "https://x.test/?t=1", document.createElement("a"))).toBe(
     "****************",
   );
-  assert.equal(masked("href", "#glyph", svg("use")), "#glyph");
-  assert.equal(masked("id", "glyph", svg("symbol")), "glyph");
-  assert.equal(masked("id", "glyph", document.createElement("div")), "*****");
-  assert.equal(masked("id", "root", document.createElement("div")), "root");
+  expect(masked("href", "#glyph", svg("use"))).toBe("#glyph");
+});
+
+test("a recording shows a field's placeholder and an element's id except under the private mark", async () => {
+  const masked = await mask();
+  document.body.innerHTML = `
+    <label>Search <input placeholder="Search tabs"></label>
+    <div class="${REPLAY_PRIVATE}"><h2 id="quarterly-roadmap"></h2><input placeholder="saved key 4f2a"></div>
+  `;
+
+  const [search, secret] = [...document.querySelectorAll("input")];
+
+  expect(masked("placeholder", "Search tabs", search)).toBe("Search tabs");
+  expect(masked("placeholder", "saved key 4f2a", secret)).toBe("**************");
+  expect(masked("id", "quarterly-roadmap", document.querySelector("h2") ?? undefined)).toBe(
+    "****************",
+  );
 });

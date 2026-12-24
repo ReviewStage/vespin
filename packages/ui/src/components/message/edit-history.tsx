@@ -10,7 +10,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
-import { ReplayPrivate, ReplayUnmask } from "../../session-replay-marks.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { Badge } from "../badge/badge.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import {
@@ -132,11 +132,7 @@ function VersionPill({ current, original }: { current: boolean; original: boolea
   if (!current && !original) return null;
 
   return (
-    <Badge>
-      <ReplayUnmask>
-        {current ? CHAT_EDIT_WORDS.HISTORY_CURRENT : CHAT_EDIT_WORDS.HISTORY_ORIGINAL}
-      </ReplayUnmask>
-    </Badge>
+    <Badge>{current ? CHAT_EDIT_WORDS.HISTORY_CURRENT : CHAT_EDIT_WORDS.HISTORY_ORIGINAL}</Badge>
   );
 }
 
@@ -271,11 +267,7 @@ function ChangedWords({
 }
 
 function Note({ words }: { words: string }): React.JSX.Element {
-  return (
-    <p className={NOTE}>
-      <ReplayUnmask>{words}</ReplayUnmask>
-    </p>
-  );
+  return <p className={NOTE}>{words}</p>;
 }
 
 function Shown({
@@ -360,7 +352,6 @@ function HistoryDialog({
       open
       size={DIALOG_SIZE.HISTORY}
       labelledBy={titleId}
-      replayUnmasked
       invoker={invoker}
       initialFocus={versions.length === 0 ? undefined : landing}
       onKeyDown={onDialogKeyDown}
@@ -370,7 +361,7 @@ function HistoryDialog({
         <div className={LIST}>
           <div className={LABEL}>
             <Text variant={TEXT_VARIANT.GROUP} as={TEXT_ELEMENT.H2} id={titleId}>
-              <ReplayUnmask>{CHAT_EDIT_WORDS.HISTORY}</ReplayUnmask>
+              {CHAT_EDIT_WORDS.HISTORY}
             </Text>
           </div>
           <div className={LIST_ROOM}>
@@ -443,7 +434,7 @@ export function EditedMark({
   const box = useRef<HTMLSpanElement>(null);
 
   if (history === undefined) {
-    return <ReplayUnmask>{label}</ReplayUnmask>;
+    return <>{label}</>;
   }
 
   const { current, read } = history;
@@ -464,7 +455,7 @@ export function EditedMark({
           setOpen(true);
         }}
       >
-        <ReplayUnmask>{label}</ReplayUnmask>
+        {label}
       </TextButton>
       {shown ? (
         <HistoryDialog

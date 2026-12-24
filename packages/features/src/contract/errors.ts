@@ -24,6 +24,7 @@ const upstreamErrorDataSchema = EffectSchema.Struct({
 
 const planLimitReachedDataSchema = EffectSchema.Struct({
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  capped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 const credentialMissingDataSchema = EffectSchema.Struct({
@@ -145,5 +146,6 @@ export const HOSTED_ERRORS = {
   [HOSTED_API_ERROR.ID_TAKEN]: {},
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: {},
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: {},
-  [HOSTED_API_ERROR.WORKSPACE_RULES_FULL]: {},
+  [HOSTED_API_ERROR.TRIGGER_UNAVAILABLE]: {},
+  [HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED]: {},
 } as const satisfies Record<HostedApiError, ErrorMapItem>;

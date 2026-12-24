@@ -38,6 +38,7 @@ export interface Exchange {
 export interface Script {
   readonly exchanges: readonly Exchange[];
   readonly goal?: Schema.Json;
+  readonly stderr?: string;
   readonly exitWith?: string;
 }
 
@@ -197,6 +198,10 @@ export function fakeAppServer(scripts: readonly Script[]) {
             yield* Queue.end(stdout);
           }
         });
+
+      if (script.stderr !== undefined) {
+        yield* Queue.offer(stderr, encoder.encode(script.stderr));
+      }
 
       if (script.exchanges.length === 0 && script.exitWith !== undefined) {
         yield* Queue.offer(stderr, encoder.encode(script.exitWith));

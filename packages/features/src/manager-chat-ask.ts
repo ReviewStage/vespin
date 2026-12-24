@@ -7,7 +7,6 @@ import {
   inboxRowOf,
   inboxRowThread,
 } from "./inbox-digest.js";
-import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
 import {
   ANSWER_TONE,
   answerPicksNothing,
@@ -34,9 +33,9 @@ import {
   digestAskedBefore,
   type InboxAnsweredAsk,
   inboxSetAsideAsks,
+  resolveEditOf,
   threadAnsweredAsk,
   threadAnsweredInWords,
-  threadResolvedAsk,
 } from "./inbox-settled-asks.js";
 import {
   fieldValueWords,
@@ -618,18 +617,20 @@ export function chatAnswerShown(
 
   if (answers === undefined) {
     if (line.resolve === undefined) return undefined;
-    const resolved = threadResolvedAsk(thread, line.resolve.key);
+    const edit = resolveEditOf(thread, line.resolve.key);
+    const title = line.askItem?.title ?? "";
 
-    return resolved === undefined
+    return edit === undefined
       ? undefined
       : {
           ask: {
-            ask: resolved,
-            draft: EMPTY_INBOX_DRAFT,
+            ...edit.answered,
             ...(line.askItem === undefined ? undefined : { itemId: line.askItem.id }),
-            title: line.askItem?.title ?? "",
+            title,
             folded: true,
           },
+          edit,
+          title,
         };
   }
 
@@ -900,6 +901,10 @@ export function chatWordsSent(left: InboxItem, words: string): boolean {
   return inboxRowThread(inboxRowOf(left).digest, left.thread).some(
     (message) => message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.text.trim() === said,
   );
+}
+
+export function leftAskWords(left: InboxItem, words: string): string {
+  return left.status !== INBOX_STATUS.OPEN && chatWordsSent(left, words) ? "" : words;
 }
 
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {

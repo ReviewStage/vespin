@@ -1,15 +1,6 @@
-import {
-  MAX_MEDIA_FILE_BYTES,
-  mp4IsSoundOnly,
-  streamableMp4,
-} from "@repo/features/video-signature";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
-import {
-  type SandboxUpload,
-  UPLOAD_FUNCTION,
-  UPLOAD_URL_VARIABLE,
-  uploadCommandParts,
-} from "./sandbox-upload.js";
+import { type SandboxUpload, UPLOAD_FUNCTION, uploadCommandParts } from "./sandbox-upload.js";
 
 const PHONE_VIDEO_EXIT = {
   NO_FILE: 3,
@@ -39,7 +30,7 @@ const COPY_PREAMBLE = [
   'src="$1" max="$2"; shift 2',
   'headers=(); for h in "$@"; do headers+=(-H "$h"); done',
   UPLOAD_FUNCTION,
-  `deliver() { if [ -n "\${${UPLOAD_URL_VARIABLE}:-}" ]; then upload "$1" && stat -c %s -- "$1"; else base64 -w 0 <"$1"; fi; }`,
+  'deliver() { upload "$1" && stat -c %s -- "$1"; }',
 ];
 
 const PHONE_VIDEO_SCRIPT = [
@@ -67,38 +58,6 @@ const PHONE_AUDIO_SCRIPT = [
   ]),
   `exit ${PHONE_VIDEO_EXIT.TOO_LARGE}`,
 ].join("\n");
-
-export function phoneVideoAsk(path: string): CommandAsk {
-  return {
-    command: "bash",
-    args: ["-c", PHONE_VIDEO_SCRIPT, PHONE_VIDEO_SCRIPT_NAME, path, String(MAX_MEDIA_FILE_BYTES)],
-  };
-}
-
-export function phoneVideoOf(run: Pick<CommandRun, "exitCode" | "stdout">): Uint8Array | undefined {
-  if (run.exitCode !== 0) return undefined;
-  const bytes = new Uint8Array(Buffer.from(run.stdout.trim(), "base64"));
-
-  if (bytes.byteLength > MAX_MEDIA_FILE_BYTES || !streamableMp4(bytes)) return undefined;
-
-  return bytes;
-}
-
-export function phoneAudioAsk(path: string): CommandAsk {
-  return {
-    command: "bash",
-    args: ["-c", PHONE_AUDIO_SCRIPT, PHONE_AUDIO_SCRIPT_NAME, path, String(MAX_MEDIA_FILE_BYTES)],
-  };
-}
-
-export function phoneAudioOf(run: Pick<CommandRun, "exitCode" | "stdout">): Uint8Array | undefined {
-  if (run.exitCode !== 0) return undefined;
-  const bytes = new Uint8Array(Buffer.from(run.stdout.trim(), "base64"));
-
-  if (bytes.byteLength > MAX_MEDIA_FILE_BYTES || !mp4IsSoundOnly(bytes)) return undefined;
-
-  return bytes;
-}
 
 export function phoneVideoUploadAsk(path: string, upload: SandboxUpload): CommandAsk {
   const parts = uploadCommandParts(upload);

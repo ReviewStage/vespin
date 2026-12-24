@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentToolPin } from "@repo/agent-runner/pins";
+import { pinnedArchive } from "@repo/agent-runner/release-packaging";
 import { HOST_SMOLVM } from "@repo/features/host-release";
-import { pinnedArchive } from "./pinned-archive.js";
 
 const ROOTFS_FOLDER = "agent-rootfs";
 

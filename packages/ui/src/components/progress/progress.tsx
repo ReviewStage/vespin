@@ -1,3 +1,4 @@
+import { cn } from "../../cn.js";
 import { Progress as ShadcnProgress } from "../../shadcn/progress.js";
 
 export const PROGRESS_TONE = {
@@ -38,12 +39,14 @@ export function Progress({
   tone = PROGRESS_TONE.WORKING,
   size = PROGRESS_SIZE.REGULAR,
   width = PROGRESS_WIDTH.METER,
+  mark,
 }: {
   value: number;
   label?: string | undefined;
   tone?: ProgressTone | undefined;
   size?: ProgressSize | undefined;
   width?: ProgressWidth | undefined;
+  mark?: number | undefined;
 }): React.JSX.Element {
   const percent = percentOf(value);
 
@@ -71,8 +74,16 @@ export function Progress({
       value={percent}
       data-tone={tone}
       data-size={size}
-      className={WIDTH_CLASS[width]}
+      className={cn("relative", WIDTH_CLASS[width])}
       {...read}
-    />
+    >
+      {mark === undefined ? null : (
+        <span
+          className="ui-progress-mark pointer-events-none absolute top-1/2 z-1 h-progress-mark w-progress-mark-width -translate-1/2 rounded-full bg-muted-foreground"
+          style={{ left: `${String(percentOf(mark))}%` }}
+          aria-hidden="true"
+        />
+      )}
+    </ShadcnProgress>
   );
 }

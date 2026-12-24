@@ -7,8 +7,7 @@ import type { SDKMessage as CursorSdkMessage, ModelCallCompletedUpdate } from "@
 import { UUID_PATTERN, type WireValue } from "@repo/wire";
 import type { GoalNotice } from "@repo/wire/ui-messages";
 import { Option, Predicate, Schema } from "effect";
-import type { ServerNotification } from "./codex-protocol/index.js";
-import type { CodexErrorInfo } from "./codex-protocol/v2/index.js";
+import type { CodexErrorInfo, ServerNotification } from "./codex-protocol/index.js";
 
 export const RUNNER_ENV = {
   BEARER: "APP_RUNNER_TOKEN",
@@ -432,6 +431,7 @@ export type RunnerTrace = typeof RunnerTraceSchema.Type;
 export const ClaudeCodeConfigSchema = Schema.Struct({
   harness: Schema.optionalKey(Schema.Literal(RUNNER_HARNESS.CLAUDE_CODE)),
   cwd: Schema.String,
+  manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   executable: Schema.String,
   model: Schema.String,
@@ -462,6 +462,7 @@ export type ClaudeCodeConfig = typeof ClaudeCodeConfigSchema.Type;
 export const CodexConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.CODEX),
   cwd: Schema.String,
+  manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   executable: Schema.String,
   model: Schema.String,
@@ -509,6 +510,7 @@ export const CURSOR_AGENT_PREFIX = "agent-";
 export const CursorConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.CURSOR),
   cwd: Schema.String,
+  manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   sdk: Schema.String,
   session: Schema.String,
@@ -547,8 +549,6 @@ export const AGY_EAGER_TOOL = {
   MESSAGE_AGENT: "message_agent",
 } as const;
 
-export const AGY_INTEGRATION_NAME_CHARS = 24_000;
-
 const GeminiEffortSchema = Schema.Literals(Object.values(GEMINI_EFFORT));
 
 const AgyToolListingSchema = Schema.Struct({
@@ -561,6 +561,7 @@ export type AgyToolListing = typeof AgyToolListingSchema.Type;
 export const GeminiConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
   cwd: Schema.String,
+  manager: Schema.optionalKey(Schema.Literal(true)),
   executable: Schema.optionalKey(Schema.String),
   agentId: Schema.optionalKey(Schema.String),
   session: Schema.optionalKey(Schema.String),
@@ -595,7 +596,7 @@ export type RunnerConfig = typeof RunnerConfigSchema.Type;
 
 const TextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 
-const ImageBlockSchema = Schema.Struct({
+const Base64ImageBlockSchema = Schema.Struct({
   type: Schema.Literal("image"),
   source: Schema.Struct({
     type: Schema.Literal("base64"),
@@ -604,7 +605,24 @@ const ImageBlockSchema = Schema.Struct({
   }),
 });
 
-export const ContentBlockSchema = Schema.Union([TextBlockSchema, ImageBlockSchema]);
+const FileImageBlockSchema = Schema.Struct({
+  type: Schema.Literal("image"),
+  source: Schema.Struct({
+    type: Schema.Literal("file"),
+    media_type: Schema.Literals(Object.values(IMAGE_MEDIA_TYPE)),
+    path: Schema.String,
+  }),
+});
+
+export const ResolvedContentBlockSchema = Schema.Union([TextBlockSchema, Base64ImageBlockSchema]);
+
+export type ResolvedContentBlock = typeof ResolvedContentBlockSchema.Type;
+
+export const ContentBlockSchema = Schema.Union([
+  TextBlockSchema,
+  Base64ImageBlockSchema,
+  FileImageBlockSchema,
+]);
 
 export type ContentBlock = typeof ContentBlockSchema.Type;
 

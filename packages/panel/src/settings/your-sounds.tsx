@@ -37,7 +37,7 @@ import {
 import { playSoundClip } from "@repo/ui/completion-sound";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH, PlayIcon, TrashIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import {
@@ -87,10 +87,10 @@ const SOUND_WORDS = {
   DELETE_VERB: "Delete sound",
   DELETING: "Deleting",
   LIST: "Your sounds",
-  NOT_ADDED: "Your sound could not be added.",
-  NOT_REMOVED: "Your sound could not be removed.",
-  NOT_RENAMED: "Your sound could not be renamed.",
-  NOT_CHOSEN: "Your sound could not be chosen.",
+  NOT_ADDED: "Couldn't add your sound.",
+  NOT_REMOVED: "Couldn't remove your sound.",
+  NOT_RENAMED: "Couldn't rename your sound.",
+  NOT_CHOSEN: "Couldn't choose your sound.",
 } as const;
 
 const SOUND_ACT = {
@@ -106,7 +106,6 @@ const SOUND_ACTS = [
 function toastRefused(words: string, cause: unknown): void {
   showToast({
     words,
-    replayUnmasked: true,
     tone: STATUS_TONE.DANGER,
     failure: { surface: FAILURE_SURFACE.SOUND_CLIP_WRITE, cause },
   });
@@ -170,7 +169,13 @@ function useSlot(
     true,
   );
 
-  const choosing = useMutation(pressMutation(ACT_KIND.SOUND_CHOOSE));
+  const choosing = useMutation(
+    pressMutation(ACT_KIND.SOUND_CHOOSE, {
+      words: () => SOUND_WORDS.NOT_CHOSEN,
+      surface: FAILURE_SURFACE.SOUND_CLIP_WRITE,
+    }),
+  );
+
   const stored = view.settings[field] === token;
   const chosen = chosenSound(sounds, slot)?.id;
   const picks = useRef(0);
@@ -183,7 +188,9 @@ function useSlot(
       { slot, id },
       {
         onSuccess: (answer) => {
-          if ("failure" in answer || answer.id !== id) toastRefused(SOUND_WORDS.NOT_CHOSEN, answer);
+          if ("failure" in answer) return;
+
+          if (answer.id !== id) toastRefused(SOUND_WORDS.NOT_CHOSEN, answer);
           else if (!stored && pick === picks.current) write.run(token);
         },
       },
@@ -226,7 +233,7 @@ function useSlot(
       error: refusedShown(refusal, FAILURE_SURFACE.SOUND_CLIP_WRITE),
     },
     upload: (
-      <Tooltip label={SOUND_WORDS.ADD_HINT}>
+      <Tooltip label={SOUND_WORDS.ADD_HINT} fixedCopy>
         <IconButton icon={<PlusIcon />} label={SOUND_WORDS.ADD_HINT} onClick={() => add(slot)} />
       </Tooltip>
     ),
@@ -244,12 +251,16 @@ function useNameDialog(
   const [naming, setNaming] = useState<Naming>();
   const [name, setName] = useState("");
   const field = useRef<HTMLInputElement | null>(null);
-  const { mutate: sendAdd } = useMutation(pressMutation(ACT_KIND.SOUND_ADD));
+
+  const { mutate: sendAdd } = useMutation({
+    ...pressMutation(ACT_KIND.SOUND_ADD),
+    onSuccess: () => undefined,
+  });
+
   const trimmed = name.trim();
   const valid = trimmed.length > 0 && trimmed.length <= SOUND_CLIP_BOUNDS.MAX_NAME_CHARS;
 
   const confirm = useConfirmDialog(
-    { subject: naming !== undefined, surfaceOpen: true },
     neverBusyAct(() => {
       if (naming === undefined) return;
 
@@ -265,6 +276,7 @@ function useNameDialog(
       );
     }),
     confirmFailure(FAILURE_SURFACE.SOUND_CLIP_WRITE),
+    { subject: naming !== undefined },
   );
 
   const form = useFormDialog(confirm, valid);
@@ -274,7 +286,6 @@ function useNameDialog(
       <Dialog
         open={form.open}
         title={SOUND_WORDS.NAME_TITLE}
-        replayUnmasked
         busy={form.settling}
         initialFocus={field}
         onDismiss={form.dismiss}
@@ -290,7 +301,7 @@ function useNameDialog(
           />
         }
       >
-        <ReplayMask>
+        <ReplayPrivate>
           <TextField
             ref={field}
             label={SOUND_WORDS.NAME_LABEL}
@@ -301,7 +312,7 @@ function useNameDialog(
             onEnter={form.submit}
             onChange={setName}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       </Dialog>
     );
 
@@ -382,7 +393,7 @@ function SoundRow({
       row={{
         leading: <PlaySound sound={sound} />,
         label: (
-          <ReplayMask>
+          <ReplayPrivate>
             <RenamableName
               value={rename.asked ?? sound.name}
               label={SOUND_WORDS.NAME_LABEL}
@@ -394,7 +405,7 @@ function SoundRow({
                 rename.end(value);
               }}
             />
-          </ReplayMask>
+          </ReplayPrivate>
         ),
       }}
     />
@@ -471,16 +482,19 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
     picker.open();
   };
 
-  const renaming = useMutation(pressMutation(ACT_KIND.SOUND_RENAME));
+  const renaming = useMutation(
+    pressMutation(ACT_KIND.SOUND_RENAME, {
+      words: () => SOUND_WORDS.NOT_RENAMED,
+      surface: FAILURE_SURFACE.SOUND_CLIP_WRITE,
+    }),
+  );
+
   const [opened, setOpened] = useState<string>();
 
   const renames = renameWrite(renaming, {
     ask: (id, name) => ({ id, name }),
     asked: ({ id, name }) => ({ subjectId: id, name }),
     refused: (answer) => "failure" in answer,
-    onRefused: (answer) => {
-      if (answer !== undefined) toastRefused(SOUND_WORDS.NOT_RENAMED, answer);
-    },
   });
 
   const inline: InlineSoundRename = { renames, opened, onEnded: () => setOpened(undefined) };
@@ -539,11 +553,9 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
     failed: refusedWith,
   });
 
-  const remove = useConfirmDialog(
-    { subject: removing !== undefined, surfaceOpen: true },
-    removeAct,
-    confirmFailure(FAILURE_SURFACE.SOUND_CLIP_WRITE),
-  );
+  const remove = useConfirmDialog(removeAct, confirmFailure(FAILURE_SURFACE.SOUND_CLIP_WRITE), {
+    subject: removing !== undefined,
+  });
 
   const list = sounds?.list ?? [];
 
@@ -571,7 +583,6 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
           confirm={remove}
           question={{
             title: SOUND_WORDS.DELETE_TITLE,
-            replayUnmasked: true,
             body: SOUND_WORDS.DELETE_BODY,
             verb: SOUND_WORDS.DELETE_VERB,
             running: SOUND_WORDS.DELETING,

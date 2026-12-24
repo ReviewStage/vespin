@@ -4,7 +4,6 @@ import {
   type GatewayShutdownOptions,
   type GatewayShutdownReport,
   type GatewayShutdownSteps,
-  type NodeRegistry,
   shutdownGatewayEffect,
 } from "@repo/gateway";
 import {
@@ -19,6 +18,7 @@ import {
   type Stream,
 } from "effect";
 import type { Composer } from "../composer.js";
+import type { FixtureInboxStore } from "../fixture-inbox-stored.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostConcern } from "../host-concerns.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
@@ -70,14 +70,15 @@ export const hostDrain = /* @__PURE__ */ Effect.fn("host/hostDrain")(function* (
 export interface HostAssembly {
   readonly gateway: GatewayHost;
   readonly acts: HostActTable;
-  readonly nodes: NodeRegistry;
   readonly concerns: ReadonlySet<HostConcern>;
   readonly startOrder: readonly Composer[];
   readonly armed: Effect.Effect<void, never, Scope.Scope>;
   readonly drain: HostDrain;
+  readonly accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   readonly taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   readonly inboxRows: InboxRowsSource;
+  readonly fixtureInbox?: Effect.Effect<FixtureInboxStore, never, Scope.Scope>;
 }
 
 export class HostAssemblyTag extends Context.Service<HostAssemblyTag, HostAssembly>()(

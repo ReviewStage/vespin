@@ -18,7 +18,11 @@ import {
   openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
-import { claimedRedPullRequestNotice, redPullRequestCandidates } from "../red-pull-requests.js";
+import {
+  claimedRedPullRequestNotice,
+  openManagedPullRequestCandidates,
+  redPullRequestCandidates,
+} from "../red-pull-requests.js";
 import { createTask } from "../task-store.js";
 
 const pullRequest = (
@@ -51,6 +55,14 @@ const openManagedTask = Effect.gen(function* () {
 
 const redIn = (organizationId: string) =>
   Effect.map(redPullRequestCandidates(new Date("2026-12-15T14:00:00Z"), 1_000), (rows) =>
+    rows
+      .filter((row) => row.organizationId === organizationId)
+      .map((row) => row.number)
+      .toSorted((one, other) => one - other),
+  );
+
+const openIn = (organizationId: string) =>
+  Effect.map(openManagedPullRequestCandidates(new Date("2026-12-15T14:00:00Z"), 1_000), (rows) =>
     rows
       .filter((row) => row.organizationId === organizationId)
       .map((row) => row.number)
@@ -107,6 +119,7 @@ it.layer(getTestDB())("red pull request candidates", (it) => {
       yield* openedPullRequest(owner, waiting, pullRequest(7));
 
       expect(yield* redIn(opened.organizationId)).toEqual([1, 5]);
+      expect(yield* openIn(opened.organizationId)).toEqual([1, 4, 5]);
     }),
   );
 

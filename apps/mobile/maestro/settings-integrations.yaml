@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [integrations]
 ---
 - launchApp:
     clearState: true
@@ -13,8 +14,8 @@ appId: dev.vespin.ios
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Connected accounts"
-- tapOn: "Connected accounts"
+    element: "Integrations"
+- tapOn: "Integrations"
 - waitForAnimationToEnd
 - assertVisible: "Connected"
 - assertVisible: "Not connected"

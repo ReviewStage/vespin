@@ -14,6 +14,7 @@ import { useState } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { font } from "./font.js";
 import { ProblemLine } from "./problem-line.js";
+import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -104,6 +105,7 @@ export function ReviewSheet({
               onTextChange={setWords}
               axis="vertical"
               modifiers={[
+                replayPrivate(),
                 textFieldStyle("plain"),
                 font({ textStyle: TYPE_ROLE.ROW_TITLE }),
                 foregroundStyle(colors.TEXT),

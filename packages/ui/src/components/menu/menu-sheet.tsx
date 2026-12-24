@@ -162,13 +162,13 @@ export function MenuSheetFrame({
             <span className="ui-menu-sheet-words">
               <span id={nameId} className="ui-menu-sheet-name">
                 <OneLine words={name}>
-                  <ReplayWords unmasked={replayUnmasked}>{name}</ReplayWords>
+                  <ReplayWords masked={!replayUnmasked}>{name}</ReplayWords>
                 </OneLine>
               </span>
               {detail === undefined ? null : (
                 <span className="ui-menu-sheet-detail">
                   <OneLine words={detail}>
-                    <ReplayWords unmasked={replayUnmasked}>{detail}</ReplayWords>
+                    <ReplayWords masked={!replayUnmasked}>{detail}</ReplayWords>
                   </OneLine>
                 </span>
               )}

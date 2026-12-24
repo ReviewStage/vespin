@@ -8,6 +8,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   pullRequestChaptersSync,
   taskSync,
@@ -50,6 +51,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: ({ userId, id, workspaceId }) => [
     [TOPIC.WORKSPACE_CHAPTERS, workspaceId],
@@ -93,13 +95,19 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
 
     return { workspaceId: agent.organizationId };
   }),
-  beside: ({ params }) => generatorFor(params.userId),
+  beside: ({ params }) => generatorFor(params.userId, params.workspaceId),
 });
 
 export const repositoryPullRequestChaptersRead = bindLiveRead(
   REPOSITORY_PULL_REQUEST_CHAPTERS_READ,
   {
-    reads: [pullRequestChaptersSync, memberSync, githubPersonalTokenSync, githubRepositoryReadSync],
+    reads: [
+      pullRequestChaptersSync,
+      memberSync,
+      managerMemberSync,
+      githubPersonalTokenSync,
+      githubRepositoryReadSync,
+    ],
     topics: ({ userId, workspaceId }) => [
       [TOPIC.WORKSPACE_CHAPTERS, workspaceId],
       [TOPIC.ACCOUNT, userId],
@@ -134,6 +142,6 @@ export const repositoryPullRequestChaptersRead = bindLiveRead(
 
       return { fullName: subject.repository };
     }),
-    beside: ({ params }) => generatorFor(params.userId),
+    beside: ({ params }) => generatorFor(params.userId, params.workspaceId),
   },
 );

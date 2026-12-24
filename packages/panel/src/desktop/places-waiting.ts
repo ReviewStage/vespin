@@ -8,7 +8,6 @@ import {
 import type { AppInboxTask, AppInboxTaskHolding } from "@repo/host/app-state";
 import { type BarCount, STATUS_TONE, useMinute } from "@repo/ui";
 import { useMemo } from "react";
-import { useInboxOn } from "../inbox-on.js";
 import { useFailedAgents, useTaskListRows } from "../task-list-collections.js";
 import { useFeedThreads } from "../tasks/use-feed-threads.js";
 import { useInboxTaskHoldings, useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
@@ -38,7 +37,9 @@ function toDoByTask(
   return new Map([...counted].filter(([, count]) => count > 0));
 }
 
-export function useTasksWaiting(tasks: TasksControl): ReadonlyMap<string, number> {
+export function useTasksWaiting(
+  tasks: Pick<TasksControl, "signedIn">,
+): ReadonlyMap<string, number> {
   const now = useMinute();
   const holdings = useInboxTaskHoldings();
   const waiting = useInboxWaitingTasks();
@@ -87,7 +88,6 @@ export function useWorkspacesWaiting(tasks: WaitingReader): ReadonlyMap<string, 
   );
 
   const me = tasks.me;
-  const inboxOn = useInboxOn();
 
   const byWorkspace = useMemo(
     () =>
@@ -100,7 +100,7 @@ export function useWorkspacesWaiting(tasks: WaitingReader): ReadonlyMap<string, 
     [waiting, rows, taskless, me, now],
   );
 
-  return tasks.signedIn && inboxOn ? byWorkspace : NO_COUNTS;
+  return tasks.signedIn ? byWorkspace : NO_COUNTS;
 }
 
 export interface InboxViewCount {

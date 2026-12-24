@@ -1,15 +1,34 @@
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "@repo/database/github-installation-vocabulary";
+import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
+import type { RepositorySighting } from "@repo/database/models/github-repositories";
+import {
+  hostWorkspaceSeed,
+  recordHostWorkspaceSeedPublished,
+} from "@repo/database/models/host-workspace-seeds";
+import {
+  carryOverUnchecked,
+  checkedAppRepositoryIds,
+  setAppRepositoriesChecked,
+} from "@repo/database/models/workspace-repositories";
 import { listWorkspaces, workspaceOf } from "@repo/database/models/workspace-store";
 import { member } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
-import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import { workspaceUncheckedAppRepository } from "@repo/database/schemas/workspace-unchecked-app-repository";
+import {
+  getTestDB,
+  joinWorkspace,
+  openHost,
+  openWorkspace,
+  WORKSPACE_ROLE,
+} from "@repo/database/testing";
+import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -20,6 +39,8 @@ import {
   LINK_OUTCOME,
   linkInstallation,
   linkInstallationAs,
+  MOVE_OUTCOME,
+  moveInstallationsAs,
   setInstallationStatus,
 } from "./github-installations.js";
 
@@ -61,7 +82,98 @@ const rowsOfAccount = (accountId: number) =>
       .where(eq(githubInstallation.accountId, accountId)),
   );
 
+const seen = (id: number, name = `repository-${id}`) => ({
+  id,
+  fullName: `octo-org/${name}`,
+  updatedAt: new Date(1),
+});
+
+const checkedIn = (organizationId: string) =>
+  Effect.map(checkedAppRepositoryIds(organizationId), (ids) =>
+    [...ids].toSorted((left, right) => left - right),
+  );
+
+const uncheckedNamesIn = (organizationId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ repository: workspaceUncheckedAppRepository.repository })
+        .from(workspaceUncheckedAppRepository)
+        .where(eq(workspaceUncheckedAppRepository.organizationId, organizationId)),
+    ),
+    (rows) => rows.map((row) => row.repository).toSorted(),
+  );
+
+const uncarried = (installationId: number) =>
+  Database.use((db) =>
+    db
+      .update(githubInstallation)
+      .set({ appChecksCarriedAt: null })
+      .where(eq(githubInstallation.installationId, installationId)),
+  );
+
 it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) => {
+  it.effect(
+    "a member checks and unchecks their workspace's repositories, another workspace's stay as they were, and an outsider changes neither",
+    () =>
+      Effect.gen(function* () {
+        const [owner, outsider] = [yield* openGithubUser(), yield* openGithubUser()];
+        const workspace = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(outsider);
+        const [one, two, three] = [seen(9011), seen(9012), seen(9013)];
+        const now = new Date(5);
+
+        yield* setAppRepositoriesChecked(owner, workspace, [two, one], true, now);
+        yield* setAppRepositoriesChecked(outsider, elsewhere, [one], true, now);
+        yield* setAppRepositoriesChecked(outsider, workspace, [three], true, now);
+        yield* setAppRepositoriesChecked(outsider, workspace, [two], false, now);
+        const checked = yield* checkedIn(workspace);
+        yield* setAppRepositoriesChecked(owner, workspace, [one], false, now);
+
+        expect(checked).toEqual([9011, 9012]);
+        expect(yield* checkedIn(workspace)).toEqual([9012]);
+        expect(yield* checkedIn(elsewhere)).toEqual([9011]);
+      }),
+  );
+
+  it.effect(
+    "an installation from before repositories were chosen is carried over once without what was unchecked, keeps its checks on a reinstall, and starts with none in another workspace",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(owner);
+        const installation = freshInstallation();
+        const { installationId } = installation;
+        yield* linkInstallation(workspace, installation);
+        yield* uncarried(installationId);
+        yield* Database.use((db) =>
+          db.insert(workspaceUncheckedAppRepository).values({
+            organizationId: workspace,
+            repository: "Octo-Org/Hidden",
+            uncheckedAt: new Date(1),
+          }),
+        );
+
+        const carry = (granted: readonly RepositorySighting[]) =>
+          carryOverUnchecked(workspace, installationId, granted, new Date(5));
+
+        yield* carry([seen(9022), seen(9021), seen(9023, "hidden")]);
+        yield* carry([seen(9024)]);
+        yield* setInstallationStatus(installationId, GITHUB_INSTALLATION_STATUS.DELETED);
+        const again = { ...installation, installationId: installationId + 1 };
+        yield* linkInstallation(workspace, again);
+        yield* carryOverUnchecked(workspace, again.installationId, [seen(9025)], new Date(6));
+        const reinstalled = yield* checkedIn(workspace);
+        yield* setInstallationStatus(again.installationId, GITHUB_INSTALLATION_STATUS.DELETED);
+        yield* linkInstallation(elsewhere, again);
+        yield* carryOverUnchecked(elsewhere, again.installationId, [seen(9021)], new Date(7));
+
+        expect(reinstalled).toEqual([9021, 9022]);
+        expect(yield* checkedIn(elsewhere)).toEqual([]);
+      }),
+  );
+
   it.effect(
     "a reinstall on the account moves its row onto the new installation within its workspace, keeping its first moment, and another workspace cannot take it",
     () =>
@@ -163,7 +275,7 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
           yield* linkInstallationAs(stranger, workspace, asStranger),
         ];
 
-        assert.deepEqual(outcomes, [
+        expect(outcomes.map((each) => each.outcome)).toEqual([
           LINK_OUTCOME.LINKED,
           LINK_OUTCOME.LINKED,
           LINK_OUTCOME.NOT_PERMITTED,
@@ -246,6 +358,173 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         );
         assert.deepEqual(yield* workspaceOf(stranger, workspace), Option.none());
         assert.deepEqual(yield* listWorkspaces(stranger), []);
+      }),
+  );
+
+  it.effect(
+    "moving active accounts transfers their checked repositories, clears approval, and leaves suspended accounts in place",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const mac = yield* openHost(owner);
+        const source = mac.organizationId;
+        const target = yield* openWorkspace(owner);
+        const moved = freshInstallation("acme-org");
+        const suspended = { ...freshInstallation("paused-org"), suspended: true };
+        const existingOnTarget = freshInstallation("target-org");
+        yield* linkInstallation(source, moved);
+        yield* linkInstallation(source, suspended);
+        yield* linkInstallation(target, existingOnTarget);
+        const now = new Date("2026-12-23T00:00:00Z");
+        const chosen = { ...seen(9031), fullName: "Acme-Org/chosen" };
+        const stale = { ...seen(9032), fullName: "acme-org/stale" };
+        const paused = { ...seen(9033), fullName: "paused-org/app" };
+        const standing = { ...seen(9034), fullName: "target-org/app" };
+        yield* setAppRepositoriesChecked(owner, source, [chosen, paused], true, now);
+        yield* setAppRepositoriesChecked(owner, target, [stale, standing], true, now);
+        yield* recordGitHubApprovalRequest(owner, target, now);
+
+        const cached = {
+          ...mac,
+          base: "seed-1.raw",
+          generation: 1,
+          repositories: ["acme-org/relay"],
+          sizeBytes: 1024,
+          imageDigest: "sha256:pinned",
+          at: now,
+        };
+
+        yield* recordHostWorkspaceSeedPublished(cached);
+
+        const outcome = yield* moveInstallationsAs(owner, source, target);
+        yield* recordHostWorkspaceSeedPublished({ ...cached, generation: 2, base: "seed-2.raw" });
+
+        expect(Option.getOrThrow(yield* hostWorkspaceSeed(mac))).toMatchObject({
+          base: SANDBOX_SEED.EMPTY_BASE,
+          repositories: [],
+        });
+
+        expect(outcome).toBe(MOVE_OUTCOME.MOVED);
+        expect((yield* installationsOfWorkspace(source)).map((row) => row.installationId)).toEqual([
+          suspended.installationId,
+        ]);
+        expect(
+          (yield* installationsOfWorkspace(target)).map((row) => row.installationId).sort(),
+        ).toEqual([moved.installationId, existingOnTarget.installationId].sort());
+        expect(yield* checkedIn(source)).toEqual([paused.id]);
+        expect(yield* checkedIn(target)).toEqual([chosen.id, standing.id]);
+        const targetWorkspace = yield* workspaceOf(owner, target);
+
+        expect(Option.getOrThrow(targetWorkspace).githubApprovalRequestedAt).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "moving installations refuses unless the caller manages both source and target workspaces",
+    () =>
+      Effect.gen(function* () {
+        const sourceOwner = yield* openGithubUser();
+        const targetOwner = yield* openGithubUser();
+        const caller = yield* openGithubUser();
+        const source = yield* openWorkspace(sourceOwner);
+        const target = yield* openWorkspace(targetOwner);
+        const installation = freshInstallation("acme-org");
+        yield* linkInstallation(source, installation);
+
+        const stranger = yield* moveInstallationsAs(caller, source, target);
+        yield* joinWorkspace(source, caller, WORKSPACE_ROLE.MEMBER);
+        yield* joinWorkspace(target, caller, WORKSPACE_ROLE.ADMIN);
+        const memberOfSource = yield* moveInstallationsAs(caller, source, target);
+
+        yield* Database.use((db) =>
+          db
+            .update(member)
+            .set({ role: WORKSPACE_ROLE.ADMIN })
+            .where(and(eq(member.organizationId, source), eq(member.userId, caller))),
+        );
+        yield* Database.use((db) =>
+          db
+            .update(member)
+            .set({ role: WORKSPACE_ROLE.MEMBER })
+            .where(and(eq(member.organizationId, target), eq(member.userId, caller))),
+        );
+        const memberOfTarget = yield* moveInstallationsAs(caller, source, target);
+
+        expect([stranger, memberOfSource, memberOfTarget]).toEqual([
+          MOVE_OUTCOME.NOT_FOUND,
+          MOVE_OUTCOME.NOT_PERMITTED,
+          MOVE_OUTCOME.NOT_PERMITTED,
+        ]);
+        expect((yield* installationsOfWorkspace(source)).map((row) => row.installationId)).toEqual([
+          installation.installationId,
+        ]);
+        expect(yield* installationsOfWorkspace(target)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "the callback link transfers an installation when the caller manages both workspaces, and refuses otherwise",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const other = yield* openGithubUser();
+        const mac = yield* openHost(owner);
+        const source = mac.organizationId;
+        const target = yield* openWorkspace(owner);
+        const otherTarget = yield* openWorkspace(other);
+        const installation = freshInstallation("acme-org");
+        yield* linkInstallation(source, installation);
+        yield* uncarried(installation.installationId);
+        yield* Database.use((db) =>
+          db.insert(workspaceUncheckedAppRepository).values({
+            organizationId: source,
+            repository: "acme-org/private",
+            uncheckedAt: new Date(1),
+          }),
+        );
+
+        const retained = freshInstallation("retained");
+        yield* linkInstallation(source, retained);
+        yield* recordHostWorkspaceSeedPublished({
+          ...mac,
+          base: "retained.raw",
+          generation: 1,
+          repositories: ["retained/app"],
+          sizeBytes: 1024,
+          imageDigest: "sha256:pinned",
+          at: new Date("2026-12-23T00:00:00Z"),
+        });
+
+        const refused = yield* linkInstallationAs(other, otherTarget, installation);
+        const transferred = yield* linkInstallationAs(owner, target, installation);
+
+        expect(refused).toEqual({ outcome: LINK_OUTCOME.ALREADY_CONNECTED });
+        expect(transferred).toEqual({ outcome: LINK_OUTCOME.LINKED, movedFrom: source });
+        expect(Option.getOrThrow(yield* hostWorkspaceSeed(mac))).toMatchObject({
+          base: "retained.raw",
+          repositories: ["retained/app"],
+          imageDigest: "sha256:pinned",
+        });
+        expect((yield* installationsOfWorkspace(source)).map((row) => row.installationId)).toEqual([
+          retained.installationId,
+        ]);
+        expect((yield* installationsOfWorkspace(target)).map((row) => row.installationId)).toEqual([
+          installation.installationId,
+        ]);
+        expect(yield* uncheckedNamesIn(source)).toEqual([]);
+        expect(yield* uncheckedNamesIn(target)).toEqual(["acme-org/private"]);
+
+        yield* carryOverUnchecked(
+          target,
+          installation.installationId,
+          [
+            { ...seen(9041), fullName: "acme-org/private" },
+            { ...seen(9042), fullName: "acme-org/open" },
+          ],
+          new Date(5),
+        );
+
+        expect(yield* checkedIn(target)).toEqual([9042]);
       }),
   );
 });

@@ -77,6 +77,7 @@ export interface NativePillFieldDoors {
   rewriteWord(words: string, word: NativeWord | undefined): Promise<void>;
   focus(): Promise<void>;
   blur(): Promise<void>;
+  pastedPictures(paste: number): Promise<readonly string[]>;
 }
 
 interface NativePillFieldProps {
@@ -85,6 +86,7 @@ interface NativePillFieldProps {
   readonly value: NativeValue;
   readonly look: NativeLook;
   readonly placeholder?: string | undefined;
+  readonly placeholderInReplay?: boolean | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
   readonly pastesPictures?: boolean | undefined;
@@ -96,9 +98,7 @@ interface NativePillFieldProps {
     | ((event: NativeSyntheticEvent<{ readonly markdown: string }>) => void)
     | undefined;
   readonly onPastePictures?:
-    | ((
-        event: NativeSyntheticEvent<{ readonly uris: readonly string[]; readonly dropped: number }>,
-      ) => void)
+    | ((event: NativeSyntheticEvent<{ readonly paste: number; readonly pasted: number }>) => void)
     | undefined;
   readonly offer?: string | undefined;
   readonly offerBare?: string | undefined;

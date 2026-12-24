@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Deferred, Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -13,6 +13,7 @@ import {
   type KeptAnswer,
   type KeptLoad,
   type KeptRead,
+  type PoolRead,
   type PoolStore,
   QUEUE_BOUND,
   type QueuedEntry,
@@ -21,11 +22,9 @@ import {
 } from "./entity-pool.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 
-interface Row {
-  readonly id: string;
-  readonly name: string;
-  readonly runs: number;
-}
+const rowSchema = Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number });
+
+type Row = typeof rowSchema.Type;
 
 const ROW = fieldKind((row: Row) => row.id);
 
@@ -658,6 +657,7 @@ function keptStanding(
   kept: KeptRead<Row>,
   load?: KeptLoad,
   before: (pool: EntityPool) => Effect.Effect<unknown> = () => Effect.void,
+  read: Partial<PoolRead<Row>> = {},
 ) {
   return Effect.gen(function* () {
     const told: KeptAnswer[] = [];
@@ -678,7 +678,12 @@ function keptStanding(
     const scope = yield* Scope.make();
 
     const rows = yield* Scope.provide(scope)(
-      pool.stand(ROW, { redraw: () => Effect.void, confirmation: () => undefined, kept }),
+      pool.stand(ROW, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept,
+        ...read,
+      }),
     );
 
     return { pool, rows, told, letGo: Scope.close(scope, Exit.void) };
@@ -693,6 +698,7 @@ it.effect(
         name: "feed",
         kind: "row",
         workspace: "w",
+        row: rowSchema,
       });
 
       const triage = { id: "1", name: "Triage", runs: 0 };
@@ -776,10 +782,70 @@ it.effect(
 );
 
 it.effect(
+  "a kept read draws the rows the store kept, and starts unread where one of them is not its kind's row",
+  () =>
+    Effect.gen(function* () {
+      const kept = { name: "feed", kind: "row", row: rowSchema };
+      const triage = { id: "1", name: "Triage", runs: 0 };
+
+      const whole = yield* keptStanding(kept, { rows: [triage], cursor: "c1" });
+
+      const broken = yield* keptStanding(kept, {
+        rows: [triage, { id: "2", name: "Deploy" }],
+        cursor: "c1",
+      });
+
+      expect(
+        [whole, broken].map(({ rows }) => ({ drawn: rows.rows(), stored: rows.stored })),
+      ).toEqual([
+        { drawn: [triage], stored: "c1" },
+        { drawn: [], stored: undefined },
+      ]);
+    }),
+);
+
+it.effect(
+  "a ranked kept read holds its leading rows before those it holds apart, each by rank, pinned first and ties in the order they were answered",
+  () =>
+    Effect.gen(function* () {
+      const { rows, told, letGo } = yield* keptStanding(
+        { name: "feed", kind: "row", row: rowSchema },
+        undefined,
+        undefined,
+        {
+          ranks: (row) => (row.runs < 0 ? Number.NEGATIVE_INFINITY : row.runs),
+          restores: { leads: (row) => !row.name.startsWith("Apart") },
+        },
+      );
+
+      yield* rows.answer(
+        [
+          { id: "1", name: "Older", runs: 2 },
+          { id: "2", name: "Apart", runs: 0 },
+          { id: "3", name: "Pinned", runs: -1 },
+          { id: "4", name: "Tied", runs: 1 },
+          { id: "5", name: "Tied too", runs: 1 },
+          { id: "6", name: "Pinned too", runs: -1 },
+          { id: "7", name: "Apart pinned", runs: -1 },
+        ],
+        { cursor: { syncId: 1 } },
+      );
+
+      yield* letGo;
+
+      assert.deepEqual(told[0]?.held, { every: ["3", "6", "4", "5", "1", "7", "2"] });
+    }),
+);
+
+it.effect(
   "a first whole answer too big for one tick still draws, holds, and keeps every row, and the next whole answer lets go of the one it leaves out",
   () =>
     Effect.gen(function* () {
-      const { rows, told, letGo } = yield* keptStanding({ name: "feed", kind: "row" });
+      const { rows, told, letGo } = yield* keptStanding({
+        name: "feed",
+        kind: "row",
+        row: rowSchema,
+      });
 
       const many = Array.from({ length: 1_201 }, (_, at) => ({
         id: `${at}`,
@@ -834,6 +900,7 @@ it.effect(
       const { rows, told } = yield* keptStanding({
         name: "inbox",
         kind: "row",
+        row: rowSchema,
         bound: { size: (row) => row.name.length, within: 10 },
       });
 

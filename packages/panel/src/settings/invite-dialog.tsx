@@ -2,6 +2,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
+  type WorkspaceInviteRefused,
 } from "@repo/features/workspace-invitation-wire";
 import {
   INVITATION_ROLE_DETAIL,
@@ -22,15 +23,20 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { ROLE_WORDS } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import { useInvitees, useSignedIn } from "../invitees.js";
+import {
+  chunkInviteEmails,
+  useInvitees,
+  useSignedIn,
+  workspaceInviteBatchRefusalWords,
+} from "../invitees.js";
 import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
@@ -69,22 +75,48 @@ export function useInviteDialog({
   const [role, setRole] = useState<WorkspaceInvitation["role"]>(INVITATION_ROLE.MEMBER);
   const field = useRef<HTMLInputElement | null>(null);
   const refusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_INVITE);
-  const { mutateAsync: inviteAtOnce } = useMutation(actMutation(ACT_KIND.WORKSPACE_INVITE));
+
+  const { mutateAsync: inviteBatchAtOnce } = useMutation(
+    actMutation(ACT_KIND.WORKSPACE_INVITE_BATCH),
+  );
 
   const invitedAtOnce = (asked: readonly string[]): Promise<ActionResult> => {
-    for (const email of asked) {
-      void inviteAtOnce({
-        workspaceId,
-        email,
-        role: owner ? role : INVITATION_ROLE.MEMBER,
-      }).catch((refusal: Error) => refusalToast(refused(refusal.message)));
-    }
+    const chunks = chunkInviteEmails(asked);
+
+    if (chunks.length === 0) return Promise.resolve(DRAWN_AT_ONCE);
+
+    const chosenRole = owner ? role : INVITATION_ROLE.MEMBER;
+
+    void (async () => {
+      const refusedAll: WorkspaceInviteRefused[] = [];
+      let requestError: string | undefined;
+
+      for (const chunk of chunks) {
+        try {
+          const answer = await inviteBatchAtOnce({
+            workspaceId,
+            emails: chunk,
+            role: chosenRole,
+          });
+
+          refusedAll.push(...answer.refused);
+        } catch (why) {
+          requestError ??= why instanceof Error ? why.message : String(why);
+        }
+      }
+
+      if (refusedAll.length > 0) {
+        refusalToast(refused(workspaceInviteBatchRefusalWords(refusedAll, asked.length)));
+      } else if (requestError !== undefined) {
+        refusalToast(refused(requestError));
+      }
+    })();
 
     return Promise.resolve(DRAWN_AT_ONCE);
   };
 
   const inviting = useMutation({
-    mutationKey: [ACT_KIND.WORKSPACE_INVITE, workspaceId],
+    mutationKey: [ACT_KIND.WORKSPACE_INVITE_BATCH, workspaceId],
     mutationFn: invitedAtOnce,
   });
 
@@ -100,14 +132,9 @@ export function useInviteDialog({
 
   const confirmAct = useConfirmAct(inviting, {
     send: send,
-    answered: sameAnswer,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_INVITE),
-  );
+  const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_INVITE));
 
   const form = useFormDialog(confirm, invitees.pending.length > 0);
 
@@ -115,7 +142,6 @@ export function useInviteDialog({
     <Dialog
       open={form.open}
       title={`Invite to ${workspaceName}`}
-      replayUnmasked
       titleReplayMasked
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -140,7 +166,7 @@ export function useInviteDialog({
       <Stack>
         <FormField label="Email addresses" error={replayMaskedError(form.refusal)}>
           {(control) => (
-            <ReplayMask>
+            <ReplayPrivate>
               <EmailChipsField
                 ref={field}
                 field={control}
@@ -161,7 +187,7 @@ export function useInviteDialog({
                   if (confirm.rejection !== undefined) confirm.ask();
                 }}
               />
-            </ReplayMask>
+            </ReplayPrivate>
           )}
         </FormField>
         <FormField label="Role">

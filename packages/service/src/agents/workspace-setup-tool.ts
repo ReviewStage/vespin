@@ -51,11 +51,10 @@ import { integrationAccountSeams } from "../integrations/integration-account-sea
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import {
+  INTEGRATION_READS,
   renameAccount,
   statusesAnswer,
-  type ToolsCache,
   toolsAnswer,
-  type UnnamedHold,
 } from "../integrations/integrations-procedures.js";
 import { mcpClientsRead } from "../member-mcp/mcp-client-operations.js";
 import { memberMcpResourceUrl } from "../member-mcp/resource.js";
@@ -66,6 +65,7 @@ import {
   SlackBotUpdateUnconfirmed,
   updateSlackBot,
 } from "../slack/slack-bot-operations.js";
+import type { LinearApp } from "../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import { readWorkspaceSentry } from "../triggers/sentry/sentry-installations.js";
 import { listWorkspaceEnvironment } from "../workspace-environment/workspace-environment.js";
@@ -81,15 +81,12 @@ type SetupServices =
   | IntegrationConnect
   | SlackBot
   | SlackApp
+  | LinearApp
   | SentryApp;
 
 type SetupFailure = HostedRefusal | SlackBotUpdateUnconfirmed;
 
 type SetupWork<A> = Effect.Effect<A, SetupFailure, SetupServices>;
-
-const UNNAMED: UnnamedHold = new Map();
-
-const TOOLS: ToolsCache = new Map();
 
 const S = WORKSPACE_SETUP_SUBJECT;
 
@@ -110,9 +107,9 @@ const SETUP_INPUT = Schema.Struct({
     "What to act on. members: list, change (id, role), remove (id). invitations: list, " +
       "add (email, role), remove (id). workspace-photo: change (photo, or null to remove). " +
       "integrations: list, change (id, name), remove (id). integration-tools: list (id). " +
-      "slack-bot: list, add (id: a channel, repository) joins it, remove (id) leaves it, " +
-      "change (repository, with id for a channel's, without for the default; or checked, " +
-      "without id, for the member's own Slack notifications). sentry: list, " +
+      "slack-bot: list, change (checked, for the member's own Slack notifications); the bot " +
+      "joins a channel from Slack with /invite. " +
+      "sentry: list, " +
       "remove (id). environment: list, add (posts a card to Settings, since a value is a " +
       "secret), remove (id). mcp-servers: list, add (a card, as environment), remove (id). " +
       "mcp-clients: list, remove (id). repositories: list, add (id) pins one, remove (id) " +
@@ -122,7 +119,7 @@ const SETUP_INPUT = Schema.Struct({
   id: Schema.optionalKey(
     describeWire(
       WORDS_FIELD,
-      "Which one, as list answers it: a userId, an invitation's id, a connection, a channel's id, an installation's id, a variable's or a server's name, a client's id, or owner/name.",
+      "Which one, as list answers it: a userId, an invitation's id, a connection, an installation's id, a variable's or a server's name, a client's id, or owner/name.",
     ),
   ),
   email: Schema.optionalKey(
@@ -136,12 +133,6 @@ const SETUP_INPUT = Schema.Struct({
   ),
   name: Schema.optionalKey(
     describeWire(WORDS_FIELD, "For integrations change: the account's new name."),
-  ),
-  repository: Schema.optionalKey(
-    describeWire(
-      Schema.NullOr(WORDS_FIELD),
-      "For slack-bot: owner/name of a repository the workspace reaches, or null for none.",
-    ),
   ),
   checked: Schema.optionalKey(
     describeWire(
@@ -185,8 +176,8 @@ const SETUP_REFUSAL = {
   NOT_PERMITTED: "Not run: the member's role in the workspace does not allow it.",
   ALREADY: "Not run: that address is already a member's or already invited.",
   INVALID: "Not run: the value is not one it takes.",
-  UNCONFIRMED: "The change was sent, but could not be read back; list it before trying again.",
   UNAVAILABLE: "Not run: it could not be reached just now. The call may be made again.",
+  UNCONFIRMED: "The change was sent, but could not be read back; list it before trying again.",
 } as const;
 
 const isInvitedEmail = Schema.is(workspaceInviteRequestSchema.fields.email);
@@ -365,7 +356,10 @@ const invitationCard = Effect.fnUntraced(function* (
 });
 
 const integrationCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
-  const rows = yield* hostedStoreOrUnavailable(readIntegrationConnections(reach.userId));
+  const rows = yield* hostedStoreOrUnavailable(
+    readIntegrationConnections({ organizationId: reach.workspaceId, userId: reach.userId }),
+  );
+
   const row = rows.find((each) => each.connectionName === id);
 
   if (row === undefined) return yield* Effect.fail(NOT_FOUND);
@@ -421,7 +415,7 @@ const variableCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
 });
 
 const serverCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
-  const { servers } = yield* listCustomMcpServersAnswer(reach.userId);
+  const { servers } = yield* listCustomMcpServersAnswer(undefined, reach.userId);
 
   if (!servers.some((each) => each.name === id)) return yield* Effect.fail(NOT_FOUND);
 
@@ -491,17 +485,27 @@ function listed(
     }
 
     case S.INTEGRATIONS:
-      return statusesAnswer(integrationAccountSeams(), UNNAMED, userId, false);
+      return statusesAnswer(
+        integrationAccountSeams(),
+        INTEGRATION_READS.unnamed,
+        { organizationId: workspaceId, userId },
+        false,
+      );
     case S.INTEGRATION_TOOLS: {
       const account = input.id === undefined ? undefined : integrationConnectionOf(input.id);
 
       return account === undefined || input.id === undefined
         ? Effect.fail(NOT_FOUND)
         : Effect.map(
-            toolsAnswer(integrationAccountSeams(), TOOLS, userId, {
-              provider: account.provider,
-              connectionName: input.id,
-            }),
+            toolsAnswer(
+              integrationAccountSeams(),
+              INTEGRATION_READS.tools,
+              { organizationId: workspaceId, userId },
+              {
+                provider: account.provider,
+                connectionName: input.id,
+              },
+            ),
             (answer) => ({ connection: input.id, ...answer }),
           );
     }
@@ -513,7 +517,7 @@ function listed(
     case S.ENVIRONMENT:
       return listWorkspaceEnvironment(undefined, userId, workspaceId);
     case S.MCP_SERVERS:
-      return Effect.map(listCustomMcpServersAnswer(userId), ({ servers }) => ({
+      return Effect.map(listCustomMcpServersAnswer(undefined, userId), ({ servers }) => ({
         servers: servers.map(({ url: _url, ...server }) => server),
       }));
     case S.MCP_CLIENTS: {
@@ -545,9 +549,6 @@ const DONE_WORDS = {
   NOT_GRANTED: "not granted to the App",
   ADDED: "added to the token",
   NOT_ADDED: "not on the token",
-  JOINED: "joined",
-  NOT_JOINED: "not joined",
-  NO_REPOSITORY: "no repository",
 } as const;
 
 interface DoneCard {
@@ -571,66 +572,15 @@ function turned(on: boolean, words: { readonly on: string; readonly off: string 
   return on ? { from: words.off, to: words.on } : { from: words.on, to: words.off };
 }
 
-const channelChanged = Effect.fnUntraced(function* (
-  reach: Reach,
-  action: WorkspaceSetupAction,
-  id: string,
-  repository: string | null | undefined,
-) {
-  const before = yield* readSlackBot(reach.userId, reach.workspaceId);
-  const was = before.channels?.find((each) => each.id === id);
-
-  const after = yield* updateSlackBot(reach.userId, reach.workspaceId, {
-    channel: {
-      channelId: id,
-      ...(action === A.CHANGE ? undefined : { member: action === A.ADD }),
-      ...(repository === undefined || action === A.REMOVE ? undefined : { repository }),
-    },
-  });
-
-  const name = after.channels?.find((each) => each.id === id)?.name ?? was?.name ?? id;
-
-  const change =
-    action === A.CHANGE
-      ? {
-          from: was?.repository ?? DONE_WORDS.NO_REPOSITORY,
-          to: repository ?? DONE_WORDS.NO_REPOSITORY,
-        }
-      : turned(action === A.ADD, { on: DONE_WORDS.JOINED, off: DONE_WORDS.NOT_JOINED });
-
-  return {
-    ...after,
-    setup: {
-      kind: SETUP_RESULT.DONE,
-      key: WORKSPACE_SETUP_KEY.SLACK_CHANNEL,
-      title: titled(`#${name}`),
-      subject: id,
-      change,
-    },
-  };
-});
-
 function slackChange(
   reach: Reach,
   action: WorkspaceSetupAction,
   input: SetupInput,
 ): SetupWork<object> | undefined {
-  const { id, repository } = input;
+  if (action !== A.CHANGE || input.id !== undefined || input.checked === undefined)
+    return undefined;
 
-  if (action === A.CHANGE && id === undefined) {
-    const update = {
-      ...(repository === undefined ? undefined : { defaultRepository: repository }),
-      ...(input.checked === undefined ? undefined : { notifications: input.checked }),
-    };
-
-    return Object.keys(update).length === 0
-      ? undefined
-      : updateSlackBot(reach.userId, reach.workspaceId, update);
-  }
-
-  if (id === undefined || (action === A.CHANGE && repository === undefined)) return undefined;
-
-  return channelChanged(reach, action, id, repository);
+  return updateSlackBot(reach.userId, reach.workspaceId, { notifications: input.checked });
 }
 
 function doneAtOnce(
@@ -656,7 +606,7 @@ function doneAtOnce(
         ? undefined
         : renameAccount(
             integrationAccountSeams(),
-            userId,
+            { organizationId: workspaceId, userId },
             { provider: account.provider, connectionName: input.id },
             label,
           );

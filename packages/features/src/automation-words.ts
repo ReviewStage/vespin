@@ -33,24 +33,28 @@ export const AUTOMATION_SAVE_REFUSAL_WORDS = {
     "The automation could not be saved as written. Check its schedule, its prompt, and that you can run its model.",
   [AUTOMATION_CALL_FAILURE.NOT_PERMITTED]:
     "Only its creator, or the workspace's owners and admins, can change it.",
+  [AUTOMATION_CALL_FAILURE.TRIGGER_UNAVAILABLE]: `${PRODUCT_NAME} cannot receive this trigger's events here. Choose another trigger.`,
+  [AUTOMATION_CALL_FAILURE.TRIGGER_NOT_CONNECTED]:
+    "This workspace has not connected the integration its trigger uses. Connect it in Workspace settings, or choose another trigger.",
 } as const satisfies Record<AutomationCallFailure, string>;
 
 export const AUTOMATION_RUN_REFUSAL_WORDS = {
   ...AUTOMATION_SAVE_REFUSAL_WORDS,
-  [AUTOMATION_CALL_FAILURE.UNANSWERED]: "Could not run it now. Try again.",
+  [AUTOMATION_CALL_FAILURE.UNANSWERED]: "Couldn't run the automation.",
   [AUTOMATION_CALL_FAILURE.NOT_PERMITTED]:
     "Only its creator, or the workspace's owners and admins, can run it.",
 } as const satisfies Record<AutomationCallFailure, string>;
 
 export const AUTOMATION_DELETE_REFUSAL_WORDS = {
-  [AUTOMATION_CALL_FAILURE.UNANSWERED]: "The automation could not be deleted. Try again.",
+  [AUTOMATION_CALL_FAILURE.UNANSWERED]: "Couldn't delete the automation.",
   [AUTOMATION_CALL_FAILURE.NOT_FOUND]: "This automation, or its workspace, is gone.",
-  [AUTOMATION_CALL_FAILURE.NO_REPOSITORY]: "The automation could not be deleted. Try again.",
-  [AUTOMATION_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]:
-    "The automation could not be deleted. Try again.",
-  [AUTOMATION_CALL_FAILURE.INVALID]: "The automation could not be deleted. Try again.",
+  [AUTOMATION_CALL_FAILURE.NO_REPOSITORY]: "Couldn't delete the automation.",
+  [AUTOMATION_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: "Couldn't delete the automation.",
+  [AUTOMATION_CALL_FAILURE.INVALID]: "Couldn't delete the automation.",
   [AUTOMATION_CALL_FAILURE.NOT_PERMITTED]:
     "Only its creator, or the workspace's owners and admins, can delete it.",
+  [AUTOMATION_CALL_FAILURE.TRIGGER_UNAVAILABLE]: "Couldn't delete the automation.",
+  [AUTOMATION_CALL_FAILURE.TRIGGER_NOT_CONNECTED]: "Couldn't delete the automation.",
 } as const satisfies Record<AutomationCallFailure, string>;
 
 export const AUTOMATION_DELETE_WORDS = {
@@ -199,7 +203,7 @@ export const AUTOMATION_PHONE_WORDS = {
 } as const;
 
 export function automationPhoneLine(automation: AutomationSummary, now: number): string {
-  const trigger = automationTriggerText(automation.trigger, automation.repositories ?? []);
+  const trigger = automationTriggerText(automation.trigger, automation.repositories ?? [], now);
   const ran = automationNext(automation).kind === AUTOMATION_NEXT.RAN ? automation.lastRun : null;
 
   if (ran !== null) return automationRanLine(ran);

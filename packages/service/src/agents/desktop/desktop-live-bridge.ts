@@ -1,14 +1,12 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type {
-  CommandAsk,
-  CommandRun,
-  SandboxRegistry,
-  SandboxRunning,
-  SandboxService,
-} from "@repo/sandbox";
-import { type Context, Effect, type Scope } from "effect";
-import { runningAgentSandbox } from "../agent-sandbox-running.js";
+import type { CommandAsk, CommandRun, SandboxRegistry } from "@repo/sandbox";
+import { type Context, Effect, Schema, type Scope } from "effect";
+import {
+  type PlacedSandboxRunning,
+  runningAgentSandbox,
+  SANDBOX_UNREACHABLE,
+} from "../agent-sandbox-running.js";
 import {
   BROWSER_UNREACHABLE,
   BrowserUnreachable,
@@ -19,12 +17,10 @@ import {
 import type { CdpSession } from "../browser/browser-cdp.js";
 import type { AgentImageService } from "../coder-host/agent-image.js";
 import { sessionRouteLock } from "../held-port-proxy.js";
-import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { type PortProxy, proxySocket, SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   DESKTOP_TASKBAR_CLASS,
-  DESKTOP_UNREACHABLE,
   SANDBOX_DESKTOP,
   type SandboxDesktopService,
 } from "./sandbox-desktop.js";
@@ -39,6 +35,7 @@ export const DESKTOP_LIVE = {
   WINDOWS_CHANGED: "Desktop.windowsChanged",
   WINDOWS_EVERY_MS: 1000,
   TYPE_CHUNK: 16,
+  INPUT_DEADLINE_MS: 10_000,
 } as const;
 
 const DESKTOP_BRIDGE = {
@@ -53,10 +50,11 @@ const DESKTOP_BRIDGE = {
 
 const DESKTOP_BRIDGE_START_EXIT = { NOT_STARTED: 6 } as const;
 
-const DESKTOP_BRIDGE_SOURCE = `"use strict";
+export const DESKTOP_BRIDGE_SOURCE = `"use strict";
 const { spawn, execFile } = require("node:child_process");
-const [display, width, height, fps, quality, target, notch, most, typeDelay] = process.argv.slice(-9);
+const [display, width, height, fps, quality, target, notch, most, typeDelay, inputDeadline] = process.argv.slice(-10);
 const env = { ...process.env, DISPLAY: display };
+const input = { env, timeout: Number(inputDeadline) };
 process.stdout.on("error", () => {});
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\\n");
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
@@ -78,7 +76,7 @@ const xdo = (args, after = () => {}) => {
   chain = chain.then(() => new Promise((done) => {
     if (queuedIn !== turn) return done();
     try {
-      execFile("xdotool", args, { env }, (error) => {
+      execFile("xdotool", args, input, (error) => {
         after(error);
         done();
       });
@@ -90,10 +88,16 @@ const releaseHeld = () => new Promise((done) => {
     ...[...keysHeld.values()].flatMap((keysym) => ["keyup", keysym]),
     ...[...buttonsHeld].flatMap((button) => ["mouseup", button]),
   ];
-  keysHeld.clear();
-  buttonsHeld.clear();
   if (args.length === 0) return done();
-  try { execFile("xdotool", args, { env }, () => done()); } catch { done(); }
+  try {
+    execFile("xdotool", args, input, (error) => {
+      if (!error) {
+        keysHeld.clear();
+        buttonsHeld.clear();
+      }
+      done();
+    });
+  } catch { done(); }
 });
 let wheel = { x: 0, y: 0 };
 const letGo = () => {
@@ -275,7 +279,7 @@ process.stdin.on("end", leave);
 process.stdin.on("close", leave);
 `;
 
-const DESKTOP_SERVER_SOURCE = `"use strict";
+export const DESKTOP_SERVER_SOURCE = `"use strict";
 const http = require("node:http");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
@@ -365,6 +369,7 @@ const server = http.createServer((_request, response) => {
 server.on("clientError", (_failure, socket) => socket.destroy());
 server.on("upgrade", (request, socket) => {
   socket.on("error", () => socket.destroy());
+  if (request.headers.origin !== undefined) return void socket.end(said(403));
   const address = new URL(request.url || "/", "http://127.0.0.1");
   const display = address.searchParams.get("${DESKTOP_BRIDGE.DISPLAY_QUERY}") || "";
   const key = request.headers["sec-websocket-key"];
@@ -438,6 +443,7 @@ function startDesktopBridge(): CommandAsk {
       String(DESKTOP_LIVE.WHEEL_NOTCH),
       String(DESKTOP_LIVE.MAX_WHEEL_CLICKS),
       String(SANDBOX_DESKTOP.TYPE_DELAY_MS),
+      String(DESKTOP_LIVE.INPUT_DEADLINE_MS),
     ],
   };
 }
@@ -450,11 +456,11 @@ function desktopBridgePath(display: string): string {
   return `${DESKTOP_BRIDGE.PATH}?${new URLSearchParams({ [DESKTOP_BRIDGE.DISPLAY_QUERY]: display })}`;
 }
 
-function dialDesktop(api: SandboxService, display: string) {
-  return (proxy: PortProxy, target: SandboxRunning) =>
+function dialDesktop(display: string) {
+  return (proxy: PortProxy, { api, sandbox }: PlacedSandboxRunning) =>
     Effect.gen(function* () {
       const run = yield* api
-        .run(target, startDesktopBridge())
+        .run(sandbox, startDesktopBridge())
         .pipe(Effect.mapError((failure) => new CdpUndialed({ detail: failure.message })));
 
       if (!desktopBridgeStarted(run)) {
@@ -471,6 +477,8 @@ function dialDesktop(api: SandboxService, display: string) {
     });
 }
 
+const isSandboxUnreachableReason = Schema.is(Schema.Literals(Object.values(SANDBOX_UNREACHABLE)));
+
 export function connectDesktopLive(
   image: AgentImageService,
   context: Context.Context<DatabaseServices | SandboxRegistry>,
@@ -482,28 +490,21 @@ export function connectDesktopLive(
       desktop.ensure(sessionId),
       (failure) =>
         new BrowserUnreachable({
-          reason:
-            failure.reason === DESKTOP_UNREACHABLE.NOT_OPENED
-              ? BROWSER_UNREACHABLE.NOT_OPENED
-              : BROWSER_UNREACHABLE.NOT_STARTED,
+          reason: isSandboxUnreachableReason(failure.reason)
+            ? failure.reason
+            : BROWSER_UNREACHABLE.NOT_STARTED,
         }),
     );
 
-    const api = yield* Effect.mapError(
-      Effect.provideContext(sessionPlacedSandbox(sessionId), context),
-      () => new BrowserUnreachable({ reason: BROWSER_UNREACHABLE.SANDBOX_UNAVAILABLE }),
-    );
-
     const running = Effect.mapError(
-      runningAgentSandbox(api, image, sessionId, context),
+      runningAgentSandbox(image, sessionId, context),
       (failure) => new BrowserUnreachable({ reason: failure.reason }),
     );
 
     return yield* cdpOverProxy(
-      api,
       running,
       sessionRouteLock(sessionId, context),
-      dialDesktop(api, standing.display),
+      dialDesktop(standing.display),
     );
   });
 }

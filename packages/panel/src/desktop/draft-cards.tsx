@@ -4,16 +4,15 @@ import type {
   AgentMessageParams,
 } from "@repo/features/agent-view";
 import { type AgentSummary, inlineAttachmentsOf } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import {
   DRAFTS_SENT_WORDS,
   draftPickSummary,
   sentPlaceTitle,
 } from "@repo/features/drafts-sent-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
-import { type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { awaitsNod, knownAsk, readersItem } from "@repo/features/inbox-list-model";
+import { inboxAskingThread } from "@repo/features/inbox-digest";
+import { draftHoldsPicks, type InboxDraft, inboxItemReply } from "@repo/features/inbox-draft";
+import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
@@ -45,7 +44,7 @@ import { actMutation } from "../act-mutations.js";
 import {
   DRAFT_PLACE,
   draftOfItem,
-  holdsPicks,
+  EMPTY_DRAFT,
   type KeptDraft,
   type ListedDraftPlace,
   useDraftWriter,
@@ -69,6 +68,7 @@ import { useManagerChatReads } from "../tasks/manager-chat-reads.js";
 import { PlaceMark } from "../tasks/place-mark.js";
 import { useListedAgent } from "../tasks/use-workspace-agents.js";
 import { showToast } from "../toast.js";
+import { standingPicks } from "./workspace-drafts.js";
 
 const WORDS = DRAFTS_SENT_WORDS;
 
@@ -78,7 +78,6 @@ const DELETE_QUESTION: DialogQuestion = {
   verb: WORDS.DELETE,
   running: WORDS.DELETING,
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 type DraftSent = { readonly sent: true } | { readonly sent: false; readonly cause: unknown };
@@ -110,61 +109,60 @@ function draftSendPlan(input: {
   const { draft, item, agent, readerId, clientKey } = input;
   const { place } = draft;
 
-  if (place.kind === DRAFT_PLACE.INBOX) {
-    if (item !== undefined) {
-      const kept = draftOfItem(draft, item);
+  const answering =
+    item !== undefined &&
+    (place.kind === DRAFT_PLACE.INBOX || draftHoldsPicks(draftOfItem(draft, item)));
 
-      const inboxDraft: InboxDraft = {
-        choices: kept.choices,
-        values: kept.values,
-        note: kept.text,
-        attachments: inlineAttachmentsOf(kept.attachments),
-        steps: kept.steps,
-        press: kept.press,
-      };
+  if (answering) {
+    const kept = draftOfItem(draft, item);
 
-      const message = inboxThreadSend(
-        inboxAskingThread(item),
-        inboxDraft,
-        readersItem(item, readerId),
-        true,
-      );
+    const inboxDraft: InboxDraft = {
+      choices: kept.choices,
+      values: kept.values,
+      note: kept.text,
+      attachments: inlineAttachmentsOf(kept.attachments),
+      steps: kept.steps,
+      press: kept.press,
+    };
 
-      if (message === undefined) return undefined;
+    const message = inboxItemReply(item, inboxDraft, readerId);
 
-      if (message.answers === undefined) {
-        const chatRoot = managerAskMessage(item, agent?.kind);
+    if (message === undefined) return undefined;
 
-        if (chatRoot !== undefined) {
-          return {
-            kind: ACT_KIND.AGENTS_CHAT_SEND,
-            params: {
-              agentId: place.agentId,
-              text: message.text,
-              clientKey,
-              ...(message.attachments.length === 0
-                ? undefined
-                : { attachments: message.attachments }),
-              threadRoot: chatRoot,
-            },
-          };
-        }
+    if (message.answers === undefined) {
+      const chatRoot = item.chatThread ?? managerAskMessage(item, agent?.kind);
+
+      if (chatRoot !== undefined) {
+        return {
+          kind: ACT_KIND.AGENTS_CHAT_SEND,
+          params: {
+            agentId: place.agentId,
+            text: message.text,
+            clientKey,
+            ...(message.attachments.length === 0
+              ? undefined
+              : { attachments: message.attachments }),
+            threadRoot: chatRoot,
+          },
+        };
       }
-
-      return {
-        kind: ACT_KIND.AGENTS_INBOX_MESSAGE,
-        params: {
-          itemId: place.itemId,
-          text: message.text,
-          clientKey,
-          ...(message.attachments.length === 0 ? undefined : { attachments: message.attachments }),
-          ...(message.answers === undefined ? undefined : { answers: message.answers }),
-          ...(awaitsNod(inboxRowOf(item)) ? { revision: item.revision } : undefined),
-        },
-      };
     }
 
-    if (holdsPicks(draft)) return undefined;
+    return {
+      kind: ACT_KIND.AGENTS_INBOX_MESSAGE,
+      params: {
+        itemId: item.id,
+        text: message.text,
+        clientKey,
+        ...(message.attachments.length === 0 ? undefined : { attachments: message.attachments }),
+        ...(message.answers === undefined ? undefined : { answers: message.answers }),
+        ...(message.revision === undefined ? undefined : { revision: message.revision }),
+      },
+    };
+  }
+
+  if (place.kind === DRAFT_PLACE.INBOX) {
+    if (draftHoldsPicks(draft)) return undefined;
     const text = draft.text.trim();
     const attachments = inlineAttachmentsOf(draft.attachments);
 
@@ -214,22 +212,6 @@ function draftSendPlan(input: {
       ...(place.taskId === null ? undefined : { taskId: place.taskId }),
     },
   };
-}
-
-function clearing(
-  command: DraftSendCommand,
-  clearsDraft: ComposerDraftClear | undefined,
-): DraftSendCommand {
-  if (clearsDraft === undefined) return command;
-
-  switch (command.kind) {
-    case ACT_KIND.AGENTS_INBOX_MESSAGE:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-    case ACT_KIND.AGENTS_CHAT_SEND:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-    case ACT_KIND.AGENTS_MESSAGE:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-  }
 }
 
 function useDraftSender(): (command: DraftSendCommand) => Promise<DraftSent> {
@@ -284,7 +266,8 @@ function useDraftSend(
       return;
     }
 
-    void sendDraft(clearing(command, writer.sent(place))).then((sent) => {
+    writer.update(place, () => EMPTY_DRAFT);
+    void sendDraft(command).then((sent) => {
       if (sent.sent) return;
 
       writer.update(place, () => draft);
@@ -292,7 +275,6 @@ function useDraftSend(
         words: WORDS.UNSENT,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.DRAFT_SEND, cause: sent.cause },
-        replayUnmasked: true,
       });
     });
   };
@@ -337,7 +319,12 @@ function ContextLine({
     words: message.text,
     raw: {
       text: message.text,
+      pictures: message.attachments,
       versions: message.editedAt === null ? undefined : { agentId, message },
+      sent:
+        message.authorKind === MANAGER_CHAT_AUTHOR.PERSON
+          ? { agentId, messageId: message.id }
+          : undefined,
     },
   });
 
@@ -430,9 +417,9 @@ function DraftPicks({
   draft: KeptDraft<ListedDraftPlace>;
   item: InboxItem | undefined;
 }): ReactNode {
-  const kept = item === undefined ? draft : draftOfItem(draft, item);
+  const kept = standingPicks(draft, item);
 
-  if (!holdsPicks(kept)) return null;
+  if (!draftHoldsPicks(kept)) return null;
   const asking = item === undefined ? undefined : openAskOf(inboxAskingThread(item));
 
   if (asking !== undefined && knownAsk(asking.ask) && asking.ask.type !== INBOX_ASK.SETUP) {
@@ -474,7 +461,6 @@ function DraftMessage({
   const send = useDraftSend(draft, item, onEdit);
 
   const deleting = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     neverBusyAct(() => writer.drop((each) => Equal.equals(each, draft.place))),
     confirmFailure(FAILURE_SURFACE.DRAFT_DELETE),
   );
@@ -528,7 +514,12 @@ export function DraftCard({
   const { place } = draft;
   const { agent, name } = useAgentPlace(place.agentId, null);
   const reply = place.kind === DRAFT_PLACE.INBOX;
-  const chatRoot = reply && item !== undefined ? managerAskMessage(item, agent?.kind) : undefined;
+
+  const chatRoot =
+    reply && item !== undefined
+      ? (item.chatThread ?? managerAskMessage(item, agent?.kind))
+      : undefined;
+
   const thread = place.kind === DRAFT_PLACE.AGENT ? place.thread : chatRoot;
 
   const title = reply

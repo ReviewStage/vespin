@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
@@ -15,6 +15,7 @@ import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { dictationProcedures } from "./dictation-procedures.js";
 
 const ANALYTICS = recordingProductAnalytics();
@@ -22,6 +23,7 @@ const ANALYTICS = recordingProductAnalytics();
 const ORIGIN = "https://app.test";
 const DICTATION_PATH = "/api/dictation";
 const OPENAI_KEY = "sk-proj-account-test-key-0000000000000dict";
+const VESPIN_VOICE_KEY = "vespin-voice-test-key";
 
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 
@@ -30,19 +32,6 @@ const CLIP_BASE64 = Buffer.from(CLIP).toString("base64");
 
 const SAID = "Run pnpm install in apps/web, then open useEffect.";
 const KEYWORDS = ["luke", "Composer dictation", "apps/web/server/dictation-app.ts"];
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
-};
 
 interface Answer {
   readonly status: number;
@@ -82,6 +71,7 @@ const saveOwnKey = (userId: string, key: string) =>
 
     yield* saveProviderKey(
       userId,
+      yield* openWorkspace(userId),
       owner.provider,
       owner.kind,
       sealProviderKey(ring.success, owner, Redacted.make(key)),
@@ -91,7 +81,9 @@ const saveOwnKey = (userId: string, key: string) =>
     );
   });
 
-const openAccount = (options: { model?: ModelAnswer; key?: string | undefined } = {}) =>
+const openAccount = (
+  options: { model?: ModelAnswer; key?: string | undefined; vespinKey?: string | undefined } = {},
+) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = `user-${randomUUID()}`;
@@ -112,8 +104,10 @@ const openAccount = (options: { model?: ModelAnswer; key?: string | undefined } 
 
     if (key !== undefined) yield* saveOwnKey(userId, key);
 
+    const vespinKey = "vespinKey" in options ? options.vespinKey : VESPIN_VOICE_KEY;
+
     const ask = (request: Request) =>
-      answer(procedures, request, { model: model.layer, logged, ring: RING });
+      answer(procedures, request, { model: model.layer, logged, ring: RING, vespinKey });
 
     return { userId, ask, calls: model.requests, logged };
   });
@@ -125,12 +119,14 @@ const answer = (
     readonly model: ReturnType<typeof recordingHttpClient>["layer"];
     readonly ring: string | undefined;
     readonly logged: string[];
+    readonly vespinKey: string | undefined;
   },
 ) =>
   Effect.gen(function* () {
     const environment: HostedEnvironmentValues = {
-      ...NO_ENVIRONMENT,
+      ...noHostedEnvironment,
       providerKeyEncryptionKeys: seams.ring === undefined ? undefined : Redacted.make(seams.ring),
+      voiceOpenAiApiKey: seams.vespinKey === undefined ? undefined : Redacted.make(seams.vespinKey),
     };
 
     const recorder = Logger.make(({ message, cause }) => {
@@ -196,7 +192,7 @@ it.layer(getTestDB())("the dictation route", (it) => {
 
       assert.ok(logged.length > 0, "the failure is logged");
 
-      for (const secret of [SAID, CLIP_BASE64, OPENAI_KEY, ...KEYWORDS]) {
+      for (const secret of [SAID, CLIP_BASE64, OPENAI_KEY, VESPIN_VOICE_KEY, ...KEYWORDS]) {
         assert.ok(logged.every((line) => !line.includes(secret)));
       }
     }),
@@ -227,24 +223,40 @@ it.layer(getTestDB())("the dictation route", (it) => {
   );
 
   it.effect(
-    "a clip past two minutes is refused as too large, and an account without an OpenAI key of its own is refused as missing one, on no key of Vespin's, before the clip is read at all",
+    "a clip is transcribed on Vespin's own OpenAI key, never the key a member saved, a member with no key can dictate too, and with no Vespin key set it is refused as unavailable unheard",
     () =>
       Effect.gen(function* () {
-        const { userId, ask, calls } = yield* openAccount();
+        const saved = yield* openAccount();
         const keyless = yield* openAccount({ key: undefined });
+        const unset = yield* openAccount({ key: undefined, vespinKey: undefined });
 
-        const long = yield* ask(clip(userId, { durationMs: 120_001 }));
-        const unkeyed = yield* keyless.ask(clipRequest(keyless.userId, { body: { audio: 7 } }));
+        const heard = { status: HOSTED_HTTP_STATUS.OK, body: { text: SAID } };
 
-        assert.deepEqual(
-          long,
-          refusal(HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE, HOSTED_API_ERROR.REQUEST_TOO_LARGE),
+        expect(yield* saved.ask(clip(saved.userId))).toEqual(heard);
+        expect(yield* keyless.ask(clip(keyless.userId))).toEqual(heard);
+        expect([...saved.calls, ...keyless.calls].map((call) => call.authorization)).toEqual([
+          `Bearer ${VESPIN_VOICE_KEY}`,
+          `Bearer ${VESPIN_VOICE_KEY}`,
+        ]);
+
+        expect(yield* unset.ask(clip(unset.userId))).toEqual(
+          refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );
-        assert.deepEqual(
-          unkeyed,
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.OPENAI_KEY_MISSING),
-        );
-        assert.equal(calls.length + keyless.calls.length, 0);
+        expect(unset.calls).toEqual([]);
       }),
+  );
+
+  it.effect("a clip past two minutes is refused as too large before the clip is read at all", () =>
+    Effect.gen(function* () {
+      const { userId, ask, calls } = yield* openAccount();
+
+      const long = yield* ask(clip(userId, { durationMs: 120_001 }));
+
+      assert.deepEqual(
+        long,
+        refusal(HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE, HOSTED_API_ERROR.REQUEST_TOO_LARGE),
+      );
+      assert.equal(calls.length, 0);
+    }),
   );
 });

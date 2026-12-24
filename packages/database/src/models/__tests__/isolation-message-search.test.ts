@@ -417,6 +417,47 @@ it.layer(getTestDB())("message search", (it) => {
       }),
   );
 
+  it.effect("credits a Slack teammate's message to them, not to the member it ran as", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const other = yield* openManagerAgent(owner, workspaceId);
+
+      yield* Database.use((db) =>
+        db.update(user).set({ name: "Ada Quill" }).where(eq(user.id, owner)),
+      );
+
+      const own = yield* said(manager.id, "The grimblewick export is done.", {
+        userId: owner,
+        at: "2026-11-01T12:00:00Z",
+      });
+
+      const guests = yield* said(other.id, "The grimblewick export is done.", {
+        userId: owner,
+        at: "2026-11-02T12:00:00Z",
+      });
+
+      yield* Database.use((db) =>
+        db
+          .update(inboxMessage)
+          .set({ slackAuthor: { name: "Maya" } })
+          .where(eq(inboxMessage.id, guests.id)),
+      );
+
+      const authorsOf = (hits: readonly MessageSearchHit[]) =>
+        hits.map(({ id, authorUserId, authorName }) => ({ id, authorUserId, authorName }));
+
+      const ownHit = { id: own.id, authorUserId: owner, authorName: "Ada Quill" };
+
+      expect(authorsOf(yield* searched(owner, "grimblewick"))).toEqual([
+        ownHit,
+        { id: guests.id, authorUserId: null, authorName: "Maya" },
+      ]);
+      expect(authorsOf(yield* searched(owner, "grimblewick from:@ada"))).toEqual([ownHit]);
+    }),
+  );
+
   it.effect("ranks closer and newer matches first, and Newest orders by date alone", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
@@ -607,6 +648,32 @@ it.layer(getTestDB())("message search", (it) => {
       expect(mistyped.map((hit) => hit.id)).toContain(elsewhere.id);
       expect(mistyped.every((hit) => hit.marks.length === 0)).toBe(true);
     }),
+  );
+
+  it.effect(
+    "finds a mistyped word in a task's name, and only an exact one in its description",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const named = yield* taskDescribed(owner, workspaceId, "Quandrifold export", "Ship it.");
+
+        const described = yield* taskDescribed(
+          owner,
+          workspaceId,
+          "Ship it",
+          "Quandrifold export.",
+        );
+
+        const mistyped = yield* searched(owner, "quandrfold");
+
+        expect(mistyped.map(({ id, field }) => ({ id, field }))).toEqual([
+          { id: named.id, field: MESSAGE_SEARCH_FIELD.TITLE },
+        ]);
+        expect(idsOf(yield* searched(owner, "quandrifold"))).toEqual(
+          [named.id, described.id].toSorted(),
+        );
+      }),
   );
 
   it.effect("orders exact and mistyped hits together by date under Newest", () =>

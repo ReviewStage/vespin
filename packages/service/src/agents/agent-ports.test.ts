@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { getTestDB, openManagerAgent } from "@repo/database/testing";
 import { SandboxUnavailable } from "@repo/sandbox";
-import { Clock, Effect, Layer, Redacted } from "effect";
+import { Clock, Effect, Exit, Layer, Redacted } from "effect";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { PageLinks } from "../pages/page-links.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import { shareAgentPort } from "./agent-ports.js";
+import { SANDBOX_BROWSER } from "./browser/sandbox-browser.js";
 import { runListPorts } from "./port-tools.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
 
@@ -82,6 +84,20 @@ it.layer(getTestDB())("agent ports", (it) => {
       );
 
       assert.deepEqual(listed, { status: "accepted", running: true, ports: [3000] });
+    }),
+  );
+
+  it.effect("refuses to share the sandbox browser's DevTools port", () =>
+    Effect.gen(function* () {
+      const { userId, manager } = yield* openManagerSession;
+
+      const outcome = yield* Effect.exit(
+        shareAgentPort(userId, manager.id, SANDBOX_BROWSER.DEVTOOLS_PORT).pipe(
+          Effect.provide(Layer.merge(Layer.succeed(AgentSandbox, SHARING), PREVIEWS)),
+        ),
+      );
+
+      expect(outcome).toEqual(Exit.fail(HOSTED_REFUSAL.INVALID_REQUEST));
     }),
   );
 });

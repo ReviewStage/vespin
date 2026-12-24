@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings, account]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -11,8 +12,14 @@ env:
     env:
       TAB: Tasks
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Weekly digest email"
     timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
 - runFlow:
     file: subflows/switcher-shown.yaml
 - waitForAnimationToEnd
@@ -24,7 +31,7 @@ env:
 - assertVisible: "New workspace"
 - assertVisible: "Workspace settings"
 - assertVisible: "Admin"
-- assertVisible: "(?i)ada lovelace · ada@example\\.com.*"
+- assertVisible: "(?i)dean stratakos · dean@example\\.com.*"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-menu
 - tapOn: "Relay, 6 members"
@@ -62,6 +69,12 @@ env:
     timeout: 30000
 - assertNotVisible: "Release manager"
 - runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
     file: subflows/switcher.yaml
 - tapOn: "New workspace"
 - assertVisible:
@@ -77,9 +90,9 @@ env:
 - tapOn: "Cancel"
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn: "Ada Lovelace, Personal workspace.*"
+- tapOn: "Stage, 2 members.*"
 - runFlow:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- assertVisible: "Needs you.*[1-9][0-9]*"
+- assertVisible: "Weekly digest email"

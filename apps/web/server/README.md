@@ -37,8 +37,8 @@ Run the web app against a throwaway database:
 The local server listens on 127.0.0.1 only and refuses to start when any
 `VERCEL*` variable is set or the database is not on the loopback. Pass
 `--built-pages` to serve a production `vite build` instead of Vite middleware.
-It serves the live-reads WebSocket but not the terminal, tunnel, or browser
-relays, and runs the scheduled jobs in process.
+It serves the live-reads WebSocket but not the tunnel or browser relays,
+and runs the scheduled jobs in process.
 
 ## Database
 
@@ -81,10 +81,7 @@ After adding, moving, or removing a route, run
 `server/api-rewrites.json` and `vercel.json`. `scripts/repository-checks.sh`
 fails on drift and on any client `/api/` path that no route answers.
 
-`apps/web/scripts/preview-probe.ts` checks a deployed Preview for routes that Vercel
-itself answers with 404. CI does not run it.
-
-The terminal relay, sandbox tunnel, browser view, and live reads are WebSocket
+The sandbox tunnel, browser view, and live reads are WebSocket
 functions, which need the Vercel team's WebSockets feature and Fluid compute.
 
 ## Environment variables
@@ -98,6 +95,8 @@ functions, which need the Vercel team's WebSockets feature and Fluid compute.
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App ([docs](../../../packages/service/docs/github-app.md)) |
 | `PROVIDER_KEY_ENCRYPTION_KEYS` | Key ring that seals accounts' provider keys |
 | `TITLE_ANTHROPIC_API_KEY` | Generates task and agent titles |
+| `VOICE_OPENAI_API_KEY` | Opens every voice call and transcribes every dictation on Vespin's own OpenAI key; unset turns both off |
+| `SUGGESTIONS_OPENAI_API_KEY` | Suggests the next reply in a Manager's thread on Vespin's own OpenAI key; unset turns suggestions off |
 | `CRON_SECRET` | Authenticates scheduled jobs |
 | `APP_DEPLOYMENT_ORIGIN` | Overrides the origin agent runners report to |
 | `AGENT_PAGES_ORIGIN`, `AGENT_PAGES_SECRET` | The sandboxed origin for agent pages (production only) |

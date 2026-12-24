@@ -25,6 +25,7 @@ import {
   inboxClosedMessage,
   inboxStartTitle,
   inboxThreadMessage,
+  threadLineNoted,
 } from "@repo/features/inbox-wire";
 import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { READ_MARK } from "@repo/features/read-mark";
@@ -56,7 +57,6 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { handOffAsMember } from "./hand-off.js";
-import { inboxRankedNow } from "./inbox-rerank.js";
 import {
   acknowledgeInboxItem,
   askOfAlias,
@@ -98,6 +98,7 @@ import {
   settledForAgent,
   threadLine,
   threadSettled,
+  undeliveredUndone,
   waiterRefreshedAround,
 } from "./member-answer.js";
 import { confirmedSetupWrite } from "./setup-confirms.js";
@@ -164,16 +165,16 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { clientKey } = asked;
+  const wroteNow = stored.value.answerKey !== clientKey;
 
-  const counted =
-    stored.value.answerKey === clientKey
-      ? Effect.void
-      : recordServerEventIn(
-          SERVER_EVENT.INBOX_ANSWER_SEND,
-          userId,
-          readVisibleAgentWorkspace(userId, stored.value.item.agentId),
-          {},
-        );
+  const counted = wroteNow
+    ? recordServerEventIn(
+        SERVER_EVENT.INBOX_ANSWER_SEND,
+        userId,
+        readVisibleAgentWorkspace(userId, stored.value.item.agentId),
+        {},
+      )
+    : Effect.void;
 
   const written = yield* takenNod(userId, stored.value, asked);
 
@@ -199,7 +200,7 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     writer,
     userId,
     taken,
-    { text: inboxAnswerMessage(taken, NOD), clientKey, attachments: [] },
+    { text: inboxAnswerMessage(taken, NOD), clientKey, attachments: [], wroteNow },
     counted,
   );
 
@@ -234,10 +235,10 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (recorded.outcome === INBOX_ASK_ANSWER.TAKEN) {
     yield* Effect.tapError(write, () =>
-      waiterRefreshedAround(
+      undeliveredUndone(
         itemId,
         withdrawInboxAnswer(userId, itemId, sent.clientKey, writeReceiptUndone),
-      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+      ),
     );
   }
 
@@ -408,10 +409,12 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      waiterRefreshedAround(
-        itemId,
-        withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone),
-      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+      repeated
+        ? Effect.void
+        : undeliveredUndone(
+            itemId,
+            withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone),
+          ),
     ),
   );
 
@@ -617,7 +620,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     const note = yield* chatThreadNote(agent.value, item.key);
     const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey });
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
-      text: `${inboxThreadMessage(item, text)}${note}`,
+      text: threadLineNoted(inboxThreadMessage(item, text), item.key, note),
       attachments,
       clientKey,
       sender: yield* memberSenderOf(userId),
@@ -987,12 +990,8 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         withWriteReceipt(markInboxAndThreadsRead(context.userId, input.workspaceId)),
       );
     }),
-    rankNow: signedIn.rankNow.effect(function* ({ input, context }) {
-      const queued = yield* hostedStoreOrUnavailable(
-        inboxRankedNow({ userId: context.userId, workspaceId: input.workspaceId }),
-      );
-
-      return { queued };
+    rankNow: signedIn.rankNow.effect(function* () {
+      return yield* Effect.succeed({ queued: false });
     }),
   };
 }

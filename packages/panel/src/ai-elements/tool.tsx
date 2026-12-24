@@ -7,10 +7,10 @@ import {
   readableBlock,
   shownOutput,
   TOOL_BLOCK,
+  TOOL_FAILED,
   type ToolBlock,
 } from "@repo/features/tool-call-block";
 import {
-  Badge,
   CARD_CORNER,
   CARD_LOOK,
   CARD_PADDING,
@@ -20,8 +20,6 @@ import {
   cn,
   DISCLOSURE_BODY,
   DisclosureBody,
-  ERROR_STATE_TIME,
-  ErrorState,
   GlyphSlot,
   LineSummary,
   NOTE_LINE_LOOK,
@@ -31,13 +29,12 @@ import {
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
-import { UNREPORTED } from "@repo/ui/reported-failure";
-import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import type { ReactNode } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
-import { StateGlyph, stateEndMark } from "../state-glyph.js";
+import { StateGlyph } from "../state-glyph.js";
 import { Fold, type FoldProps } from "./fold.js";
 
 function patchRow(line: string): CodeRow {
@@ -72,7 +69,14 @@ export function Tool({ children, ...props }: ToolProps): ReactNode {
 export function ToolStateMark({ state }: { state: ToolPartState }): ReactNode {
   if (state === TOOL_PART_STATE.OUTPUT_AVAILABLE) return null;
 
-  if (state === TOOL_PART_STATE.OUTPUT_ERROR) return stateEndMark(GLYPH_STATE.FAILED, false);
+  if (state === TOOL_PART_STATE.OUTPUT_ERROR) {
+    return (
+      <span className="tool-status flex-none whitespace-nowrap text-muted-foreground">
+        {" "}
+        {TOOL_FAILED}
+      </span>
+    );
+  }
 
   return <StateGlyph state={GLYPH_STATE.WORKING} />;
 }
@@ -80,12 +84,13 @@ export function ToolStateMark({ state }: { state: ToolPartState }): ReactNode {
 export interface ToolHeaderProps {
   state: ToolPartState;
   icon: ReactNode;
+  iconLabel?: string | undefined;
   label: string | undefined;
+  labelReplayMasked?: boolean | undefined;
   subject: string | undefined;
   chip?: ReactNode | undefined;
   subjectIsCode?: boolean;
   subjectInBody?: boolean;
-  place?: ReactNode | undefined;
   placeChip?: ReactNode | undefined;
   status?: ReactNode | undefined;
   paused?: boolean | undefined;
@@ -95,11 +100,12 @@ export interface ToolHeaderProps {
 export function ToolLine({
   state,
   icon,
+  iconLabel,
   label,
+  labelReplayMasked,
   subject,
   chip,
   subjectIsCode = true,
-  place,
   placeChip,
   status,
   paused = false,
@@ -108,11 +114,12 @@ export function ToolLine({
   ToolHeaderProps,
   | "state"
   | "icon"
+  | "iconLabel"
   | "label"
+  | "labelReplayMasked"
   | "subject"
   | "chip"
   | "subjectIsCode"
-  | "place"
   | "placeChip"
   | "status"
   | "paused"
@@ -123,18 +130,20 @@ export function ToolLine({
 
   return (
     <>
-      <GlyphSlot>{icon}</GlyphSlot>
+      <GlyphSlot label={iconLabel}>{icon}</GlyphSlot>
       <span className="flex min-w-0 flex-1 items-baseline gap-tight-gap">
         {label === undefined ? null : (
           <OneLine
             className={chip === undefined ? TOOL_LABEL_CLASS : `${TOOL_LABEL_CLASS} shrink-0`}
           >
-            {trailing ? `${label} ` : label.replace(/:$/u, "")}
+            <ReplayWords masked={labelReplayMasked}>
+              {trailing ? `${label} ` : label.replace(/:$/u, "")}
+            </ReplayWords>
           </OneLine>
         )}
         {chip === undefined ? null : (
           <span className="tool-chip flex min-w-0 max-w-tool-chip flex-initial whitespace-nowrap">
-            {chip}
+            <ReplayPrivate>{chip}</ReplayPrivate>
             {subject === undefined ? null : " "}
           </span>
         )}
@@ -143,16 +152,14 @@ export function ToolLine({
             className="tool-subject min-w-0 flex-1 overflow-hidden whitespace-nowrap data-code:font-mono data-code:text-caption-inline"
             data-code={subjectIsCode ? "" : undefined}
           >
-            {subject}
+            <ReplayPrivate>{subject}</ReplayPrivate>
           </span>
         )}
       </span>
-      {placeChip !== undefined ? (
-        <span className="tool-place flex flex-none items-center"> {placeChip}</span>
-      ) : place === undefined ? null : (
-        <span className="tool-place flex flex-none">
+      {placeChip === undefined ? null : (
+        <span className="tool-place flex flex-none items-center">
           {" "}
-          <Badge>{place}</Badge>
+          <ReplayPrivate>{placeChip}</ReplayPrivate>
         </span>
       )}
       {status === undefined ? null : (
@@ -176,7 +183,7 @@ export function ToolSummary({
   const { open } = useDisclosureState();
 
   return (
-    <Tooltip label={open ? FOLD_HINT.HIDE : FOLD_HINT.SHOW}>
+    <Tooltip label={open ? FOLD_HINT.HIDE : FOLD_HINT.SHOW} fixedCopy>
       <LineSummary {...marks}>{children}</LineSummary>
     </Tooltip>
   );
@@ -185,12 +192,13 @@ export function ToolSummary({
 export function ToolHeader({
   state,
   icon,
+  iconLabel,
   label,
+  labelReplayMasked,
   subject,
   chip,
   subjectIsCode = true,
   subjectInBody = false,
-  place,
   placeChip,
   status,
   paused,
@@ -203,11 +211,12 @@ export function ToolHeader({
       <ToolLine
         state={state}
         icon={icon}
+        iconLabel={iconLabel}
         label={label}
+        labelReplayMasked={labelReplayMasked}
         subject={previewed ? subject : undefined}
         chip={chip}
         subjectIsCode={subjectIsCode}
-        place={place}
         placeChip={placeChip}
         status={status}
         paused={paused}
@@ -313,19 +322,17 @@ export interface ToolOutputProps {
   markdown: ToolMarkdown;
 }
 
-function ToolFailure({ errorText }: { errorText: string }): ReactNode {
-  return (
-    <div data-tool-output="">
-      <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
-        {errorText}
-      </ErrorState>
-    </div>
-  );
+function shownResult(
+  block: ToolBlock | undefined,
+  errorText: string | undefined,
+): ToolBlock | undefined {
+  if (errorText !== undefined) return { kind: TOOL_BLOCK.TEXT, text: errorText };
+
+  return block === undefined ? undefined : shownOutput(block);
 }
 
 export function ToolOutput({ block, errorText, markdown }: ToolOutputProps): ReactNode {
-  if (errorText !== undefined) return <ToolFailure errorText={errorText} />;
-  const readable = block === undefined ? undefined : shownOutput(block);
+  const readable = shownResult(block, errorText);
 
   if (readable === undefined) return null;
 
@@ -352,20 +359,18 @@ export interface ToolTerminalProps extends Omit<ToolOutputProps, "markdown"> {
 }
 
 export function ToolTerminal({ input, block, errorText }: ToolTerminalProps): ReactNode {
-  const printed = block === undefined ? "" : readableBlock(block).text.trimEnd();
-  const prompt = `${COMMAND_PROMPT}${input.text}`;
+  const printed = [block === undefined ? "" : readableBlock(block).text, errorText ?? ""].flatMap(
+    (text) => (text.trimEnd() === "" ? [] : [text.trimEnd()]),
+  );
 
   return (
-    <>
-      <CodeCard
-        title={BLOCK_TITLE.TERMINAL}
-        titleIs={CODE_CARD_TITLE.WORDS}
-        code={printed === "" ? prompt : `${prompt}\n${printed}`}
-        copied={input.text === "" ? undefined : input.text}
-        data={{ "data-tool-terminal": "" }}
-        copy={copyThroughShell}
-      />
-      {errorText === undefined ? null : <ToolFailure errorText={errorText} />}
-    </>
+    <CodeCard
+      title={BLOCK_TITLE.TERMINAL}
+      titleIs={CODE_CARD_TITLE.WORDS}
+      code={[`${COMMAND_PROMPT}${input.text}`, ...printed].join("\n")}
+      copied={input.text === "" ? undefined : input.text}
+      data={{ "data-tool-terminal": "" }}
+      copy={copyThroughShell}
+    />
   );
 }

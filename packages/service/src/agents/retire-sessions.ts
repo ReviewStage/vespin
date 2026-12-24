@@ -7,11 +7,7 @@ import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { Duration, Effect, Option, Ref } from "effect";
 import type { HttpClient } from "effect/http";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
-import {
-  type AgentSessions,
-  describeUnreachable,
-  SESSION_RESET_OUTCOME,
-} from "./sessions/agent-sessions.js";
+import { type AgentSessions, SESSION_RESET_OUTCOME } from "./sessions/agent-sessions.js";
 
 const RETIRE_SESSIONS = {
   CONCURRENCY: 4,
@@ -38,11 +34,6 @@ const retireOne = (
         ? Effect.logWarning(`A session was not retired: ${reset.status}`)
         : Effect.void;
     }),
-    Effect.catchTag("SessionUnreachable", (failure) =>
-      Effect.logWarning(
-        `A session could not be reached to retire it: ${describeUnreachable(failure)}`,
-      ),
-    ),
   );
 
 export function retireSessions(

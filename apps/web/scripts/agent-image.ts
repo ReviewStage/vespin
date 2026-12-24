@@ -3,11 +3,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { agyInstallScript } from "@repo/agent-runner/agy-install";
-import { DEBIAN_ARCH, hostRunnerUnitFiles, LINUX_ARCH, RUNNER_UNIT } from "@repo/agent-runner/pins";
+import { DEBIAN_ARCH, LINUX_ARCH, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-cursor";
 import {
   AGENT_HOST_IMAGE_FILE,
   AGENT_RUNNER_FOLDER,
+  PROVISION_FILE,
   PROVISION_FILES,
   PROVISION_FOLDER,
 } from "@repo/service/agents/coder-host/agent-image";
@@ -15,9 +16,16 @@ import { Schema } from "effect";
 
 const WEB = join(import.meta.dirname, "..");
 
+const SHARED_PROVISION_FILES = [
+  PROVISION_FILE.COMMON,
+  PROVISION_FILE.GH_WRAPPER,
+  PROVISION_FILE.DOCKER_WRAPPER,
+  PROVISION_FILE.TMUX,
+] as const;
+
 const SOURCE = {
   DIRECTORY: join(WEB, "agent-image"),
-  COMMITTED: ["Dockerfile", "tmux.conf"],
+  COMMITTED: ["Dockerfile", ...SHARED_PROVISION_FILES],
   PROVISION: { name: "provision.sh", source: "cloud-provision.sh" },
   HOST_PIN: join(WEB, "agent-image", "host-image.json"),
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
@@ -25,7 +33,7 @@ const SOURCE = {
 
 const HOST_SOURCE = {
   DOCKERFILE: "host.Dockerfile",
-  COMMITTED: ["provision.sh", "tmux.conf"],
+  COMMITTED: ["provision.sh", ...SHARED_PROVISION_FILES],
 } as const;
 
 const HOST_FLAG = "--host";
@@ -36,7 +44,7 @@ const RUNNER_FILES = Object.values(RUNNER_UNIT).map((name) => ({
 }));
 
 const HOST_RUNNER_FILES = Object.values(LINUX_ARCH).flatMap((arch) =>
-  hostRunnerUnitFiles(arch).map((name) => ({
+  Object.values(RUNNER_UNIT).map((name) => ({
     name,
     inContext: posix.join(AGENT_RUNNER_FOLDER, DEBIAN_ARCH[arch], name),
   })),

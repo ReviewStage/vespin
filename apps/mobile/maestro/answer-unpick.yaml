@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [asks]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -59,10 +60,11 @@ env:
 - assertVisible:
     text: "A done card, Recommended.*"
     selected: false
-- scrollUntilVisible:
-    element: "None of these"
-    direction: DOWN
-    centerElement: true
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "None of these"
+      ABOVE: "composer-field"
 - tapOn: "None of these"
 - assertVisible:
     text: "None of these"

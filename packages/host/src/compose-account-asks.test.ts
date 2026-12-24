@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { CALL_FAULT } from "@repo/features";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { isRecord, isWireArray } from "@repo/wire";
-import { Deferred, Effect, Fiber } from "effect";
+import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
+import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 
@@ -15,6 +16,7 @@ import {
   GITHUB_TOKEN,
   heldInMemory,
   KEPT,
+  KEYS_WORKSPACE,
   NOW,
   PROVIDER_KEY,
   SAVED_TOKEN,
@@ -35,16 +37,21 @@ it.effect(
       const saved = yield* acts.PROVIDER_KEYS_SAVE({
         provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
         key: PROVIDER_KEY,
+        workspaceId: KEYS_WORKSPACE,
       });
 
       const removed = yield* acts.PROVIDER_KEYS_REMOVE({
         provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        workspaceId: KEYS_WORKSPACE,
       });
 
-      assert.deepEqual(read, { "user-dana": { rows: { keys: [KEPT] } } });
+      assert.deepEqual(read, { "user-dana": { [KEYS_WORKSPACE]: { rows: { keys: [KEPT] } } } });
       assert.deepEqual(saved, { keys: [KEPT] });
       assert.deepEqual(removed, { keys: [] });
-      assert.deepEqual(providerKeys().at(-1), { "user-dana": { rows: { keys: [] } } });
+
+      assert.deepEqual(providerKeys().at(-1), {
+        "user-dana": { [KEYS_WORKSPACE]: { rows: { keys: [] } } },
+      });
       assert.ok(!JSON.stringify([providerKeys(), saved, removed]).includes(PROVIDER_KEY));
       assert.deepEqual(asked, [
         "keys",
@@ -57,6 +64,260 @@ it.effect(
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+function shownWorkspace() {
+  return Effect.gen(function* () {
+    let shownId: string | undefined;
+    const switches = yield* PubSub.sliding<void>(1);
+
+    return {
+      keysWorkspace: {
+        shown: () => Effect.sync(() => shownId),
+        moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
+      },
+      show: (workspaceId: string) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            shownId = workspaceId;
+          }),
+          Effect.andThen(PubSub.publish(switches, undefined), settled),
+        ),
+    };
+  });
+}
+
+function heldRows(read: UnparsedWireValue | undefined, workspaceId: string) {
+  const ofUser = isRecord(read) ? read["user-dana"] : undefined;
+  const held = isRecord(ofUser) ? ofUser[workspaceId] : undefined;
+
+  return isRecord(held) ? held.rows : undefined;
+}
+
+const OFFLINE = {
+  failure: AGENT_CALL_FAILURE.UNANSWERED,
+  cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+} as const;
+
+const ANTHROPIC = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+
+it.effect(
+  "the keys follow reads a workspace only once it is shown, and keeps each one it was shown",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+      const readFor: (string | undefined)[] = [];
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.sync(() => {
+          readFor.push(workspaceId);
+
+          return { keys: workspaceId === "workspace-b" ? [] : [KEPT] };
+        }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+      const untold = [...readFor];
+      yield* show("workspace-a");
+      yield* show("workspace-b");
+      yield* show("workspace-a");
+
+      expect(untold).toEqual([]);
+      expect(readFor).toEqual(["workspace-a", "workspace-b"]);
+
+      expect(providerKeys().at(-1)).toEqual({
+        "user-dana": {
+          "workspace-a": { rows: { keys: [KEPT] } },
+          "workspace-b": { rows: { keys: [] } },
+        },
+      });
+    }),
+);
+
+it.effect(
+  "a key write goes to the workspace it was asked in, though another is shown before it is sent",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client } = yield* subject({ keysWorkspace });
+      const saving = yield* Deferred.make<void>();
+      const removedIn: string[] = [];
+
+      vi.spyOn(client, "saveProviderKey").mockImplementation(() =>
+        Effect.as(Deferred.await(saving), { keys: [KEPT] }),
+      );
+
+      vi.spyOn(client, "removeProviderKey").mockImplementation((removal) =>
+        Effect.sync(() => {
+          removedIn.push(removal.workspaceId);
+
+          return { keys: [] };
+        }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* show("workspace-a");
+
+      const save = yield* Effect.forkChild(
+        acts.PROVIDER_KEYS_SAVE({
+          provider: ANTHROPIC,
+          key: PROVIDER_KEY,
+          workspaceId: "workspace-a",
+        }),
+      );
+
+      yield* settled;
+
+      const removal = yield* Effect.forkChild(
+        acts.PROVIDER_KEYS_REMOVE({ provider: ANTHROPIC, workspaceId: "workspace-a" }),
+      );
+
+      yield* settled;
+      yield* show("workspace-b");
+      yield* Deferred.succeed(saving, undefined);
+      yield* Fiber.join(save);
+      yield* Fiber.join(removal);
+
+      expect(removedIn).toEqual(["workspace-a"]);
+    }),
+);
+
+it.effect(
+  "switching A to B and back while B's read is out never lays B's keys under A, and A's shows at once",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+      const bAnswers = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.gen(function* () {
+          if (workspaceId === "workspace-b") yield* Deferred.await(bAnswers);
+
+          return { keys: workspaceId === "workspace-b" ? [] : [KEPT] };
+        }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* show("workspace-a");
+      yield* show("workspace-b");
+      const whileB = heldRows(providerKeys().at(-1), "workspace-b");
+      yield* show("workspace-a");
+      const backInA = heldRows(providerKeys().at(-1), "workspace-a");
+      yield* Deferred.succeed(bAnswers, undefined);
+      yield* settled;
+
+      expect(whileB).toBeUndefined();
+      expect(backInA).toEqual({ keys: [KEPT] });
+
+      expect(providerKeys().map((read) => heldRows(read, "workspace-a"))).not.toContainEqual({
+        keys: [],
+      });
+
+      expect(heldRows(providerKeys().at(-1), "workspace-b")).toEqual({ keys: [] });
+    }),
+);
+
+it.effect("a removal still out in one workspace leaves another workspace's keys as they are", () =>
+  Effect.gen(function* () {
+    const { keysWorkspace, show } = yield* shownWorkspace();
+    const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+    const removing = yield* Deferred.make<void>();
+
+    vi.spyOn(client, "readProviderKeys").mockImplementation(() => Effect.succeed({ keys: [KEPT] }));
+
+    vi.spyOn(client, "removeProviderKey").mockImplementation(() =>
+      Effect.as(Deferred.await(removing), { keys: [] }),
+    );
+
+    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+    yield* show("workspace-a");
+    yield* show("workspace-b");
+
+    const removal = yield* Effect.forkChild(
+      acts.PROVIDER_KEYS_REMOVE({ provider: ANTHROPIC, workspaceId: "workspace-a" }),
+    );
+
+    yield* settled;
+    const whileRemoving = providerKeys().at(-1);
+    yield* Deferred.succeed(removing, undefined);
+    yield* Fiber.join(removal);
+
+    expect(heldRows(whileRemoving, "workspace-a")).toEqual({ keys: [] });
+    expect(heldRows(whileRemoving, "workspace-b")).toEqual({ keys: [KEPT] });
+    expect(heldRows(providerKeys().at(-1), "workspace-b")).toEqual({ keys: [KEPT] });
+  }),
+);
+
+it.effect(
+  "an offline launch shows the keys kept for the told workspace from the last launch, never another workspace's",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { keysWorkspace, show } = yield* shownWorkspace();
+          const first = yield* subject({ held, keysWorkspace });
+
+          vi.spyOn(first.client, "readProviderKeys").mockImplementation((workspaceId) =>
+            Effect.succeed({ keys: workspaceId === "workspace-a" ? [KEPT] : [] }),
+          );
+
+          yield* first.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+          yield* show("workspace-a");
+          yield* show("workspace-b");
+        }),
+      );
+
+      const launch = (workspaceId: string) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { keysWorkspace, show } = yield* shownWorkspace();
+            const next = yield* subject({ held, keysWorkspace });
+
+            vi.spyOn(next.client, "readProviderKeys").mockImplementation(() =>
+              Effect.succeed(OFFLINE),
+            );
+
+            yield* show(workspaceId);
+            yield* next.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+            yield* settled;
+
+            return heldRows(next.providerKeys().at(-1), workspaceId);
+          }),
+        );
+
+      expect(yield* launch("workspace-a")).toEqual({ keys: [KEPT] });
+      expect(yield* launch("workspace-b")).toEqual({ keys: [] });
+      expect(held.json("providerKeysByWorkspace", "user-dana")).not.toContain(PROVIDER_KEY);
+    }),
+);
+
+it.effect(
+  "a failed read in one workspace shows that read as failed and leaves the others' keys",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.succeed(workspaceId === "workspace-b" ? OFFLINE : { keys: [KEPT] }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* show("workspace-a");
+      yield* show("workspace-b");
+
+      expect(providerKeys().at(-1)).toEqual({
+        "user-dana": {
+          "workspace-a": { rows: { keys: [KEPT] } },
+          "workspace-b": { failed: true, cause: OFFLINE.cause },
+        },
+      });
+    }),
+);
 
 it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
   Effect.gen(function* () {
@@ -75,6 +336,7 @@ it.effect("a key save waiting its turn is never sent once another account has si
     const save = acts.PROVIDER_KEYS_SAVE({
       provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
       key: PROVIDER_KEY,
+      workspaceId: KEYS_WORKSPACE,
     });
 
     const first = yield* Effect.forkChild(save);
@@ -123,13 +385,16 @@ it.effect(
       const launch = () =>
         Effect.scoped(
           Effect.gen(function* () {
-            const at = yield* subject({ held });
+            const { keysWorkspace, show } = yield* shownWorkspace();
+            const at = yield* subject({ held, keysWorkspace });
+            yield* show("workspace-a");
             yield* at.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
             yield* at.acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
             yield* settled;
             yield* at.acts.PROVIDER_KEYS_SAVE({
               provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
               key: PROVIDER_KEY,
+              workspaceId: "workspace-a",
             });
             yield* at.acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN });
             yield* settled;
@@ -139,11 +404,16 @@ it.effect(
         );
 
       yield* launch();
-      const kept = [held.json("providerKeys", "user-dana"), held.json("githubToken", "user-dana")];
-      assert.deepEqual(JSON.parse(kept[0] ?? "null"), { keys: [KEPT] });
-      assert.deepEqual(JSON.parse(kept[1] ?? "null"), { token: SAVED_TOKEN });
-      assert.ok(!JSON.stringify(kept).includes(PROVIDER_KEY), "no key on the disk");
-      assert.ok(!JSON.stringify(kept).includes(GITHUB_TOKEN), "no token on the disk");
+
+      const kept = [
+        held.json("providerKeysByWorkspace", "user-dana"),
+        held.json("githubToken", "user-dana"),
+      ];
+
+      expect(JSON.parse(kept[0] ?? "null")).toEqual({ "workspace-a": { keys: [KEPT] } });
+      expect(JSON.parse(kept[1] ?? "null")).toEqual({ token: SAVED_TOKEN });
+      expect(JSON.stringify(kept)).not.toContain(PROVIDER_KEY);
+      expect(JSON.stringify(kept)).not.toContain(GITHUB_TOKEN);
     }),
 );
 
@@ -285,6 +555,93 @@ it.effect(
       assert.deepEqual(otherDrawn, [], "another workspace's read draws none of it");
       assert.deepEqual(taken, [[kept, "Run pnpm before a push.", true]]);
       assert.deepEqual(shown(saved), [[kept, "Run pnpm before a push.", true]], "a refusal goes");
+    }),
+);
+
+it.effect(
+  "a pin draws on the memory at once and stands once the service keeps it, and an unpin the service refuses goes back to pinned",
+  () =>
+    Effect.gen(function* () {
+      const id = "6a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+      const workspaceId = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
+      const text = "Release dates are written in Eastern time.";
+      const { acts, live, memories, answerSaves } = yield* subject();
+
+      const pinned = () => {
+        const told = memories().at(-1);
+        const rows = isRecord(told) ? told[workspaceId] : undefined;
+        const own = isRecord(rows) ? rows[WORKSPACE_OWN_MEMORIES] : undefined;
+
+        return isRecord(own) && isWireArray(own.rows)
+          ? own.rows.map((memory) => (isRecord(memory) ? memory.pinned : undefined))
+          : undefined;
+      };
+
+      live.memories.set({
+        memories: [
+          {
+            id,
+            text,
+            keeperId: "user-dana",
+            keeperName: "Dana",
+            forgettable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            sourceAgentId: null,
+            sourceMessageId: null,
+            sourceTaskId: null,
+            sourceTaskName: null,
+            recalls30d: 0,
+            lastRecalledAt: null,
+          },
+        ],
+      });
+      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId });
+      yield* settled;
+      const before = pinned();
+
+      const answered = yield* Deferred.make<void>();
+
+      answerSaves(
+        {
+          outcome: MEMORY_SAVED.ALREADY_KEPT,
+          memory: {
+            id,
+            text,
+            keptBy: { userId: "user-dana", name: "Dana" },
+            forgettable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            source: null,
+            recalls30d: 0,
+            lastRecalledAt: null,
+            pinned: true,
+          },
+        },
+        Deferred.await(answered),
+      );
+
+      const pinning = yield* Effect.forkChild(
+        acts.MEMORIES_SAVE({ workspaceId, text, replaces: id, pinned: true }),
+      );
+
+      yield* settled;
+      const drawn = pinned();
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(pinning);
+      yield* settled;
+      const kept = pinned();
+
+      answerSaves({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* acts.MEMORIES_SAVE({ workspaceId, text, replaces: id, pinned: false });
+      yield* settled;
+
+      expect({ before, drawn, kept, refused: pinned() }).toEqual({
+        before: [false],
+        drawn: [true],
+        kept: [true],
+        refused: [true],
+      });
     }),
 );
 
@@ -463,64 +820,31 @@ it.effect("a Later item put answered late never draws over a newer row the follo
   }),
 );
 
-it.effect("composer drafts follow streams cloud rows and put/remove forward to the service", () =>
+it.effect("the model list is read in each workspace shown and held apart per workspace", () =>
   Effect.gen(function* () {
-    const { acts, client, live, composerDrafts } = yield* subject();
+    const { keysWorkspace, show } = yield* shownWorkspace();
+    const { acts, client, models } = yield* subject({ keysWorkspace });
+    const readFor: (string | undefined)[] = [];
 
-    const draft: ComposerDraftRow = {
-      id: "draft-1",
-      workspaceId: "workspace-1",
-      placeKey: "agent:agent-1",
-      place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: "task-1", agentId: "agent-1" },
-      text: "Check the logs",
-      choices: null,
-      values: null,
-      steps: null,
-      press: null,
-      revision: null,
-      updatedAt: NOW,
-    };
+    vi.spyOn(client, "models").mockImplementation((workspaceId) =>
+      Effect.sync(() => {
+        readFor.push(workspaceId);
 
-    live.composerDrafts.set({ drafts: [draft] });
-    yield* acts.COMPOSER_DRAFTS_FOLLOW.hold(undefined);
-    yield* settled;
+        return { models: [] };
+      }),
+    );
 
-    const told = composerDrafts().at(-1);
-    expect(isRecord(told)).toBe(true);
-    const held = isRecord(told) ? told["user-dana"] : undefined;
-    expect(isRecord(held) && isWireArray(held.rows) ? held.rows : undefined).toEqual([draft]);
+    yield* acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+    yield* show("workspace-a");
+    yield* show("workspace-b");
 
-    const putSpy = vi
-      .spyOn(client, "putComposerDraft")
-      .mockImplementation(() => Effect.succeed({ draft, txid: "1" }));
+    expect(readFor).toEqual(["workspace-a", "workspace-b"]);
 
-    const removeSpy = vi
-      .spyOn(client, "removeComposerDraft")
-      .mockImplementation(() =>
-        Effect.succeed({ workspaceId: draft.workspaceId, placeKey: draft.placeKey, txid: "2" }),
-      );
-
-    const written = yield* acts.COMPOSER_DRAFT_PUT({
-      workspaceId: draft.workspaceId,
-      placeKey: draft.placeKey,
-      place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: "task-1", agentId: "agent-1" },
-      text: draft.text,
-      updatedAt: NOW,
-    });
-
-    const removed = yield* acts.COMPOSER_DRAFT_REMOVE({
-      workspaceId: draft.workspaceId,
-      placeKey: draft.placeKey,
-      updatedAt: NOW + 1,
-    });
-
-    expect(putSpy).toHaveBeenCalledTimes(1);
-    expect(removeSpy).toHaveBeenCalledTimes(1);
-    expect(written).toEqual({ draft, txid: "1" });
-    expect(removed).toEqual({
-      workspaceId: draft.workspaceId,
-      placeKey: draft.placeKey,
-      txid: "2",
+    expect(models().at(-1)).toEqual({
+      "user-dana": {
+        "workspace-a": { rows: { models: [] } },
+        "workspace-b": { rows: { models: [] } },
+      },
     });
   }),
 );

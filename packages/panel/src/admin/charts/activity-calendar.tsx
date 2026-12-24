@@ -121,15 +121,17 @@ export function ActivityCalendar({
   whose,
   measure,
   generatedAt,
+  plain = false,
 }: {
   daily: readonly AdminDailyCount[];
   whose: string;
   measure: CalendarMeasure;
   generatedAt: number;
+  plain?: boolean;
 }): React.JSX.Element {
   const allWeeks = calendarWeeks(daily);
   const [fitCount, setFitCount] = useState<number | undefined>(undefined);
-  const gridAreaRef = useRef<HTMLDivElement>(null);
+  const gridAreaRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const area = gridAreaRef.current;
 
@@ -188,10 +190,12 @@ export function ActivityCalendar({
     tooltip.style.top = `${top}px`;
   }, [anchor]);
 
+  const title = `${whose} ${measure.noun}, ${spanLabel}, week by week`;
+
   return (
     <ChartFrame
       ref={cardRef}
-      title={`${whose} ${measure.noun}, ${spanLabel}, week by week`}
+      title={plain ? undefined : title}
       overlay={
         anchor !== undefined ? (
           <div ref={tooltipRef} className="pointer-events-none absolute z-tooltip">
@@ -209,9 +213,9 @@ export function ActivityCalendar({
           </div>
         ) : null
       }
-      legend={calendarLegend(measure)}
+      legend={plain ? undefined : calendarLegend(measure)}
     >
-      <div ref={gridAreaRef}>
+      <figure ref={gridAreaRef} className="m-0" aria-label={plain ? title : undefined}>
         {weeks.length === 0 ? null : (
           <div
             className="grid tabular-nums"
@@ -256,15 +260,23 @@ export function ActivityCalendar({
             ))}
           </div>
         )}
-      </div>
+      </figure>
     </ChartFrame>
   );
 }
 
 export function ActivityCalendarSkeleton({
   measure,
+  plain = false,
 }: {
   measure: CalendarMeasure;
+  plain?: boolean;
 }): React.JSX.Element {
-  return <ChartFrameSkeleton legend={calendarLegend(measure)} plot={CALENDAR_GRID_HEIGHT} />;
+  return (
+    <ChartFrameSkeleton
+      untitled={plain}
+      legend={plain ? undefined : calendarLegend(measure)}
+      plot={CALENDAR_GRID_HEIGHT}
+    />
+  );
 }

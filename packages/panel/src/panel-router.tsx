@@ -20,7 +20,6 @@ import {
 } from "@tanstack/react-router";
 import { Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { App } from "./app.js";
 import {
   AdminRouteLoading,
@@ -53,7 +52,6 @@ import {
   type RouteAccess,
   routeAccessIn,
   sameRouteAccess,
-  settingsPageRouteStands,
   settingsSubRouteStands,
   UNREAD_ROUTE_ACCESS,
   useRouteAccess,
@@ -81,6 +79,7 @@ function writeSearch(search: Readonly<Record<string, WireBoundaryInput>>): strin
   return written === "" ? "" : `?${written}`;
 }
 
+/** @public */
 export interface PanelRouterContext {
   readonly queryClient: QueryClient;
   readonly access: RouteAccess;
@@ -111,7 +110,6 @@ function RouteFailed({ reset }: ErrorComponentProps): React.JSX.Element {
 const LAZY_ROUTE = {
   pendingMs: 0,
   pendingMinMs: 0,
-  errorComponent: RouteFailed,
 } as const;
 
 const rootRoute = createRootRouteWithContext<PanelRouterContext>()({ component: App });
@@ -192,7 +190,7 @@ const machinesRoute = createRoute({
 
     throw redirect({
       to: "/$workspace/settings/$page",
-      params: { workspace: params.workspace, page: SETTINGS_VIEW.MACHINES },
+      params: { workspace: params.workspace, page: SETTINGS_VIEW.HOSTS },
       replace: true,
     });
   },
@@ -211,9 +209,24 @@ const taskIndexRoute = createRoute({
   validateSearch: taskSearchSchema,
 });
 
-const taskPageRoute = createRoute({ getParentRoute: () => taskRoute, path: "page/$pageId" });
+const taskPageRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "page/$pageId",
+  validateSearch: taskSearchSchema,
+});
+
+const taskFileRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "files/$mediaId",
+  validateSearch: taskSearchSchema,
+});
 
 const taskInboxItemRoute = createRoute({ getParentRoute: () => taskRoute, path: "inbox/$itemId" });
+
+const taskInboxMessageRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "inbox/$itemId/message/$messageId",
+});
 
 const taskAgentRoute = createRoute({ getParentRoute: () => taskRoute, path: "agent/$agentId" });
 
@@ -277,11 +290,26 @@ const agentMessageRoute = createRoute({
   path: "message/$messageId",
 });
 
-const agentPageRoute = createRoute({ getParentRoute: () => agentRoute, path: "page/$pageId" });
+const agentPageRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "page/$pageId",
+  validateSearch: taskSearchSchema,
+});
+
+const agentFileRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "files/$mediaId",
+  validateSearch: taskSearchSchema,
+});
 
 const agentInboxItemRoute = createRoute({
   getParentRoute: () => agentRoute,
   path: "inbox/$itemId",
+});
+
+const agentInboxMessageRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "inbox/$itemId/message/$messageId",
 });
 
 const inboxRoute = createRoute({
@@ -289,10 +317,6 @@ const inboxRoute = createRoute({
   path: "inbox",
   beforeLoad: ({ context, params, location }) => {
     const { listed } = context.access;
-
-    if (!context.access.inbox) {
-      throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
-    }
 
     if (workspaceRouteStands(params.workspace, context.access) || listed === undefined) return;
     throw redirect({
@@ -320,6 +344,11 @@ const inboxItemRoute = createRoute({
   getParentRoute: () => inboxRoute,
   path: "$itemId",
   validateSearch: inboxItemSearchSchema,
+});
+
+const inboxMessageRoute = createRoute({
+  getParentRoute: () => inboxRoute,
+  path: "$itemId/message/$messageId",
 });
 
 const automationPagesRoute = createRoute({
@@ -435,7 +464,7 @@ const settingsIndexRoute = createRoute({ getParentRoute: () => settingsRoute, pa
 const settingsPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "$page",
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: ({ params }) => {
     const folded = settingsPageFoldedInto(params.page);
 
     if (folded !== undefined) {
@@ -445,34 +474,19 @@ const settingsPageRoute = createRoute({
         replace: true,
       });
     }
-
-    if (settingsPageRouteStands(params.page, context.access, params.workspace)) return;
-    throw redirect({
-      to: "/$workspace/settings/$page",
-      params: { workspace: params.workspace, page: SETTINGS_VIEW.ACCOUNT },
-      replace: true,
-    });
   },
 });
 
 const settingsSubPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "$page/$sub",
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: ({ params }) => {
     const folded = settingsPageFoldedInto(params.page);
 
     if (folded !== undefined) {
       throw redirect({
         to: "/$workspace/settings/$page/$sub",
         params: { workspace: params.workspace, page: folded, sub: params.sub },
-        replace: true,
-      });
-    }
-
-    if (!settingsPageRouteStands(params.page, context.access, params.workspace)) {
-      throw redirect({
-        to: "/$workspace/settings/$page",
-        params: { workspace: params.workspace, page: SETTINGS_VIEW.ACCOUNT },
         replace: true,
       });
     }
@@ -535,40 +549,25 @@ const appSettingsIndexRoute = createRoute({ getParentRoute: () => appSettingsRou
 const appSettingsPageRoute = createRoute({
   getParentRoute: () => appSettingsRoute,
   path: "$page",
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: ({ params }) => {
     const folded = settingsPageFoldedInto(params.page);
 
     if (folded !== undefined) {
       throw redirect({ to: "/app/settings/$page", params: { page: folded }, replace: true });
     }
-
-    if (settingsPageRouteStands(params.page, context.access)) return;
-    throw redirect({
-      to: "/app/settings/$page",
-      params: { page: SETTINGS_VIEW.ACCOUNT },
-      replace: true,
-    });
   },
 });
 
 const appSettingsSubPageRoute = createRoute({
   getParentRoute: () => appSettingsRoute,
   path: "$page/$sub",
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: ({ params }) => {
     const folded = settingsPageFoldedInto(params.page);
 
     if (folded !== undefined) {
       throw redirect({
         to: "/app/settings/$page/$sub",
         params: { page: folded, sub: params.sub },
-        replace: true,
-      });
-    }
-
-    if (!settingsPageRouteStands(params.page, context.access)) {
-      throw redirect({
-        to: "/app/settings/$page",
-        params: { page: SETTINGS_VIEW.ACCOUNT },
         replace: true,
       });
     }
@@ -597,7 +596,9 @@ const routeTree = rootRoute.addChildren([
       taskRoute.addChildren([
         taskIndexRoute,
         taskPageRoute,
+        taskFileRoute,
         taskInboxItemRoute,
+        taskInboxMessageRoute,
         taskAgentRoute.addChildren([
           taskAgentIndexRoute,
           taskAgentWorkerRoute,
@@ -611,9 +612,11 @@ const routeTree = rootRoute.addChildren([
         agentChangesRoute.addChildren([agentChangesIndexRoute, agentThreadRoute]),
         agentMessageRoute,
         agentPageRoute,
+        agentFileRoute,
         agentInboxItemRoute,
+        agentInboxMessageRoute,
       ]),
-      inboxRoute.addChildren([inboxIndexRoute, inboxTaskRoute, inboxItemRoute]),
+      inboxRoute.addChildren([inboxIndexRoute, inboxTaskRoute, inboxItemRoute, inboxMessageRoute]),
       automationPagesRoute.addChildren([
         automationsRoute.addChildren([
           automationsIndexRoute,
@@ -655,38 +658,6 @@ const routeTree = rootRoute.addChildren([
   nowhereRoute,
 ]);
 
-type MatchesCommit = ReturnType<typeof createRouter>["startTransition"];
-
-interface RoutesShown {
-  startTransition: MatchesCommit;
-  readonly state: { readonly matches: readonly { readonly routeId: string }[] };
-}
-
-function sameRoutes(
-  shown: readonly { readonly routeId: string }[],
-  next: readonly { readonly routeId: string }[],
-): boolean {
-  return (
-    shown.length === next.length && shown.every((match, at) => match.routeId === next[at]?.routeId)
-  );
-}
-
-function commitNewRoutesAtOnce(router: RoutesShown): void {
-  let given = router.startTransition;
-
-  Object.defineProperty(router, "startTransition", {
-    configurable: true,
-    get: () => given,
-    set: (next: MatchesCommit) => {
-      given = (draw, expected) => {
-        if (sameRoutes(router.state.matches, expected)) return next(draw, expected);
-
-        return flushSync(() => next(() => flushSync(draw), expected));
-      };
-    },
-  });
-}
-
 export function createPanelRouter(history: RouterHistory, queryClient: QueryClient) {
   const router = createRouter({
     routeTree,
@@ -694,9 +665,8 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     context: { queryClient, access: UNREAD_ROUTE_ACCESS },
     parseSearch: readSearch,
     stringifySearch: writeSearch,
+    defaultErrorComponent: RouteFailed,
   });
-
-  commitNewRoutesAtOnce(router);
 
   const commit = router.commitLocation;
   router.commitLocation = (next) =>

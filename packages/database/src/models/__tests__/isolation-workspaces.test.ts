@@ -6,7 +6,9 @@ import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
+  AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
@@ -17,9 +19,8 @@ import {
   CLOUD_SETUP_SCRIPT,
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { eq } from "drizzle-orm";
-import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { eq, sql } from "drizzle-orm";
+import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -37,6 +38,7 @@ import {
   organization,
   user,
 } from "../../schemas/auth.js";
+import { automation } from "../../schemas/automation.js";
 import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
@@ -54,10 +56,12 @@ import {
   WORKSPACE_ROLE,
 } from "../../testing/index.js";
 import {
+  type AutomationChanges,
   automationRunPayload,
   createAutomation,
   createAutomationCommitted,
   deleteAutomation,
+  githubAutomationsOn,
   integrationAutomationsOn,
   listAutomationRuns,
   listAutomations,
@@ -69,6 +73,10 @@ import {
   updateAutomationCommitted,
 } from "../automation-store.js";
 import { chiefsOfStaffServing, ensureChiefOfStaff } from "../chief-of-staff.js";
+import {
+  clearGitHubApprovalRequest,
+  recordGitHubApprovalRequest,
+} from "../github-approval-request-store.js";
 import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
   type InstalledSkillFile,
@@ -118,11 +126,8 @@ import {
   slackMemberByEmail,
   slackMemberLookup,
   slackMemberOf,
-  slackStartRepositories,
   slackUnresolvedConnections,
   workspaceSlackInstallation,
-  writeSlackChannelRepository,
-  writeSlackDefaultRepository,
 } from "../slack-installation-store.js";
 import { createTask } from "../task-store.js";
 import {
@@ -136,10 +141,6 @@ import {
   removeWorkspaceVariable,
   setWorkspaceVariables,
 } from "../workspace-environment-store.js";
-import {
-  experimentOnInAnyWorkspaceOf,
-  setWorkspaceExperiment,
-} from "../workspace-experiment-store.js";
 import { listScriptRuns, recordScriptRun } from "../workspace-sandbox-script-run-store.js";
 import {
   listRepositorySetups,
@@ -166,9 +167,9 @@ import {
 } from "../workspace-slug-store.js";
 import { claimSoleWorkspace, listWorkspaces, workspacesWithTasks } from "../workspace-store.js";
 import {
-  addWorkspaceTokenRepository,
+  addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
-  removeWorkspaceTokenRepository,
+  removeWorkspaceTokenRepositories,
   workspaceTokenRepositoryAdder,
 } from "../workspace-token-repository-store.js";
 
@@ -255,6 +256,40 @@ it.layer(getTestDB())(
                   { id: rejoined, invitedBy: undefined },
                 ].toSorted((a, b) => a.id.localeCompare(b.id)),
               );
+            }),
+        );
+      });
+      describe("a GitHub approval request", () => {
+        it.effect(
+          "is recorded by the workspace's own managers alone, read by its members alone, and cleared in its workspace alone",
+          () =>
+            Effect.gen(function* () {
+              const [ada, grace, outsider] = [
+                yield* openAccount,
+                yield* openAccount,
+                yield* openAccount,
+              ];
+
+              const acme = yield* openWorkspace(ada);
+              yield* joinWorkspace(acme, grace);
+              const other = yield* openWorkspace(outsider);
+              const at = new Date(1_000);
+
+              const requestedAt = (userId: string) =>
+                Effect.map(listWorkspaces(userId), (workspaces) =>
+                  workspaces.map((one) => [one.id, one.githubApprovalRequestedAt]),
+                );
+
+              assert.equal(yield* recordGitHubApprovalRequest(outsider, acme, at), false);
+              assert.equal(yield* recordGitHubApprovalRequest(grace, acme, at), false);
+              assert.deepEqual(yield* requestedAt(ada), [[acme, undefined]]);
+
+              assert.equal(yield* recordGitHubApprovalRequest(ada, acme, at), true);
+              yield* clearGitHubApprovalRequest(other);
+
+              assert.deepEqual(yield* requestedAt(ada), [[acme, 1_000]]);
+              assert.deepEqual(yield* requestedAt(grace), [[acme, 1_000]]);
+              assert.deepEqual(yield* requestedAt(outsider), [[other, undefined]]);
             }),
         );
       });
@@ -374,42 +409,6 @@ it.layer(getTestDB())(
             yield* set(mine, "KEPT", "kept", AT);
 
             assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine), { KEPT: "kept" });
-          }),
-      );
-    });
-
-    describe("a workspace's experiments", () => {
-      it.effect(
-        "read as on for a member of a workspace that turned one on, and for no one outside it",
-        () =>
-          Effect.gen(function* () {
-            const [ada, bob] = [yield* openAccount, yield* openAccount];
-            const acme = yield* openWorkspace(ada);
-            yield* openWorkspace(bob);
-            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
-            yield* setWorkspaceExperiment({
-              organizationId: acme,
-              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-              on: true,
-              by: ada,
-            });
-
-            const read = {
-              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES),
-              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.QUIET_TASK_NUDGES),
-            };
-
-            yield* setWorkspaceExperiment({
-              organizationId: acme,
-              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-              on: false,
-              by: ada,
-            });
-            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
-
-            assert.equal(before, false);
-            assert.deepEqual(read, { ada: true, bob: false });
-            assert.equal(after, false);
           }),
       );
     });
@@ -622,11 +621,15 @@ it.layer(getTestDB())(
             const workspace = yield* openWorkspace(dean);
             yield* joinWorkspace(workspace, charles);
 
-            yield* addWorkspaceTokenRepository(charles, workspace, "acme/relay", new Date(1));
-            yield* addWorkspaceTokenRepository(dean, workspace, "Acme/Relay", new Date(2));
-            yield* addWorkspaceTokenRepository(dean, workspace, "acme/site", new Date(3));
-            yield* removeWorkspaceTokenRepository(outsider, workspace, "acme/site", dean);
-            yield* removeWorkspaceTokenRepository(dean, workspace, "acme/relay", dean);
+            yield* addWorkspaceTokenRepositories(charles, workspace, ["acme/relay"], new Date(1));
+            yield* addWorkspaceTokenRepositories(dean, workspace, ["Acme/Relay"], new Date(2));
+            yield* addWorkspaceTokenRepositories(dean, workspace, ["acme/site"], new Date(3));
+            yield* removeWorkspaceTokenRepositories(outsider, workspace, [
+              { repository: "acme/site", addedByUserId: dean },
+            ]);
+            yield* removeWorkspaceTokenRepositories(dean, workspace, [
+              { repository: "acme/relay", addedByUserId: dean },
+            ]);
 
             assert.deepEqual(yield* listWorkspaceTokenRepositories(dean, workspace), [
               { repository: "acme/site", addedByUserId: dean, addedAt: 3 },
@@ -643,7 +646,9 @@ it.layer(getTestDB())(
               ),
             );
 
-            yield* removeWorkspaceTokenRepository(charles, workspace, "ACME/relay", charles);
+            yield* removeWorkspaceTokenRepositories(charles, workspace, [
+              { repository: "ACME/relay", addedByUserId: charles },
+            ]);
             assert.deepEqual(
               (yield* listWorkspaceTokenRepositories(charles, workspace)).map(
                 (row) => row.repository,
@@ -866,9 +871,34 @@ it.layer(getTestDB())(
             });
             yield* (yield* Database).insert(integrationConnection).values({
               id: randomUUID(),
+              organizationId: ours,
               userId: member,
               provider: INTEGRATION_PROVIDER.SLACK,
               connectSubject: member,
+              connectionName: INTEGRATION_PROVIDER.SLACK,
+              status: INTEGRATION_ROW_STATUS.CONNECTED,
+            });
+            const elsewhere = yield* openAccount;
+            yield* (yield* Database).insert(memberTable).values([
+              {
+                id: randomUUID(),
+                organizationId: ours,
+                userId: elsewhere,
+                createdAt: yield* DateTime.nowAsDate,
+              },
+              {
+                id: randomUUID(),
+                organizationId: theirs,
+                userId: elsewhere,
+                createdAt: yield* DateTime.nowAsDate,
+              },
+            ]);
+            yield* (yield* Database).insert(integrationConnection).values({
+              id: randomUUID(),
+              organizationId: theirs,
+              userId: elsewhere,
+              provider: INTEGRATION_PROVIDER.SLACK,
+              connectSubject: elsewhere,
               connectionName: INTEGRATION_PROVIDER.SLACK,
               status: INTEGRATION_ROW_STATUS.CONNECTED,
             });
@@ -882,7 +912,7 @@ it.layer(getTestDB())(
             );
             assert.equal(Option.isNone(yield* workspaceSlackInstallation(theirs)), true);
             assert.deepEqual(unresolved, [{ userId: member, connectSubject: member }]);
-            assert.deepEqual(theirsUnresolved, []);
+            assert.deepEqual(theirsUnresolved, [{ userId: elsewhere, connectSubject: elsewhere }]);
             assert.deepEqual(yield* slackUnresolvedConnections(ours), []);
             assert.deepEqual(
               Option.map(yield* slackMemberLookup(ours, member), (found) => found.slackUserId),
@@ -976,39 +1006,6 @@ it.layer(getTestDB())(
               Option.some({ ...bot, token: "xoxb-ours" }),
             );
             assert.equal(Option.isNone(yield* openSlackBot(ring, theirs)), true);
-          }),
-      );
-
-      it.effect(
-        "a workspace reads only its own Slack repositories, and a channel's cleared one is gone",
-        () =>
-          Effect.gen(function* () {
-            const member = yield* openAccount;
-            const ours = yield* openWorkspace;
-            const theirs = yield* openWorkspace;
-
-            for (const organizationId of [ours, theirs]) {
-              yield* linkSlackInstallation({
-                organizationId,
-                teamId: "T0001",
-                teamName: "Team",
-                userId: member,
-              });
-            }
-
-            yield* writeSlackDefaultRepository(ours, "Acme/Relay");
-            yield* writeSlackChannelRepository(ours, "C0001", "Acme/Api");
-            yield* writeSlackChannelRepository(ours, "C0002", "Acme/Web");
-            yield* writeSlackChannelRepository(ours, "C0002", null);
-
-            assert.deepEqual(yield* slackStartRepositories(ours), {
-              defaultRepository: "Acme/Relay",
-              channels: [{ channelId: "C0001", repository: "Acme/Api" }],
-            });
-            assert.deepEqual(yield* slackStartRepositories(theirs), {
-              defaultRepository: null,
-              channels: [],
-            });
           }),
       );
     });
@@ -1459,6 +1456,33 @@ it.layer(getTestDB())(
         );
 
         it.effect(
+          "a change of an automation's target replaces its kind and agent together, and any other change keeps both",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const workspaceId = yield* openWorkspace(owner);
+              const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+              const made = Option.getOrThrow(yield* createAutomation(owner, nightly(workspaceId)));
+
+              const changed = (changes: AutomationChanges) =>
+                Effect.map(
+                  updateAutomation(owner, made.id, changes),
+                  Option.map(({ targetKind, targetAgentId }) => ({ targetKind, targetAgentId })),
+                );
+
+              const onAgent = { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: agentId };
+
+              expect(
+                yield* changed({ target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId } }),
+              ).toEqual(Option.some(onAgent));
+              expect(yield* changed({ name: "Renamed" })).toEqual(Option.some(onAgent));
+              expect(yield* changed({ target: { kind: AUTOMATION_TARGET.NEW_AGENT } })).toEqual(
+                Option.some({ targetKind: AUTOMATION_TARGET.NEW_AGENT, targetAgentId: null }),
+              );
+            }),
+        );
+
+        it.effect(
           "an account that leaves the workspace no longer reads, changes, or deletes its automations there, nor their runs",
           () =>
             Effect.gen(function* () {
@@ -1547,14 +1571,12 @@ it.layer(getTestDB())(
                 ours,
                 TRIGGER_PROVIDER.SENTRY,
                 SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-                10,
               );
 
               const foundThere = yield* integrationAutomationsOn(
                 theirs,
                 TRIGGER_PROVIDER.SENTRY,
                 SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-                10,
               );
 
               const db = yield* Database;
@@ -1564,7 +1586,6 @@ it.layer(getTestDB())(
                 ours,
                 TRIGGER_PROVIDER.SENTRY,
                 SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-                10,
               );
 
               assert.deepEqual(
@@ -1576,6 +1597,60 @@ it.layer(getTestDB())(
                 [elsewhere.id],
               );
               assert.deepEqual(departed, []);
+            }),
+        );
+
+        it.effect(
+          "a GitHub event still finds the automations listening beside one whose stored trigger holds a value this build does not know",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const other = yield* openAccount;
+              const repository = `acme/${randomUUID()}`;
+
+              const onPullRequest = (organizationId: string): NewAutomation => ({
+                ...nightly(organizationId),
+                repositories: [repository],
+                trigger: {
+                  kind: AUTOMATION_TRIGGER.GITHUB,
+                  event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
+                },
+                nextRunAt: null,
+              });
+
+              const unknown = Option.getOrThrow(
+                yield* createAutomation(owner, onPullRequest(yield* openWorkspace(owner))),
+              );
+
+              const known = Option.getOrThrow(
+                yield* createAutomation(other, onPullRequest(yield* openWorkspace(other))),
+              );
+
+              yield* Database.use((db) =>
+                db
+                  .update(automation)
+                  .set({ trigger: sql`${automation.trigger} || '{"senders":["later-sender"]}'` })
+                  .where(eq(automation.id, unknown.id)),
+              );
+
+              const logged: string[] = [];
+
+              const found = yield* githubAutomationsOn(
+                repository,
+                GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
+              ).pipe(
+                Effect.provide(
+                  Logger.layer([
+                    Logger.make(({ message }) => logged.push(JSON.stringify(message))),
+                  ]),
+                ),
+              );
+
+              expect(found.map((each) => each.id)).toEqual([known.id]);
+              expect(logged).toHaveLength(1);
+              expect(logged[0]).toContain(unknown.id);
+              expect(logged[0]).toContain("trigger.senders");
+              expect(logged[0]).not.toContain("later-sender");
             }),
         );
       });

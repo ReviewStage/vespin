@@ -14,7 +14,6 @@ import {
   emitBuildOutput,
   functionDirectory,
   functionEntryPath,
-  HAND_WRITTEN_FUNCTIONS,
 } from "../server/build-output";
 import { bundledFunction, functionBundlePlan, nativeBinaryFiles } from "../server/function-bundles";
 import {
@@ -87,13 +86,6 @@ async function emitTree(): Promise<EmittedTree> {
         )),
       })),
     )),
-    ...(await Promise.all(
-      HAND_WRITTEN_FUNCTIONS.map(async (fn) => ({
-        path: fn.path,
-        contents: await readFile(join(WEB, fn.source)),
-        maxDuration: undefined,
-      })),
-    )),
   ];
 
   const paths = await emitBuildOutput({ outputDirectory, functions });
@@ -113,10 +105,7 @@ test("every planned function and every rewrite lands on a .func, and a queue's c
 }, async () => {
   const { outputDirectory, paths } = await emitFromTask();
   const functions = await webFunctions(WEB);
-  assert.deepEqual(
-    paths,
-    [...functions.map(functionPublicPath), ...HAND_WRITTEN_FUNCTIONS.map((fn) => fn.path)].sort(),
-  );
+  assert.deepEqual(paths, functions.map(functionPublicPath).sort());
 
   for (const rewrite of apiRewrites(functions)) {
     const destination = new URL(rewrite.dest, "http://localhost");

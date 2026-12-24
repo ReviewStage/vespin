@@ -29,7 +29,9 @@ import {
   useResizeEdge,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
+import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { FolderTreeIcon } from "@repo/ui/icons";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
@@ -44,7 +46,7 @@ import {
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { FILE_TREE_WIDTH, type FileTreeWidth } from "../desktop/folded-groups.js";
-import { KEY_LAYERS, PANE_FLOAT, type PaneFloat } from "../desktop/hover-pane.js";
+import { PANE_FLOAT, type PaneFloat } from "../desktop/hover-pane.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import type { ReadFolder } from "../file-tree/contract.js";
@@ -387,7 +389,7 @@ export interface FileHistory {
 function HistoryButtons({ history }: { history: FileHistory }): React.JSX.Element {
   return (
     <div className={FILE_VIEW_HISTORY_CLASS}>
-      <Tooltip label="Back">
+      <Tooltip label="Back" fixedCopy>
         <IconButton
           icon={<ArrowLeftIcon />}
           label="Back"
@@ -395,7 +397,7 @@ function HistoryButtons({ history }: { history: FileHistory }): React.JSX.Elemen
           onClick={() => history.onStep(FILE_HISTORY_STEP.BACK)}
         />
       </Tooltip>
-      <Tooltip label="Forward">
+      <Tooltip label="Forward" fixedCopy>
         <IconButton
           icon={<ArrowRightIcon />}
           label="Forward"
@@ -431,7 +433,7 @@ function BarPathWords({ path }: { path: BarPath }): React.JSX.Element {
           truncate={TEXT_TRUNCATE.START}
           className="file-view-path"
         >
-          <bdi>{path.path}</bdi>
+          <bdi className={REPLAY_PRIVATE}>{path.path}</bdi>
         </Text>
       </Tooltip>
     );
@@ -536,7 +538,7 @@ function FileGitHubButton({
   github: { readonly href: string; readonly open: (url: string) => void } | undefined;
 }): React.JSX.Element {
   return (
-    <Tooltip label="Open on GitHub">
+    <Tooltip label="Open on GitHub" fixedCopy>
       {github === undefined ? (
         <IconButton
           icon={<ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />}

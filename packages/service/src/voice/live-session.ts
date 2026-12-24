@@ -9,7 +9,7 @@ import { EXCESS_KEYS, type UnparsedWireValue, unparsedWire } from "../core.js";
 import { HOSTED_OPENAI_DEFAULTS } from "../providers/openai.js";
 
 export const LIVE_SESSION = {
-  MODEL: "gpt-live-1.1",
+  MODEL: "gpt-live-1.2",
   PATH: "/live/sessions",
   TRANSPORT: "webrtc",
   DELEGATION: "client",
@@ -26,6 +26,7 @@ export const LIVE_INPUT = {
 export const LIVE_INPUT_ROLE = {
   USER: "user",
   ASSISTANT: "assistant",
+  DEVELOPER: "developer",
 } as const;
 
 export type LiveInputRole = (typeof LIVE_INPUT_ROLE)[keyof typeof LIVE_INPUT_ROLE];
@@ -33,6 +34,7 @@ export type LiveInputRole = (typeof LIVE_INPUT_ROLE)[keyof typeof LIVE_INPUT_ROL
 const LIVE_INPUT_CONTENT = {
   [LIVE_INPUT_ROLE.USER]: "input_text",
   [LIVE_INPUT_ROLE.ASSISTANT]: "output_text",
+  [LIVE_INPUT_ROLE.DEVELOPER]: "input_text",
 } as const;
 
 export interface LiveInputMessage {
@@ -45,10 +47,16 @@ const CREATE_TIMEOUT = Duration.seconds(20);
 const SUCCESS_STATUS = { LEAST: 200, MOST: 299 } as const;
 
 const PANEL_DATA_CHANNEL = {
-  CLIENT_EVENTS: ["session.input_audio.mute", "session.input_audio.unmute", "session.close"],
+  CLIENT_EVENTS: [
+    "session.input_audio.mute",
+    "session.input_audio.unmute",
+    "session.close",
+    "session.instructions.append",
+  ],
   SERVER_EVENTS: [
     "session.started",
     "session.closed",
+    "session.resumed",
     "session.input_audio.muted",
     "session.input_audio.unmuted",
   ],

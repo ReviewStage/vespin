@@ -5,7 +5,6 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Duration, Effect, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess } from "effect/process";
-import { SMOLVM_DISK } from "./smolvm-disk.js";
 
 export const SMOLVM_SERVE_ROUTE = {
   APP: "app",
@@ -135,7 +134,6 @@ export function smolvmServeEnvironment(input: {
     SMOLVM_AGENT_ROOTFS: input.places.rootfs,
     DOCKER_CONFIG: input.places.docker,
     SMOLVM_ALLOW_HOST_LOOPBACK: "0",
-    SMOLVM_IMAGE_SEED_MAX_BYTES: String(SMOLVM_DISK.IMAGE_SEED_MAX_BYTES),
   };
 }
 

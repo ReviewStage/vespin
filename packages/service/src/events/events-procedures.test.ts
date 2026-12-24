@@ -9,26 +9,14 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { eventsProcedures } from "./events-procedures.js";
 
 const EVENTS = "https://app.test/api/events";
 const JSON_TYPE = "application/json";
 
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
-};
-
 const RECORDING: HostedEnvironmentValues = {
-  ...NO_ENVIRONMENT,
+  ...noHostedEnvironment,
   posthogProjectApiKey: Redacted.make("phc_project"),
 };
 

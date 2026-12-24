@@ -1,4 +1,10 @@
 import {
+  LIVED_IN_ORG,
+  LIVED_IN_PERSONAL_WORKSPACE,
+  LIVED_IN_WORKSPACE,
+} from "@repo/demo/workspace";
+import { AGENT_BRIEF, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENT_SCOPE,
@@ -16,6 +22,7 @@ import {
   TASK_PRIORITY,
   TASK_STATUS,
   type Task,
+  type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
 import {
@@ -25,7 +32,7 @@ import {
   TASKS_READ,
   type TasksView,
 } from "@repo/features/tasks-view";
-import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppDescriptionComments,
@@ -38,22 +45,16 @@ import {
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
-import { FIXTURE_IDS, FIXTURE_TASK_NAME } from "@repo/host/fixture-stage";
+import { FIXTURE_IDS, FIXTURE_TASK_NAME, fixtureStageUnanswered } from "@repo/host/fixture-stage";
 import type { SettingsLink } from "@repo/settings/settings-views";
-import {
-  agentActAnswer,
-  agentAppState,
-  agentColumnTab,
-  agentSidePanel,
-  agentTasksView,
-  FIXTURE_AGENT_ID,
-} from "./agent-fixture.js";
+import { agentColumnTab, agentSidePanel } from "./agent-fixture.js";
 import {
   automationsAppState,
   automationsLaunchPlace,
   automationsTasksView,
 } from "./automations-fixture.js";
 import type { AutomationsPlace } from "./automations-place.js";
+import { inboxPullRequestAppState } from "./inbox-pull-request-fixture.js";
 import {
   opensTasks,
   openTasksActAnswer,
@@ -68,27 +69,13 @@ import {
   settingsLaunchLink,
   settingsTasksView,
 } from "./settings-fixture.js";
-import { SIDE_PANEL_TABS, SIDE_PANEL_WIDTH } from "./task-tab-model.js";
+import { MAIN_TAB, SIDE_PANEL_TABS, SIDE_PANEL_WIDTH } from "./task-tab-model.js";
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
-const FIXTURE_FIRST: Workspace = {
-  id: FIXTURE_IDS.WORKSPACE,
-  name: "Ada Lovelace",
-  slug: "personal",
-  role: WORKSPACE_ROLE.OWNER,
-  github: { login: "ada", active: true },
-  personal: true,
-};
+const FIXTURE_FIRST: Workspace = LIVED_IN_WORKSPACE;
 
-const FIXTURE_TEAM: Workspace = {
-  id: "workspace-acme",
-  name: "Relay",
-  slug: "acme",
-  role: WORKSPACE_ROLE.ADMIN,
-  github: { login: "acme", active: true },
-  experiments: [],
-};
+const FIXTURE_TEAM: Workspace = LIVED_IN_PERSONAL_WORKSPACE;
 
 const FIXTURE_WORKSPACES: readonly Workspace[] = [FIXTURE_FIRST, FIXTURE_TEAM];
 
@@ -134,6 +121,7 @@ const FIXTURE_TEXT = FIXTURE_SECTIONS.join("\n\n");
 
 const CALL_AT = Date.parse("2026-10-07T16:40:00Z");
 const HOUR = 60 * 60_000;
+const MINUTE = 60_000;
 const DAY = 24 * HOUR;
 
 export const FIXTURE_TASK_ID = FIXTURE_IDS.TASK;
@@ -144,8 +132,8 @@ const FIXTURE_TASK: Task = {
   name: FIXTURE_TASK_NAME,
   createdAt: CALL_AT - 2 * DAY - 2 * HOUR,
   updatedAt: CALL_AT,
-  repository: "ada/relay",
-  createdBy: FIXTURE_PERSON.ADA,
+  repository: "ReviewStage/vespin",
+  createdBy: FIXTURE_PERSON.DEAN,
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.HIGH,
   number: 42,
@@ -165,7 +153,7 @@ const FIXTURE_HISTORY: readonly {
       seq: 5,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: FIXTURE_PERSON.ADA,
+        by: FIXTURE_PERSON.DEAN,
         at: CALL_AT,
         duringCall: false,
       },
@@ -193,7 +181,7 @@ const FIXTURE_HISTORY: readonly {
       seq: 3,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: FIXTURE_PERSON.ADA,
+        by: FIXTURE_PERSON.DEAN,
         at: CALL_AT - 5 * HOUR,
         duringCall: false,
       },
@@ -207,7 +195,7 @@ const FIXTURE_HISTORY: readonly {
       seq: 2,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: FIXTURE_PERSON.THEO,
+        by: FIXTURE_PERSON.CHARLES,
         at: CALL_AT - DAY,
         duringCall: false,
       },
@@ -221,7 +209,7 @@ const FIXTURE_HISTORY: readonly {
       seq: 1,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: FIXTURE_PERSON.ADA,
+        by: FIXTURE_PERSON.DEAN,
         at: FIXTURE_TASK.createdAt,
         duringCall: false,
       },
@@ -283,8 +271,8 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
     name: "Billing export",
     createdAt: CALL_AT - 4 * DAY - 6 * HOUR,
     updatedAt: CALL_AT - DAY - 2 * HOUR,
-    repository: "ada/ledger",
-    createdBy: FIXTURE_PERSON.THEO,
+    repository: "ReviewStage/ledger",
+    createdBy: FIXTURE_PERSON.CHARLES,
   },
   {
     id: "2b8c4e6a-0d3f-4a51-9c79-3e4f5a6b7c82",
@@ -292,8 +280,8 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
     name: "Usage alerts",
     createdAt: CALL_AT - 3 * DAY - 7 * HOUR,
     updatedAt: CALL_AT - DAY - 5 * HOUR,
-    repository: "acme/relay",
-    createdBy: FIXTURE_PERSON.MAYA,
+    repository: "ReviewStage/vespin",
+    createdBy: FIXTURE_PERSON.CHARLES,
   },
 ];
 
@@ -312,11 +300,11 @@ const FIXTURE_REPOSITORIES = new Map([
   [
     FIXTURE_FIRST.id,
     [
-      fixtureRepository("ada", "relay", "2026-10-07T16:20:00Z"),
-      fixtureRepository("ada", "ledger", "2026-10-01T09:00:00Z"),
+      fixtureRepository(LIVED_IN_ORG, "vespin", "2026-10-07T16:20:00Z"),
+      fixtureRepository(LIVED_IN_ORG, "ledger", "2026-10-01T09:00:00Z"),
     ],
   ],
-  [FIXTURE_TEAM.id, [fixtureRepository("acme", "relay", "2026-10-06T11:00:00Z")]],
+  [FIXTURE_TEAM.id, [fixtureRepository(LIVED_IN_ORG, "vespin", "2026-10-06T11:00:00Z")]],
 ]);
 
 const FIXTURE_REPOSITORY_LISTS: AppRepositoryLists = Object.fromEntries(
@@ -353,7 +341,7 @@ const FIXTURE_TASK_LIST: ListedTasksView = {
       createdAt: FIXTURE_TASK.createdAt,
       updatedAt: FIXTURE_TASK.updatedAt,
       repository: FIXTURE_TASK.repository,
-      createdBy: FIXTURE_PERSON.ADA,
+      createdBy: FIXTURE_PERSON.DEAN,
       status: TASK_STATUS.IN_PROGRESS,
       priority: TASK_PRIORITY.HIGH,
       number: 42,
@@ -371,6 +359,114 @@ const FIXTURE_TASK_LIST: ListedTasksView = {
 const FIXTURE_OPEN_TASK: ListedTasksView = {
   ...FIXTURE_TASK_LIST,
   activeTaskId: FIXTURE_TASK.id,
+};
+
+function subTask(
+  id: string,
+  name: string,
+  status: TaskStatus,
+  number: number,
+  updatedAgo: number,
+): TaskSummary {
+  return {
+    id,
+    workspaceId: FIXTURE_FIRST.id,
+    name,
+    createdAt: CALL_AT - 2 * DAY,
+    updatedAt: CALL_AT - updatedAgo,
+    repository: "ReviewStage/vespin",
+    createdBy: FIXTURE_PERSON.DEAN,
+    assignee: FIXTURE_PERSON.DEAN,
+    status,
+    priority: TASK_PRIORITY.NONE,
+    number,
+    parentTaskId: FIXTURE_TASK_ID,
+    ...(status === TASK_STATUS.DONE ? { completedAt: CALL_AT - updatedAgo } : undefined),
+  };
+}
+
+const FIXTURE_SUB_TASKS: readonly TaskSummary[] = [
+  subTask(
+    "3c9d5f7b-1e40-4b62-8d8a-4f5a6b7c8d93",
+    "Pending memberships schema",
+    TASK_STATUS.DONE,
+    63,
+    2 * DAY,
+  ),
+  subTask(
+    "4dae6a8c-2f51-4c73-9e9b-5a6b7c8d9ea4",
+    "Invite and accept endpoints",
+    TASK_STATUS.DONE,
+    64,
+    DAY,
+  ),
+  subTask("5ebf7b9d-3a62-4d84-8fac-6b7c8d9eafb5", "Accept page", TASK_STATUS.IN_PROGRESS, 65, DAY),
+  subTask(
+    "6fc08cae-4b73-4e95-9abd-7c8d9eafb0c6",
+    "Invite emails through Postmark",
+    TASK_STATUS.TODO,
+    66,
+    DAY,
+  ),
+  subTask(
+    "7ad19dbf-5c84-4fa6-8bce-8d9eafb0c1d7",
+    "Expire invite links after 7 days",
+    TASK_STATUS.TODO,
+    68,
+    DAY,
+  ),
+];
+
+const OVERVIEW_AGENTS: readonly AgentSummary[] = [
+  {
+    id: FIXTURE_IDS.AGENT,
+    taskId: FIXTURE_TASK_ID,
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
+    title: "Add teammate invitations",
+    createdAt: CALL_AT - 16 * MINUTE,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    brief: AGENT_BRIEF.PROMPT,
+  },
+  {
+    id: "8be2aec0-6d95-4ab7-9cdf-9eafb0c1d2e8",
+    taskId: FIXTURE_TASK_ID,
+    model: "openai/gpt-6.1-sol",
+    effort: "high",
+    title: "Invite emails",
+    createdAt: CALL_AT - 10 * MINUTE,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    brief: AGENT_BRIEF.PROMPT,
+  },
+];
+
+const FIXTURE_OVERVIEW_TASK: ListedTasksView = {
+  ...FIXTURE_OPEN_TASK,
+  tasks: [
+    ...FIXTURE_OPEN_TASK.tasks.map((task) =>
+      task.id === FIXTURE_TASK_ID
+        ? {
+            ...task,
+            assignee: FIXTURE_PERSON.DEAN,
+            agents: {
+              total: OVERVIEW_AGENTS.length,
+              working: 0,
+              activityAt: CALL_AT - 10 * MINUTE,
+              pullRequestTotal: 0,
+            },
+          }
+        : task,
+    ),
+    ...FIXTURE_SUB_TASKS,
+  ],
+  taskAgents: OVERVIEW_AGENTS.map((agent) => ({
+    ...agent,
+    workspaceId: FIXTURE_FIRST.id,
+    repository: "ReviewStage/vespin",
+    settledAt: agent.createdAt,
+  })),
 };
 
 function comment(
@@ -420,19 +516,19 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
     entries: [
       comment(
         "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e62",
-        memberWrote(FIXTURE_PERSON.THEO),
+        memberWrote(FIXTURE_PERSON.CHARLES),
         CALL_AT - 5 * HOUR,
         "Does removing a pending invite also kill its link? Otherwise a withdrawn invite could still be opened.",
       ),
       comment(
         "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e63",
-        memberWrote(FIXTURE_PERSON.ADA),
+        memberWrote(FIXTURE_PERSON.DEAN),
         CALL_AT - 4 * HOUR,
         "Yes: the link finds its invite through the membership row, so deleting the row is enough.",
       ),
       comment(
         "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e64",
-        { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_AGENT_ID },
+        { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_IDS.AGENT },
         CALL_AT - 4 * HOUR + 2 * 60_000,
         'Added under Hard parts: a withdrawn link reads "This invite is no longer valid" and grants nothing.',
       ),
@@ -447,7 +543,7 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
     entries: [
       comment(
         "9d2e4f6a-8b0c-4d3e-9f5a-7b9c1d3e5f72",
-        { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_AGENT_ID },
+        { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_IDS.AGENT },
         CALL_AT - 20 * 60_000,
         "A teammate with no account yet has nothing to join with. Should opening the link start sign-up first, then join?",
       ),
@@ -464,7 +560,7 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
     entries: [
       comment(
         "ae3f5a7b-9c1d-4e4f-8a6b-8c0d2e4f6a82",
-        memberWrote(FIXTURE_PERSON.PRIYA),
+        memberWrote(FIXTURE_PERSON.DEAN),
         CALL_AT - 2 * HOUR,
         "Support hears this about twice a week, so it's worth saying here who asked for it.",
       ),
@@ -479,20 +575,20 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
     entries: [
       comment(
         "bf4a6b8c-0d2e-4f5a-9b7c-9d1e3f5a7b92",
-        memberWrote(FIXTURE_PERSON.PRIYA),
+        memberWrote(FIXTURE_PERSON.DEAN),
         CALL_AT - DAY,
         "A separate table would make invite counts easier to chart.",
       ),
       comment(
         "bf4a6b8c-0d2e-4f5a-9b7c-9d1e3f5a7b93",
-        memberWrote(FIXTURE_PERSON.ADA),
+        memberWrote(FIXTURE_PERSON.DEAN),
         CALL_AT - DAY + HOUR,
         "The chart can count memberships by state. Keeping one table.",
       ),
       {
         id: "bf4a6b8c-0d2e-4f5a-9b7c-9d1e3f5a7b94",
         kind: DESCRIPTION_COMMENT_ENTRY.RESOLVED,
-        writer: memberWrote(FIXTURE_PERSON.ADA),
+        writer: memberWrote(FIXTURE_PERSON.DEAN),
         at: CALL_AT - DAY + HOUR + 60_000,
       },
     ],
@@ -531,13 +627,12 @@ const FIXTURE_CLOSED_PANEL: SidePanelState = { ...FIXTURE_OPEN_PANEL, open: fals
 export function fixtureTasksView(run: {
   readonly fixtureMode: boolean;
   readonly profile: string;
+  readonly fixtureStage?: string | undefined;
 }): ListedTasksView | undefined {
   if (!run.fixtureMode) return undefined;
-  const agent = agentTasksView(run.profile, FIXTURE_OPEN_TASK);
 
-  if (agent !== undefined) return agent;
-
-  if (run.profile === RUN_PROFILE.TASKS) return FIXTURE_OPEN_TASK;
+  if (run.profile === RUN_PROFILE.TASKS || run.profile === RUN_PROFILE.TASKS_COMMENTS)
+    return FIXTURE_OVERVIEW_TASK;
 
   if (run.profile === RUN_PROFILE.TASKS_TRANSCRIPT) return FIXTURE_OPEN_TASK;
 
@@ -555,14 +650,18 @@ export function fixtureSidePanel(run: {
 }): StagedSidePanel | undefined {
   if (!run.fixtureMode) return undefined;
 
-  return agentSidePanel(run.profile, FIXTURE_OPEN_PANEL, FIXTURE_TASK_ID) ?? FIXTURE_CLOSED_PANEL;
+  return agentSidePanel(run.profile, FIXTURE_OPEN_PANEL) ?? FIXTURE_CLOSED_PANEL;
 }
 
 export function fixtureColumnTab(run: {
   readonly fixtureMode: boolean;
   readonly profile: string;
 }): MainTab | undefined {
-  return run.fixtureMode ? agentColumnTab(run.profile) : undefined;
+  if (!run.fixtureMode) return undefined;
+
+  return run.profile === RUN_PROFILE.TASKS_COMMENTS
+    ? MAIN_TAB.OVERVIEW
+    : agentColumnTab(run.profile);
 }
 
 function emptyTaskAnswer(
@@ -570,18 +669,21 @@ function emptyTaskAnswer(
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
   if (kind === ACT_KIND.AGENTS_LIST) return { answer: { agents: [] } };
 
+  if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
+
   return undefined;
 }
 
 export function fixtureActAnswer(
-  run: { readonly profile: string },
+  run: { readonly profile: string; readonly fixtureStage?: string | undefined },
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
+  if (fixtureStageUnanswered(run, kind)) return undefined;
+
   return (
     openTasksActAnswer(run.profile, kind, payload) ??
     historyActAnswer(kind, payload) ??
-    agentActAnswer(run.profile, kind, payload) ??
     settingsActAnswer(run.profile, kind, payload) ??
     customMcpActAnswer(kind, payload) ??
     emptyTaskAnswer(kind)
@@ -612,7 +714,10 @@ function plannedAppState(state: AppStateSnapshot): AppStateSnapshot {
   return {
     ...state,
     [LIVE_READ.HELD_TASK]: stagedOn(STAGED_DESCRIPTIONS, state[LIVE_READ.HELD_TASK], {
-      task: FIXTURE_TASK,
+      task:
+        state.run.profile === RUN_PROFILE.TASKS
+          ? { ...FIXTURE_TASK, assignee: FIXTURE_PERSON.DEAN }
+          : FIXTURE_TASK,
     }),
     [LIVE_READ.HISTORY]: stagedOn(
       STAGED_HISTORIES,
@@ -628,11 +733,7 @@ export function fixtureAppState(state: AppStateSnapshot): AppStateSnapshot {
       commentsAppState(
         openTasksAppState(
           automationsAppState(
-            agentAppState(
-              settingsAppState(state.run.profile, plannedAppState(state)),
-              FIXTURE_TASK_ID,
-              FIXTURE_FIRST.id,
-            ),
+            inboxPullRequestAppState(settingsAppState(state.run.profile, plannedAppState(state))),
             FIXTURE_WORKSPACE_IDS,
           ),
         ),

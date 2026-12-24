@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -59,7 +60,7 @@ env:
                 duration: 800
       - waitForAnimationToEnd
 - tapOn: "Search memories"
-- inputText: "Grace"
+- inputText: "Charles"
 - assertVisible: "Release dates are written in Eastern time, never UTC."
 - assertNotVisible: "The staging database is reset every Sunday night."
 - waitForAnimationToEnd

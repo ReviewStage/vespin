@@ -1,4 +1,3 @@
-import { DAY_MS } from "@repo/runtime/vocabulary";
 import { MEMORY_SAVE_FAILURE, type MemorySaveAnswerView } from "./agent-view.js";
 import { MEMORY_BOUNDS, MEMORY_RECALL_WINDOW_DAYS, type MemorySummary } from "./memory-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
@@ -11,6 +10,7 @@ export const MEMORY_PAGE_WORDS = {
   FORGET_FAILED: "The memory could not be deleted. Try again.",
   NO_MATCH: "No memories match",
   SEARCH: "Search memories",
+  LIST: "Memories",
 } as const;
 
 export const MEMORY_SCOPE = {
@@ -29,7 +29,21 @@ export const MEMORY_ACT = {
   EDIT: "Edit",
   FORGET: "Delete",
   COPY: "Copy text",
+  PIN: "Pin",
+  UNPIN: "Unpin",
 } as const;
+
+export const MEMORY_GROUP = {
+  PINNED: "Pinned",
+  OTHER: "Other memories",
+} as const;
+
+export const MEMORY_PINNED_CAPTION = {
+  [MEMORY_SCOPE.WORKSPACE]: `In every agent's prompt. Up to ${MEMORY_BOUNDS.MAX_PINNED}.`,
+  [MEMORY_SCOPE.MANAGER]: "In this Manager's prompt.",
+} as const satisfies Record<MemoryScopeKind, string>;
+
+export const MEMORY_PINS_FULL = `This workspace already has ${MEMORY_BOUNDS.MAX_PINNED} pinned memories. Unpin one first.`;
 
 export const ADD_MEMORY = "Add memory";
 
@@ -56,8 +70,15 @@ const MEMORY_SAVE_REFUSAL = {
   [MEMORY_SAVE_FAILURE.ID_TAKEN]: MEMORY_SAVE_FAILED,
 } as const satisfies Record<(typeof MEMORY_SAVE_FAILURE)[keyof typeof MEMORY_SAVE_FAILURE], string>;
 
-export function memorySaveRefusal(answer: MemorySaveAnswerView): string | undefined {
-  return "failure" in answer ? MEMORY_SAVE_REFUSAL[answer.failure] : undefined;
+export function memorySaveRefusal(
+  answer: MemorySaveAnswerView,
+  pinning = false,
+): string | undefined {
+  if (!("failure" in answer)) return undefined;
+
+  return pinning && answer.failure === MEMORY_SAVE_FAILURE.MEMORY_FULL
+    ? MEMORY_PINS_FULL
+    : MEMORY_SAVE_REFUSAL[answer.failure];
 }
 
 export const MEMORY_UNRECALLED_WORDS = {
@@ -85,70 +106,14 @@ export function memoriesByUse(memories: readonly MemorySummary[]): readonly Memo
   );
 }
 
-export const MEMORY_VIEW = {
-  ALL: "all",
-  NEW: "new",
-  UNUSED: "unused",
-} as const;
+export function memoriesByPin(memories: readonly MemorySummary[]) {
+  const byUse = memoriesByUse(memories);
 
-export type MemoryView = (typeof MEMORY_VIEW)[keyof typeof MEMORY_VIEW];
-
-export const MEMORY_VIEWS: readonly MemoryView[] = [
-  MEMORY_VIEW.ALL,
-  MEMORY_VIEW.NEW,
-  MEMORY_VIEW.UNUSED,
-];
-
-export const MEMORY_VIEW_WORDS = {
-  [MEMORY_VIEW.ALL]: "All",
-  [MEMORY_VIEW.NEW]: "New",
-  [MEMORY_VIEW.UNUSED]: "Unused",
-} as const satisfies Record<MemoryView, string>;
-
-const MEMORY_NEW_DAYS = 7;
-
-function inView(memory: MemorySummary, view: MemoryView, now: number): boolean {
-  if (view === MEMORY_VIEW.NEW) return memory.createdAt > now - MEMORY_NEW_DAYS * DAY_MS;
-
-  if (view === MEMORY_VIEW.UNUSED) {
-    return memory.recalls30d === 0 && memory.createdAt <= now - MEMORY_RECALL_WINDOW_DAYS * DAY_MS;
-  }
-
-  return true;
+  return {
+    pinned: byUse.filter((memory) => memory.pinned === true),
+    other: byUse.filter((memory) => memory.pinned !== true),
+  };
 }
-
-function lastUsed(memory: MemorySummary): number {
-  return memory.lastRecalledAt ?? memory.createdAt;
-}
-
-export function memoriesInView(
-  memories: readonly MemorySummary[],
-  view: MemoryView,
-  now: number,
-): readonly MemorySummary[] {
-  if (view === MEMORY_VIEW.ALL) return memoriesByUse(memories);
-  const listed = memories.filter((memory) => inView(memory, view, now));
-
-  return view === MEMORY_VIEW.NEW
-    ? listed.sort((one, other) => other.createdAt - one.createdAt)
-    : listed.sort((one, other) => lastUsed(one) - lastUsed(other));
-}
-
-export function selectAllWords(count: number): string {
-  return `Select all ${count.toLocaleString("en-US")}`;
-}
-
-export const MEMORY_VIEW_CAPTION = {
-  [MEMORY_VIEW.ALL]: `Most recalled first. Recalls count the last ${MEMORY_RECALL_WINDOW_DAYS} days.`,
-  [MEMORY_VIEW.NEW]: `Saved in the last ${MEMORY_NEW_DAYS} days, newest first.`,
-  [MEMORY_VIEW.UNUSED]: `No agent recalled these in the last ${MEMORY_RECALL_WINDOW_DAYS} days, the longest unused first.`,
-} as const satisfies Record<MemoryView, string>;
-
-export const MEMORY_VIEW_EMPTY = {
-  [MEMORY_VIEW.ALL]: MEMORY_PAGE_WORDS.EMPTY,
-  [MEMORY_VIEW.NEW]: `No memories saved in the last ${MEMORY_NEW_DAYS} days.`,
-  [MEMORY_VIEW.UNUSED]: `Every memory older than ${MEMORY_RECALL_WINDOW_DAYS} days was recalled in the last ${MEMORY_RECALL_WINDOW_DAYS}.`,
-} as const satisfies Record<MemoryView, string>;
 
 export function forgetQuestion(
   count: number,

@@ -1,39 +1,38 @@
 ---
 title: "Voice calls"
-description: "Talk to an agent out loud"
+description: "Call an agent and talk to it instead of typing"
 ---
 
-A voice call lets you talk to an agent instead of typing. A voice answers you, passes what you ask on to the agent, and tells you what the agent did.
+A voice call lets you talk to an agent instead of typing. A voice answers you, passes your requests to the agent, and tells you what the agent did.
 
 ## Start a call
 
-When an agent's message box is empty, **Talk** appears in place of **Send**. Press it to call the agent.
+Press **Call**, the phone icon at the top right of an agent's tab or a Manager's page.
 
-You can also call from the box that starts a new agent. Your first words become the agent's first message, and if you hang up without saying anything, the agent is deleted.
+You can also call from a new agent's tab while its message box is empty. Your first words become the agent's first message. If you hang up without saying anything, the agent is deleted.
 
 Calls work in the Mac app and on the web, one call per window at a time.
 
 ## What you need
 
-Calls run on your own OpenAI API key. Add one to the **Codex** card in **Settings › Agents**. A ChatGPT plan doesn't work for calls. Without a key, **Talk** reads **Add an OpenAI API key**.
+Calls don't need an OpenAI API key. The agent you call still runs on its own plan or key, connected in **Settings › Agents**.
 
-You can pick the voice under **Voice** on the same page. In the Mac app, **Prefer the Mac's microphone** in **Settings › This Mac** applies to calls too.
+Pick the voice under **Voice** on the same page. In the Mac app, **Microphone** in **Settings › This Mac** applies to calls too.
 
 ## During a call
 
 <Frame>
-  <img src="/images/voice-call.png" alt="An agent's transcript after two calls: Dean Stratakos's spoken questions, the voice's replies, and where each call started and ended" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/voice-call.1e499dfe7433.png" alt="An agent's transcript after two calls: Charles Pan's spoken questions, the voice's replies, and where each call started and ended" />
 </Frame>
 
-The voice knows the agent's name, its task, and its latest messages. It passes along every request, decision, and correction you make. As the agent works, the voice tells you what it did and what it needs from you. Anything you say while the agent is mid-turn is queued for when the turn ends.
+The voice knows the agent's name, its task, and its latest messages. It passes along every request, decision, and correction you make. As the agent works, the voice tells you what it did and what it needs from you. Anything you say mid-turn waits until the turn ends.
 
 - **Mute microphone** stops the voice from hearing you. **Mute speaker** mutes the voice on this device only.
 - **End call** hangs up and leaves the agent working. To stop the agent, press **Stop**.
-- You can still type to the agent during a call.
-- If you leave the agent's page, the call moves to a card at the bottom of the sidebar. In the Mac app, the card floats above other windows.
-
-Closing the window ends the call.
+- Type to the agent at any point during a call.
+- Leave the agent's page and the call moves to a card at the bottom of the sidebar. In the Mac app, the card floats above other windows.
+- Close the window to end the call.
 
 ## What's kept
 
-Audio goes only between your window and OpenAI, and is never stored. What you and the voice say is kept as text in the agent's transcript. Your words reach the agent as messages. The voice's words appear in the transcript but are never sent to the agent's model. Call time counts toward your daily usage.
+Audio travels only between your window and OpenAI, and is never stored. What you and the voice say is kept as text in the agent's transcript. Your words reach the agent as messages. The voice's words show in the transcript but never go to the agent's model. Call time counts toward your daily usage.

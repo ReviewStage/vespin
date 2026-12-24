@@ -139,6 +139,7 @@ export interface MemorySandboxHooks {
   readonly fixedLifetime?: boolean;
   readonly keepsNoSnapshots?: boolean;
   readonly pauses?: boolean;
+  readonly pauseKeepsMemory?: boolean;
   readonly routedAt?: (name: string, port: number) => string;
 }
 
@@ -542,7 +543,12 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
     attach: async (handle, id) => {
       const record = upOf(handle);
-      const made = state.commands.find((each) => each.id === id && each.running === record.running);
+
+      const made = state.commands.find(
+        (each) =>
+          each.id === id &&
+          (hooks.pauses === true ? each.name === record.name : each.running === record.running),
+      );
 
       if (made === undefined) throw refusal(ANSWER.NOT_FOUND, "no such command");
 
@@ -675,6 +681,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
               resume: async (handle: MemoryHandle) => {
                 resumed(recordOf(handle));
               },
+              pauseCapabilities: { memory: hooks.pauseKeepsMemory === true },
             }
           : undefined),
         getInfo: async (handle) => {
@@ -811,6 +818,11 @@ export function memoryInstanceName(instance: Pick<ProviderInstance, "getInstance
 
 export const memoryFileBytes: SandboxFileBytes = {
   write: async (instance, files) => memoryBoxOf(instance).files.write(memoryBoxOf(instance), files),
+  stage: async (instance, files) => {
+    memoryBoxOf(instance).files.write(memoryBoxOf(instance), files);
+
+    return ":";
+  },
   read: async (instance, path, maxBytes) =>
     memoryBoxOf(instance).files.read(memoryBoxOf(instance), path, maxBytes),
 };

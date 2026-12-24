@@ -133,6 +133,7 @@ export const workspaceSchema = EffectSchema.Struct({
   githubInstallations: EffectSchema.optionalKey(
     EffectSchema.Array(workspaceGithubInstallationSchema),
   ),
+  githubApprovalRequestedAt: EffectSchema.optionalKey(countedNumber),
   memberCount: EffectSchema.optionalKey(countedNumber),
   photoVersion: EffectSchema.optionalKey(EffectSchema.String),
   pictureUrl: EffectSchema.optionalKey(EffectSchema.String),
@@ -205,6 +206,13 @@ export const workspacePhotoSetRequestSchema = EffectSchema.Struct({
 export const workspaceGithubRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });
+
+export const workspaceGithubMoveRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+  sourceWorkspaceId: workspaceIdSchema,
+});
+
+export const workspaceGithubMoveAnswerSchema = workspaceGithubRequestSchema;
 
 export const workspaceGithubConnectAnswerSchema = EffectSchema.Struct({
   url: EffectSchema.String.check(EffectSchema.isNonEmpty()),
@@ -295,11 +303,44 @@ export const workspaceTokenRepositoryRequestSchema = EffectSchema.Struct({
   added: EffectSchema.Boolean,
 });
 
+export const TOKEN_REPOSITORIES_MAX = 500;
+
+const APP_REPOSITORIES_MAX = 5_000;
+
+function repositoryNamesSchema(max: number) {
+  return EffectSchema.Array(githubRepositoryFullNameSchema).check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(max),
+  );
+}
+
+const tokenRepositoryNamesSchema = repositoryNamesSchema(TOKEN_REPOSITORIES_MAX);
+
+const appRepositoryNamesSchema = repositoryNamesSchema(APP_REPOSITORIES_MAX);
+
+export const workspaceTokenRepositoriesRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+  repositories: tokenRepositoryNamesSchema,
+  added: EffectSchema.Boolean,
+  alsoRemoved: EffectSchema.optionalKey(tokenRepositoryNamesSchema),
+});
+
+export type WorkspaceTokenRepositoriesRequest = typeof workspaceTokenRepositoriesRequestSchema.Type;
+
 export const workspaceAppRepositoryRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   repository: githubRepositoryFullNameSchema,
   checked: EffectSchema.Boolean,
 });
+
+export const workspaceAppRepositoriesRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+  repositories: appRepositoryNamesSchema,
+  checked: EffectSchema.Boolean,
+  alsoUnchecked: EffectSchema.optionalKey(appRepositoryNamesSchema),
+});
+
+export type WorkspaceAppRepositoriesRequest = typeof workspaceAppRepositoriesRequestSchema.Type;
 
 export const workspaceLeaveAnswerSchema = workspaceLeaveRequestSchema;
 

@@ -1,8 +1,6 @@
 import type { BootFailure } from "@repo/features/agent-boot";
-import { failureKind } from "@repo/runtime/effect";
 import type { UserContent } from "ai";
-import { Data, type Effect, Schema as EffectSchema } from "effect";
-import type * as HttpClientError from "effect/http/HttpClientError";
+import { type Effect, Schema as EffectSchema } from "effect";
 import { RUN_TURN_ORIGIN, type RunTurnOrigin, TURN_TRIGGER, type TurnTrigger } from "../../core.js";
 
 export const SESSION_TURN = {
@@ -22,17 +20,6 @@ export const SESSION_TURN_KIND = {
 >;
 
 export type TypedTurn = typeof SESSION_TURN.TYPED;
-
-export class SessionUnreachable extends Data.TaggedError("SessionUnreachable")<{
-  readonly cause: HttpClientError.HttpClientError;
-}> {}
-
-export function describeUnreachable(failure: SessionUnreachable): string {
-  const kind = failureKind(failure.cause);
-  const status = failure.cause.response?.status;
-
-  return status === undefined ? kind : `${kind} ${status}`;
-}
 
 export const SESSION_SEND_OUTCOME = {
   ACCEPTED: "accepted",
@@ -76,6 +63,7 @@ const SessionFailedSchema = EffectSchema.Struct({
   status: EffectSchema.Number,
   planRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(PLAN_REFUSAL))),
   planResetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  planCapped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   keyRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(KEY_REFUSAL))),
   runtimeRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(RUNTIME_REFUSAL))),
 });
@@ -151,14 +139,9 @@ export type MachineBoot =
     };
 
 export interface AgentSessions<Turn extends SessionTurn = SessionTurn> {
-  readonly boot: (conversationId: string) => Effect.Effect<MachineBoot, SessionUnreachable>;
-  readonly open: (
-    message: SessionMessage<Turn>,
-  ) => Effect.Effect<SessionOpened, SessionUnreachable>;
-  readonly send: (
-    sessionId: string,
-    message: SessionMessage<Turn>,
-  ) => Effect.Effect<SessionSent, SessionUnreachable>;
-  cancel(sessionId: string, turnId: string): Effect.Effect<SessionCanceled, SessionUnreachable>;
-  reset(sessionId: string): Effect.Effect<SessionReset, SessionUnreachable>;
+  readonly boot: (conversationId: string) => Effect.Effect<MachineBoot>;
+  readonly open: (message: SessionMessage<Turn>) => Effect.Effect<SessionOpened>;
+  readonly send: (sessionId: string, message: SessionMessage<Turn>) => Effect.Effect<SessionSent>;
+  cancel(sessionId: string, turnId: string): Effect.Effect<SessionCanceled>;
+  reset(sessionId: string): Effect.Effect<SessionReset>;
 }

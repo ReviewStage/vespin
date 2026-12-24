@@ -13,6 +13,7 @@ import type { ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
+import { CURSOR_PLAN_REQUIRED } from "../../providers/cursor-models.js";
 import {
   NATIVE_MOMENT,
   type NativeHeld,
@@ -49,6 +50,8 @@ const RUN_ENDED: ReadonlyMap<string, boolean> = new Map([
 const RUN_RUNNING = "RUNNING";
 
 const KEY_REFUSED_LEAD = `${RUNNER_END.FAILED} ${CURSOR_KEY_REFUSED} `;
+
+const PLAN_REQUIRED_LEAD = `${RUNNER_END.FAILED} [${CURSOR_PLAN_REQUIRED}] `;
 
 const CALL_RUNNING = "running";
 
@@ -409,24 +412,32 @@ function messageMoments(
   }
 }
 
-function keyRefusedMoments(moments: readonly NativeMoment[]): readonly NativeMoment[] {
-  return moments.flatMap((moment): readonly NativeMoment[] =>
-    moment.kind === NATIVE_MOMENT.ENDED && moment.detail?.startsWith(KEY_REFUSED_LEAD) === true
-      ? [
-          { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INVALID },
-          {
-            ...moment,
-            detail: `${RUNNER_END.FAILED} ${moment.detail.slice(KEY_REFUSED_LEAD.length)}`,
-          },
-        ]
-      : [moment],
-  );
+function refusedMoments(moments: readonly NativeMoment[]): readonly NativeMoment[] {
+  return moments.flatMap((moment): readonly NativeMoment[] => {
+    if (moment.kind !== NATIVE_MOMENT.ENDED) return [moment];
+
+    if (moment.detail?.startsWith(PLAN_REQUIRED_LEAD) === true) {
+      return [{ kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INELIGIBLE }, moment];
+    }
+
+    if (moment.detail?.startsWith(KEY_REFUSED_LEAD) === true) {
+      return [
+        { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INVALID },
+        {
+          ...moment,
+          detail: `${RUNNER_END.FAILED} ${moment.detail.slice(KEY_REFUSED_LEAD.length)}`,
+        },
+      ];
+    }
+
+    return [moment];
+  });
 }
 
 export function cursorMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 
-  if (Option.isSome(own)) return withOpenCallsSettled(keyRefusedMoments(own.value), UNANSWERED);
+  if (Option.isSome(own)) return withOpenCallsSettled(refusedMoments(own.value), UNANSWERED);
   const read = readMessage(message);
 
   if (Option.isNone(read)) return [];

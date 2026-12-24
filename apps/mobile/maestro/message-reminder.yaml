@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [inbox, messages, manager-chat]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -129,16 +130,6 @@ env:
     visible: "Clear the release backlog.*"
     timeout: 30000
 - runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - extendedWaitUntil:
-          visible: "Inbox, \\d+ waiting"
-          timeout: 30000
-      - tapOn: "Inbox, \\d+ waiting"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
     file: subflows/open-link.yaml
     env:
       LINK: "vespin://agents/81e2a425-6d3f-4a07-92df-9eafb0c1d2e8/inbox"

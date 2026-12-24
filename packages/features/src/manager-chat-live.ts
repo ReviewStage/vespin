@@ -101,6 +101,13 @@ export type ManagerChatPinRequest = typeof managerChatPinRequestSchema.Type;
 
 export const managerChatPinAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
+  txid: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export const managerChatSuggestRequestSchema = EffectSchema.Struct({});
+
+export const managerChatSuggestAnswerSchema = EffectSchema.Struct({
+  started: EffectSchema.Boolean,
 });
 
 export const managerChatEditRequestSchema = EffectSchema.Struct({
@@ -323,6 +330,7 @@ const MESSAGES = liveRows({
     ...managerChatMessageRowFields,
     ...managerChatThreadSummaryFields,
     ...slackMirroredField,
+    settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
   }),
   key: "id",
   order: [["seq", ORDER.DESC]],
@@ -448,6 +456,7 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
   ]),
   reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
   thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
+  settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackThreadUrl: EffectSchema.optionalKey(EffectSchema.String),
   slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),

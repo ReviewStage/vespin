@@ -24,6 +24,7 @@ import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { Environment, reporterLayer } from "../effect/seams.js";
 import { readHostDevice, writeHostDevice } from "../host-device-record.js";
+import { sendLineToSentry } from "../sentry-line.js";
 import { fakeClis } from "../testing/fake-clis.js";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
 import {
@@ -233,6 +234,62 @@ describe("a host's daemon", () => {
         expect(runner?.ended).toBe("running");
         expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.refused).toBeUndefined();
         expect(reports.filter((line) => line.includes("refused this box's calls"))).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect(
+    "removed while it follows its agents, ends on the first route that says so and raises nothing in Sentry",
+    () =>
+      Effect.gen(function* () {
+        const { home, stateRoot } = yield* box;
+        const reports: string[] = [];
+        const { spawner, layer } = world(home, reports);
+        let removed = false;
+
+        const http = launchingService(home, (request) =>
+          removed &&
+          request.pathname !== HOSTED_SERVICE_PATH.DEVICE_AGENT_DEVICES &&
+          request.pathname !== HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE
+            ? jsonResponse(HOST_REMOVED, HTTP.UNAUTHORIZED)
+            : undefined,
+        );
+
+        yield* writeHostDevice(stateRoot, DEVICE);
+
+        const daemon = yield* hostDaemon({
+          stateRoot,
+          pid: process.pid,
+          device: DEVICE,
+          version: VERSION,
+          platform: platformOn(FRA_01, stateRoot),
+          vms: Effect.succeed({
+            unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+            restarted: false,
+            serve: Stream.empty,
+          }),
+        }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
+
+        yield* settled(() => spawner.spawned.some(isRunner));
+        removed = true;
+        yield* elapsed(Duration.minutes(1));
+
+        expect(yield* Fiber.join(daemon)).toBe(HOST_DAEMON_END.REMOVED);
+
+        const raised: string[] = [];
+
+        const sentry = {
+          captureMessage: (line: string) => {
+            raised.push(line);
+
+            return "event";
+          },
+          logger: { info: () => undefined, warn: () => undefined },
+        };
+
+        for (const line of reports) sendLineToSentry(sentry, line);
+
+        expect(raised).toEqual([]);
+        expect(reports.filter((line) => line.includes("was removed"))).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
   );
 

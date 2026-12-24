@@ -1,5 +1,8 @@
+import { storedRunsOn } from "@repo/features/account-preferences-live";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
-import type { AutomationPresetName } from "@repo/features/automation-presets";
+import type { StoredAutomationPreset } from "@repo/features/automation-presets";
 import {
   AUTOMATION_BOUNDS,
   AUTOMATION_FIRING,
@@ -15,12 +18,11 @@ import {
   type AutomationRunReason,
   type AutomationRunStatus,
   type AutomationScope,
-  type AutomationTargetKind,
+  type AutomationTarget,
   type AutomationTrigger,
   automationActionSchema,
   automationFiringSchema,
   automationGuardsSchema,
-  automationPausedReasonSchema,
   automationRunReasonSchema,
   automationRunStatusSchema,
   automationScopeSchema,
@@ -29,17 +31,21 @@ import {
   type GitHubTriggerEvent,
 } from "@repo/features/automation-wire";
 import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
-import { TURN_STATUS } from "@repo/wire";
+import { failureKind } from "@repo/runtime/effect";
+import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
 import {
   and,
   asc,
+  type Column,
   desc,
   eq,
   exists,
+  gt,
   gte,
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   not,
   or,
@@ -47,9 +53,10 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder } from "../core/query.js";
+import { findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
@@ -61,34 +68,25 @@ import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
-import { isWorkspaceMember, managingRole } from "./workspace-store.js";
+import {
+  AGENT_PRIVATE_MANAGER_ID,
+  agentReadableBy,
+  agentVisibleTo,
+  isWorkspaceMember,
+  managingRole,
+  memberOfManager,
+} from "./workspace-store.js";
 
 const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
 
-const AutomationRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  name: Schema.String,
-  enabled: Schema.Boolean,
-  pausedFor: Schema.NullOr(automationPausedReasonSchema),
+const AUTOMATION_ROW_DECODERS = {
   trigger: automationTriggerSchema,
   action: automationActionSchema,
   guards: automationGuardsSchema,
-  nextRunAt: Schema.NullOr(InstantColumnSchema),
-  organizationId: Schema.String,
-  scope: automationScopeSchema,
   repositories: Schema.Array(Schema.String),
-  targetKind: automationTargetKindSchema,
-  targetAgentId: Schema.NullOr(Schema.String),
-  archiveSuccessful: Schema.Boolean,
-  preset: Schema.NullOr(Schema.String),
-  runsOnMachine: Schema.NullOr(Schema.String),
-  runsOnDeviceId: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
+};
 
-export type Automation = typeof AutomationRowSchema.Type;
+export type Automation = RowOf<typeof findAutomations>;
 
 export const AUTOMATION_COLUMNS = {
   id: automation.id,
@@ -105,6 +103,7 @@ export const AUTOMATION_COLUMNS = {
   repositories: automation.repositories,
   targetKind: automation.targetKind,
   targetAgentId: automation.targetAgentId,
+  privateManagerId: automation.privateManagerId,
   archiveSuccessful: automation.archiveSuccessful,
   preset: automation.preset,
   runsOnMachine: automation.runsOnMachine,
@@ -114,19 +113,20 @@ export const AUTOMATION_COLUMNS = {
 };
 
 export function automationRunsOn(made: Automation): AgentRunsOnRequest | null {
-  if (made.runsOnMachine === AGENT_MACHINE.VERCEL) return { machine: AGENT_MACHINE.VERCEL };
-
-  if (made.runsOnMachine === AGENT_MACHINE.DEVICE && made.runsOnDeviceId !== null) {
-    return { machine: AGENT_MACHINE.DEVICE, deviceId: made.runsOnDeviceId };
-  }
-
-  return null;
+  return storedRunsOn(made) ?? null;
 }
 
 function runsOnColumns(runsOn: AgentRunsOnRequest | null) {
   return {
     runsOnMachine: runsOn?.machine ?? null,
     runsOnDeviceId: runsOn?.machine === AGENT_MACHINE.DEVICE ? runsOn.deviceId : null,
+  };
+}
+
+function targetColumns(target: AutomationTarget) {
+  return {
+    targetKind: target.kind,
+    targetAgentId: target.kind === AUTOMATION_TARGET.SAME_AGENT ? target.agentId : null,
   };
 }
 
@@ -141,10 +141,10 @@ export interface NewAutomation {
   readonly nextRunAt: Date | null;
   readonly webhookSecretHash: string | null;
   readonly scope?: AutomationScope;
-  readonly targetKind?: AutomationTargetKind;
-  readonly targetAgentId?: string | null;
+  readonly target?: AutomationTarget;
+  readonly privateManagerId?: string | null;
   readonly archiveSuccessful?: boolean;
-  readonly preset?: AutomationPresetName | null;
+  readonly preset?: StoredAutomationPreset | null;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 
@@ -158,24 +158,36 @@ export interface AutomationChanges {
   readonly webhookSecretHash?: string | null;
   readonly scope?: AutomationScope;
   readonly repositories?: readonly string[];
-  readonly targetKind?: AutomationTargetKind;
-  readonly targetAgentId?: string | null;
+  readonly target?: AutomationTarget;
   readonly archiveSuccessful?: boolean;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 
-const RunRowSchema = Schema.Struct({
-  id: Schema.String,
-  automationId: Schema.String,
+const RUN_ROW_DECODERS = {
   firing: automationFiringSchema,
-  status: automationRunStatusSchema,
-  reason: Schema.NullOr(automationRunReasonSchema),
-  agentId: Schema.NullOr(Schema.String),
-  firedAt: InstantColumnSchema,
-  settledAt: Schema.NullOr(InstantColumnSchema),
-});
+};
 
-export type AutomationRun = typeof RunRowSchema.Type;
+export type AutomationRun = SelectedRow<typeof RUN_COLUMNS, typeof RUN_ROW_DECODERS>;
+
+type RunStanding = Readonly<Record<"status" | "claimedAt", Column>>;
+
+export function runClaimed(run: RunStanding): SQL {
+  return sql`(${run.status} = ${AUTOMATION_RUN_STATUS.STARTED} and ${run.claimedAt} is not null)`;
+}
+
+function runStarted(run: RunStanding): SQL {
+  return sql`(${run.status} = ${AUTOMATION_RUN_STATUS.STARTED} and ${run.claimedAt} is null)`;
+}
+
+export function servedRunStatus(run: RunStanding): SQL<AutomationRunStatus> {
+  return sql<AutomationRunStatus>`case when ${runClaimed(run)} then ${AUTOMATION_RUN_STATUS.QUEUED} else ${run.status} end`;
+}
+
+export function servedRunSettledAt(run: RunStanding & { readonly settledAt: Column }) {
+  return sql<Date | null>`case when ${runClaimed(run)} then null else ${run.settledAt} end`.mapWith(
+    automationRun.settledAt,
+  );
+}
 
 const RUN_COLUMNS = {
   id: automationRun.id,
@@ -188,13 +200,7 @@ const RUN_COLUMNS = {
   settledAt: automationRun.settledAt,
 };
 
-const QueuedRunSchema = Schema.Struct({
-  ...RunRowSchema.fields,
-  payload: Schema.NullOr(Schema.String),
-  retryOf: Schema.NullOr(Schema.String),
-});
-
-export type QueuedRun = typeof QueuedRunSchema.Type;
+export type QueuedRun = RowOf<typeof findRunToAct>;
 
 const QUEUED_RUN_COLUMNS = {
   ...RUN_COLUMNS,
@@ -222,19 +228,6 @@ export type AutomationRunOutcome =
 
 const AutomationKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
 
-export const AUTOMATION_ACCESS = {
-  READ: "read",
-  CHANGE: "change",
-  TOGGLE: "toggle",
-  RUN: "run",
-  DELETE: "delete",
-  TAKE_OVER: "take-over",
-} as const;
-
-export type AutomationAccess = (typeof AUTOMATION_ACCESS)[keyof typeof AUTOMATION_ACCESS];
-
-const automationAccessSchema = Schema.Literals(Object.values(AUTOMATION_ACCESS));
-
 function memberOfAutomationWorkspace(
   userId: string | typeof automation.userId,
   managing = false,
@@ -253,35 +246,64 @@ function memberOfAutomationWorkspace(
   );
 }
 
+const laterRun = alias(automationRun, "later_run");
+
 export function failedRunToldTo(userId: string): SQL | undefined {
-  return or(
-    and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
-    and(
-      memberOfAutomationWorkspace(userId, true),
-      not(memberOfAutomationWorkspace(automation.userId)),
-      eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
+  return and(
+    eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED),
+    not(
+      exists(
+        queryBuilder
+          .select({ id: laterRun.id })
+          .from(laterRun)
+          .where(
+            and(
+              eq(laterRun.automationId, automationRun.automationId),
+              or(isNotNull(laterRun.agentId), runStarted(laterRun)),
+              gt(laterRun.firedAt, automationRun.firedAt),
+            ),
+          ),
+      ),
     ),
+    or(
+      and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
+      and(
+        memberOfAutomationWorkspace(userId, true),
+        not(memberOfAutomationWorkspace(automation.userId)),
+        eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
+      ),
+    ),
+    privateAutomationReadableBy(userId),
   );
 }
 
-function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL | undefined {
-  const rule =
-    access === AUTOMATION_ACCESS.TAKE_OVER
-      ? and(
-          memberOfAutomationWorkspace(userId, true),
-          not(memberOfAutomationWorkspace(automation.userId)),
-        )
-      : undefined;
+function privateAutomationReadableBy(userId: string | typeof automation.userId): SQL {
+  const targetReadable = exists(
+    queryBuilder
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, automation.targetAgentId), agentReadableBy(userId))),
+  );
 
+  const managerJoined = memberOfManager(userId, automation.privateManagerId);
+
+  return sql`((${isNull(automation.privateManagerId)} or ${managerJoined}) and (${isNull(automation.targetAgentId)} or ${targetReadable}))`;
+}
+
+export function automationReachedBy(userId: string, id?: string): SQL | undefined {
   return and(
     id === undefined ? undefined : eq(automation.id, id),
     memberOfAutomationWorkspace(userId),
-    rule,
+    privateAutomationReadableBy(userId),
   );
 }
 
-export function automationReadableBy(userId: string): SQL | undefined {
-  return allowedTo(userId, AUTOMATION_ACCESS.READ);
+function automationTakenOverBy(userId: string, id: string): SQL | undefined {
+  return and(
+    automationReachedBy(userId, id),
+    memberOfAutomationWorkspace(userId, true),
+    not(memberOfAutomationWorkspace(automation.userId)),
+  );
 }
 
 function triggerColumns(
@@ -300,17 +322,12 @@ function triggerColumns(
 
 const WrittenSchema = Schema.Struct({ id: Schema.String, txid: Schema.String });
 
-const CommittedAutomationRowSchema = Schema.Struct({
-  ...AutomationRowSchema.fields,
-  txid: Schema.String,
-});
-
 const COMMITTED_AUTOMATION_COLUMNS = {
   ...AUTOMATION_COLUMNS,
   txid: CURRENT_TXID,
 };
 
-const insertAutomation = SqlSchema.findOneOption({
+const insertAutomation = findRowOption({
   Request: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     userId: Schema.String,
@@ -325,13 +342,14 @@ const insertAutomation = SqlSchema.findOneOption({
     scope: automationScopeSchema,
     targetKind: automationTargetKindSchema,
     targetAgentId: Schema.NullOr(Schema.String),
+    privateManagerId: Schema.NullOr(Schema.String),
     archiveSuccessful: Schema.Boolean,
     preset: Schema.NullOr(Schema.String),
     runsOnMachine: Schema.NullOr(Schema.Literals(Object.values(AGENT_MACHINE))),
     runsOnDeviceId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
-  Result: CommittedAutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: (row) =>
     Database.use((db) =>
       db
@@ -344,6 +362,7 @@ const insertAutomation = SqlSchema.findOneOption({
           scope: row.scope,
           targetKind: row.targetKind,
           targetAgentId: row.targetAgentId,
+          privateManagerId: row.privateManagerId,
           archiveSuccessful: row.archiveSuccessful,
           preset: row.preset,
           runsOnMachine: row.runsOnMachine,
@@ -361,12 +380,12 @@ const insertAutomation = SqlSchema.findOneOption({
     ),
 });
 
-const findAutomations = SqlSchema.findAll({
+const findAutomations = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     organizationId: Schema.NullOr(Schema.String),
   }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
@@ -374,7 +393,7 @@ const findAutomations = SqlSchema.findAll({
         .from(automation)
         .where(
           and(
-            allowedTo(userId, AUTOMATION_ACCESS.READ),
+            automationReachedBy(userId),
             organizationId === null ? undefined : eq(automation.organizationId, organizationId),
           ),
         )
@@ -382,22 +401,18 @@ const findAutomations = SqlSchema.findAll({
     ),
 });
 
-const findAutomation = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...AutomationKeySchema.fields, access: automationAccessSchema }),
-  Result: AutomationRowSchema,
-  execute: ({ userId, id, access }) =>
+const findAutomation = findRowOption({
+  Request: AutomationKeySchema,
+  decode: AUTOMATION_ROW_DECODERS,
+  execute: ({ userId, id }) =>
     Database.use((db) =>
-      db
-        .select(AUTOMATION_COLUMNS)
-        .from(automation)
-        .where(allowedTo(userId, access, id)),
+      db.select(AUTOMATION_COLUMNS).from(automation).where(automationReachedBy(userId, id)),
     ),
 });
 
-const writeAutomation = SqlSchema.findOneOption({
+const writeAutomation = findRowOption({
   Request: Schema.Struct({
     ...AutomationKeySchema.fields,
-    access: automationAccessSchema,
     name: Schema.optionalKey(Schema.String),
     enabled: Schema.optionalKey(Schema.Boolean),
     trigger: Schema.optionalKey(automationTriggerSchema),
@@ -414,8 +429,8 @@ const writeAutomation = SqlSchema.findOneOption({
     runsOnDeviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     now: Schema.Date,
   }),
-  Result: CommittedAutomationRowSchema,
-  execute: ({ userId, id, access, now, trigger, nextRunAt, webhookSecretHash, ...changes }) =>
+  decode: AUTOMATION_ROW_DECODERS,
+  execute: ({ userId, id, now, trigger, nextRunAt, webhookSecretHash, ...changes }) =>
     Database.use((db) =>
       db
         .update(automation)
@@ -429,14 +444,14 @@ const writeAutomation = SqlSchema.findOneOption({
             : triggerColumns(trigger, nextRunAt, webhookSecretHash)),
           updatedAt: now,
         })
-        .where(allowedTo(userId, access, id))
+        .where(automationReachedBy(userId, id))
         .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
 
-const writeTakenOver = SqlSchema.findOneOption({
+const writeTakenOver = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String, now: Schema.Date }),
-  Result: CommittedAutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ userId, id, now }) =>
     Database.use((db) =>
       db
@@ -448,7 +463,7 @@ const writeTakenOver = SqlSchema.findOneOption({
           runsOnDeviceId: null,
           updatedAt: now,
         })
-        .where(allowedTo(userId, AUTOMATION_ACCESS.TAKE_OVER, id))
+        .where(automationTakenOverBy(userId, id))
         .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
@@ -460,12 +475,12 @@ const removeAutomation = SqlSchema.findAll({
     Database.use((db) =>
       db
         .delete(automation)
-        .where(allowedTo(userId, AUTOMATION_ACCESS.DELETE, id))
+        .where(automationReachedBy(userId, id))
         .returning({ id: automation.id, txid: CURRENT_TXID }),
     ),
 });
 
-const insertRun = SqlSchema.findAll({
+const insertRun = findRows({
   Request: Schema.Struct({
     automationId: Schema.String,
     userId: Schema.String,
@@ -475,7 +490,7 @@ const insertRun = SqlSchema.findAll({
     firedAt: Schema.Date,
     retryOf: Schema.NullOr(Schema.String),
   }),
-  Result: Schema.Struct({ ...QueuedRunSchema.fields, txid: Schema.String }),
+  decode: RUN_ROW_DECODERS,
   execute: (row) =>
     Database.use((db) =>
       db
@@ -507,16 +522,7 @@ const writeRunOutcome = SqlSchema.findAll({
     ),
 });
 
-const HistoryRowSchema = Schema.Struct({
-  ...RunRowSchema.fields,
-  agentConversationId: Schema.NullOr(Schema.String),
-  agentTitle: Schema.NullOr(Schema.String),
-  agentCreatedAt: Schema.NullOr(InstantColumnSchema),
-  agentBrief: Schema.Literals(Object.values(AGENT_BRIEF)),
-  agentUserId: Schema.NullOr(Schema.String),
-});
-
-export type AutomationRunInHistory = typeof HistoryRowSchema.Type;
+export type AutomationRunInHistory = RowOf<typeof findRuns>;
 
 function historyOf(userId: string, automationId: string): SQL {
   return inArray(
@@ -524,12 +530,14 @@ function historyOf(userId: string, automationId: string): SQL {
     queryBuilder
       .select({ id: automation.id })
       .from(automation)
-      .where(allowedTo(userId, AUTOMATION_ACCESS.READ, automationId)),
+      .where(automationReachedBy(userId, automationId)),
   );
 }
 
 const HISTORY_COLUMNS = {
   ...RUN_COLUMNS,
+  status: servedRunStatus(automationRun),
+  settledAt: servedRunSettledAt(automationRun),
   agentConversationId: agentTable.conversationId,
   agentTitle: agentTable.title,
   agentCreatedAt: agentTable.createdAt,
@@ -537,15 +545,15 @@ const HISTORY_COLUMNS = {
   agentUserId: agentTable.userId,
 };
 
-const findRuns = SqlSchema.findAll({
+const findRuns = findRows({
   Request: Schema.Struct({ userId: Schema.String, automationId: Schema.String, limit: Schema.Int }),
-  Result: HistoryRowSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ userId, automationId, limit }) =>
     Database.use((db) =>
       db
         .select(HISTORY_COLUMNS)
         .from(automationRun)
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(historyOf(userId, automationId))
         .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
         .limit(limit),
@@ -554,14 +562,14 @@ const findRuns = SqlSchema.findAll({
 
 const cursorRun = alias(automationRun, "cursor_run");
 
-const findRunsBefore = SqlSchema.findAll({
+const findRunsBefore = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     automationId: Schema.String,
     before: Schema.String,
     limit: Schema.Int,
   }),
-  Result: HistoryRowSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ userId, automationId, before, limit }) =>
     Database.use((db) =>
       db
@@ -571,7 +579,7 @@ const findRunsBefore = SqlSchema.findAll({
           cursorRun,
           and(eq(cursorRun.id, before), eq(cursorRun.automationId, automationRun.automationId)),
         )
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(
           and(
             historyOf(userId, automationId),
@@ -583,27 +591,145 @@ const findRunsBefore = SqlSchema.findAll({
     ),
 });
 
-const WorkspaceHistoryRowSchema = Schema.Struct({
-  ...HistoryRowSchema.fields,
-  automationName: Schema.String,
+export type AutomationRunInWorkspace = RowOf<typeof findWorkspaceRunsBefore>;
+
+const RUN_FIRED_DAY = sql<string>`to_char(${automationRun.firedAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+
+const DailyAutomationRunSchema = Schema.Struct({
+  day: Schema.String,
+  succeeded: Schema.Number,
+  failed: Schema.Number,
+  skipped: Schema.Number,
+  inProgress: Schema.Number,
 });
 
-export type AutomationRunInWorkspace = typeof WorkspaceHistoryRowSchema.Type;
+export type DailyAutomationRun = typeof DailyAutomationRunSchema.Type;
 
-const findWorkspaceRunsBefore = SqlSchema.findAll({
+const laterAgentRun = alias(automationRun, "later_agent_run");
+
+const findDailyRuns = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    automationId: Schema.String,
+    from: Schema.Date,
+    to: Schema.Date,
+  }),
+  Result: DailyAutomationRunSchema,
+  execute: ({ userId, automationId, from, to }) =>
+    Database.use((db) => {
+      const latestTurn = queryBuilder
+        .select({
+          id: turns.id,
+          status: turns.status,
+          cancelRequestedAt: turns.cancelRequestedAt,
+        })
+        .from(turns)
+        .where(eq(turns.conversationId, agentTable.conversationId))
+        .orderBy(desc(turns.queuedAt), desc(turns.id))
+        .limit(1)
+        .as("latest_turn");
+
+      const handedOn = exists(
+        queryBuilder
+          .select({ id: laterAgentRun.id })
+          .from(laterAgentRun)
+          .where(
+            and(
+              eq(laterAgentRun.agentId, automationRun.agentId),
+              sql`(${laterAgentRun.firedAt}, ${laterAgentRun.id}) > (${automationRun.firedAt}, ${automationRun.id})`,
+            ),
+          ),
+      );
+
+      const unfinishedTurn = sql`${latestTurn.status} in (${sql.join(
+        TURN_UNFINISHED.map((each) => sql`${each}`),
+        sql`, `,
+      )})`;
+
+      const bootStarting = sql`${agentBootTable.phase} in (${sql.join(
+        [BOOT_PHASE.STARTING, BOOT_PHASE.BUILDING, BOOT_PHASE.HANDING_OFF].map(
+          (each) => sql`${each}`,
+        ),
+        sql`, `,
+      )})`;
+
+      const bootFailed = eq(agentBootTable.phase, BOOT_PHASE.FAILED);
+
+      const startupGraceEnd = sql`${agentTable.createdAt} + (${STARTING_GRACE_MILLIS} * interval '1 millisecond')`;
+
+      const withinGrace = and(isNull(agentBootTable.phase), sql`now() < ${startupGraceEnd}`);
+
+      const pastGrace = and(isNull(agentBootTable.phase), sql`now() >= ${startupGraceEnd}`);
+
+      const startedActive = and(runStarted(automationRun), not(handedOn));
+
+      const startedInProgress = and(
+        startedActive,
+        or(
+          and(isNotNull(latestTurn.id), unfinishedTurn, isNull(latestTurn.cancelRequestedAt)),
+          and(isNull(latestTurn.id), isNotNull(agentTable.id), or(bootStarting, withinGrace)),
+        ),
+      );
+
+      const startedFailed = and(
+        startedActive,
+        or(
+          and(isNotNull(latestTurn.id), eq(latestTurn.status, TURN_STATUS.FAILED)),
+          and(isNull(latestTurn.id), isNotNull(agentTable.id), or(bootFailed, pastGrace)),
+        ),
+      );
+
+      const isSkipped = eq(automationRun.status, AUTOMATION_RUN_STATUS.SKIPPED);
+
+      const isInProgress = or(
+        eq(automationRun.status, AUTOMATION_RUN_STATUS.QUEUED),
+        runClaimed(automationRun),
+        startedInProgress,
+      );
+
+      const isFailed = or(eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED), startedFailed);
+
+      const isSucceeded = and(
+        runStarted(automationRun),
+        sql`not coalesce(${startedInProgress}, false)`,
+        sql`not coalesce(${startedFailed}, false)`,
+      );
+
+      return db
+        .select({
+          day: RUN_FIRED_DAY,
+          succeeded: sql<number>`count(*) filter (where ${isSucceeded})::int`,
+          failed: sql<number>`count(*) filter (where ${isFailed})::int`,
+          skipped: sql<number>`count(*) filter (where ${isSkipped})::int`,
+          inProgress: sql<number>`count(*) filter (where ${isInProgress})::int`,
+        })
+        .from(automationRun)
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
+        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
+        .leftJoinLateral(latestTurn, sql`true`)
+        .where(
+          and(
+            historyOf(userId, automationId),
+            gte(automationRun.firedAt, from),
+            lt(automationRun.firedAt, to),
+          ),
+        )
+        .groupBy(RUN_FIRED_DAY)
+        .orderBy(asc(RUN_FIRED_DAY));
+    }),
+});
+
+const findWorkspaceRunsBefore = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     workspaceId: Schema.String,
     before: Schema.String,
     limit: Schema.Int,
   }),
-  Result: WorkspaceHistoryRowSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ userId, workspaceId, before, limit }) =>
     Database.use((db) => {
-      const readable = and(
-        allowedTo(userId, AUTOMATION_ACCESS.READ),
-        eq(automation.organizationId, workspaceId),
-      );
+      const readable = and(automationReachedBy(userId), eq(automation.organizationId, workspaceId));
 
       const cursorReadable = inArray(
         cursorRun.automationId,
@@ -615,7 +741,7 @@ const findWorkspaceRunsBefore = SqlSchema.findAll({
         .from(automationRun)
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .innerJoin(cursorRun, and(eq(cursorRun.id, before), cursorReadable))
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(
           and(
             readable,
@@ -627,34 +753,29 @@ const findWorkspaceRunsBefore = SqlSchema.findAll({
     }),
 });
 
-const findRunByKey = SqlSchema.findOneOption({
+const findRunByKey = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     automationId: Schema.String,
     dedupeKey: Schema.String,
   }),
-  Result: HistoryRowSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ userId, automationId, dedupeKey }) =>
     Database.use((db) =>
       db
         .select(HISTORY_COLUMNS)
         .from(automationRun)
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(and(historyOf(userId, automationId), eq(automationRun.dedupeKey, dedupeKey))),
     ),
 });
 
-const RunPayloadRowSchema = Schema.Struct({
-  payload: Schema.NullOr(Schema.String),
-});
-
-const findRunPayload = SqlSchema.findOneOption({
+const findRunPayload = findRowOption({
   Request: Schema.Struct({
     userId: Schema.String,
     automationId: Schema.String,
     runId: Schema.String,
   }),
-  Result: RunPayloadRowSchema,
   execute: ({ userId, automationId, runId }) =>
     Database.use((db) =>
       db
@@ -693,41 +814,47 @@ const writeSpent = SqlSchema.void({
     ),
 });
 
-const writeLeaverPaused = SqlSchema.findAll({
+const enabledPaused = (now: Date, which: SQL | undefined) =>
+  Database.use((db) =>
+    db
+      .update(automation)
+      .set({ enabled: false, updatedAt: now })
+      .where(and(which, eq(automation.enabled, true)))
+      .returning(AUTOMATION_COLUMNS),
+  );
+
+const writeLeaverPaused = findRows({
   Request: Schema.Struct({
     organizationId: Schema.String,
     userId: Schema.String,
     now: Schema.Date,
   }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ organizationId, userId, now }) =>
-    Database.use((db) =>
-      db
-        .update(automation)
-        .set({ enabled: false, updatedAt: now })
-        .where(
-          and(
-            eq(automation.organizationId, organizationId),
-            eq(automation.userId, userId),
-            eq(automation.enabled, true),
-          ),
-        )
-        .returning(AUTOMATION_COLUMNS),
+    enabledPaused(
+      now,
+      and(eq(automation.organizationId, organizationId), eq(automation.userId, userId)),
     ),
 });
 
-const findAutomationToRun = SqlSchema.findOneOption({
+const writeManagerPaused = findRows({
+  Request: Schema.Struct({ managerId: Schema.String, now: Schema.Date }),
+  decode: AUTOMATION_ROW_DECODERS,
+  execute: ({ managerId, now }) => enabledPaused(now, eq(automation.privateManagerId, managerId)),
+});
+
+const findAutomationToRun = findRowOption({
   Request: Schema.String,
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: (id) =>
     Database.use((db) =>
       db.select(AUTOMATION_COLUMNS).from(automation).where(eq(automation.id, id)),
     ),
 });
 
-const findRunToAct = SqlSchema.findOneOption({
+const findRunToAct = findRowOption({
   Request: Schema.Struct({ automationId: Schema.String, dedupeKey: Schema.String }),
-  Result: QueuedRunSchema,
+  decode: RUN_ROW_DECODERS,
   execute: ({ automationId, dedupeKey }) =>
     Database.use((db) =>
       db
@@ -739,14 +866,7 @@ const findRunToAct = SqlSchema.findOneOption({
     ),
 });
 
-const ScheduledRowSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  enabled: Schema.Boolean,
-  trigger: automationTriggerSchema,
-});
-
-export type ScheduledAutomation = typeof ScheduledRowSchema.Type;
+export type ScheduledAutomation = Pick<Automation, "id" | "organizationId" | "enabled" | "trigger">;
 
 const ArchivableAgentSchema = Schema.Struct({
   runId: Schema.String,
@@ -864,11 +984,6 @@ const writeClaim = SqlSchema.findAll({
     ),
 });
 
-const CLAIMED = and(
-  eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-  isNotNull(automationRun.claimedAt),
-);
-
 const writeAgent = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
@@ -891,7 +1006,7 @@ const writeAgent = SqlSchema.findAll({
         .where(
           and(
             eq(automationRun.id, id),
-            or(eq(automationRun.status, AUTOMATION_RUN_STATUS.QUEUED), CLAIMED),
+            or(eq(automationRun.status, AUTOMATION_RUN_STATUS.QUEUED), runClaimed(automationRun)),
           ),
         )
         .returning({ id: automationRun.id }),
@@ -933,23 +1048,51 @@ const writeClaimFailed = SqlSchema.findAll({
       db
         .update(automationRun)
         .set({ status: AUTOMATION_RUN_STATUS.FAILED, reason, claimedAt: null, settledAt: now })
-        .where(and(eq(automationRun.id, id), CLAIMED))
+        .where(and(eq(automationRun.id, id), runClaimed(automationRun)))
         .returning({ id: automationRun.id }),
     ),
 });
 
-const ListeningRowSchema = Schema.Struct({
+const ListeningAutomationSchema = Schema.Struct({
   id: Schema.String,
   userId: Schema.String,
   trigger: automationTriggerSchema,
 });
 
-export type ListeningAutomation = typeof ListeningRowSchema.Type;
+export type ListeningAutomation = typeof ListeningAutomationSchema.Type;
+
+const StoredListeningRowSchema = Schema.Struct({
+  ...ListeningAutomationSchema.fields,
+  trigger: Schema.Unknown,
+});
+
+const decodeListening = Schema.decodeUnknownEffect(ListeningAutomationSchema);
+
+const readableListening = Effect.fnUntraced(function* (
+  rows: readonly (typeof StoredListeningRowSchema.Type)[],
+) {
+  const read = yield* Effect.forEach(rows, (row) =>
+    decodeListening(row).pipe(
+      Effect.asSome,
+      Effect.catchTag("SchemaError", (failure) =>
+        Effect.as(
+          Effect.logWarning("a listening automation did not decode and was skipped", {
+            automationId: row.id,
+            failure: failureKind(failure),
+          }),
+          Option.none<ListeningAutomation>(),
+        ),
+      ),
+    ),
+  );
+
+  return Arr.getSomes(read);
+});
 
 const findGithubAutomations = SqlSchema.findAll({
-  Request: Schema.Struct({ repository: Schema.String, event: Schema.String, limit: Schema.Int }),
-  Result: ListeningRowSchema,
-  execute: ({ repository, event, limit }) =>
+  Request: Schema.Struct({ repository: Schema.String, event: Schema.String }),
+  Result: StoredListeningRowSchema,
+  execute: ({ repository, event }) =>
     Database.use((db) =>
       db
         .select({ id: automation.id, userId: automation.userId, trigger: automation.trigger })
@@ -963,8 +1106,7 @@ const findGithubAutomations = SqlSchema.findAll({
             memberOfAutomationWorkspace(automation.userId),
           ),
         )
-        .orderBy(asc(automation.createdAt), asc(automation.id))
-        .limit(limit),
+        .orderBy(asc(automation.createdAt), asc(automation.id)),
     ),
 });
 
@@ -1012,12 +1154,12 @@ const findIntegrationAutomations = SqlSchema.findAll({
     organizationId: Schema.String,
     provider: Schema.String,
     event: Schema.String,
-    limit: Schema.Int,
+    limit: Schema.optional(Schema.Int),
   }),
-  Result: ListeningRowSchema,
+  Result: StoredListeningRowSchema,
   execute: ({ organizationId, provider, event, limit }) =>
-    Database.use((db) =>
-      db
+    Database.use((db) => {
+      const query = db
         .select({ id: automation.id, userId: automation.userId, trigger: automation.trigger })
         .from(automation)
         .where(
@@ -1030,23 +1172,19 @@ const findIntegrationAutomations = SqlSchema.findAll({
             memberOfAutomationWorkspace(automation.userId),
           ),
         )
-        .orderBy(asc(automation.createdAt), asc(automation.id))
-        .limit(limit),
-    ),
+        .orderBy(asc(automation.createdAt), asc(automation.id));
+
+      return limit === undefined ? query : query.limit(limit);
+    }),
 });
 
-const FailedRunRowSchema = Schema.Struct({
-  id: Schema.String,
-  automationId: Schema.String,
-  automationName: Schema.String,
-  workspaceId: Schema.String,
-  reason: Schema.NullOr(automationRunReasonSchema),
+const FAILED_RUN_ROW_DECODERS = {
   failedAt: InstantColumnSchema,
-});
+};
 
-const findOwnFailedRuns = SqlSchema.findAll({
+const findOwnFailedRuns = findRows({
   Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
-  Result: FailedRunRowSchema,
+  decode: FAILED_RUN_ROW_DECODERS,
   execute: ({ userId, since }) =>
     Database.use((db) =>
       db
@@ -1060,13 +1198,7 @@ const findOwnFailedRuns = SqlSchema.findAll({
         })
         .from(automationRun)
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
-        .where(
-          and(
-            failedRunToldTo(userId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED),
-            gte(automationRun.settledAt, since),
-          ),
-        )
+        .where(and(failedRunToldTo(userId), gte(automationRun.settledAt, since)))
         .orderBy(
           asc(automationRun.automationId),
           desc(automationRun.settledAt),
@@ -1091,11 +1223,33 @@ function automationOf({ automation: written }: AutomationCommitted): Automation 
   return written;
 }
 
-function committedOf({
-  txid,
-  ...written
-}: typeof CommittedAutomationRowSchema.Type): AutomationCommitted {
+function committedOf({ txid, ...written }: RowOf<typeof insertAutomation>): AutomationCommitted {
   return { automation: written, txid };
+}
+
+const findTargetPrivateManager = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ privateManagerId: Schema.NullOr(Schema.String) }),
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ privateManagerId: AGENT_PRIVATE_MANAGER_ID })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    ),
+});
+
+function privateManagerOfTarget(
+  target: AutomationTarget | undefined,
+): TaskStoreEffect<string | null | undefined> {
+  if (target?.kind !== AUTOMATION_TARGET.SAME_AGENT || target.agentId === null) {
+    return Effect.succeed(undefined);
+  }
+
+  return Effect.map(
+    findTargetPrivateManager(target.agentId),
+    Option.match({ onNone: () => undefined, onSome: (agent) => agent.privateManagerId }),
+  );
 }
 
 export function createAutomationCommitted(
@@ -1106,15 +1260,19 @@ export function createAutomationCommitted(
     if (!(yield* isWorkspaceMember(userId, made.organizationId))) return Option.none();
     const now = yield* DateTime.nowAsDate;
 
-    const { runsOn, ...rest } = made;
+    const { runsOn, target = { kind: AUTOMATION_TARGET.NEW_AGENT }, ...rest } = made;
+    const targets = yield* privateManagerOfTarget(target);
+    const privateManagerId = made.privateManagerId ?? targets ?? null;
+
+    if (targets !== undefined && targets !== privateManagerId) return Option.none();
 
     const row = yield* insertAutomation({
       ...rest,
       userId,
       repositories: made.repositories ?? [],
       scope: made.scope ?? AUTOMATION_SCOPE.PERSONAL,
-      targetKind: made.targetKind ?? AUTOMATION_TARGET.NEW_AGENT,
-      targetAgentId: made.targetAgentId ?? null,
+      ...targetColumns(target),
+      privateManagerId,
       archiveSuccessful: made.archiveSuccessful ?? true,
       preset: made.preset ?? null,
       ...runsOnColumns(runsOn ?? null),
@@ -1142,43 +1300,42 @@ export function listAutomations(
 export function readAutomation(
   userId: string,
   id: string,
-  access: AutomationAccess = AUTOMATION_ACCESS.READ,
 ): TaskStoreEffect<Option.Option<Automation>> {
-  return findAutomation({ userId, id, access });
+  return findAutomation({ userId, id });
 }
 
 export function updateAutomation(
   userId: string,
   id: string,
   changes: AutomationChanges,
-  access:
-    | typeof AUTOMATION_ACCESS.CHANGE
-    | typeof AUTOMATION_ACCESS.TOGGLE = AUTOMATION_ACCESS.CHANGE,
 ): TaskStoreEffect<Option.Option<Automation>> {
-  return Effect.map(
-    updateAutomationCommitted(userId, id, changes, access),
-    Option.map(automationOf),
-  );
+  return Effect.map(updateAutomationCommitted(userId, id, changes), Option.map(automationOf));
 }
 
 export function updateAutomationCommitted(
   userId: string,
   id: string,
   changes: AutomationChanges,
-  access:
-    | typeof AUTOMATION_ACCESS.CHANGE
-    | typeof AUTOMATION_ACCESS.TOGGLE = AUTOMATION_ACCESS.CHANGE,
 ): TaskStoreEffect<Option.Option<AutomationCommitted>> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const { runsOn, ...rest } = changes;
+    const { runsOn, target, ...rest } = changes;
+    const targets = yield* privateManagerOfTarget(target);
+
+    if (targets !== undefined) {
+      const standing = yield* findAutomation({ userId, id });
+
+      if (Option.isNone(standing) || standing.value.privateManagerId !== targets) {
+        return Option.none();
+      }
+    }
 
     const written = yield* writeAutomation({
       ...rest,
+      ...(target === undefined ? undefined : targetColumns(target)),
       ...(runsOn === undefined ? undefined : runsOnColumns(runsOn)),
       userId,
       id,
-      access,
       now,
     });
 
@@ -1282,6 +1439,15 @@ export function listWorkspaceRunsBefore(
   });
 }
 
+export function dailyAutomationRuns(
+  userId: string,
+  automationId: string,
+  from: Date,
+  to: Date,
+): TaskStoreEffect<readonly DailyAutomationRun[]> {
+  return findDailyRuns({ userId, automationId, from, to });
+}
+
 export function automationRunByKey(
   userId: string,
   automationId: string,
@@ -1300,7 +1466,7 @@ export function automationRunPayload(
   );
 }
 
-export type OwnFailedRun = typeof FailedRunRowSchema.Type;
+export type OwnFailedRun = RowOf<typeof findOwnFailedRuns>;
 
 export function ownFailedAutomationRuns(
   userId: string,
@@ -1342,6 +1508,12 @@ export function pauseAutomationsOfLeaver(
   );
 }
 
+export function pauseAutomationsOfManager(
+  managerId: string,
+): TaskStoreEffect<readonly Automation[]> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => writeManagerPaused({ managerId, now }));
+}
+
 export function runArchivableAgentsOf(
   agentId: string,
 ): TaskStoreEffect<readonly ArchivableRunAgent[]> {
@@ -1363,22 +1535,31 @@ export function settleRunArchive(runId: string): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => writeArchiveSettled({ runId, now }));
 }
 
-const findCreatorMembership = SqlSchema.findAll({
+const findCreatorStanding = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ member: Schema.Boolean, reads: Schema.Boolean }),
   execute: (automationId) =>
     Database.use((db) =>
       db
-        .select({ id: automation.id })
+        .select({
+          member: sql<boolean>`${memberOfAutomationWorkspace(automation.userId)}`,
+          reads: sql<boolean>`${privateAutomationReadableBy(automation.userId)}`,
+        })
         .from(automation)
-        .where(
-          and(eq(automation.id, automationId), memberOfAutomationWorkspace(automation.userId)),
-        ),
+        .where(eq(automation.id, automationId)),
     ),
 });
 
-export function creatorStillMember(automationId: string): TaskStoreEffect<boolean> {
-  return Effect.map(findCreatorMembership(automationId), (rows) => rows.length > 0);
+export function creatorLostReason(
+  automationId: string,
+): TaskStoreEffect<AutomationRunReason | undefined> {
+  return Effect.map(findCreatorStanding(automationId), (standing) => {
+    if (Option.isNone(standing) || !standing.value.member) {
+      return AUTOMATION_RUN_REASON.CREATOR_LEFT;
+    }
+
+    return standing.value.reads ? undefined : AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE;
+  });
 }
 
 export function withAutomationLocked<A, E, R>(
@@ -1467,18 +1648,10 @@ export function failClaimedRun(
   );
 }
 
-const WebhookRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  enabled: Schema.Boolean,
-  webhookSecretHash: Schema.NullOr(Schema.String),
-});
+export type WebhookAutomation = RowOf<typeof findWebhookAutomation>;
 
-export type WebhookAutomation = typeof WebhookRowSchema.Type;
-
-const findWebhookAutomation = SqlSchema.findOneOption({
+const findWebhookAutomation = findRowOption({
   Request: Schema.String,
-  Result: WebhookRowSchema,
   execute: (id) =>
     Database.use((db) =>
       db
@@ -1508,18 +1681,30 @@ export function readWebhookAutomation(
 export function githubAutomationsOn(
   repository: string,
   event: GitHubTriggerEvent,
-  limit: number,
 ): TaskStoreEffect<readonly ListeningAutomation[]> {
-  return findGithubAutomations({ repository, event, limit });
+  return Effect.flatMap(findGithubAutomations({ repository, event }), readableListening);
 }
 
 export function integrationAutomationsOn(
   organizationId: string,
   provider: TriggerProvider,
   event: TriggerEvent,
-  limit: number,
 ): TaskStoreEffect<readonly ListeningAutomation[]> {
-  return findIntegrationAutomations({ organizationId, provider, event, limit });
+  return Effect.flatMap(
+    findIntegrationAutomations({ organizationId, provider, event }),
+    readableListening,
+  );
+}
+
+export function integrationAutomationListens(
+  organizationId: string,
+  provider: TriggerProvider,
+  event: TriggerEvent,
+): TaskStoreEffect<boolean> {
+  return Effect.map(
+    findIntegrationAutomations({ organizationId, provider, event, limit: 1 }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function workspaceScheduledAutomations(
@@ -1551,8 +1736,7 @@ const writeStartedRunFailed = SqlSchema.findAll({
           and(
             eq(automationRun.id, id),
             eq(automationRun.agentId, agentId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-            isNull(automationRun.claimedAt),
+            runStarted(automationRun),
           ),
         )
         .returning({ id: automationRun.id }),
@@ -1588,8 +1772,7 @@ const findStartedRunNeverCompleted = SqlSchema.findOneOption({
         .where(
           and(
             eq(automationRun.agentId, agentId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-            isNull(automationRun.claimedAt),
+            runStarted(automationRun),
             not(
               exists(
                 queryBuilder
@@ -1657,9 +1840,9 @@ export function failedAutomationRun(
 
 const retriedRun = alias(automationRun, "retried_run");
 
-const writeFailingPaused = SqlSchema.findAll({
+const writeFailingPaused = findRows({
   Request: Schema.Struct({ id: Schema.String, streak: Schema.Int, now: Schema.Date }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ id, streak, now }) =>
     Database.use((db) => {
       const latest = queryBuilder
@@ -1668,11 +1851,7 @@ const writeFailingPaused = SqlSchema.findAll({
         .where(
           and(
             eq(automationRun.automationId, id),
-            inArray(automationRun.status, [
-              AUTOMATION_RUN_STATUS.STARTED,
-              AUTOMATION_RUN_STATUS.FAILED,
-            ]),
-            isNull(automationRun.claimedAt),
+            or(runStarted(automationRun), eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED)),
             gte(automationRun.settledAt, automation.updatedAt),
             not(
               exists(
@@ -1734,9 +1913,9 @@ const recentlyActive = (activeSince: Date) =>
       ),
   );
 
-const writeIdlePaused = SqlSchema.findAll({
+const writeIdlePaused = findRows({
   Request: Schema.Struct({ id: Schema.String, activeSince: Schema.Date, now: Schema.Date }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ id, activeSince, now }) =>
     Database.use((db) =>
       db
@@ -1770,9 +1949,9 @@ export function pauseIdleAutomation(
   );
 }
 
-const findIdlePaused = SqlSchema.findAll({
+const findIdlePaused = findRows({
   Request: Schema.String,
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -1791,14 +1970,14 @@ export function idlePausedAutomations(userId: string): TaskStoreEffect<readonly 
   return findIdlePaused(userId);
 }
 
-const writeIdleResumed = SqlSchema.findAll({
+const writeIdleResumed = findRows({
   Request: Schema.Struct({
     id: Schema.String,
     nextRunAt: Schema.NullOr(Schema.Date),
     activeSince: Schema.NullOr(Schema.Date),
     now: Schema.Date,
   }),
-  Result: AutomationRowSchema,
+  decode: AUTOMATION_ROW_DECODERS,
   execute: ({ id, nextRunAt, activeSince, now }) =>
     Database.use((db) =>
       db

@@ -1,22 +1,24 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { integrationConnection } from "@repo/database/schemas/integration";
 import { TOPIC } from "@repo/database/sync/notification";
-import { integrationConnectionSync } from "@repo/database/sync/tables";
+import { integrationConnectionSync, memberSync } from "@repo/database/sync/tables";
 import { INTEGRATION_STATUSES_READ } from "@repo/features/integration-live";
 import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { accountIntegrationConnect } from "../../integrations/integration-connect.js";
 import { storedStatusWord } from "../../integrations/integration-store.js";
 import { signInIssuedSince } from "../../integrations/integrations-app.js";
 import { instantParam } from "../../sync/live-param.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
 
 export const integrationStatusesRead = bindLiveRead(INTEGRATION_STATUSES_READ, {
-  reads: [integrationConnectionSync],
+  reads: [integrationConnectionSync, memberSync],
+  look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT_INTEGRATIONS, userId]],
-  statements: ({ userId, issuedSince }) => ({
+  statements: ({ userId, workspaceId, issuedSince }) => ({
     connections: liveRowsStatement(
       INTEGRATION_STATUSES_READ.parts.connections,
       {
@@ -33,7 +35,18 @@ export const integrationStatusesRead = bindLiveRead(INTEGRATION_STATUSES_READ, {
         queryBuilder
           .select(selection)
           .from(integrationConnection)
-          .where(eq(integrationConnection.userId, userId)),
+          .where(
+            workspaceId === ""
+              ? and(
+                  eq(integrationConnection.userId, userId),
+                  sql`${integrationConnection.organizationId} = home_workspace_of(${userId})`,
+                )
+              : and(
+                  eq(integrationConnection.organizationId, workspaceId),
+                  eq(integrationConnection.userId, userId),
+                  workspaceReachableBy(userId, workspaceId),
+                ),
+          ),
     ),
   }),
   serve: () =>

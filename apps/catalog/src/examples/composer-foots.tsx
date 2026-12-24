@@ -3,7 +3,6 @@ import {
   AttachmentChip,
   BUTTON_VARIANT,
   Button,
-  CallComposerControls,
   COMPOSER_ELEMENT,
   COMPOSER_LOOK,
   COMPOSER_SEND_TONE,
@@ -73,16 +72,6 @@ function Box({
         {...foot}
       />
     </ComposerFrame>
-  );
-}
-
-function InCall(): React.JSX.Element {
-  return (
-    <CallComposerControls
-      microphone={{ muted: false, onPress: ignore }}
-      speaker={{ muted: false, onPress: ignore }}
-      onEnd={ignore}
-    />
   );
 }
 
@@ -210,49 +199,6 @@ function ComposerFoots(): React.JSX.Element {
             />
           </Stack>
         </div>
-      </CatalogSection>
-      <CatalogSection id="composer-foot-talk" title="Talk in Send's place">
-        <div className="catalog-column">
-          <Stack gap={GAP.FIELD}>
-            <Box
-              words="Ask for a follow up"
-              send={{ label: "Send", empty: true }}
-              talk={{ onPress: ignore }}
-            />
-            <Box
-              words="Run the tests again"
-              send={{ label: "Send", empty: false }}
-              talk={{ onPress: ignore }}
-            />
-            <Box
-              words="Ask for a follow up"
-              files={<AttachmentChip name="plan.pdf" icon={<GLYPH.FILE />} onRemove={ignore} />}
-              send={{ label: "Send", empty: false }}
-              talk={{ onPress: ignore }}
-            />
-            <Box
-              words="Ask for a follow up"
-              send={{ label: "Send", empty: true }}
-              stop={{ label: "Stop", onStop: ignore }}
-              talk={{ onPress: ignore }}
-            />
-            <Box
-              words="Ask for a follow up"
-              send={{ label: "Send", empty: true }}
-              talk={{ keyMissing: true, onPress: ignore }}
-            />
-          </Stack>
-        </div>
-      </CatalogSection>
-      <CatalogSection id="composer-foot-call" title="In a call, at 600px and 360px">
-        <Stack gap={GAP.FIELD}>
-          <div style={{ width: 600 }}>
-            <Box words={`Ask ${PRODUCT_NAME} while you talk…`} actions={<InCall />} />
-          </div>
-          <div style={{ width: 360 }}>
-            <Box words="A narrow box" actions={<InCall />} />
-          </div>
-        </Stack>
       </CatalogSection>
       <CatalogSection id="composer-foot-looks" title="Looks">
         <div className="catalog-column">

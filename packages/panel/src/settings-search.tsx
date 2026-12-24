@@ -5,10 +5,12 @@ import { searchHit } from "@repo/features/search-score";
 import { type MatchRange, searchTokens } from "@repo/features/search-tokens";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { LEAVE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   describedSettings,
+  GITHUB_WAKES_LABEL,
   HOST_CAPABILITY,
   LISTED_EXPERIMENTS,
   type SettingsRowsInput,
@@ -21,7 +23,6 @@ import {
   SETTINGS_SEARCH_ROW,
 } from "@repo/settings/settings-anchors";
 import {
-  experimentPages,
   SETTINGS_PAGE_LIST,
   SETTINGS_SECTION,
   SETTINGS_VIEW,
@@ -67,7 +68,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { land } from "@repo/ui/landed";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useEffect, useRef } from "react";
 import { useAppCommand } from "./app-commands.js";
@@ -78,8 +79,6 @@ import { focusSearchField, Highlighted } from "./search-field.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
 import { settingsSectionEntries } from "./settings/settings-sections.js";
-
-const LEAVE_WORD = "Leave";
 
 const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
 
@@ -100,7 +99,7 @@ export function resultPageWord(page: SettingsView): string {
   return settingsPageOf(page).title;
 }
 
-const SETTINGS_NO_MATCH_WORDS = `${noMatchWords(TERM.RESULT)}. Try a page's name, such as Appearance, or fewer words.`;
+const SETTINGS_NO_MATCH_WORDS = `${noMatchWords(TERM.RESULT)}. Try a page's name, such as Preferences, or fewer words.`;
 
 const INTEGRATION_WORDS = "connect disconnect integration integrations";
 
@@ -159,18 +158,24 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           haystack: ["GitHub personal access token", "classic token PAT add manage"],
         }
       : undefined,
+    input.accountDrawn
+      ? {
+          id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,
+          label: GITHUB_WAKES_LABEL,
+          page: SETTINGS_VIEW.GIT,
+          haystack: [
+            GITHUB_WAKES_LABEL,
+            "reviews comments failed checks finished checks merge queue merges closes pull request",
+          ],
+        }
+      : undefined,
     ...LISTED_EXPERIMENTS.map((entry) =>
       input.accountDrawn
         ? {
             id: EXPERIMENT_ANCHOR[entry.key],
             label: entry.name,
             page: SETTINGS_VIEW.EXPERIMENTAL,
-            haystack: [
-              entry.name,
-              entry.detail,
-              ...experimentPages(entry.key).map(resultPageWord),
-              EXPERIMENT_WORDS,
-            ],
+            haystack: [entry.name, entry.detail, EXPERIMENT_WORDS],
           }
         : undefined,
     ),
@@ -217,10 +222,10 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.capabilities.includes(HOST_CAPABILITY.MICROPHONE)
       ? {
           id: SETTINGS_SEARCH_ROW.MICROPHONE,
-          label: "Microphone",
+          label: "Microphone access",
           page: SETTINGS_VIEW.THIS_MAC,
           haystack: [
-            "Microphone",
+            "Microphone access",
             "permission access allow privacy system settings dictation dictate",
           ],
         }
@@ -275,7 +280,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           page: SETTINGS_VIEW.AGENTS,
           haystack: [
             "Codex",
-            "openai api key byok own key gpt chatgpt plan subscription billing provider credential dictation dictate",
+            "openai api key byok own key gpt chatgpt plan subscription billing provider credential",
           ],
         }
       : undefined,
@@ -306,10 +311,9 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.workspace !== undefined && input.workspace.role !== WORKSPACE_ROLE.OWNER
       ? {
           id: SETTINGS_SECTION.LEAVE,
-          label: `${LEAVE_WORD} ${input.workspace.name}`,
-          replayMaskedFrom: LEAVE_WORD.length + 1,
+          label: LEAVE_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
-          haystack: [`Leave ${input.workspace.name}`, "leave quit exit workspace"],
+          haystack: [LEAVE_WORDS.LABEL, input.workspace.name, "leave quit exit workspace"],
         }
       : undefined,
     input.workspace !== undefined &&
@@ -330,11 +334,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           haystack: ["Workspace URL", "Change URL slug link address workspace"],
         }
       : undefined,
-    ...shownShortcutGroups(
-      input.settings.experiments,
-      input.capabilities,
-      input.settings.inbox !== false,
-    ).flatMap((group) => [
+    ...shownShortcutGroups(input.capabilities).flatMap((group) => [
       ...group.commands.map((command) => ({
         id: command,
         label: shortcutLabel(command),
@@ -409,7 +409,7 @@ export function settingsSearchEntries(input: SettingsSearchInput): readonly Sett
   const fixed = [...settingsSectionEntries(input), ...fixedEntries(input)];
 
   const pages = SETTINGS_PAGE_LIST.filter((page) =>
-    settingsPageShown(page, input.capabilities, input.settings.experiments, input.billing === true),
+    settingsPageShown(page, input.capabilities, input.billing === true),
   );
 
   return pages
@@ -431,12 +431,7 @@ export interface SettingsSearchCorpus {
 export function settingsSearchCorpus(input: SettingsSearchInput): SettingsSearchCorpus {
   return {
     pages: SETTINGS_PAGE_LIST.filter((page) =>
-      settingsPageShown(
-        page,
-        input.capabilities,
-        input.settings.experiments,
-        input.billing === true,
-      ),
+      settingsPageShown(page, input.capabilities, input.billing === true),
     ),
     entries: settingsSearchEntries(input),
   };
@@ -664,9 +659,9 @@ function ResultLabel({ entry }: { entry: SettingsSearchResult }): React.JSX.Elem
   return (
     <>
       <Highlighted text={entry.label.slice(0, from)} ranges={rangesWithin(entry.marks, 0, from)} />
-      <ReplayMask>
+      <ReplayPrivate>
         <Highlighted text={entry.label.slice(from)} ranges={rangesWithin(entry.marks, from, end)} />
-      </ReplayMask>
+      </ReplayPrivate>
     </>
   );
 }

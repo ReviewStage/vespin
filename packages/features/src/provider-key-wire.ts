@@ -7,6 +7,7 @@ import {
 import { Schema as EffectSchema, Option, Predicate, SchemaTransformation } from "effect";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
+import { workspaceIdSchema } from "./task-wire.js";
 
 export const PROVIDER_KEY_PROVIDER = MODEL_PROVIDER;
 
@@ -30,6 +31,15 @@ export const PROVIDER_KEY_KIND = {
 } as const;
 
 export type ProviderKeyKind = (typeof PROVIDER_KEY_KIND)[keyof typeof PROVIDER_KEY_KIND];
+
+export const PLAN_USAGE_READ_KINDS = [
+  PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+] as const;
+
+export function readsPlanUsage(kind: string): boolean {
+  return PLAN_USAGE_READ_KINDS.some((read) => read === kind);
+}
 
 export const SUBSCRIPTION_KIND_PROVIDER = {
   [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN]: PROVIDER_KEY_PROVIDER.ANTHROPIC,
@@ -60,10 +70,8 @@ interface PlanWindowReading {
 
 export interface WrittenPlanStatus {
   readonly status: ProviderKeyStatus;
-  readonly statusAt?: Date | number | undefined;
   readonly limitResetsAt?: Date | number | null | undefined;
   readonly usageWindows?: readonly PlanWindowReading[] | null | undefined;
-  readonly usageHeardAt?: Date | number | null | undefined;
 }
 
 const WINDOW_FULL_PERCENT = 100;
@@ -80,6 +88,13 @@ function millisOf(at: Date | number | null | undefined): number | undefined {
   return Predicate.isNumber(at) ? at : at.getTime();
 }
 
+export function namedLimitResetsAt(plan: WrittenPlanStatus, now: number): number | undefined {
+  if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
+  const named = millisOf(plan.limitResetsAt);
+
+  return named !== undefined && named > now ? named : undefined;
+}
+
 function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined {
   const ends = (plan.usageWindows ?? []).flatMap((window) =>
     window.model === undefined &&
@@ -89,14 +104,9 @@ function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined 
       : [],
   );
 
-  const heardAt = millisOf(plan.usageHeardAt);
-  const writtenAt = millisOf(plan.statusAt);
-  const readSince = heardAt !== undefined && writtenAt !== undefined && heardAt > writtenAt;
-  const written = millisOf(plan.limitResetsAt);
+  const named = namedLimitResetsAt(plan, now);
 
-  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && written !== undefined && !readSince) {
-    ends.push(written);
-  }
+  if (named !== undefined) ends.push(named);
 
   const until = Math.max(...ends);
 
@@ -115,6 +125,50 @@ export function planStanding(plan: WrittenPlanStatus, now: number): ProviderKeyS
 
 export function planLimitResetsAt(plan: WrittenPlanStatus, now: number): number | undefined {
   return LIMITABLE.has(plan.status) ? limitedUntil(plan, now) : undefined;
+}
+
+export const PLAN_STOP_AT = {
+  MIN_PERCENT: 1,
+  MAX_PERCENT: 100,
+  SUGGESTED_PERCENT: 80,
+} as const;
+
+export interface StoppablePlan extends WrittenPlanStatus {
+  readonly stopAtPercent?: number | null | undefined;
+}
+
+function cappedWindows(plan: StoppablePlan, now: number): readonly PlanWindowReading[] {
+  const stopAt = plan.stopAtPercent;
+
+  if (stopAt === null || stopAt === undefined || !LIMITABLE.has(plan.status)) return [];
+
+  return (plan.usageWindows ?? []).filter(
+    (window) =>
+      window.model === undefined &&
+      window.usedPercent >= stopAt &&
+      (window.resetsAt === undefined || window.resetsAt > now),
+  );
+}
+
+export function planStopped(plan: StoppablePlan, now: number): boolean {
+  return cappedWindows(plan, now).length > 0;
+}
+
+export function planStoppedUntil(plan: StoppablePlan, now: number): number | undefined {
+  const ends = cappedWindows(plan, now).map((window) => window.resetsAt);
+
+  if (ends.length === 0 || ends.includes(undefined)) return undefined;
+
+  return Math.max(...ends.filter((at) => at !== undefined));
+}
+
+export function planRoomResetsAt(plan: StoppablePlan, now: number): number | undefined {
+  const stoppedUntil = planStoppedUntil(plan, now);
+
+  if (stoppedUntil === undefined && planStopped(plan, now)) return undefined;
+  const ends = [planLimitResetsAt(plan, now), stoppedUntil].filter((at) => at !== undefined);
+
+  return ends.length === 0 ? undefined : Math.max(...ends);
 }
 
 export const FAST_ACCESS = {
@@ -165,7 +219,12 @@ export const PROVIDER_KEY_QUERY = {
   PROVIDER: "provider",
   KIND: "kind",
   SUBSCRIPTION_ID: "subscriptionId",
+  WORKSPACE_ID: "workspaceId",
 } as const;
+
+const keysWorkspaceField = { workspaceId: EffectSchema.optionalKey(workspaceIdSchema) };
+
+export const providerKeysRequestSchema = EffectSchema.Struct(keysWorkspaceField);
 
 const providerSchema = EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER));
 
@@ -217,6 +276,7 @@ const subscriptionKeySummarySchema = EffectSchema.Struct({
   label: EffectSchema.optionalKey(EffectSchema.String),
   email: EffectSchema.optionalKey(EffectSchema.String),
   forAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
+  stopAtPercent: EffectSchema.optionalKey(countedNumber),
   usage: EffectSchema.optionalKey(planUsageSchema),
   usageWindows: EffectSchema.optionalKey(EffectSchema.Array(planUsageSchema)),
   usageHeardAt: EffectSchema.optionalKey(countedNumber),
@@ -532,7 +592,7 @@ export function gatewayTokenHint(revealed: string): string {
   return revealed.length > HINT_TAIL_CHARS * 2 ? `…${revealed.slice(-HINT_TAIL_CHARS)}` : "…";
 }
 
-const providerKeySaveRequestFields = {
+const providerKeySaveFields = {
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
@@ -544,28 +604,44 @@ const providerKeySaveRequestFields = {
   ),
 };
 
+const checkedKey = EffectSchema.String.check(
+  EffectSchema.isMinLength(GATEWAY_TOKEN_MIN_CHARS),
+  EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
+);
+
+function keyNormalized<Save extends { readonly kind?: ProviderKeyKind; readonly key: string }>(
+  input: Save,
+): Save {
+  return {
+    ...input,
+    key:
+      input.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
+        ? normalizePastedSecret(input.key)
+        : input.key.replace(/\s/gu, ""),
+  };
+}
+
+const homeSaveFields = { ...keysWorkspaceField, ...providerKeySaveFields };
+
 export const providerKeySaveRequestSchema = EffectSchema.Struct({
-  ...providerKeySaveRequestFields,
+  ...homeSaveFields,
   key: EffectSchema.String,
 }).pipe(
   EffectSchema.decodeTo(
-    EffectSchema.Struct({
-      ...providerKeySaveRequestFields,
-      key: EffectSchema.String.check(
-        EffectSchema.isMinLength(GATEWAY_TOKEN_MIN_CHARS),
-        EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
-      ),
-    }),
-    SchemaTransformation.transform({
-      decode: (input) => ({
-        ...input,
-        key:
-          input.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
-            ? normalizePastedSecret(input.key)
-            : input.key.replace(/\s/gu, ""),
-      }),
-      encode: (value) => value,
-    }),
+    EffectSchema.Struct({ ...homeSaveFields, key: checkedKey }),
+    SchemaTransformation.transform({ decode: keyNormalized, encode: (value) => value }),
+  ),
+);
+
+const workspaceSaveFields = { workspaceId: workspaceIdSchema, ...providerKeySaveFields };
+
+export const providerKeySaveInWorkspaceSchema = EffectSchema.Struct({
+  ...workspaceSaveFields,
+  key: EffectSchema.String,
+}).pipe(
+  EffectSchema.decodeTo(
+    EffectSchema.Struct({ ...workspaceSaveFields, key: checkedKey }),
+    SchemaTransformation.transform({ decode: keyNormalized, encode: (value) => value }),
   ),
 );
 
@@ -583,15 +659,31 @@ const subscriptionLabelSchema = EffectSchema.NullOr(
 );
 
 export const providerKeyResetCreditRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   subscriptionId: subscriptionIdSchema,
   idempotencyKey: wireUuidSchema,
 });
 
 export const planUsageRefreshRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   subscriptionId: subscriptionIdSchema,
 });
 
+export const subscriptionStopAtRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
+  subscriptionId: subscriptionIdSchema,
+  stopAtPercent: EffectSchema.NullOr(
+    EffectSchema.Int.check(
+      EffectSchema.isBetween({
+        minimum: PLAN_STOP_AT.MIN_PERCENT,
+        maximum: PLAN_STOP_AT.MAX_PERCENT,
+      }),
+    ),
+  ),
+});
+
 export const subscriptionLabelRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: providerKeyKindSchema,
   subscriptionId: subscriptionIdSchema,
@@ -599,6 +691,7 @@ export const subscriptionLabelRequestSchema = EffectSchema.Struct({
 });
 
 export const subscriptionOrderRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: providerKeyKindSchema,
   subscriptionIds: EffectSchema.Array(subscriptionIdSchema).check(
@@ -607,6 +700,7 @@ export const subscriptionOrderRequestSchema = EffectSchema.Struct({
 });
 
 export const providerKeyForAgentsRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: subscriptionKindSchema,
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
@@ -656,6 +750,7 @@ export const chatGptDeviceStartAnswerSchema = EffectSchema.Struct({
 export type ChatGptDeviceStartAnswer = typeof chatGptDeviceStartAnswerSchema.Type;
 
 export const chatGptDeviceStartRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
@@ -731,11 +826,13 @@ export const geminiPlanLoginStartAnswerSchema = EffectSchema.Struct({
   loginId: EffectSchema.String,
   intervalSeconds: countedNumber,
   expiresAt: countedNumber,
+  loginUrl: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type GeminiPlanLoginStartAnswer = typeof geminiPlanLoginStartAnswerSchema.Type;
 
 export const geminiPlanLoginStartRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
 });
@@ -795,12 +892,14 @@ export function planNamesOf(
   );
 }
 
+export const API_KEY_NAME = "API key";
+
 export function apiKeyName(key: {
   readonly label?: string | null | undefined;
   readonly hint: string;
   readonly baseUrl?: string | null | undefined;
 }): string {
-  return key.label ?? endpointHost(key.baseUrl) ?? `API key · ${key.hint}`;
+  return key.label ?? endpointHost(key.baseUrl) ?? `${API_KEY_NAME} · ${key.hint}`;
 }
 
 function endpointHost(baseUrl: string | null | undefined): string | undefined {

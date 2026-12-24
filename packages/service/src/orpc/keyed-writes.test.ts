@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
 import { Database } from "@repo/database/core/query";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
@@ -8,12 +8,19 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { DESCRIPTION_REVISION, listRevisions } from "@repo/database/models/description-revisions";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
+import {
+  LIVE_ACTIVITY_TOKEN,
+  registerLiveActivityToken,
+} from "@repo/database/models/live-activity-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import { registerPushDevice } from "@repo/database/models/push-device-store";
 import { listRepositoryPins } from "@repo/database/models/repository-pin-store";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
 import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thread-reads";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   fakeWorkspaceSeams,
@@ -36,10 +43,11 @@ import {
 } from "@repo/features/inbox-wire";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
-import type { WireBoundaryInput } from "@repo/wire";
+import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -58,11 +66,14 @@ import {
   readInboxItem,
 } from "../inbox/inbox-store.js";
 import { laterProcedures } from "../later/later-procedures.js";
+import { APNS_PUSH_TYPE, type ApnsSender } from "../push/apns.js";
+import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "../push/live-activities.js";
 import type { WebServices } from "../runtime.js";
 import { saveNotes } from "../tasks/description-notes.js";
 import { taskSectionsProcedures } from "../tasks/task-sections-procedures.js";
 import { tasksProcedures } from "../tasks/tasks-procedures.js";
 import { fakeAgentSessions } from "../testing/agents-app-support.js";
+import { recordingApnsSender } from "../testing/apns-fake.js";
 import { fakeGitHub, GITHUB_APP_WITH_TOKENS, openTokenMember } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { harnessFor, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
@@ -162,6 +173,7 @@ const chatted = (userId: string) =>
       .where(eq(inboxMessage.chatId, root));
 
     return {
+      manager,
       path: `/api/agents/${manager.id}/chat-threads/${root}`,
       marked,
       subject: { kind: LATER_SUBJECT.MESSAGE, agentId: manager.id, chatId: root },
@@ -179,11 +191,11 @@ const savedLater = (userId: string) =>
     return (yield* putLaterItem(userId, subject, null)).id;
   });
 
-const posted = (userId: string) =>
+const posted = (userId: string, needsReply = false) =>
   Effect.gen(function* () {
     const workspaceId = yield* openWorkspace(userId);
     const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
-    const id = yield* openInboxItem(userId, workspaceId, null, agentId, false);
+    const id = yield* openInboxItem(userId, workspaceId, null, agentId, needsReply);
 
     const stands = (holds: (item: InboxItem) => boolean) =>
       Effect.map(readInboxItem(userId, id), (read) =>
@@ -476,7 +488,10 @@ const receiptLost = (sql: SqlClient.SqlClient) =>
 const receiptFound = (sql: SqlClient.SqlClient) =>
   sql.unsafe("DROP TRIGGER receipt_lost ON write_receipt");
 
-const sending = (userId: string) =>
+const sending = (
+  userId: string,
+  pushes: Layer.Layer<ApnsSender> | Layer.Layer<never> = Layer.empty,
+) =>
   Effect.gen(function* () {
     const github = fakeGitHub(() => Response.json({}, { status: 404 }), GITHUB_APP_WITH_TOKENS);
 
@@ -488,6 +503,7 @@ const sending = (userId: string) =>
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           github.layer,
           ANALYTICS.layer,
+          pushes,
           Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
           scriptedHarnessLayer((account) => SESSIONS.agentSessions(harnessFor(account))),
         ),
@@ -600,12 +616,16 @@ it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
   );
 
   it.effect(
-    "gives back its receipt when its delivery undoes it, so its replay is taken again",
+    "gives back its receipt and refreshes its waiter's phone when its delivery undoes it, so its replay is taken again",
     () =>
       Effect.gen(function* () {
         const userId = yield* openTokenMember();
-        const { agentId, path, stands } = yield* posted(userId);
-        const send = yield* sending(userId);
+        const { agentId, path, stands } = yield* posted(userId, true);
+        const phone = recordingApnsSender();
+        const device = { token: randomUUID(), environment: PUSH_ENVIRONMENT.PRODUCTION };
+        yield* registerPushDevice(userId, { ...device, bundleId: "dev.vespin.ios" });
+        yield* registerLiveActivityToken(userId, device, LIVE_ACTIVITY_TOKEN.START, randomUUID());
+        const send = yield* sending(userId, phone.layer);
         const key = randomUUID();
 
         const asked = {
@@ -626,14 +646,71 @@ it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
         const first = yield* send(asked, key);
         yield* sql.unsafe("DROP TRIGGER delivery_lost ON agent");
         const reopened = yield* stands((item) => item.status === INBOX_STATUS.OPEN);
+        const refreshed = phone.sent.map((push) => push.payload.aps.badge);
         const replayed = yield* send(asked, key);
 
         assert.ok(!succeeded(first), `answered ${first.status} with its delivery failed`);
         assert.equal(reopened, true);
+        expect(refreshed).toEqual([1]);
         assert.notDeepEqual(replayed, {
           status: 409,
           body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
         });
       }),
+  );
+});
+
+it.layer(getTestDB())("a reminder on a Manager's thread that holds a waiting ask", (it) => {
+  it.effect("takes the ask off its member's live activity, and clearing it puts the ask back", () =>
+    Effect.gen(function* () {
+      const userId = yield* openTokenMember();
+      const { manager, messageId, path } = yield* chatted(userId);
+      const itemId = yield* openInboxItem(userId, manager.organizationId, null, manager.id, true);
+      const db = yield* Database;
+      yield* db.update(inboxMessage).set({ itemId }).where(eq(inboxMessage.id, messageId));
+      yield* db
+        .update(inboxItem)
+        .set({ openAskMessageId: messageId })
+        .where(eq(inboxItem.id, itemId));
+
+      const now = new Date(yield* Clock.currentTimeMillis);
+      yield* db.insert(turns).values({
+        userId,
+        conversationId: manager.conversationId,
+        origin: TURN_ORIGIN.TYPED,
+        status: TURN_STATUS.RUNNING,
+        queuedAt: now,
+        startedAt: now,
+      });
+
+      const phone = recordingApnsSender();
+      const device = { token: randomUUID(), environment: PUSH_ENVIRONMENT.PRODUCTION };
+      yield* registerPushDevice(userId, { ...device, bundleId: "dev.vespin.ios" });
+      yield* registerLiveActivityToken(userId, device, LIVE_ACTIVITY_TOKEN.START, randomUUID());
+
+      yield* refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ASKED).pipe(
+        Effect.provide(phone.layer),
+      );
+
+      yield* registerLiveActivityToken(userId, device, LIVE_ACTIVITY_TOKEN.ACTIVITY, randomUUID());
+
+      const send = yield* sending(userId, phone.layer);
+
+      const remind = (until: number | null) =>
+        Effect.andThen(
+          TestClock.adjust(Duration.minutes(1)),
+          send({ method: "PUT", path: `${path}/remind`, body: { until } }, randomUUID()),
+        );
+
+      const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+      const answers = [yield* remind(until), yield* remind(null)];
+
+      expect(answers.map(succeeded)).toEqual([true, true]);
+      expect(
+        phone.sent
+          .filter((push) => push.pushType === APNS_PUSH_TYPE.LIVE_ACTIVITY)
+          .map((push) => push.payload.aps["content-state"]?.waiting),
+      ).toEqual([1, 0, 1]);
+    }),
   );
 });

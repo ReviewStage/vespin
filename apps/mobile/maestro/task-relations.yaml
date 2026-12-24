@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [tasks]
 ---
 - launchApp:
     clearState: true
@@ -49,7 +50,7 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Add sub-task"

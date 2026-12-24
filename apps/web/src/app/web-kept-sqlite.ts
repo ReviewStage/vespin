@@ -24,7 +24,7 @@ class OpfsPathTooLong extends Data.TaggedError("OpfsPathTooLong")<{
   readonly limit: number;
 }> {}
 
-const WEB_COLLECTIONS_SIZES: KeptSqliteSizes = {
+export const WEB_COLLECTIONS_SIZES: KeptSqliteSizes = {
   budgetBytes: WEB_COLLECTIONS_BUDGET_BYTES,
   pageBytes: 16 * 1024,
 };

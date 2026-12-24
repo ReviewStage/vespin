@@ -1,10 +1,11 @@
 import type { PgClient } from "@effect/sql-pg";
+import type { SchemaRefusal } from "@repo/wire";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors";
 import type { EffectPgQueryEffectHKT, EffectPgQueryResultHKT } from "drizzle-orm/effect-postgres";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { PgEffectDatabase } from "drizzle-orm/pg-core/effect";
-import { Context, Effect, Layer, Option, type Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, type Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -35,10 +36,26 @@ export type DatabaseServices = Database | SqlClient.SqlClient;
 
 export type QueryError = SqlError | EffectDrizzleQueryError;
 
-export type StoreFailure = QueryError | Schema.SchemaError;
+export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
+  readonly conversationId: string;
+  readonly seq: number;
+  readonly refusal: SchemaRefusal;
+}> {}
+
+export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable;
 
 export function inTransaction<A, E>(
   effect: Effect.Effect<A, E, DatabaseServices>,
 ): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
+}
+
+const ONE_SNAPSHOT = "set transaction isolation level repeatable read, read only";
+
+export function inReadSnapshot<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | SqlClient.SqlClient> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(Effect.andThen(client.unsafe(ONE_SNAPSHOT), effect)),
+  );
 }

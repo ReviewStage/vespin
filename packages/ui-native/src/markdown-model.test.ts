@@ -1,8 +1,9 @@
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { describe, expect, it } from "vitest";
 import {
   lineLinkCard,
-  linkCardLine,
   MARKDOWN_BLOCK,
+  MARKDOWN_RUN,
   type MarkdownBlock,
   type MarkdownChip,
   markdownBlocks,
@@ -21,13 +22,8 @@ function cardOf(words: string): MarkdownChip | undefined {
 }
 
 describe("lineLinkCard", () => {
-  it("draws a line holding one link alone as a card, its kind under its name", () => {
-    const card = cardOf(` ${PAGE_LINK} `);
-
-    expect(card === undefined ? undefined : [card.name, linkCardLine(card)]).toEqual([
-      "Release plan",
-      "Page",
-    ]);
+  it("draws a line holding one link alone as a card", () => {
+    expect(cardOf(` ${PAGE_LINK} `)?.name).toBe("Release plan");
   });
 
   it.each([
@@ -71,5 +67,21 @@ describe("markdownBlocks", () => {
       "Merged it:\n• pinned",
       "Merged it: • pinned",
     ]);
+  });
+
+  it("draws a Slack user group's mention as a chip named by its handle", () => {
+    const [block] = markdownBlocks(
+      "Hi again [@design](mention://slack-usergroup/S0123456789)",
+      READING,
+    );
+
+    const chips =
+      block?.kind === MARKDOWN_BLOCK.PARAGRAPH
+        ? block.runs.flatMap((run) =>
+            run.kind === MARKDOWN_RUN.CHIP ? [[run.chip.entity, run.chip.name]] : [],
+          )
+        : [];
+
+    expect(chips).toEqual([[ENTITY_KIND.SLACK_USERGROUP, "design"]]);
   });
 });

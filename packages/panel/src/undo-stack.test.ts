@@ -87,7 +87,6 @@ test("⌘Z leaves a pin taken back since, on another Mac, as it stands, and send
 
 const PIN_WRITE = {
   words: "Task pinned",
-  unmasked: () => true,
   kind: ACT_KIND.TASKS_PIN,
   read: (_rows, taskId) => taskId,
   act: (send, taskId) => send({ taskId, pinned: true }),
@@ -120,7 +119,6 @@ function takeBackWrite(
   return {
     words: (itemId) => `Resolved ${itemId}`,
     glyph: () => createElement("span"),
-    unmasked: () => true,
     act: (_doors, itemId) => Promise.resolve(sent.push(`act ${itemId}`)),
     undo: (_doors, itemId) => {
       const at = sent.push(`undo ${itemId}`);
@@ -169,6 +167,34 @@ test("once the account changes, an undo queued behind another sends nothing, and
   assert.deepEqual(window.sent, [{ taskId: TASK_ID, pinned: true }]);
 });
 
+test("a write refused after its Undo was pressed still answers that it was refused", async () => {
+  let answer = (_refused: number) => {};
+
+  const answering = new Promise<number>((resolve) => {
+    answer = resolve;
+  });
+
+  const write: TakeBackWrite<undefined, string, number, number> = {
+    ...takeBackWrite([]),
+    act: () => answering,
+    refused: (_itemId, refused) =>
+      refused === 0
+        ? undefined
+        : {
+            whole: true,
+            words: "Not resolved.",
+            failure: { surface: FAILURE_SURFACE.INBOX_CLOSE, cause: "Not resolved." },
+          },
+  };
+
+  const pressed = pressTakeBack(write, undefined, "item-1");
+  const undoing = undoLast();
+  answer(1);
+
+  assert.equal(await pressed, true);
+  await undoing;
+});
+
 const ITEM_ID = "8c1d2e3f-4a5b-4c6d-9e7f-0a1b2c3d4e5f";
 const OTHER_ITEM_ID = "9d2e3f4a-5b6c-4d7e-8f9a-1b2c3d4e5f6a";
 
@@ -189,7 +215,6 @@ function marking(readNow: (itemId: string) => Promise<boolean | undefined>) {
     holds: (now, wanted) => now.unread === wanted.unread,
     kind: ACT_KIND.AGENTS_INBOX_READ_STATE,
     send: (send, itemId, { unread }) => send({ itemId, unread }).then(() => ({ kept: true })),
-    unmasked: true,
     surface: FAILURE_SURFACE.INBOX_MARK,
   } satisfies RowWrite<
     Marks,

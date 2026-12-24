@@ -14,6 +14,7 @@ import { cssCustomProperties } from "../../css.js";
 import { ImageOffIcon } from "../../icons/icons.js";
 import { PICTURE_STATE, type PictureState } from "../../picture-read.js";
 import type { ReportedFailure } from "../../reported-failure.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { PictureCommentMark } from "../corner-count/picture-comment-mark.js";
 import { PictureTile } from "../picture-tile/picture-tile.js";
@@ -235,7 +236,7 @@ export function PictureSetTile({
   const said =
     many || caption === "" ? null : (
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
-        {caption}
+        <ReplayPrivate>{caption}</ReplayPrivate>
       </Text>
     );
 

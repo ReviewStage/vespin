@@ -20,6 +20,7 @@ import {
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "./integration-wire.js";
+import type { ManagerFace } from "./manager-face.js";
 import {
   PROPOSAL_SETUP_KEY,
   SETUP_PROPOSAL_KIND,
@@ -215,6 +216,32 @@ export interface SetupCardFacts {
   readonly subject?: string | undefined;
   readonly facts?: readonly SetupFact[] | undefined;
   readonly proposal?: unknown;
+}
+
+export function setupManagerId(ask: {
+  readonly key: string;
+  readonly subject?: string | undefined;
+}): string | undefined {
+  return ask.key === PROPOSAL_SETUP_KEY.MANAGER ? ask.subject : undefined;
+}
+
+export function setupManagerFace(
+  card: SetupCardView,
+  created: ManagerFace | undefined,
+): ManagerFace | undefined {
+  if (card.key !== PROPOSAL_SETUP_KEY.MANAGER) return undefined;
+
+  return (
+    created ??
+    (card.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER ? card.proposal.request.face : undefined)
+  );
+}
+
+export function setupManagerPrivate(card: SetupCardView): boolean {
+  return (
+    card.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER &&
+    card.proposal.request.privateTo !== undefined
+  );
 }
 
 function namedOf(facts: SetupCardFacts): SetupNamed | undefined {

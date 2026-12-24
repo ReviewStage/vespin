@@ -1,5 +1,4 @@
 import { HTTP_METHOD, type UnparsedWireValue, unparsedWire } from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -25,7 +24,7 @@ import type {
   GitHubRepositoriesAnswer,
   WorkspaceTokenRepository,
 } from "./github-repositories-wire.js";
-import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
+import { admittedCall, askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { type ImageBody, imageBodyOf, imageBodyUnread } from "./image-body.js";
@@ -45,9 +44,7 @@ import { type HostedApiError, hostedErrorSchema, readServiceAnswer } from "./ser
 import {
   WORKSPACE_SLACK_BOT_QUERY,
   type WorkspaceSlackBot,
-  workspaceSlackBotChannelRequestSchema,
-  workspaceSlackBotNotificationsRequestSchema,
-  workspaceSlackBotRepositoryRequestSchema,
+  type WorkspaceSlackBotChannels,
   workspaceSlackBotRequestSchema,
 } from "./slack-bot-wire.js";
 import type { TaskCallResult } from "./task-client.js";
@@ -65,7 +62,9 @@ import {
 } from "./workspace-environment-wire.js";
 import {
   type WorkspaceInvitation,
+  type WorkspaceInviteBatchAnswer,
   workspaceInvitationCancelSchema,
+  workspaceInviteBatchRequestSchema,
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
 import {
@@ -81,13 +80,16 @@ import {
 } from "./workspace-sandbox-size-wire.js";
 import {
   type Workspace,
+  type WorkspaceAppRepositoriesRequest,
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
-  workspaceAppRepositoryRequestSchema,
+  type WorkspaceTokenRepositoriesRequest,
+  workspaceAppRepositoriesRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
+  workspaceGithubMoveRequestSchema,
   workspaceGithubRequestSchema,
   workspaceLeaveRequestSchema,
   workspaceMemberRemovalSchema,
@@ -97,7 +99,7 @@ import {
   workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
   workspaceSlugSetRequestSchema,
-  workspaceTokenRepositoryRequestSchema,
+  workspaceTokenRepositoriesRequestSchema,
   workspaceTransferSchema,
 } from "./workspace-wire.js";
 
@@ -179,12 +181,10 @@ export class HostedWorkspaceClient {
   create(
     name: string,
   ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(workspaceCreateRequestSchema)({ name }));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.create, admitted),
+      admittedCall(workspaceCreateRequestSchema, { name }, (admitted) =>
+        hostedCall(this.#hosted.workspaces.create, admitted),
+      ),
       (answer) => answer.workspace,
     );
   }
@@ -193,14 +193,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     name: string,
   ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceRenameRequestSchema)({ workspaceId, name }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.rename, admitted),
+      admittedCall(workspaceRenameRequestSchema, { workspaceId, name }, (admitted) =>
+        hostedCall(this.#hosted.workspaces.rename, admitted),
+      ),
       (answer) => answer.workspace,
     );
   }
@@ -210,14 +206,12 @@ export class HostedWorkspaceClient {
     experiment: string,
     on: boolean,
   ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceExperimentSetRequestSchema)({ workspaceId, experiment, on }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.setExperiment, admitted),
+      admittedCall(
+        workspaceExperimentSetRequestSchema,
+        { workspaceId, experiment, on },
+        (admitted) => hostedCall(this.#hosted.workspaces.setExperiment, admitted),
+      ),
       (answer) => answer.workspace,
     );
   }
@@ -226,14 +220,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     on: boolean,
   ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspacePullRequestFooterSetRequestSchema)({ workspaceId, on }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.setPullRequestFooter, admitted),
+      admittedCall(workspacePullRequestFooterSetRequestSchema, { workspaceId, on }, (admitted) =>
+        hostedCall(this.#hosted.workspaces.setPullRequestFooter, admitted),
+      ),
       (answer) => answer.workspace,
     );
   }
@@ -242,14 +232,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     slug: string,
   ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlugSetRequestSchema)({ workspaceId, slug }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.setSlug, admitted, { as: WORKSPACE_RENAMES }),
+      admittedCall(workspaceSlugSetRequestSchema, { workspaceId, slug }, (admitted) =>
+        hostedCall(this.#hosted.workspaces.setSlug, admitted, { as: WORKSPACE_RENAMES }),
+      ),
       (answer) => answer.workspace,
     );
   }
@@ -258,14 +244,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     photo: string | null,
   ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspacePhotoSetRequestSchema)({ workspaceId, photo }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.setPhoto, admitted),
+      admittedCall(workspacePhotoSetRequestSchema, { workspaceId, photo }, (admitted) =>
+        hostedCall(this.#hosted.workspaces.setPhoto, admitted),
+      ),
       (answer) => answer.workspace,
     );
   }
@@ -273,14 +255,10 @@ export class HostedWorkspaceClient {
   githubConnect(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceGithubRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceGithub.connect, admitted),
+      admittedCall(workspaceGithubRequestSchema, { workspaceId }, (admitted) =>
+        hostedCall(this.#hosted.workspaceGithub.connect, admitted),
+      ),
       (answer) => answer.url,
     );
   }
@@ -288,29 +266,35 @@ export class HostedWorkspaceClient {
   githubDisconnect(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceGithubRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceGithub.disconnect, admitted),
+      admittedCall(workspaceGithubRequestSchema, { workspaceId }, (admitted) =>
+        hostedCall(this.#hosted.workspaceGithub.disconnect, admitted),
+      ),
       (answer) => answer.workspace,
+    );
+  }
+
+  githubMove(
+    workspaceId: string,
+    sourceWorkspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
+    return resultOf(
+      admittedCall(
+        workspaceGithubMoveRequestSchema,
+        { workspaceId, sourceWorkspaceId },
+        (admitted) => hostedCall(this.#hosted.workspaceGithub.move, admitted),
+      ),
+      (answer) => answer.workspaceId,
     );
   }
 
   linearInstall(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceLinearRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceLinear.install, admitted),
+      admittedCall(workspaceLinearRequestSchema, { workspaceId }, (admitted) =>
+        hostedCall(this.#hosted.workspaceLinear.install, admitted),
+      ),
       (answer) => answer.url,
     );
   }
@@ -319,14 +303,12 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     organizationId: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceLinear>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceLinearDisconnectRequestSchema)({ workspaceId, organizationId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceLinear.disconnect, admitted),
+      admittedCall(
+        workspaceLinearDisconnectRequestSchema,
+        { workspaceId, organizationId },
+        (admitted) => hostedCall(this.#hosted.workspaceLinear.disconnect, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -334,14 +316,10 @@ export class HostedWorkspaceClient {
   sentryInstall(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSentryRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSentry.install, admitted),
+      admittedCall(workspaceSentryRequestSchema, { workspaceId }, (admitted) =>
+        hostedCall(this.#hosted.workspaceSentry.install, admitted),
+      ),
       (answer) => answer.url,
     );
   }
@@ -350,29 +328,34 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     installationId: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceSentry>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSentryDisconnectRequestSchema)({ workspaceId, installationId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSentry.disconnect, admitted),
+      admittedCall(
+        workspaceSentryDisconnectRequestSchema,
+        { workspaceId, installationId },
+        (admitted) => hostedCall(this.#hosted.workspaceSentry.disconnect, admitted),
+      ),
       (answer) => answer,
     );
   }
   slackBot(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.read, {
-        [WORKSPACE_SLACK_BOT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+      admittedCall(workspaceSlackBotRequestSchema, { workspaceId }, (admitted) =>
+        hostedCall(this.#hosted.workspaceSlackBot.read, {
+          [WORKSPACE_SLACK_BOT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+        }),
+      ),
+      (answer) => answer,
+    );
+  }
+
+  slackChannels(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBotChannels>, never, HttpClient.HttpClient> {
+    return resultOf(
+      hostedCall(this.#hosted.workspaceSlackBot.channels, {
+        [WORKSPACE_SLACK_BOT_QUERY.WORKSPACE_ID]: workspaceId,
       }),
       (answer) => answer,
     );
@@ -381,14 +364,10 @@ export class HostedWorkspaceClient {
   slackBotInstall(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.install, admitted),
+      admittedCall(workspaceSlackBotRequestSchema, { workspaceId }, (admitted) =>
+        hostedCall(this.#hosted.workspaceSlackBot.install, admitted),
+      ),
       (answer) => answer.url,
     );
   }
@@ -396,60 +375,10 @@ export class HostedWorkspaceClient {
   slackBotDisconnect(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.disconnect, admitted),
-      (answer) => answer,
-    );
-  }
-
-  slackBotNotifications(
-    workspaceId: string,
-    notifications: boolean,
-  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotNotificationsRequestSchema)({ workspaceId, notifications }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.notifications, admitted),
-      (answer) => answer,
-    );
-  }
-
-  slackBotRepository(
-    params: typeof workspaceSlackBotRepositoryRequestSchema.Type,
-  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotRepositoryRequestSchema)(params),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.repository, admitted, { as: WORKSPACE_RENAMES }),
-      (answer) => answer,
-    );
-  }
-
-  slackBotChannel(
-    params: typeof workspaceSlackBotChannelRequestSchema.Type,
-  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotChannelRequestSchema)(params),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.channel, admitted, { as: WORKSPACE_RENAMES }),
+      admittedCall(workspaceSlackBotRequestSchema, { workspaceId }, (admitted) =>
+        hostedCall(this.#hosted.workspaceSlackBot.disconnect, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -487,52 +416,36 @@ export class HostedWorkspaceClient {
     never,
     HttpClient.HttpClient
   > {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceLeaveRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.github.tokenRepositories, admitted),
+      admittedCall(workspaceLeaveRequestSchema, { workspaceId }, (admitted) =>
+        hostedCall(this.#hosted.github.tokenRepositories, admitted),
+      ),
       (answer) => answer.repositories,
     );
   }
 
-  setTokenRepository(
-    workspaceId: string,
-    repository: string,
-    added: boolean,
+  setTokenRepositories(
+    change: WorkspaceTokenRepositoriesRequest,
   ): Effect.Effect<
     WorkspaceCallResult<readonly WorkspaceTokenRepository[]>,
     never,
     HttpClient.HttpClient
   > {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceTokenRepositoryRequestSchema)({ workspaceId, repository, added }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.github.setTokenRepository, admitted, { as: WORKSPACE_RENAMES }),
+      admittedCall(workspaceTokenRepositoriesRequestSchema, change, (admitted) =>
+        hostedCall(this.#hosted.github.setTokenRepositories, admitted, { as: WORKSPACE_RENAMES }),
+      ),
       (answer) => answer.repositories,
     );
   }
 
-  setAppRepository(
-    workspaceId: string,
-    repository: string,
-    checked: boolean,
+  setAppRepositories(
+    change: WorkspaceAppRepositoriesRequest,
   ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceAppRepositoryRequestSchema)({ workspaceId, repository, checked }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.github.setAppRepository, admitted, { as: WORKSPACE_RENAMES }),
+      admittedCall(workspaceAppRepositoriesRequestSchema, change, (admitted) =>
+        hostedCall(this.#hosted.github.setAppRepositories, admitted, { as: WORKSPACE_RENAMES }),
+      ),
       (answer) => answer,
     );
   }
@@ -551,14 +464,10 @@ export class HostedWorkspaceClient {
     name: string,
     value: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceEnvironmentAnswer>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceVariablePutRequestSchema)({ workspaceId, name, value }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceEnvironment.put, admitted),
+      admittedCall(workspaceVariablePutRequestSchema, { workspaceId, name, value }, (admitted) =>
+        hostedCall(this.#hosted.workspaceEnvironment.put, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -589,14 +498,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     script: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceSandboxSetupAnswer>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceInstallScriptPutRequestSchema)({ workspaceId, script }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSandboxSetup.putInstall, admitted),
+      admittedCall(workspaceInstallScriptPutRequestSchema, { workspaceId, script }, (admitted) =>
+        hostedCall(this.#hosted.workspaceSandboxSetup.putInstall, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -606,18 +511,16 @@ export class HostedWorkspaceClient {
     repository: string,
     script: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceSandboxSetupAnswer>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceRepositorySetupPutRequestSchema)({
-        workspaceId,
-        repository,
-        script,
-      }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSandboxSetup.putRepository, admitted),
+      admittedCall(
+        workspaceRepositorySetupPutRequestSchema,
+        {
+          workspaceId,
+          repository,
+          script,
+        },
+        (admitted) => hostedCall(this.#hosted.workspaceSandboxSetup.putRepository, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -627,14 +530,12 @@ export class HostedWorkspaceClient {
     repository: string,
     actions: readonly RunActionPut[],
   ): Effect.Effect<WorkspaceCallResult<WorkspaceSandboxSetupAnswer>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceRunActionsPutRequestSchema)({ workspaceId, repository, actions }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSandboxSetup.putRunActions, admitted),
+      admittedCall(
+        workspaceRunActionsPutRequestSchema,
+        { workspaceId, repository, actions },
+        (admitted) => hostedCall(this.#hosted.workspaceSandboxSetup.putRunActions, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -714,14 +615,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     vcpus: number,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceSandboxSizeAnswer>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSandboxSizePutRequestSchema)({ workspaceId, vcpus }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceSandboxSize.put, admitted),
+      admittedCall(workspaceSandboxSizePutRequestSchema, { workspaceId, vcpus }, (admitted) =>
+        hostedCall(this.#hosted.workspaceSandboxSize.put, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -729,14 +626,10 @@ export class HostedWorkspaceClient {
   saveVariables(
     request: WorkspaceVariablesSaveRequest,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceEnvironmentAnswer>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceVariablesSaveRequestSchema)(request),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceEnvironment.save, admitted),
+      admittedCall(workspaceVariablesSaveRequestSchema, request, (admitted) =>
+        hostedCall(this.#hosted.workspaceEnvironment.save, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -745,14 +638,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     name: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceEnvironmentAnswer>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceVariableDeleteRequestSchema)({ workspaceId, name }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceEnvironment.delete, admitted),
+      admittedCall(workspaceVariableDeleteRequestSchema, { workspaceId, name }, (admitted) =>
+        hostedCall(this.#hosted.workspaceEnvironment.delete, admitted),
+      ),
       (answer) => answer,
     );
   }
@@ -761,14 +650,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     userId: string,
   ): Effect.Effect<WorkspaceCallResult<readonly WorkspaceMember[]>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceMemberRemovalSchema)({ workspaceId, userId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.removeMember, admitted),
+      admittedCall(workspaceMemberRemovalSchema, { workspaceId, userId }, (admitted) =>
+        hostedCall(this.#hosted.workspaces.removeMember, admitted),
+      ),
       (answer) => answer.members,
     );
   }
@@ -778,14 +663,10 @@ export class HostedWorkspaceClient {
     userId: string,
     role: string,
   ): Effect.Effect<WorkspaceCallResult<readonly WorkspaceMember[]>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceMemberRoleSchema)({ workspaceId, userId, role }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.changeRole, admitted),
+      admittedCall(workspaceMemberRoleSchema, { workspaceId, userId, role }, (admitted) =>
+        hostedCall(this.#hosted.workspaces.changeRole, admitted),
+      ),
       (answer) => answer.members,
     );
   }
@@ -794,14 +675,10 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     userId: string,
   ): Effect.Effect<WorkspaceCallResult<readonly WorkspaceMember[]>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceTransferSchema)({ workspaceId, userId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaces.transfer, admitted),
+      admittedCall(workspaceTransferSchema, { workspaceId, userId }, (admitted) =>
+        hostedCall(this.#hosted.workspaces.transfer, admitted),
+      ),
       (answer) => answer.members,
     );
   }
@@ -809,14 +686,13 @@ export class HostedWorkspaceClient {
   leave(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceLeaveRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return Effect.map(
-      resultOf(hostedCall(this.#hosted.workspaces.leave, admitted), (answer) => answer.workspaceId),
+      resultOf(
+        admittedCall(workspaceLeaveRequestSchema, { workspaceId }, (admitted) =>
+          hostedCall(this.#hosted.workspaces.leave, admitted),
+        ),
+        (answer) => answer.workspaceId,
+      ),
       (left) => (left.ok && left.answer !== workspaceId ? UNANSWERED : left),
     );
   }
@@ -825,17 +701,13 @@ export class HostedWorkspaceClient {
     workspaceId: string,
     ifAlone?: true,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceDeleteRequestSchema)(
-        ifAlone === undefined ? { workspaceId } : { workspaceId, ifAlone },
-      ),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return Effect.map(
       resultOf(
-        hostedCall(this.#hosted.workspaces.delete, admitted),
+        admittedCall(
+          workspaceDeleteRequestSchema,
+          ifAlone === undefined ? { workspaceId } : { workspaceId, ifAlone },
+          (admitted) => hostedCall(this.#hosted.workspaces.delete, admitted),
+        ),
         (answer) => answer.workspaceId,
       ),
       (deleted) => (deleted.ok && deleted.answer !== workspaceId ? UNANSWERED : deleted),
@@ -847,15 +719,24 @@ export class HostedWorkspaceClient {
     email: string,
     role: string,
   ): Effect.Effect<WorkspaceCallResult<WorkspaceInvitation>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceInviteRequestSchema)({ workspaceId, email, role }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceInvitations.invite, admitted),
+      admittedCall(workspaceInviteRequestSchema, { workspaceId, email, role }, (admitted) =>
+        hostedCall(this.#hosted.workspaceInvitations.invite, admitted),
+      ),
       (answer) => answer.invitation,
+    );
+  }
+
+  inviteBatch(
+    workspaceId: string,
+    emails: readonly string[],
+    role: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceInviteBatchAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(
+      admittedCall(workspaceInviteBatchRequestSchema, { workspaceId, emails, role }, (admitted) =>
+        hostedCall(this.#hosted.workspaceInvitations.inviteBatch, admitted),
+      ),
+      (answer) => answer,
     );
   }
 
@@ -867,14 +748,10 @@ export class HostedWorkspaceClient {
     never,
     HttpClient.HttpClient
   > {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceInvitationCancelSchema)({ workspaceId, invitationId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
     return resultOf(
-      hostedCall(this.#hosted.workspaceInvitations.cancel, admitted),
+      admittedCall(workspaceInvitationCancelSchema, { workspaceId, invitationId }, (admitted) =>
+        hostedCall(this.#hosted.workspaceInvitations.cancel, admitted),
+      ),
       (answer) => answer.invitations,
     );
   }

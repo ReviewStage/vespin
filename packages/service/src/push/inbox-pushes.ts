@@ -1,6 +1,9 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import {
+  readUnreadManagerMessage,
+  stampManagerNotice,
+} from "@repo/database/models/agent-chat-reads";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -13,6 +16,7 @@ import {
   transactionArmingDueChecks,
 } from "@repo/database/models/due-checks";
 import {
+  holdReminderPush,
   holdThreadPush,
   holdTurnPush,
   readOverdueHolders,
@@ -23,14 +27,11 @@ import {
   type LaterItem,
   nextLaterReminder,
   readLaterMessage,
+  readNotifiedLaterItem,
   readOverdueLaterReminders,
   takeDueLaterItems,
 } from "@repo/database/models/later-items";
-import {
-  latestTurnsOf,
-  readMessageByClientId,
-  turnSendersOf,
-} from "@repo/database/models/message-reads";
+import { latestTurnOf, turnSendersOf } from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -42,7 +43,12 @@ import {
   LIMIT_REACHED_WORDS,
   launchStoppedWords,
 } from "@repo/features/agent-failure-words";
-import { AGENT_FAILURE, AGENT_KIND, type AgentFailure } from "@repo/features/agent-wire";
+import {
+  AGENT_FAILURE,
+  AGENT_KIND,
+  type AgentFailure,
+  type ManagerNotice,
+} from "@repo/features/agent-wire";
 import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { inboxAgentsTurn, inboxRowOf } from "@repo/features/inbox-digest";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -65,7 +71,6 @@ import { failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
 import { Clock, Duration, Effect, Option } from "effect";
 import { CARRY_ON_OUTCOME, decidedCarryOn } from "../agents/coder-host/carry-on.js";
-import { lastSaid } from "../agents/coder-host/starter-report.js";
 import {
   agentFailureOf,
   hostLostOf,
@@ -73,7 +78,6 @@ import {
   launchStoppedOf,
   launchUnstartedOf,
 } from "../agents/coder-host/status.js";
-import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { TURN_FAILURE } from "../core.js";
 import {
   DUE_CHECK_ACTED,
@@ -127,6 +131,7 @@ const FAILURE_SUBTITLE = {
   [AGENT_FAILURE.PLAN_UNREADABLE]: "Plan unreadable",
   [AGENT_FAILURE.PLAN_UNREACHABLE]: "Plan unreachable",
   [AGENT_FAILURE.PLAN_INELIGIBLE]: "Plan ineligible",
+  [AGENT_FAILURE.MODEL_NOT_IN_PLAN]: "Model not in plan",
   [AGENT_FAILURE.CREDENTIAL_MISSING]: "Credentials missing",
   [AGENT_FAILURE.MACHINE_REMOVED]: "Machine removed",
   [AGENT_FAILURE.MACHINE_AWAY]: "Machine offline",
@@ -164,8 +169,6 @@ const EXTRA_TURN_FAILURE_COPY = new Map<
   ],
 ]);
 
-const TURN_FINISHED_BODY = "Your agent finished.";
-
 const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
 
 const TASKLESS_THREAD_PUSH_API_VERSION = 9;
@@ -185,7 +188,8 @@ interface MemberNotification {
 
 type HoldSubject =
   | { readonly itemId: string }
-  | { readonly agentId: string; readonly turnId: string };
+  | { readonly agentId: string; readonly turnId: string }
+  | { readonly laterItemId: string };
 
 interface InboxPushIds {
   readonly itemId: string;
@@ -456,7 +460,9 @@ function holdFor(userId: string, subject: HoldSubject, presentUntil: number) {
   const held =
     "itemId" in subject
       ? holdThreadPush(userId, subject.itemId)
-      : holdTurnPush(userId, subject.agentId, subject.turnId);
+      : "laterItemId" in subject
+        ? holdReminderPush(userId, subject.laterItemId)
+        : holdTurnPush(userId, subject.agentId, subject.turnId);
 
   return transactionArmingDueChecks(
     Effect.andThen(
@@ -608,21 +614,22 @@ function agentTurnNotification(agent: Agent, turnId: string, body: string, subti
   });
 }
 
-function inboxOff(userId: string) {
-  return Effect.map(readAccountPreferences(userId), (row) => row?.preferences.inbox === false);
-}
+function managerNoticeNotification(
+  manager: Agent,
+  messageId: string,
+  text: string,
+): NotificationCompose {
+  const compose = agentTurnNotification(manager, messageId, bodyWords(text));
 
-function replyWords(agent: Agent, turnId: string) {
-  return Effect.map(
-    readMessageByClientId(agent.userId, agent.conversationId, CODER_TOOL_SET, turnId),
-    (journal) => {
-      const [newest] = journal.ok ? journal.value : [];
-      const said = newest === undefined ? undefined : lastSaid(newest.message);
-      const words = said === undefined ? "" : bodyWords(said);
+  return (badge) => {
+    const notification = compose(badge);
 
-      return words === "" ? TURN_FINISHED_BODY : words;
-    },
-  );
+    return {
+      ...notification,
+      collapseId: messageId,
+      payload: { ...notification.payload, chatId: messageId },
+    };
+  };
 }
 
 function turnRecipient(agent: Agent) {
@@ -661,9 +668,7 @@ function suppressFailedTurn(
       if (!senders.has(MESSAGE_SENDER.MEMBER)) return true;
     }
 
-    const latest =
-      standing ??
-      (yield* latestTurnsOf(agent.userId, [agent.conversationId])).get(agent.conversationId);
+    const latest = standing ?? (yield* latestTurnOf(agent.userId, agent.conversationId));
 
     if (latest !== undefined && latest.id !== turnId) return true;
 
@@ -688,30 +693,17 @@ function turnNotification(
   standing?: AgentLatestTurn,
 ) {
   return Effect.gen(function* () {
-    if (turn.status === TURN_STATUS.FAILED) {
-      if (yield* suppressFailedTurn(agent, turn.id, standing)) {
-        return Option.none<(badge: number) => MemberNotification>();
-      }
-
-      const taskName = yield* readTaskName(recipient, agent.taskId);
-      const { subtitle, body } = failedTurnCopy(turn, agentName(agent), taskName);
-
-      return Option.some(agentTurnNotification(agent, turn.id, body, subtitle));
-    }
-
-    if (turn.status !== TURN_STATUS.SETTLED || !(yield* inboxOff(recipient))) {
+    if (
+      turn.status !== TURN_STATUS.FAILED ||
+      (yield* suppressFailedTurn(agent, turn.id, standing))
+    ) {
       return Option.none<(badge: number) => MemberNotification>();
     }
 
     const taskName = yield* readTaskName(recipient, agent.taskId);
-    const cleanTask = taskName === undefined ? "" : titleWords(taskName);
+    const { subtitle, body } = failedTurnCopy(turn, agentName(agent), taskName);
 
-    const subtitle =
-      cleanTask === "" || cleanTask === titleWords(agentName(agent)) ? undefined : cleanTask;
-
-    return Option.some(
-      agentTurnNotification(agent, turn.id, yield* replyWords(agent, turn.id), subtitle),
-    );
+    return Option.some(agentTurnNotification(agent, turn.id, body, subtitle));
   });
 }
 
@@ -737,6 +729,29 @@ export function pushThreadPost(
   });
 }
 
+export function noticeManagerSaid(
+  manager: Agent,
+  said: Pick<ManagerNotice, "messageId" | "text" | "needsYou" | "to">,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const { messageId, text, to } = said;
+
+    if (Option.isNone(yield* readVisibleAgent(to, manager.id))) return;
+
+    const notice: ManagerNotice = {
+      ...said,
+      text: bodyWords(text),
+      at: yield* Clock.currentTimeMillis,
+    };
+
+    yield* stampManagerNotice(manager.id, notice);
+    yield* pushToMember(to, managerNoticeNotification(manager, messageId, text), {
+      agentId: manager.id,
+      turnId: messageId,
+    });
+  });
+}
+
 export function pushThreadSettled(
   itemId: string,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
@@ -756,9 +771,7 @@ export function pushSettledTurn(
   turn: SettledAgentTurn,
   found: Option.Option<Agent>,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) {
-    return Effect.void;
-  }
+  if (turn.status !== TURN_STATUS.FAILED) return Effect.void;
 
   if (turn.handOverRefused === true) return Effect.void;
 
@@ -811,9 +824,7 @@ function stillStandingTurn(userId: string, agentId: string, turnId: string) {
 
     if (Option.isNone(agent)) return Option.none<(badge: number) => MemberNotification>();
 
-    const latest = (yield* latestTurnsOf(agent.value.userId, [agent.value.conversationId])).get(
-      agent.value.conversationId,
-    );
+    const latest = yield* latestTurnOf(agent.value.userId, agent.value.conversationId);
 
     return latest?.id === turnId
       ? yield* turnNotification(agent.value, userId, latest, latest)
@@ -823,7 +834,7 @@ function stillStandingTurn(userId: string, agentId: string, turnId: string) {
 
 function heldNotification(hold: TakenHold) {
   return Effect.gen(function* () {
-    const { userId, inboxItemId, agentId, turnId } = hold;
+    const { userId, inboxItemId, agentId, turnId, laterItemId } = hold;
 
     if (inboxItemId !== null) {
       const post = yield* stillWaitingPost(userId, inboxItemId);
@@ -839,7 +850,22 @@ function heldNotification(hold: TakenHold) {
       return Option.fromUndefinedOr(threadPostNotification(post.value, subtitle));
     }
 
+    if (laterItemId !== null) {
+      const item = yield* readNotifiedLaterItem(userId, laterItemId);
+
+      return Option.isNone(item)
+        ? Option.none()
+        : yield* REMINDER_OF[item.value.subjectKind](userId, item.value);
+    }
+
     if (agentId === null || turnId === null) return Option.none();
+    const unread = yield* readUnreadManagerMessage(userId, agentId, turnId);
+
+    if (Option.isSome(unread)) {
+      return Option.map(yield* readVisibleAgent(userId, agentId), (manager) =>
+        managerNoticeNotification(manager, turnId, unread.value),
+      );
+    }
 
     return yield* stillStandingTurn(userId, agentId, turnId);
   });
@@ -1000,12 +1026,12 @@ const REMINDER_OF: Record<LaterSubjectKind, ReminderOf> = {
   [LATER_SUBJECT.MESSAGE]: messageReminder,
 };
 
-function sendReminder(userId: string, devices: readonly PushDevice[], item: LaterItem) {
+function sendReminder(userId: string, item: LaterItem) {
   return Effect.gen(function* () {
     const compose = yield* REMINDER_OF[item.subjectKind](userId, item);
 
     if (Option.isNone(compose)) return;
-    yield* sendToDevices(userId, devices, compose.value);
+    yield* pushToMember(userId, compose.value, { laterItemId: item.id });
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a reminder push was not sent: ${failureKind(failure)}`),
@@ -1023,24 +1049,12 @@ export const laterReminderDueCheck: DueCheckHandler = {
 
       if (due.getTime() > now) return dueCheckMoved(due.getTime());
 
-      const devices = (yield* listPushDevices(userId)).filter(
-        (device) => device.notify !== PUSH_NOTIFY.NEVER,
-      );
-
-      const always = devices.filter((device) => device.notify === PUSH_NOTIFY.ALWAYS);
-
-      const present = devices.some((device) => device.notify === PUSH_NOTIFY.AWAY)
-        ? yield* presentUntil(userId, now)
-        : Option.none<number>();
-
-      if (Option.isSome(present) && always.length === 0) return dueCheckMoved(present.value);
       const taken = yield* takeDueLaterItems(userId);
 
-      yield* Effect.forEach(
-        taken.items,
-        (item) => sendReminder(userId, Option.isSome(present) ? always : devices, item),
-        { concurrency: LATER_REMINDER_SENDS.CONCURRENCY, discard: true },
-      );
+      yield* Effect.forEach(taken.items, (item) => sendReminder(userId, item), {
+        concurrency: LATER_REMINDER_SENDS.CONCURRENCY,
+        discard: true,
+      });
 
       const next = yield* nextLaterReminder(userId);
 

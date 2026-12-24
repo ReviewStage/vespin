@@ -23,7 +23,6 @@ import {
   MENU_ROW_WHY,
   type MenuRow,
   POPOVER_WIDTH,
-  STATUS_TONE,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -32,18 +31,17 @@ import {
 } from "@repo/ui";
 import { type Actor, actorName, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { TaskFollowerWire } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { askAct, type Unreached, unreachedAs } from "../act.js";
+import { askAct, toastFailure, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorHead, ActorMark, ActorStack } from "../actor-ref.js";
 import { machinesQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { useToast } from "../toast.js";
 import { selectAccount, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { DeviceStandingGlyph, STANDING_WORDS } from "./runs-on.js";
 
@@ -57,7 +55,6 @@ const UNNAMED = "Someone";
 
 export function useFollowerWrites(taskId: string) {
   const staged = useAppStateSlice(selectFixtureStaged) === true;
-  const toast = useToast();
   const { mutateAsync: sendFollow } = useMutation(actMutation(ACT_KIND.TASKS_FOLLOW));
   const { mutateAsync: sendUnfollow } = useMutation(actMutation(ACT_KIND.TASKS_UNFOLLOW));
 
@@ -74,11 +71,11 @@ export function useFollowerWrites(taskId: string) {
       .catch(followerUnreached)
       .then((answer: FollowerAnswer) => {
         if (!("failure" in answer)) return;
-        toast({
-          replayUnmasked: true,
+        toastFailure({
           words: followerRefusedNote(answer.failure),
-          tone: STATUS_TONE.DANGER,
-          failure: { surface: FAILURE_SURFACE.TASK_FOLLOW, cause: answer, about: { taskId } },
+          surface: FAILURE_SURFACE.TASK_FOLLOW,
+          cause: answer,
+          about: { taskId },
         });
       });
   };
@@ -151,7 +148,7 @@ function FollowerCard({
                   glyph={
                     <DeviceStandingGlyph device={undefined} standing={standing} hinted={false} />
                   }
-                  label={<ReplayWords masked>{machine.name}</ReplayWords>}
+                  label={<ReplayPrivate>{machine.name}</ReplayPrivate>}
                   end={STANDING_WORDS[standing]}
                 />
               </li>

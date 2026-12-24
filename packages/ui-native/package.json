@@ -6,6 +6,9 @@
   "description": "The iOS app's design system: React Native components over @expo/ui's SwiftUI, and the brand's tokens for them",
   "exports": {
     ".": "./src/index.js",
+    "./haptics-model": "./src/haptics-model.js",
+    "./held-value": "./src/held-value.js",
+    "./sent-pictures-model": "./src/sent-pictures-model.js",
     "./thread-panel-model": "./src/thread-panel-model.js",
     "./share-sheet": "./src/share-sheet.js"
   },
@@ -27,6 +30,7 @@
     "expo-symbols": "catalog:",
     "expo-video": "catalog:",
     "mermaid": "catalog:",
+    "posthog-react-native": "5.4.5",
     "react": "catalog:mobile",
     "react-native": "catalog:",
     "react-native-safe-area-context": "catalog:",

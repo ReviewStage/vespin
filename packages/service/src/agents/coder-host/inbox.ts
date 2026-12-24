@@ -3,6 +3,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
+import { isManagerMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
 import {
@@ -11,7 +12,9 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
+  inboxAttachmentOf,
   inboxSandboxPicturePaths,
+  unclosedPictureEmbeds,
   withoutSandboxPictures,
 } from "@repo/features/inbox-attachment-link";
 import {
@@ -69,7 +72,6 @@ import {
 } from "../../core.js";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { inboxRerankArmed } from "../../inbox/inbox-rerank.js";
 import {
   agentInboxItemOfKey,
   agentInboxItems,
@@ -133,7 +135,7 @@ function threadReachWords(slackOn: boolean): string {
 export function askWords(words: string): string {
   return (
     "ask types: " +
-    `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label, optional detail, and recommended label; multiple allows multi-pick with recommended as a list; ` +
+    `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label and optional detail; always set recommended to the label you would pick, so the reader can accept it in one tap; multiple allows multi-pick with recommended as a list; ` +
     `for designs/variants give each option its own media, max ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}/option and ${INBOX_BOUNDS.MAX_ASK_MEDIA} total with ${words}'s pictures, ` +
     `as {path, caption} (sandbox path, or a picture id as in embeds), {page, version} (show_page; a page on no task also needs its link in ${words}), or {url, label} (https preview); ` +
     `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
@@ -152,7 +154,7 @@ export function askWords(words: string): string {
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id (the whole 36-character id, never a prefix), the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
+    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id (the whole 36-character id, never a prefix), the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in; never an Inbox thread's file address): ` +
     `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
     `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). ` +
@@ -387,6 +389,8 @@ export const INBOX_REFUSAL = {
   NOT_YOUR_MEMBER:
     "Not posted: you are your member's Chief of Staff, which no one else sees, so you ask only them; " +
     `leave to out, or name them. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
+  NOT_MANAGER_MEMBER:
+    "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
   UNAVAILABLE: "Not done: the service could not reach its store.",
 } as const;
@@ -456,6 +460,23 @@ const PICTURE_REFUSALS: SandboxImageRefusals = {
 
 const KEPT_TOO_LARGE = `names a picture by id larger than ${MAX_PDF_MB} MB, or a video or a sound clip larger than ${MAX_VIDEO_MB} MB, the most a post holds; render it smaller, or record a shorter flow or clip:`;
 
+const MAX_UNCLOSED_NAMED = 3;
+
+const UNCLOSED_EMBED = String.raw`embed does not close, so readers would see its raw text; inside a caption, write a double quote as \" or use single quotes, such as "Typing \"merge\"" or "Typing 'merge'"`;
+
+export function unclosedEmbedRefusal(lead: string, body: string): string | undefined {
+  const embeds = unclosedPictureEmbeds(body, MAX_UNCLOSED_NAMED);
+  const [only] = embeds;
+
+  if (only === undefined) return undefined;
+
+  if (embeds.length === 1) {
+    return `${lead} a picture ${UNCLOSED_EMBED}: ${only}`;
+  }
+
+  return `${lead} a picture ${UNCLOSED_EMBED}; fix each such embed and call again:${embeds.map((embed) => `\n- ${embed}`).join("")}`;
+}
+
 const UNDRAWN_PDF =
   "names a PDF, which a chat message does not draw; draw a picture of it instead:";
 
@@ -496,12 +517,23 @@ const OPTION_FILE_REFUSALS: SandboxImageRefusals = {
   UNREADABLE: "Not posted: an option's media file could not be read from your sandbox:",
 };
 
-export const UNNAMED_WRITER = "someone";
+const UNNAMED_WRITER = "someone";
+
+interface InboxWriter {
+  readonly name: string;
+  readonly userId?: string;
+}
+
+export function memberWriterOf(message: InboxMessage): InboxWriter {
+  if (message.slackAuthor !== undefined) return { name: message.slackAuthor.name };
+
+  return message.member ?? { name: UNNAMED_WRITER };
+}
 
 function writerOf(message: InboxMessage, own: boolean): string {
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) return own ? "you" : "agent";
 
-  return message.member?.name ?? UNNAMED_WRITER;
+  return memberWriterOf(message).name;
 }
 
 function askLineOf(ask: InboxReadAsk): AgentAskLine {
@@ -524,9 +556,11 @@ function answersLineOf(answers: InboxAnswers): Omit<InboxAnswers, "ask"> {
 }
 
 export function threadLineOf(message: InboxMessage, from: string): AgentThreadLine {
+  const { userId } = memberWriterOf(message);
+
   return {
     from,
-    ...(message.member === undefined ? undefined : { fromUserId: message.member.userId }),
+    ...(userId === undefined ? undefined : { fromUserId: userId }),
     text: message.text,
     ...(message.files === undefined
       ? undefined
@@ -859,6 +893,10 @@ export function bodyFiles(
     );
   }
 
+  const unclosed = unclosedEmbedRefusal(terms.lead, body);
+
+  if (unclosed !== undefined) return Effect.succeed(Result.fail(unclosed));
+
   return Effect.gen(function* () {
     const read: InboxBodyPicture[] = [];
     const failures: string[] = [];
@@ -912,6 +950,12 @@ function keptOptionUrl(
 > {
   const words = label === undefined ? {} : { label };
   const link = Result.succeed({ media: { type: INBOX_OPTION_MEDIA.LINK, url, ...words } });
+
+  if (inboxAttachmentOf(url) !== undefined) {
+    return Effect.succeed(
+      Result.fail(`${OPTION_MEDIA_REFUSED} ${KEPT_PICTURE_REFUSAL.NOT_A_PICTURE} ${url}`),
+    );
+  }
 
   if (descriptionAttachmentOf(url) === undefined) return Effect.succeed(link);
 
@@ -1152,7 +1196,29 @@ function placeOf(
   post: UnkeyedPost,
   key: string | undefined,
 ): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
-  return Effect.map(placeNamed(agent, post, key), (place) => servedPlace(agent, place));
+  return Effect.flatMap(placeNamed(agent, post, key), (place) =>
+    membersPlace(agent, servedPlace(agent, place)),
+  );
+}
+
+function membersPlace(
+  agent: ThreadPoster,
+  place: Result.Result<ThreadPlace, string>,
+): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
+  const addresseeId = Result.isSuccess(place) ? place.success.addresseeId : undefined;
+
+  if (addresseeId === undefined) return Effect.succeed(place);
+
+  return Effect.gen(function* () {
+    const reach = yield* selfReach(agent);
+
+    if (Option.isNone(reach) || !reach.value.onPrivateSide) return place;
+    const { privateManagerId } = reach.value;
+
+    return privateManagerId !== null && (yield* isManagerMember(addresseeId, privateManagerId))
+      ? place
+      : Result.fail(INBOX_REFUSAL.NOT_MANAGER_MEMBER);
+  });
 }
 
 function placeNamed(
@@ -1321,15 +1387,6 @@ function postReady(
         workspaceId: agent.organizationId,
       }),
     );
-
-    const waitsOn = item.waitsOn?.userId;
-
-    if (waitsOn !== undefined && item.status === INBOX_STATUS.OPEN) {
-      yield* afterResponse(
-        "a member's Inbox re-rank",
-        inboxRerankArmed({ userId: waitsOn, workspaceId: agent.organizationId }),
-      );
-    }
 
     yield* Effect.forEach(
       replaced,

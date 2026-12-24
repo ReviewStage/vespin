@@ -15,7 +15,6 @@ import {
   writtenPieces,
 } from "@repo/features/document-blocks";
 import { drawnPictureAddresses } from "@repo/features/drawn-pictures";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import { markdownTree, markdownTreeKept } from "@repo/features/markdown-tree";
 import { PILL_RUN, type Pill, pillRuns } from "@repo/features/pill-words";
 import {
@@ -39,7 +38,6 @@ import {
   type NativeSyntheticEvent,
   ScrollView,
   type StyleProp,
-  useColorScheme,
   View,
   type ViewStyle,
 } from "react-native";
@@ -47,12 +45,9 @@ import {
   type CaretAtWord,
   type CaretLine,
   caretAtWord,
-  drawnPill,
   sameAtWord,
   toldWord,
 } from "./caret-at-word.js";
-import { useChipMarkOf } from "./chip-mark.js";
-import type { ChipMarkOf } from "./chip-mark-model.js";
 import { type DiagramDrawing, DiagramRenderer, useDiagramPictures } from "./diagram.js";
 import {
   anchoredSpans,
@@ -106,10 +101,13 @@ import {
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
-import { nativePillLook } from "./pill-look.js";
+import { type DrawnPillOf, useDrawnPill } from "./pill-drawn.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
-import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
+import { useColors } from "./tokens/colors.js";
 import { PRESS_SIZE } from "./tokens/space.js";
+
+const REPLAY_FILL = { flex: 1 } as const;
 
 const CARD_TITLE: Readonly<Record<LockedKind, string>> = {
   [LOCKED_KIND.TABLE]: "Table",
@@ -215,7 +213,6 @@ interface DocumentFieldProps {
   readonly comments?: DocumentComments | undefined;
   readonly tapsToEdit?: boolean | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onComment?: ((commented: DocumentCommented) => void) | undefined;
 }
@@ -551,27 +548,12 @@ function drawnBlocks(blocks: readonly DocumentBlock[], reading: MarkdownReading)
 function nativeRun(
   run: InlineRun,
   line: FieldLine,
-  reading: MarkdownReading,
-  markOf: ChipMarkOf,
   drawn: DrawnBlocks | undefined,
-  linkStanding: ((page: string) => LinkStanding | undefined) | undefined,
-  colors: BrandColors,
-  dark: boolean,
+  drawnPill: DrawnPillOf,
 ): NativeDocumentRun {
   if (run.kind === INLINE_RUN.WORDS) return { text: run.text, marks: run.marks, link: run.link };
 
-  if (run.kind === INLINE_RUN.PILL) {
-    return {
-      pill: nativePillLook(
-        run.pill,
-        reading,
-        (tone) => toneColor(colors, tone),
-        dark,
-        markOf,
-        linkStanding,
-      ),
-    };
-  }
+  if (run.kind === INLINE_RUN.PILL) return { pill: drawnPill(run.pill) };
 
   if (line.kind === BLOCK_KIND.LOCKED) {
     const code = drawn?.diagrams.get(run.source);
@@ -659,12 +641,10 @@ function FieldWords({
   comments,
   tapsToEdit = false,
   onOpenLink,
-  linkStanding,
   onFocusChange,
   onComment,
 }: DocumentFieldProps) {
   const colors = useColors();
-  const dark = useColorScheme() === "dark";
   const native = useRef<NativeDocumentFieldDoors>(null);
   const linkAsking = useRef(false);
   const [height, setHeight] = useState<number | undefined>(undefined);
@@ -689,8 +669,6 @@ function FieldWords({
     [ready, base, files],
   );
 
-  const markOf = useChipMarkOf();
-
   const drawn = useMemo(
     () =>
       media === undefined
@@ -706,21 +684,28 @@ function FieldWords({
 
   const diagramOf = useDiagramPictures(codes);
 
-  const handed = useMemo(() => {
-    const reading = { repository, now: Date.now(), zone: readerZone() };
-    const laid = own ? told.lines : fieldLines(read);
+  const laid = useMemo(() => (own ? told.lines : fieldLines(read)), [own, told, read]);
 
+  const pills = useMemo(
+    () =>
+      laid.flatMap((line) =>
+        line.runs.flatMap((run) => (run.kind === INLINE_RUN.PILL ? [run.pill] : [])),
+      ),
+    [laid],
+  );
+
+  const drawnPill = useDrawnPill(pills, repository);
+
+  const handed = useMemo(() => {
     const lines = laid.map(
       (line): NativeDocumentLine => ({
         ...line,
-        runs: line.runs.map((run) =>
-          nativeRun(run, line, reading, markOf, drawn, linkStanding, colors, dark),
-        ),
+        runs: line.runs.map((run) => nativeRun(run, line, drawn, drawnPill)),
       }),
     );
 
     return { markdown: base, value: { lines, seen } };
-  }, [own, told, read, base, repository, seen, markOf, drawn, linkStanding, colors, dark]);
+  }, [laid, base, seen, drawn, drawnPill]);
 
   const [landed, setLanded] = useState(NOTHING_LANDED);
 
@@ -960,10 +945,7 @@ function FieldWords({
     ref,
     () => ({
       pick: (pill) => {
-        void native.current?.insertPills(
-          [drawnPill(pill, repository, (tone) => toneColor(colors, tone), dark, markOf)],
-          toldWord(atWord.current),
-        );
+        void native.current?.insertPills([drawnPill(pill)], toldWord(atWord.current));
       },
       rewrite: (words) => void native.current?.rewriteWord(words, toldWord(atWord.current)),
       focus: () => void native.current?.focus(),
@@ -973,7 +955,7 @@ function FieldWords({
         latest.current();
       },
     }),
-    [repository, colors, dark, markOf],
+    [drawnPill],
   );
 
   if (!ready && fitsWords)
@@ -1002,47 +984,49 @@ function FieldWords({
 
   return (
     <>
-      <NativeDocumentField
-        ref={native}
-        style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}
-        fitsWords={fitsWords}
-        keepClear={keepClear}
-        onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
-        value={handed.value}
-        media={shelf?.held}
-        comments={threaded?.marks}
-        onCommentOpen={({ nativeEvent }) => threaded?.opens.get(nativeEvent.block)?.()}
-        blockComment={anchored === undefined ? undefined : COMMENT_ACT}
-        commentableBlocks={commentable}
-        marked={marked}
-        onOpenMarked={({ nativeEvent }) => comments?.onOpenMarked?.(nativeEvent.id)}
-        onBlockComment={({ nativeEvent }) => {
-          const span = anchored?.find((each) => each.block === nativeEvent.block);
+      <ReplayPrivate style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}>
+        <NativeDocumentField
+          ref={native}
+          style={REPLAY_FILL}
+          fitsWords={fitsWords}
+          keepClear={keepClear}
+          onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
+          value={handed.value}
+          media={shelf?.held}
+          comments={threaded?.marks}
+          onCommentOpen={({ nativeEvent }) => threaded?.opens.get(nativeEvent.block)?.()}
+          blockComment={anchored === undefined ? undefined : COMMENT_ACT}
+          commentableBlocks={commentable}
+          marked={marked}
+          onOpenMarked={({ nativeEvent }) => comments?.onOpenMarked?.(nativeEvent.id)}
+          onBlockComment={({ nativeEvent }) => {
+            const span = anchored?.find((each) => each.block === nativeEvent.block);
 
-          const place =
-            span === undefined || comments === undefined
-              ? undefined
-              : commentPlace(comments.markdown, span);
+            const place =
+              span === undefined || comments === undefined
+                ? undefined
+                : commentPlace(comments.markdown, span);
 
-          if (place !== undefined) comments?.onBlockComment(place);
-        }}
-        look={look}
-        placeholder={placeholder}
-        editable={editable}
-        formats={FORMATS}
-        comment={onComment === undefined ? undefined : COMMENT_ACT}
-        onComment={onComment === undefined ? undefined : commented}
-        testID={testID}
-        onLinkAsk={onLinkAsk}
-        onCaret={onCaret}
-        onLines={onLines}
-        onFocusChange={focusChanged}
-        tapsToEdit={tapsToEdit}
-        onOpenLink={({ nativeEvent }) => onOpenLink?.(nativeEvent.address)}
-        onOpenMedia={({ nativeEvent }) => openMedia(nativeEvent.address, nativeEvent.alt)}
-        onMediaElsewhere={onMediaElsewhere}
-        onMediaFailed={onMediaFailed}
-      />
+            if (place !== undefined) comments?.onBlockComment(place);
+          }}
+          look={look}
+          placeholder={placeholder}
+          editable={editable}
+          formats={FORMATS}
+          comment={onComment === undefined ? undefined : COMMENT_ACT}
+          onComment={onComment === undefined ? undefined : commented}
+          testID={testID}
+          onLinkAsk={onLinkAsk}
+          onCaret={onCaret}
+          onLines={onLines}
+          onFocusChange={focusChanged}
+          tapsToEdit={tapsToEdit}
+          onOpenLink={({ nativeEvent }) => onOpenLink?.(nativeEvent.address)}
+          onOpenMedia={({ nativeEvent }) => openMedia(nativeEvent.address, nativeEvent.alt)}
+          onMediaElsewhere={onMediaElsewhere}
+          onMediaFailed={onMediaFailed}
+        />
+      </ReplayPrivate>
       {shelf?.reads.map((each) => (
         <SourceReader key={each.address} read={each} onLanded={onLanded} />
       ))}

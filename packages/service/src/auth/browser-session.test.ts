@@ -2,12 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  readAccountAccess,
-  readAccountCreatedAt,
-  readAccountPreferences,
-  writeAccountPreferences,
-} from "@repo/database/models/account-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { HTTP_METHOD } from "@repo/wire";
@@ -18,10 +12,11 @@ import { Clock, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { afterEach, beforeEach, vi } from "vitest";
 import { accountProcedures } from "../accounts/account-procedures.js";
-import { accountFastOffer } from "../agents/coder-host/agent-runtime-choice.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { accountProcedureSeams } from "../accounts/account-seams.js";
+import { HostedEnvironment } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { SESSION_COOKIE_CACHE } from "./auth-policy.js";
@@ -35,19 +30,6 @@ const DAY_MS = 24 * 60 * 60_000;
 const DUE_EXPIRY = NOW.getTime() + 5 * DAY_MS;
 
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
-};
 
 interface StoredSession {
   expiresAt: Date;
@@ -120,24 +102,20 @@ it.layer(getTestDB())("a browser's session read", (it) => {
         const { auth, cookie } = yield* signedUpDueExtension();
 
         const procedures = accountProcedures({
+          ...accountProcedureSeams(),
           resolveUserId: (incoming) =>
             requestUserId(
               incoming,
               () => Effect.die("a browser's request names no bearer"),
               browserSessionUserId(auth.api),
             ),
-          readPreferences: readAccountPreferences,
-          readCreatedAt: readAccountCreatedAt,
-          readAccess: readAccountAccess,
-          accountFastOffer,
-          writePreferences: writeAccountPreferences,
         });
 
         const services = Layer.mergeAll(
           Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
           Layer.succeed(Database, yield* Database),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
-          Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
+          Layer.succeed(HostedEnvironment, noHostedEnvironment),
           noNetwork,
           modelCatalogOf([]),
           integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),

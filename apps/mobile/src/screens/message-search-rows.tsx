@@ -159,12 +159,7 @@ export function MessageHitSections({
   if (hits.length === 0) return null;
 
   return (
-    <ListSection
-      look={SECTION_LOOK.GROUP}
-      title={titled ? title : undefined}
-      count={total}
-      {...cut}
-    >
+    <ListSection look={SECTION_LOOK.HOME} title={titled ? title : undefined} count={total} {...cut}>
       {hits.map((opened) => (
         <FoundMessageRow
           key={opened.hit.id}

@@ -43,6 +43,7 @@ export const SLACK_MANAGER_BOT_SCOPES = [
   "im:write",
   "reactions:read",
   "reactions:write",
+  "usergroups:read",
   "users:read",
   "users:read.email",
 ] as const satisfies readonly SlackBotScope[];

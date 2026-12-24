@@ -7,24 +7,19 @@ import {
   MANAGER_MEMORY_WORDS,
   MEMORY_ACT,
   MEMORY_EDITOR_WORDS,
+  MEMORY_GROUP,
   MEMORY_PAGE_WORDS,
+  MEMORY_PINNED_CAPTION,
+  MEMORY_PINS_FULL,
   MEMORY_SAVED_WORDS,
   MEMORY_SCOPE,
   MEMORY_UNRECALLED_WORDS,
-  MEMORY_VIEW,
-  MEMORY_VIEW_CAPTION,
-  MEMORY_VIEW_EMPTY,
-  MEMORY_VIEW_WORDS,
-  MEMORY_VIEWS,
-  type MemoryView,
-  memoriesInView,
+  memoriesByPin,
   memorySaveRefusal,
   recallsText,
-  selectAllWords,
 } from "@repo/features/memory-settings-words";
 import { MEMORY_BOUNDS, type MemorySummary } from "@repo/features/memory-wire";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
-import { formatCount } from "@repo/features/number-format";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -36,14 +31,13 @@ import {
 } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
-  CHOICE_BAR_LOOK,
   Checkbox,
-  ChoiceBar,
   CONFIRM_LOSS,
   ConfirmDialog,
   DIALOG_SIZE,
@@ -66,6 +60,7 @@ import {
   SelectionBar,
   SettingsEmpty,
   SettingsLine,
+  SettingsPageAction,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
@@ -80,24 +75,26 @@ import {
   Time,
   TrashIcon,
   useConfirmDialog,
+  usePageScroll,
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
-import { memoriesQuery, memoriesRetryMutation } from "../live-reads.js";
+import { memoriesQuery, useLiveRead } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useHandedWords } from "../tasks/box-words.js";
@@ -118,6 +115,7 @@ import {
   PeopleFilterChips,
   toggled,
 } from "./people-filter.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 export type MemorySectionScope =
   | { readonly kind: typeof MEMORY_SCOPE.WORKSPACE }
@@ -135,8 +133,6 @@ const PAGE_LINE = {
 } as const;
 
 const KEPT_BY = "Saved by";
-
-const VIEWS_LABEL = "Views";
 
 const MEMORY_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
@@ -171,6 +167,36 @@ function plainWords(text: string): string {
     .children.map((block) => wordsIn({ children: [block] }))
     .join(" ");
 }
+
+interface MemoryWordsPrep {
+  readonly lowered: string;
+  words: string | undefined;
+}
+
+const PREPPED = new WeakMap<MemorySummary, MemoryWordsPrep>();
+
+function prepOf(memory: MemorySummary): MemoryWordsPrep {
+  const was = PREPPED.get(memory);
+
+  if (was !== undefined) return was;
+  const prep = { lowered: memory.text.toLowerCase(), words: undefined };
+  PREPPED.set(memory, prep);
+
+  return prep;
+}
+
+function memoryPlainWords(memory: MemorySummary): string {
+  const prep = prepOf(memory);
+  prep.words ??= plainWords(memory.text);
+
+  return prep.words;
+}
+
+function memorySearchText(memory: MemorySummary): string {
+  return prepOf(memory).lowered;
+}
+
+const MEMORY_ESTIMATE_PX = 76;
 
 function keeperKey(memory: MemorySummary, actor: Actor): string {
   if (memory.keptBy === null || actor.kind !== ACTOR_KIND.PERSON) return FORMER_PEOPLE_KEY;
@@ -327,7 +353,7 @@ function MemoryRow({
   workspaceStep: string;
 }): React.JSX.Element {
   const { memory } = shown;
-  const words = plainWords(memory.text);
+  const words = memoryPlainWords(memory);
 
   return (
     <MenuRow
@@ -368,9 +394,25 @@ interface MemoryMenu {
   readonly heading: string | undefined;
 }
 
+function pinAction(memory: MemorySummary, pinsFull: boolean, onPin: () => void): MenuAction {
+  if (memory.pinned === true) {
+    return { label: MEMORY_ACT.UNPIN, icon: <GLYPH.UNPIN />, onSelect: onPin };
+  }
+
+  return {
+    label: MEMORY_ACT.PIN,
+    icon: <GLYPH.PIN />,
+    disabled: pinsFull,
+    detail: pinsFull ? MEMORY_PINS_FULL : undefined,
+    onSelect: onPin,
+  };
+}
+
 function memoryMenu(
   shown: ShownMemory,
+  pinsFull: boolean,
   doors: {
+    readonly onPin: () => void;
     readonly onEdit: () => void;
     readonly onCopy: () => void;
     readonly onForget: () => void;
@@ -380,6 +422,7 @@ function memoryMenu(
 
   return [
     [
+      pinAction(memory, pinsFull, doors.onPin),
       ...(memory.forgettable
         ? [{ label: MEMORY_ACT.EDIT, icon: <GLYPH.RENAME />, onSelect: doors.onEdit }]
         : []),
@@ -441,7 +484,6 @@ function forgetQuestion(asked: readonly MemorySummary[], left: number, scope: Me
   return {
     ...forgetWords(asked.length, left, scope.kind),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -460,7 +502,6 @@ function NothingShown({
         icon={<SearchIcon />}
         title={PAGE_LINE.NO_MATCH}
         action={{ label: PAGE_LINE.CLEAR, onClick: onClear }}
-        replayUnmasked
       />
     );
   }
@@ -490,8 +531,8 @@ function memoriesForgetMutation(place: MemoriesFollowParams) {
   });
 }
 
-function saveAnswered(answer: MemorySaveAnswerView): ActionResult {
-  const refusal = memorySaveRefusal(answer);
+function saveAnswered(answer: MemorySaveAnswerView, pinning = false): ActionResult {
+  const refusal = memorySaveRefusal(answer, pinning);
 
   return refusal === undefined
     ? ANSWER_ACCEPTED
@@ -570,7 +611,6 @@ function MemoryCard({
       labelledBy={titleId}
       ref={dialog}
       initialFocus={field}
-      replayUnmasked
       onDismiss={onDismiss}
       onExited={onExited}
     >
@@ -578,7 +618,7 @@ function MemoryCard({
         <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
           {title}
         </Text>
-        <ReplayMask>
+        <ReplayPrivate>
           <MessageBox
             box={box}
             className="memory-field"
@@ -587,7 +627,7 @@ function MemoryCard({
               empty: editing.text.trim() === "",
             }}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       </div>
     </Dialog>
   );
@@ -651,6 +691,56 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
   };
 }
 
+function useMemoryPin(place: MemoriesFollowParams) {
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_SAVE);
+  const { mutateAsync: saveAtOnce } = useMutation(actMutation(ACT_KIND.MEMORIES_SAVE));
+
+  return (memory: MemorySummary) => {
+    void saveAtOnce({
+      ...place,
+      text: memory.text,
+      replaces: memory.id,
+      pinned: memory.pinned !== true,
+    })
+      .then(
+        (answer) => saveAnswered(answer, true),
+        (cause: unknown) => rejectedWith(actFailureWords(cause)),
+      )
+      .then(refusalToast);
+  };
+}
+
+function MemoryRows({
+  listed,
+  label,
+  children,
+}: {
+  listed: readonly ShownMemory[];
+  label: string;
+  children: (shown: ShownMemory) => React.JSX.Element;
+}): React.JSX.Element {
+  const { scroller, shiftedBy } = usePageScroll();
+  const keys = useMemo(() => listed.map((each) => each.memory.id), [listed]);
+
+  return (
+    <VirtualRows
+      scroller={scroller}
+      shiftedBy={shiftedBy}
+      keys={keys}
+      estimate={MEMORY_ESTIMATE_PX}
+      anchor={VIRTUAL_ROWS_ANCHOR.START}
+      holdsFocus
+      aria-label={label}
+    >
+      {(index) => {
+        const each = listed[index];
+
+        return each === undefined ? null : children(each);
+      }}
+    </VirtualRows>
+  );
+}
+
 function MemoryList({
   readerId,
   memories,
@@ -670,56 +760,57 @@ function MemoryList({
   const agents = useKnownNames().agents;
   const copy = useCopyToast();
   const regionId = useId();
-  const panelId = useId();
 
-  const tabIds = {
-    [MEMORY_VIEW.ALL]: useId(),
-    [MEMORY_VIEW.NEW]: useId(),
-    [MEMORY_VIEW.UNUSED]: useId(),
-  };
-
-  const [view, setView] = useState<MemoryView>(MEMORY_VIEW.ALL);
   const [query, setQuery] = useState("");
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [asked, setAsked] = useState<readonly MemorySummary[]>([]);
   const found = searchTokens(query);
   const editor = useMemoryEditor(place, new Set(memories.map((memory) => memory.id)));
+  const pin = useMemoryPin(place);
 
-  const all = memories.map((memory): ShownMemory => {
-    const actor =
-      memory.keptBy === null
-        ? DELETED_ACCOUNT_ACTOR
-        : personActor(memory.keptBy, members, readerId, former);
+  const pinsFull =
+    memories.filter((memory) => memory.pinned === true).length >= MEMORY_BOUNDS.MAX_PINNED;
 
-    const keeper = memory.keptBy?.name ?? "";
+  const all = useMemo(
+    () =>
+      memories.map((memory): ShownMemory => {
+        const actor =
+          memory.keptBy === null
+            ? DELETED_ACCOUNT_ACTOR
+            : personActor(memory.keptBy, members, readerId, former);
 
-    return { memory, actor, keeper, source: shownSourceOf(memory, agents) };
-  });
+        const keeper = memory.keptBy?.name ?? "";
 
-  const searched = all.filter((each) => matchesTokens([each.memory.text, each.keeper], found));
+        return { memory, actor, keeper, source: shownSourceOf(memory, agents) };
+      }),
+    [memories, members, readerId, former, agents],
+  );
+
+  const searched =
+    found.length === 0
+      ? all
+      : all.filter((each) => matchesTokens([memorySearchText(each.memory), each.keeper], found));
 
   const narrowed = searched.filter(
     (each) => kept.size === 0 || kept.has(keeperKey(each.memory, each.actor)),
   );
 
   const byId = new Map(narrowed.map((each) => [each.memory.id, each]));
-  const now = Date.now();
 
-  const inView = (each: MemoryView) =>
-    memoriesInView(
-      narrowed.map(({ memory }) => memory),
-      each,
-      now,
-    ).flatMap((memory) => byId.get(memory.id) ?? []);
+  const shownOf = (sorted: readonly MemorySummary[]) =>
+    sorted.flatMap((memory) => byId.get(memory.id) ?? []);
 
-  const listed = inView(view);
+  const grouped = memoriesByPin(narrowed.map(({ memory }) => memory));
+  const pinnedRows = shownOf(grouped.pinned);
+  const otherRows = shownOf(grouped.other);
+  const listed = [...pinnedRows, ...otherRows];
 
   const drawn = new Set(listed.map((each) => each.memory.id));
   const standing: ReadonlySet<string> = new Set([...selected].filter((id) => drawn.has(id)));
 
   if (standing.size !== selected.size) setSelected(standing);
-  const chosen = listed.filter((each) => standing.has(each.memory.id)).map((each) => each.memory);
+  const chosen = listed.flatMap((each) => (standing.has(each.memory.id) ? [each.memory] : []));
   const unchoose = () => setSelected(new Set());
   useAppCommand(APP_COMMAND.CLEAR_SELECTION, chosen.length > 0 ? unchoose : undefined);
   const forgettable = asked.filter((memory) => memory.forgettable);
@@ -728,15 +819,14 @@ function MemoryList({
     forgettingAll,
     {
       send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: forgetRefusalToast },
   );
 
   const forgetConfirm = useConfirmDialog(
-    { subject: asked.length > 0, surfaceOpen: true },
     forgetConfirmAct,
     confirmFailure(FAILURE_SURFACE.MEMORY_FORGET),
+    { subject: asked.length > 0 },
   );
 
   const askForget = (memories: readonly MemorySummary[]) => {
@@ -774,12 +864,6 @@ function MemoryList({
     setKept(new Set());
   };
 
-  const viewItems = MEMORY_VIEWS.map((each) => ({
-    value: each,
-    label: MEMORY_VIEW_WORDS[each],
-    count: formatCount(inView(each).length),
-  }));
-
   const keepers = keepersOf(searched);
 
   const rowMenu = (row: ShownMemory): MemoryMenu => {
@@ -787,7 +871,8 @@ function MemoryList({
 
     return rowMenuOf(
       several !== undefined && standing.has(memory.id) ? several : undefined,
-      memoryMenu(row, {
+      memoryMenu(row, pinsFull, {
+        onPin: () => pin(memory),
         onEdit: () => editor.edit(memory),
         onCopy: () => copyAll([memory]),
         onForget: () => askForget([memory]),
@@ -795,20 +880,41 @@ function MemoryList({
     );
   };
 
+  const rowsOf = (rows: readonly ShownMemory[], label: string) => (
+    <MemoryRows listed={rows} label={label}>
+      {(each) => (
+        <MemoryRow
+          shown={each}
+          found={found}
+          chosen={standing.has(each.memory.id)}
+          onChoose={() => setSelected(toggled(standing, each.memory.id))}
+          menu={rowMenu(each)}
+          workspaceStep={workspaceStep}
+        />
+      )}
+    </MemoryRows>
+  );
+
   return (
     <SettingsSection anchor={SETTINGS_SEARCH_ROW.MEMORY} frame={SETTINGS_SECTION_FRAME.NONE}>
       <Stack gap={GAP.SECTION}>
         <Stack gap={GAP.CONTROL}>
-          <Inline justify={scope.kind === MEMORY_SCOPE.MANAGER ? JUSTIFY.BETWEEN : JUSTIFY.END}>
-            {scope.kind === MEMORY_SCOPE.MANAGER ? (
+          {scope.kind === MEMORY_SCOPE.MANAGER ? (
+            <Inline justify={JUSTIFY.BETWEEN}>
               <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
                 {MANAGER_MEMORY_WORDS.CAPTION}
               </Text>
-            ) : null}
-            <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} onClick={editor.add}>
-              {ADD_MEMORY}
-            </Button>
-          </Inline>
+              <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} onClick={editor.add}>
+                {ADD_MEMORY}
+              </Button>
+            </Inline>
+          ) : (
+            <SettingsPageAction>
+              <Button variant={BUTTON_VARIANT.PRIMARY} icon={<PlusIcon />} onClick={editor.add}>
+                {ADD_MEMORY}
+              </Button>
+            </SettingsPageAction>
+          )}
           <SearchLine>
             <SearchField
               label={MEMORY_PAGE_WORDS.SEARCH}
@@ -822,63 +928,38 @@ function MemoryList({
             <PeopleFilter field={KEPT_BY} people={keepers} kept={kept} onKept={setKept} />
           </SearchLine>
           <PeopleFilterChips field={KEPT_BY} people={keepersOf(all)} kept={kept} onKept={setKept} />
-          {memories.length === 0 ? null : (
-            <Inline justify={JUSTIFY.BETWEEN}>
-              <ChoiceBar
-                label={VIEWS_LABEL}
-                items={viewItems}
-                value={view}
-                look={CHOICE_BAR_LOOK.SEGMENTED}
-                panels={(each) => ({ tab: tabIds[each], panel: panelId })}
-                onChange={setView}
-              />
-              {view === MEMORY_VIEW.UNUSED && listed.length > 1 ? (
-                <Button
-                  variant={BUTTON_VARIANT.OUTLINE}
-                  onClick={() => setSelected(new Set(listed.map((each) => each.memory.id)))}
-                >
-                  {selectAllWords(listed.length)}
-                </Button>
-              ) : null}
-            </Inline>
-          )}
-          {listed.length === 0 ? null : (
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {MEMORY_VIEW_CAPTION[view]}
-            </Text>
-          )}
         </Stack>
-        <div id={panelId} role="tabpanel" aria-labelledby={tabIds[view]}>
-          {listed.length === 0 ? (
-            <NothingShown
-              narrowed={narrowed.length === 0 && (found.length > 0 || kept.size > 0)}
-              empty={
-                memories.length > 0
-                  ? MEMORY_VIEW_EMPTY[view]
-                  : scope.kind === MEMORY_SCOPE.MANAGER
-                    ? MANAGER_MEMORY_WORDS.EMPTY
-                    : MEMORY_VIEW_EMPTY[MEMORY_VIEW.ALL]
-              }
-              onClear={clear}
-            />
-          ) : (
-            <div id={regionId}>
-              <SettingsSection>
-                {listed.map((each) => (
-                  <MemoryRow
-                    key={each.memory.id}
-                    shown={each}
-                    found={found}
-                    chosen={standing.has(each.memory.id)}
-                    onChoose={() => setSelected(toggled(standing, each.memory.id))}
-                    menu={rowMenu(each)}
-                    workspaceStep={workspaceStep}
-                  />
-                ))}
-              </SettingsSection>
-            </div>
-          )}
-        </div>
+        {listed.length === 0 ? (
+          <NothingShown
+            narrowed={narrowed.length === 0 && (found.length > 0 || kept.size > 0)}
+            empty={
+              scope.kind === MEMORY_SCOPE.MANAGER
+                ? MANAGER_MEMORY_WORDS.EMPTY
+                : MEMORY_PAGE_WORDS.EMPTY
+            }
+            onClear={clear}
+          />
+        ) : (
+          <div id={regionId}>
+            {pinnedRows.length === 0 ? (
+              <SettingsSection>{rowsOf(otherRows, MEMORY_PAGE_WORDS.LIST)}</SettingsSection>
+            ) : (
+              <Stack gap={GAP.SECTION}>
+                <SettingsSection
+                  {...settingsSectionHead(SECTION.MEMORY_PINNED)}
+                  caption={MEMORY_PINNED_CAPTION[scope.kind]}
+                >
+                  {rowsOf(pinnedRows, MEMORY_GROUP.PINNED)}
+                </SettingsSection>
+                {otherRows.length === 0 ? null : (
+                  <SettingsSection {...settingsSectionHead(SECTION.MEMORY_OTHER)}>
+                    {rowsOf(otherRows, MEMORY_GROUP.OTHER)}
+                  </SettingsSection>
+                )}
+              </Stack>
+            )}
+          </div>
+        )}
       </Stack>
       <div className={SELECTION_FOOT}>
         <SelectionBar count={chosen.length} acts={acts} onClear={unchoose} controls={regionId} />
@@ -910,8 +991,8 @@ export function MemorySection({
 }): React.JSX.Element {
   const workspaceId = workspace?.id;
   const managerId = scope.kind === MEMORY_SCOPE.MANAGER ? scope.managerId : undefined;
-  const memories = useQuery(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
-  const retryMemories = useMutation(memoriesRetryMutation());
+  const { held, retry } = useLiveRead(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
+  const memories = heldValue(held);
 
   if (!signedIn) return <SettingsLine>{PAGE_LINE.SIGNED_OUT}</SettingsLine>;
 
@@ -928,26 +1009,26 @@ export function MemorySection({
     );
   }
 
-  return memories.data !== undefined ? (
+  return memories !== undefined ? (
     <MemberDirectory workspace={workspace} readerId={readerId}>
-      <ReplayMask>
+      <ReplayPrivate>
         <MemoryList
           key={workspace.id}
           readerId={readerId}
-          memories={memories.data}
+          memories={memories}
           scope={scope}
           place={placeOf(workspace.id, scope)}
           workspaceStep={workspace.slug ?? workspace.id}
         />
-      </ReplayMask>
+      </ReplayPrivate>
     </MemberDirectory>
-  ) : memories.isError ? (
+  ) : held.standing === HELD_STANDING.NEVER_FAILED ? (
     <ReadFailed
       line={PAGE_LINE.FAILED}
       surface={FAILURE_SURFACE.MEMORIES_READ}
-      error={memories.error}
+      error={held}
       about={{ workspaceId: workspace.id }}
-      onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
+      onRetry={retry}
     />
   ) : (
     <MemoriesSkeleton label={READING_LABEL.MEMORY} />

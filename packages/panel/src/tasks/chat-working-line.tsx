@@ -1,5 +1,5 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import type { ManagerWorkingLine } from "@repo/features/manager-chat-view";
+import { chatWorkWords, type ManagerWorkingLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import {
   DISCLOSURE_BODY,
@@ -7,6 +7,8 @@ import {
   DisclosureBody,
   DisclosureSummary,
   GlyphSlot,
+  NOTE_LINE_LOOK,
+  NoteLine,
 } from "@repo/ui";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
@@ -44,16 +46,22 @@ function LineFace({
 
 export function ChatWorkingLine({
   line,
+  paused,
   face,
   toggle,
   work,
 }: {
   line: ManagerWorkingLine;
+  paused: boolean;
   face: ManagerFaceValue | undefined;
   toggle: ChatWorkToggle;
   work: () => ReactNode;
 }): ReactNode {
-  const words = <WorkingLine startedAt={undefined} words={line.words} />;
+  const words = paused ? (
+    <NoteLine look={NOTE_LINE_LOOK.INSET}>{chatWorkWords(toggle.shown)}</NoteLine>
+  ) : (
+    <WorkingLine startedAt={undefined} words={line.words} />
+  );
 
   return (
     <div
@@ -62,7 +70,7 @@ export function ChatWorkingLine({
       data-folds={line.work ? "" : undefined}
     >
       <span className="manager-turn-face">
-        <LineFace face={face} working={!line.waiting} />
+        <LineFace face={face} working={!line.waiting && !paused} />
       </span>
       <div className="manager-turn-line">
         {line.work ? (

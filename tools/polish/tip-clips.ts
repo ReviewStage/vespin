@@ -3,10 +3,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { RUN_PROFILE } from "../../packages/host/src/app-state.ts";
+import { LIVED_IN_SCENARIO } from "../../packages/panel/src/tasks/lived-in-variant.ts";
 import {
   type Box,
   FIRST_LOAD_TIMEOUT_MS,
-  loadPlaywright,
+  type Playwright,
   type PlaywrightBrowser,
   type PlaywrightPage,
   recordAround,
@@ -18,6 +20,7 @@ import {
   themedPageScript,
   waitForAppReady,
 } from "./driver.ts";
+import { loadPlaywright } from "./playwright.ts";
 import { CLIENT } from "./scenes.ts";
 import {
   profileNamed,
@@ -35,7 +38,8 @@ import {
   tipClipFile,
   tipClipProblems,
 } from "./tip-clip-budget.ts";
-import { TIP_RECIPES, type TipRecipe } from "./tip-recipes.ts";
+import { TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
+import { uploadTipClips } from "./upload-tip-clips.ts";
 import { WIDE_FRAME } from "./viewport.ts";
 
 const LEAD_MS = 900;
@@ -47,10 +51,13 @@ const ASPECT = TIP_CLIP.WIDTH / TIP_CLIP.HEIGHT;
 const CRF_STEPS = [24, 27, 30, 33, 36, 40] as const;
 const WEBP_QUALITY_STEPS = [80, 70, 60, 50, 40, 30] as const;
 
-const USAGE = `usage: pnpm tips:clips [tip-id ...]
+const USAGE = `usage: pnpm tips:clips [--upload] [tip-id ...]
 
 Records each tip's clip from the web fixture in light and dark, and writes
 ${path.relative(REPOSITORY_ROOT, TIP_CLIPS_DIR)}/<id>.<theme>.mp4 and .webp.
+Pass --upload with PUBLIC_ASSETS_READ_WRITE_TOKEN set (from
+\`vercel env pull --environment=development\`) to upload to vespin-public-assets
+and update packages/panel/src/tips/tip-clips.ts.
 Tips: ${TIP_RECIPES.map((recipe) => recipe.id).join(", ")}`;
 
 const FFMPEG_MISSING = `ffmpeg with libx264 and libwebp is needed to cut tip clips:
@@ -114,7 +121,29 @@ function even(value: number): number {
   return Math.max(2, Math.round(value / 2) * 2);
 }
 
-function cropFor(box: Box, frame: { readonly width: number; readonly height: number }): Crop {
+function focusedBox(box: Box, focus: TipFocus): Box {
+  const height = focus.width / ASPECT;
+  const x = focus.left === undefined ? box.x + box.width / 2 - focus.width / 2 : box.x + focus.left;
+  const y = focus.top === undefined ? box.y + box.height / 2 - height / 2 : box.y + focus.top;
+
+  return { x, y, width: focus.width, height };
+}
+
+function cropFor(
+  box: Box,
+  frame: { readonly width: number; readonly height: number },
+  focus: TipFocus | undefined,
+): Crop {
+  if (focus !== undefined) {
+    const shown = focusedBox(box, focus);
+    const width = even(Math.min(shown.width, frame.width));
+    const height = even(width / ASPECT);
+    const x = Math.min(Math.max(0, Math.round(shown.x)), frame.width - width);
+    const y = Math.min(Math.max(0, Math.round(shown.y)), frame.height - height);
+
+    return { x, y, width, height };
+  }
+
   const padded = {
     width: Math.max(box.width + CROP_PADDING * 2, TIP_CLIP.WIDTH),
     height: Math.max(box.height + CROP_PADDING * 2, TIP_CLIP.HEIGHT),
@@ -149,7 +178,7 @@ async function boxOf(page: PlaywrightPage, selector: string): Promise<Box | unde
 }
 
 async function launchBrowser(): Promise<PlaywrightBrowser> {
-  const playwright = loadPlaywright(WEB_ROOT);
+  const playwright = loadPlaywright<Playwright>();
 
   try {
     return await playwright.chromium.launch();
@@ -179,7 +208,11 @@ async function record(
     await context.addInitScript(themedPageScript(theme));
     const page = await context.newPage();
 
-    await page.goto(webFixtureUrl(base, profile, stage), { timeout: FIRST_LOAD_TIMEOUT_MS });
+    const scenario = profile === RUN_PROFILE.LIVED_IN ? LIVED_IN_SCENARIO.TIP_CLIPS : undefined;
+
+    await page.goto(webFixtureUrl(base, profile, { stage, scenario }), {
+      timeout: FIRST_LOAD_TIMEOUT_MS,
+    });
     await waitForAppReady(page, problems);
 
     if (recipe.sidebar === true) await showSidebar(page, CLIENT.WEB, problems);
@@ -229,7 +262,7 @@ async function record(
 
     for (const problem of problems) say(`note: ${recipe.id} (${theme}): ${problem}`);
 
-    return { video, startSeconds, posterSeconds, crop: cropFor(box, frame) };
+    return { video, startSeconds, posterSeconds, crop: cropFor(box, frame, recipe.focus) };
   } finally {
     await context.close();
   }
@@ -356,7 +389,10 @@ function recipesNamed(ids: readonly string[]): readonly TipRecipe[] {
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { help: { type: "boolean", default: false } },
+    options: {
+      help: { type: "boolean", default: false },
+      upload: { type: "boolean", default: false },
+    },
   });
 
   if (values.help) {
@@ -390,7 +426,14 @@ async function main(): Promise<void> {
 
     say(`wrote ${written.length} file(s) in ${path.relative(REPOSITORY_ROOT, TIP_CLIPS_DIR)}`);
 
-    for (const problem of tipClipProblems(TIP_RECIPES, TIP_CLIPS_DIR)) say(`note: ${problem}`);
+    for (const problem of tipClipProblems(recipes, TIP_CLIPS_DIR)) say(`note: ${problem}`);
+
+    if (values.upload) {
+      await uploadTipClips(
+        recipes.map((recipe) => recipe.id),
+        TIP_CLIPS_DIR,
+      );
+    }
   } finally {
     await browser?.close();
     await stopWeb?.();

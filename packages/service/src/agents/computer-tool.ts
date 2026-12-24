@@ -99,31 +99,21 @@ const elementIndexValue = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: COMPUTER_BOUNDS.MAX_ELEMENT_INDEX }),
 );
 
-const coordinateValue = (words: string) =>
-  describeWire(
-    Schema.Finite.check(
-      Schema.isBetween({
-        minimum: -COMPUTER_BOUNDS.MAX_COORDINATE,
-        maximum: COMPUTER_BOUNDS.MAX_COORDINATE,
-      }),
-    ),
-    words,
-  );
+const coordinatePoint = Schema.Finite.check(
+  Schema.isBetween({
+    minimum: -COMPUTER_BOUNDS.MAX_COORDINATE,
+    maximum: COMPUTER_BOUNDS.MAX_COORDINATE,
+  }),
+);
+
+const coordinateValue = (words: string) => describeWire(coordinatePoint, words);
 
 const coordinate = (words: string) => Schema.optionalKey(coordinateValue(words));
 
 const clickTarget = describeWire(
   Schema.Union([
-    Schema.Struct({
-      element_index: describeWire(
-        elementIndexValue,
-        "An element's number, as the app's last get_app_state numbered it.",
-      ),
-    }),
-    Schema.Struct({
-      x: coordinateValue("A point's x in the pixels of the app's last screenshot."),
-      y: coordinateValue("A point's y in the pixels of the app's last screenshot."),
-    }),
+    Schema.Struct({ element_index: elementIndexValue }),
+    Schema.Struct({ x: coordinatePoint, y: coordinatePoint }),
   ]),
   "Where click presses: {element_index} for an element by the number the app's last " +
     "get_app_state gave it, or {x, y} for a point in the pixels of its last screenshot.",
@@ -133,26 +123,30 @@ const COMPUTER_MACHINE = { SANDBOX: "sandbox" } as const;
 
 const SANDBOX_DISPLAY = `:${SANDBOX_DESKTOP.DISPLAY}`;
 
+const MACHINE_DEFAULT =
+  "this agent's machine a member picked in its composer, else the Mac you run on, else the " +
+  "default Mac of your task's assignee.";
+
 const COMPUTER_MACHINE_INPUT = describeWire(
   MACHINE_INPUT,
-  `Where to act: "${COMPUTER_MACHINE.SANDBOX}" for the desktop of your own cloud sandbox, ` +
-    "or a Mac by its id or its name, as list_machines lists them. Leave it out for the " +
-    "default: your sandbox's desktop where you run in a cloud sandbox, else this agent's " +
-    "machine a member picked in its composer, else the Mac you run on, else the default Mac " +
-    "of your task's assignee.",
+  `Where to act: "${COMPUTER_MACHINE.SANDBOX}" for your own cloud sandbox's desktop, or a ` +
+    "Mac by its id or its name, as list_machines lists them. Leave it out for the default: " +
+    `your sandbox's desktop where you run in one, else ${MACHINE_DEFAULT}`,
 );
 
-const COMPUTER_INPUT = Schema.Struct({
+const MAC_COMPUTER_MACHINE_INPUT = describeWire(
+  MACHINE_INPUT,
+  "Where to act: a Mac by its id or its name, as list_machines lists them. Leave it out for " +
+    `the default: ${MACHINE_DEFAULT}`,
+);
+
+const COMPUTER_FIELDS = {
   action: describeWire(
     Schema.Literals(Object.values(COMPUTER_ACTION)),
-    "What to do, with only the fields that action takes: list_apps (none); get_app_state, to " +
-      "read an app's window (app, and optionally full); click (app, target, and optionally click_count and " +
-      "mouse_button); type_text (app, text); press_key (app, key); scroll (app, and optionally " +
-      "element_index, direction, and pages); drag (app, from_x, from_y, to_x, to_y); set_value " +
-      "(app, element_index, value); perform_secondary_action (app, element_index, " +
-      "secondary_action); record, to record its window as a video (app); mark, to annotate a " +
-      "running recording with a chapter or step (kind, text, and optionally note for step marks); " +
-      "and stop_recording, to stop and keep it (optionally caption).",
+    "What to do, with only the fields it takes, as each field's own words name them; a call " +
+      "naming another is refused. " +
+      "get_app_state reads an app's window; record films it as a video, mark annotates the " +
+      "running recording, and stop_recording stops and keeps it, with an optional caption.",
   ),
   app: Schema.optionalKey(
     describeWire(
@@ -165,8 +159,8 @@ const COMPUTER_INPUT = Schema.Struct({
   element_index: Schema.optionalKey(
     describeWire(
       elementIndexValue,
-      "The element scroll, set_value, or perform_secondary_action acts on, by the number the " +
-        "app's last get_app_state gave it.",
+      "The element set_value or perform_secondary_action acts on, or scroll optionally does, " +
+        "by the number the app's last get_app_state gave it.",
     ),
   ),
   click_count: Schema.optionalKey(
@@ -215,10 +209,10 @@ const COMPUTER_INPUT = Schema.Struct({
       "How far scroll moves, in pages; 1 when left out.",
     ),
   ),
-  from_x: coordinate("Where drag starts, in the pixels of the app's last screenshot."),
-  from_y: coordinate("Where drag starts, in the pixels of the app's last screenshot."),
-  to_x: coordinate("Where drag ends, in the pixels of the app's last screenshot."),
-  to_y: coordinate("Where drag ends, in the pixels of the app's last screenshot."),
+  from_x: coordinate("Where drag starts, in the last screenshot's pixels."),
+  from_y: coordinate("Where drag starts, in the last screenshot's pixels."),
+  to_x: coordinate("Where drag ends, in the last screenshot's pixels."),
+  to_y: coordinate("Where drag ends, in the last screenshot's pixels."),
   value: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isMaxLength(COMPUTER_BOUNDS.MAX_TEXT_CHARS)),
@@ -240,7 +234,16 @@ const COMPUTER_INPUT = Schema.Struct({
     ),
   ),
   description: COMMAND_DESCRIPTION,
+};
+
+const COMPUTER_INPUT = Schema.Struct({
+  ...COMPUTER_FIELDS,
   machine: Schema.optionalKey(COMPUTER_MACHINE_INPUT),
+});
+
+const MAC_COMPUTER_INPUT = Schema.Struct({
+  ...COMPUTER_FIELDS,
+  machine: Schema.optionalKey(MAC_COMPUTER_MACHINE_INPUT),
 });
 
 type ComputerInput = typeof COMPUTER_INPUT.Type;
@@ -363,47 +366,95 @@ const COMPUTER_TOOL_REFUSAL = {
     "The call may be made again.",
 } as const;
 
-export const COMPUTER_TOOL = {
+const COMPUTER_WORDS = {
+  ACTS:
+    "It reads the window as a screenshot and acts on it. Start with list_apps or get_app_state, and read the app again after you act: a " +
+    "click answers that it was sent, not that the app took it. ",
+  SANDBOX:
+    `Your sandbox's desktop (machine "${COMPUTER_MACHINE.SANDBOX}", the default) is the Linux ` +
+    `display ${SANDBOX_DISPLAY}, started on your first call. Launch apps on it yourself from ` +
+    `your shell with DISPLAY=${SANDBOX_DISPLAY}, and an Electron app with ` +
+    `${DESKTOP_ELECTRON_FLAGS.join(" ")}; list_apps lists its windows, and \`app\` names one by ` +
+    "its id, class, or title. It works by points in the pixels of the app's last screenshot " +
+    "alone: element numbers, set_value, and perform_secondary_action are refused " +
+    "there, and record films the whole display, the named app brought to the front. ",
+  MAC_ELEMENTS:
+    "get_app_state also numbers the window's elements, which change as it does: act on an " +
+    "element by its number from the app's last get_app_state rather than on a point, since an " +
+    "app in the background, a browser above all, may drop a click at a point. An app not " +
+    "running is opened behind the developer's windows. " +
+    "Their Mac asks them the first time an agent uses each app, and where they decline the " +
+    "call answers `not-run`; agents are never offered terminals, password managers, System " +
+    `Settings, or ${PRODUCT_NAME}. `,
+  RECORD_INTRO:
+    "To show the developer a flow you drove, the iOS Simulator on their Mac above all, ",
+  RECORD_FULL:
+    "record it: record starts a video of the app's window, your cursor drawn on it, " +
+    `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, mark annotates ` +
+    "it, and stop_recording stops it and keeps it in your transcript, where it plays. ",
+  RECORD_AS_BROWSER:
+    "record it as with browser: here record films the app's window, your cursor drawn on it, " +
+    `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds. `,
+  RECORD_STOP:
+    "It stops by itself once its time runs out, and stop_recording still keeps it then; name " +
+    "in its machine the id record's answer named, where it named one.",
+  RECORD_PATH:
+    " Its answer names the path the video stays at on your machine until your next recording, " +
+    "by which you can post it to a thread, or says why it has none.",
+} as const;
+
+function macLastWords(browser: boolean): string {
+  return (
+    "Reach for their Mac last, after an integration's tools" +
+    `${browser ? ", run_on_mac, and browser for localhost and public pages" : " and run_on_mac"}: ` +
+    "use it for what only " +
+    "an app's window there shows or takes, such as a page in their own signed-in browser. "
+  );
+}
+
+const MAC_COMPUTER_TOOL = {
   name: AGENT_TOOL.COMPUTER,
   description:
-    "See and use one app's window: on the desktop of your own cloud sandbox where you run in " +
-    "one, or on the developer's own Mac. It reads the window as a screenshot, and clicks, " +
-    "types, presses keys, scrolls, and drags on it. Start with list_apps or get_app_state; act " +
-    "on a point in the pixels of the app's last screenshot, and read the app again after you " +
-    "act. Each action takes only its own fields, which `action` lists, and a call naming " +
-    "another is refused. A click answers that it was sent, not that the app took it, so read " +
-    "the app again to see what it did. " +
-    `Your sandbox's desktop (machine "${COMPUTER_MACHINE.SANDBOX}", the default where you run ` +
-    `in a cloud sandbox) is the Linux display ${SANDBOX_DISPLAY}, started on your first call. ` +
-    `Launch apps on it yourself from your shell with DISPLAY=${SANDBOX_DISPLAY}, and an ` +
-    `Electron app with ${DESKTOP_ELECTRON_FLAGS.join(" ")}; list_apps lists its windows, and ` +
-    "`app` names one by its id, class, or title. It works by pixels alone: element numbers, " +
-    "set_value, and perform_secondary_action are refused there, and record films the whole " +
-    "display, the named app brought to the front. " +
-    "On the developer's Mac, it works in the background while they keep working, and " +
-    "get_app_state also numbers the window's elements: act on an element by the number the " +
-    "app's last get_app_state gave it, since an app in the background, a browser above all, " +
-    "may drop a click at a point, and read the app again after you act, since its numbers " +
-    "change with it. An app not running is opened behind the developer's windows. The " +
-    "developer's Mac asks them the first time an agent uses each app, and they may decline, " +
-    "in which case the call answers `not-run`; agents are never offered terminals, password " +
-    `managers, System Settings, or ${PRODUCT_NAME}. Reach for their Mac last: an ` +
-    "integration's tools where one serves the app, run_on_mac where a shell can do it, and " +
-    "browser, where you have it, for localhost and public pages. Use it for what only an " +
-    "app's window there shows or takes, a browser on the developer's Mac among them, such as " +
-    "a page that needs their own signed-in session. To show the developer a flow you drove in " +
-    "an app, the iOS Simulator on their Mac above all, record it: record starts a video of " +
-    "the app's window, your cursor drawn over it while it records, " +
-    `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, ` +
-    'mark annotates the running recording with a chapter (kind "chapter", text) or step (kind "step", text, optional note), and ' +
-    "stop_recording, with a caption, and in machine the machine's id where record's answer " +
-    "named one in stop, stops it where it runs and keeps it in your transcript, where it plays; " +
-    "it stops by itself once its time runs out, and stop_recording still keeps it then. Its " +
-    "answer names the path the video stays at on your machine until your next recording, by " +
-    "which you can post it to a thread, or says why it has none. Name another machine in " +
-    "`machine`.",
-  inputSchema: COMPUTER_INPUT,
+    "See and use one app's window on the developer's own Mac, in the background while they " +
+    "keep working. " +
+    COMPUTER_WORDS.ACTS +
+    COMPUTER_WORDS.MAC_ELEMENTS +
+    macLastWords(false) +
+    COMPUTER_WORDS.RECORD_INTRO +
+    COMPUTER_WORDS.RECORD_FULL +
+    COMPUTER_WORDS.RECORD_STOP +
+    COMPUTER_WORDS.RECORD_PATH,
+  inputSchema: MAC_COMPUTER_INPUT,
 } as const;
+
+function sandboxComputerToolOf(browser: boolean) {
+  return {
+    name: AGENT_TOOL.COMPUTER,
+    description:
+      "See and use one app's window, on your own cloud sandbox's desktop or the developer's " +
+      "own Mac. " +
+      COMPUTER_WORDS.ACTS +
+      COMPUTER_WORDS.SANDBOX +
+      "On the developer's Mac, it works in the background while they keep working, and " +
+      COMPUTER_WORDS.MAC_ELEMENTS +
+      macLastWords(browser) +
+      COMPUTER_WORDS.RECORD_INTRO +
+      (browser
+        ? COMPUTER_WORDS.RECORD_AS_BROWSER + COMPUTER_WORDS.RECORD_STOP
+        : COMPUTER_WORDS.RECORD_FULL + COMPUTER_WORDS.RECORD_STOP + COMPUTER_WORDS.RECORD_PATH),
+    inputSchema: COMPUTER_INPUT,
+  } as const;
+}
+
+export const COMPUTER_TOOL = sandboxComputerToolOf(false);
+
+const SANDBOX_COMPUTER_TOOL = sandboxComputerToolOf(true);
+
+export function computerToolOf(standing: { readonly sandbox: boolean; readonly browser: boolean }) {
+  if (!standing.sandbox) return MAC_COMPUTER_TOOL;
+
+  return standing.browser ? SANDBOX_COMPUTER_TOOL : COMPUTER_TOOL;
+}
 
 function markInputOf(input: ComputerInput): Result.Result<RecordingMarkInput, string> {
   const refused = misfit(input);

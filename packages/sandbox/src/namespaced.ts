@@ -1,5 +1,5 @@
 import { SANDBOX_RECORD_KIND, type SandboxRecordKind } from "@repo/wire";
-import { type Duration, Effect, Predicate } from "effect";
+import { type Duration, Effect } from "effect";
 import type { SandboxService } from "./sandbox.js";
 import {
   SANDBOX_CALL,
@@ -11,6 +11,7 @@ import {
   SandboxUnavailable,
   SNAPSHOT_PROGRESS,
   SnapshotGone,
+  sandboxNameOf,
 } from "./vocabulary.js";
 
 export interface SandboxRecord {
@@ -22,6 +23,7 @@ export interface SandboxRecord {
 
 export interface SandboxRecords {
   readonly holds: (record: SandboxRecord) => Effect.Effect<boolean, SandboxUnavailable>;
+  readonly borrows: (snapshot: SandboxRecord) => Effect.Effect<boolean, SandboxUnavailable>;
   readonly record: (
     record: SandboxRecord,
     retention: Duration.Duration | undefined,
@@ -39,10 +41,6 @@ const NOT_OURS = {
   [SANDBOX_RECORD_KIND.SANDBOX]: "is not this deployment's sandbox",
   [SANDBOX_RECORD_KIND.SNAPSHOT]: "is not this deployment's snapshot",
 } as const satisfies Record<SandboxRecordKind, string>;
-
-function idOf(target: SandboxTarget): string {
-  return Predicate.isString(target) ? target : target.name;
-}
 
 function snapshotOf(from: SandboxSource): string | undefined {
   return "snapshotId" in from ? from.snapshotId : undefined;
@@ -66,6 +64,13 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
 
     return records === undefined ? Effect.succeed(!sandbox) : records.holds(recordOf(kind, id));
   };
+
+  const restorable = (snapshotId: string) =>
+    Effect.flatMap(heldAs(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId), (holds) =>
+      holds || records === undefined
+        ? Effect.succeed(holds)
+        : records.borrows(recordOf(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId)),
+    );
 
   const keptOrUndone = <A>(
     made: Effect.Effect<A, SandboxError>,
@@ -102,8 +107,9 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     id: string,
     act: () => Effect.Effect<A, E>,
     otherwise: (refusal: SandboxUnavailable) => Effect.Effect<A, E>,
+    allowed = heldAs(kind, id),
   ): Effect.Effect<A, E | SandboxUnavailable> =>
-    Effect.flatMap(heldAs(kind, id), (holds) => {
+    Effect.flatMap(allowed, (holds) => {
       if (holds) return act();
       const refusal = notOurs(call, kind, id);
 
@@ -115,7 +121,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     target: SandboxTarget,
     act: () => Effect.Effect<A, SandboxError>,
   ): Effect.Effect<A, SandboxError> =>
-    ours(call, SANDBOX_RECORD_KIND.SANDBOX, idOf(target), act, Effect.fail);
+    ours(call, SANDBOX_RECORD_KIND.SANDBOX, sandboxNameOf(target), act, Effect.fail);
 
   const restoring = <A>(
     call: SandboxCall,
@@ -135,6 +141,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
       snapshotId,
       () => Effect.tapError(act(), forgetIfGone),
       () => Effect.fail(new SnapshotGone({ call })),
+      restorable(snapshotId),
     );
   };
 
@@ -209,6 +216,8 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
       within(SANDBOX_CALL.KILL, target, () => sandbox.kill(target, commandId)),
     writeFiles: (target, files) =>
       within(SANDBOX_CALL.FS_WRITE, target, () => sandbox.writeFiles(target, files)),
+    stageFiles: (target, files) =>
+      within(SANDBOX_CALL.FS_WRITE, target, () => sandbox.stageFiles(target, files)),
     readFile: (target, path, maxBytes) =>
       within(SANDBOX_CALL.FS_READ, target, () => sandbox.readFile(target, path, maxBytes)),
     touch: (name, bound) => within(SANDBOX_CALL.TOUCH, name, () => sandbox.touch(name, bound)),

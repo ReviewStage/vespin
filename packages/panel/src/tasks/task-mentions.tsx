@@ -14,6 +14,7 @@ import {
 import type { MentionHolder } from "@repo/features/mention-holder";
 import type { MentionPlace } from "@repo/features/mention-link";
 import type { CatalogModel } from "@repo/features/models-wire";
+import type { PagePlace } from "@repo/features/page-wire";
 import { sectionAnchors } from "@repo/features/section-anchor";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { renamedTask, type TaskNames } from "@repo/features/tasks-model";
@@ -39,11 +40,17 @@ import {
 } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { useLinkWorkspace } from "../copy-link-item.js";
 import type { MentionNode } from "../description-editor/contract.js";
 import { heldTaskQuery } from "../live-reads.js";
 import type { LinkDrawer } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
+import {
+  useAgentPending,
+  useTaskListCollections,
+  useTaskListRow,
+  useTaskListRowAs,
+} from "../task-list-collections.js";
 import { AGENTS_LISTED } from "../use-app-state.js";
 import { agentActor, agentName } from "./agent-model.js";
 import { type MentionDoors, mentionLinkDrawer, type OpenFileLines } from "./mention-chip.js";
@@ -396,6 +403,27 @@ export function HolderPlaceMentions({
   );
 }
 
+export function PagePlaceMentions({
+  place,
+  children,
+}: {
+  place: PagePlace;
+  children: ReactNode;
+}): React.JSX.Element {
+  const shared = useContext(SharedMentionsContext) !== undefined;
+  const { tasks, agents } = useTaskListCollections();
+  const task = useTaskListRow(tasks, shared && "taskId" in place ? place.taskId : undefined);
+  const agentId = shared && "agentId" in place ? place.agentId : undefined;
+  const agent = useTaskListRow(agents, agentId);
+  useAgentPending(agentId);
+
+  if (task !== undefined) return <TaskPlaceMentions task={task}>{children}</TaskPlaceMentions>;
+
+  if (agent !== undefined) return <AgentPlaceMentions agent={agent}>{children}</AgentPlaceMentions>;
+
+  return <>{children}</>;
+}
+
 const NO_AGENTS: readonly MentionableAgent[] = [];
 
 const NO_AGENTS_HELD: readonly AgentSummary[] = [];
@@ -410,10 +438,7 @@ function heldTaskMentions(
   workspace: string,
   text: string | undefined,
   { agents, readAgents }: TaskHolding,
-  doors: Pick<
-    MentionDoors,
-    "onOpenTask" | "onOpenFile" | "onOpenTurnChanges" | "agentOf" | "pullRequestOf"
-  >,
+  doors: Pick<MentionDoors, "onOpenTask" | "onOpenFile" | "agentOf" | "pullRequestOf">,
   askText?: () => void,
 ): TaskMentionsValue {
   const holder = { taskId: task.id };
@@ -493,10 +518,7 @@ function useSavedDescriptionText(
   return reading === undefined ? undefined : (revision.data ?? undefined);
 }
 
-type HeldTaskDoors = Pick<
-  MentionDoors,
-  "onOpenTask" | "onOpenFile" | "onOpenTurnChanges" | "agentOf" | "pullRequestOf"
->;
+type HeldTaskDoors = Pick<MentionDoors, "onOpenTask" | "onOpenFile" | "agentOf" | "pullRequestOf">;
 
 export function useHeldTaskMentions(
   task: Pick<TaskSummary, "id" | "name" | "repository" | "workspaceId"> | undefined,
@@ -508,7 +530,7 @@ export function useHeldTaskMentions(
 ): TaskMentionsValue | undefined {
   const readAgents = useMentionAgentsReader(task?.workspaceId, naming.typedNames, naming.models);
   const { agents } = held;
-  const { onOpenTask, onOpenFile, onOpenTurnChanges, agentOf, pullRequestOf } = doors;
+  const { onOpenTask, onOpenFile, agentOf, pullRequestOf } = doors;
 
   return useMemo(
     () =>
@@ -519,20 +541,9 @@ export function useHeldTaskMentions(
             workspace,
             text,
             { agents, readAgents },
-            { onOpenTask, onOpenFile, onOpenTurnChanges, agentOf, pullRequestOf },
+            { onOpenTask, onOpenFile, agentOf, pullRequestOf },
           ),
-    [
-      task,
-      workspace,
-      text,
-      agents,
-      readAgents,
-      onOpenTask,
-      onOpenFile,
-      onOpenTurnChanges,
-      agentOf,
-      pullRequestOf,
-    ],
+    [task, workspace, text, agents, readAgents, onOpenTask, onOpenFile, agentOf, pullRequestOf],
   );
 }
 
@@ -639,16 +650,17 @@ export interface MentionedTask {
 export function useMentionDoors(task?: MentionedTask): MentionDoors {
   const page = useContext(TaskMentionsContext)?.doors;
   const openTask = useOpenTask();
+  const workspace = useLinkWorkspace() ?? "";
 
   const windowDoors = useMemo<MentionDoors>(
     () => ({
       holder: task === undefined ? undefined : { taskId: task.taskId },
-      place: task?.place ?? { workspace: "", repository: null },
+      place: task?.place ?? { workspace, repository: null },
       anchors: task?.anchors ?? NO_ANCHORS,
       onOpenTask: openTask ?? OPEN_NOTHING,
       onOpenFile: undefined,
     }),
-    [openTask, task],
+    [openTask, task, workspace],
   );
 
   return page ?? windowDoors;

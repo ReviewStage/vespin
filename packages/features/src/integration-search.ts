@@ -30,10 +30,12 @@ const INTEGRATION_KEYWORDS = {
 } as const satisfies Record<IntegrationProvider, string>;
 
 export function integrationLines(provider: IntegrationProvider): readonly string[] {
+  const purpose = INTEGRATION_PURPOSE[provider];
+
   return [
     INTEGRATION_NAME[provider],
     INTEGRATION_KEYWORDS[provider],
-    INTEGRATION_PURPOSE[provider],
+    ...(purpose === undefined ? [] : [purpose]),
   ];
 }
 

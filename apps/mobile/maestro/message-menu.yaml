@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [messages]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -111,8 +112,6 @@ env:
     visible: "Which pull request is it?"
     timeout: 10000
 - runFlow:
-    when:
-      notVisible: "Later · (?!Set aside).+"
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Later · (?!Set aside).+"

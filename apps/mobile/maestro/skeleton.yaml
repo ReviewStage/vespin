@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [smoke, lists]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -36,7 +37,7 @@ env:
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - takeScreenshot: task
 - runFlow:
     file: subflows/tab.yaml

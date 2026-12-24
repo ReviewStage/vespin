@@ -99,7 +99,7 @@ import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { StackBarLead } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
@@ -177,9 +177,12 @@ function viewMenu(order: AutomationsOrder, setOrder: (next: AutomationsOrder) =>
   };
 }
 
-function found(automation: AutomationSummary, tokens: readonly string[]): boolean {
+function found(automation: AutomationSummary, tokens: readonly string[], now: number): boolean {
   return matchesTokens(
-    [automation.name, automationTriggerText(automation.trigger, automation.repositories ?? [])],
+    [
+      automation.name,
+      automationTriggerText(automation.trigger, automation.repositories ?? [], now),
+    ],
     tokens,
   );
 }
@@ -218,7 +221,8 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const router = useRouter();
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const runs = useWorkspaceRuns(chosen?.id);
-  const ownBar = !pushed && !APP_SIDEBAR;
+  const appSidebar = useAppSidebar();
+  const ownBar = !pushed && !appSidebar;
 
   const tabs = automationsTabs(
     tab,
@@ -241,7 +245,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
         />
       </Stack.Screen>
       {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
-      {APP_SIDEBAR && !pushed ? <StackBarLead lead={pageLead} /> : null}
+      {appSidebar && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
         <Stack.Toolbar.Button
@@ -307,7 +311,7 @@ function AutomationsList({
   });
 
   const tokens = searchTokens(search);
-  const automations = read.rows?.filter((automation) => found(automation, tokens));
+  const automations = read.rows?.filter((automation) => found(automation, tokens, now));
   const groups = automations === undefined ? [] : automationGroups(automations, order);
   const finished = automations === undefined ? [] : finishedAutomations(automations);
 

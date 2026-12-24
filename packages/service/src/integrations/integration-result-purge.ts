@@ -19,7 +19,10 @@ import {
 import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
 import { TOOL_PART_STATE, toolPartName, toolPartType } from "@repo/wire/ui-messages";
 import { Data, Effect } from "effect";
-import { readIntegrationConnection } from "./integration-store.js";
+import {
+  type IntegrationOwner,
+  readEveryWorkspaceIntegrationConnection,
+} from "./integration-store.js";
 
 const PURGED_ON_DISCONNECT: ReadonlySet<IntegrationProvider> = new Set([
   INTEGRATION_PROVIDER.GMAIL,
@@ -139,8 +142,9 @@ function countedOnly(
   ).pipe(Effect.catchTag("CountedOnly", (rolledBack) => Effect.succeed(rolledBack.counts)));
 }
 
-export function purgeConnectionResults(
+function purgedResults(
   userId: string,
+  workspaceId: string | undefined,
   connection: string,
   on: ResultsPurgedOn,
 ): Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices> {
@@ -156,7 +160,16 @@ export function purgeConnectionResults(
     partTypes: purgedPartTypes(provider),
     purgedPart: purgedPartOf(provider, connection, on),
     sessionMarks: [mcpToolPrefix(connection)],
+    workspaceId,
   });
+}
+
+export function purgeConnectionResults(
+  owner: IntegrationOwner,
+  connection: string,
+  on: ResultsPurgedOn,
+): Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices> {
+  return purgedResults(owner.userId, owner.organizationId, connection, on);
 }
 
 const NOTHING_BACKFILLED: LapsedResultsCounts = {
@@ -175,14 +188,18 @@ const lapsedResultsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   let parts = 0;
   let pictures = 0;
   let sessions = 0;
+  const standing = yield* readEveryWorkspaceIntegrationConnection(userId);
 
   for (const connection of names) {
-    const standing = yield* readIntegrationConnection(userId, connection);
+    const connected = standing.some(
+      (row) => row.connectionName === connection && row.status === INTEGRATION_ROW_STATUS.CONNECTED,
+    );
 
-    if (standing?.status === INTEGRATION_ROW_STATUS.CONNECTED) continue;
+    if (connected) continue;
 
-    const counts = yield* purgeConnectionResults(
+    const counts = yield* purgedResults(
       userId,
+      undefined,
       connection,
       RESULTS_PURGED_ON.ACCESS_ENDED,
     );

@@ -55,7 +55,7 @@ function MinimizedChip({
       open={shown}
       onOpenChange={onShown}
     >
-      <Tooltip label={shown ? CHIP_WORDS.HIDE_HINT : CHIP_WORDS.SHOW_HINT}>
+      <Tooltip label={shown ? CHIP_WORDS.HIDE_HINT : CHIP_WORDS.SHOW_HINT} fixedCopy>
         <DisclosureSummary look={DISCLOSURE_SUMMARY.CHIP} aria-label={label}>
           {resolved === undefined ? null : resolved ? (
             <CircleCheckIcon className="text-complete" aria-hidden="true" />

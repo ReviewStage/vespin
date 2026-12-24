@@ -9,6 +9,8 @@ import {
   customMcpServersAnswerSchema,
   customMcpSignInAnswerSchema,
   customMcpSignInRequestSchema,
+  customMcpUpdateAnswerSchema,
+  customMcpUpdateRequestSchema,
 } from "../custom-mcp-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { bodyCap, declaredProcedure, exactInput } from "./base.js";
@@ -31,6 +33,16 @@ export const customMcpServersContract = {
     )
     .input(exactInput(customMcpAddRequestSchema))
     .output(EffectSchema.flip(customMcpAddAnswerSchema)),
+  update: declaredProcedure
+    .meta(bodyCap(ADD_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_UPDATE,
+      }),
+    )
+    .input(exactInput(customMcpUpdateRequestSchema))
+    .output(EffectSchema.flip(customMcpUpdateAnswerSchema)),
   delete: declaredProcedure
     .meta(bodyCap(NAME_BODY_BYTES))
     .meta(

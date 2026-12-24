@@ -70,7 +70,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { inputProblem } from "@repo/ui/reported-failure";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
@@ -190,7 +190,7 @@ function FormLine({ text, attention }: { text: string; attention: boolean }): Re
       block
       state={attention ? SETTINGS_ROW_STATE.ATTENTION : SETTINGS_ROW_STATE.PLAIN}
     >
-      <ReplayMask>{text}</ReplayMask>
+      <ReplayPrivate>{text}</ReplayPrivate>
     </SettingsRowStateLine>
   );
 }
@@ -284,7 +284,7 @@ function FromLink({
               busyLabel={SKILLS_LINE.READING}
               onClick={onFill}
             >
-              <ReplayUnmask>{SKILLS_LINE.FILL}</ReplayUnmask>
+              {SKILLS_LINE.FILL}
             </Button>
           </Inline>
         )}
@@ -350,13 +350,6 @@ function ByHand({
           />
         )}
       </FormField>
-      <Checkbox
-        checked={form.modelInvocable}
-        disabled={busy}
-        onChange={(modelInvocable) => onChange({ modelInvocable })}
-      >
-        {SKILLS_LINE.AUTOMATIC}
-      </Checkbox>
       <FormField
         label={SKILLS_LINE.INSTRUCTIONS}
         error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.SKILL_ADD))}
@@ -536,45 +529,43 @@ function ScopePicker({
 
   return (
     <>
-      <ReplayUnmask>
-        <Chip
-          look={CHIP_LOOK.FIELD}
-          chevron
-          disabled={disabled}
-          aria-label={`${SKILLS_LINE.SKILL_FOR}: ${chosen.label}`}
-          {...menu.trigger(dropBelowStart)}
-        >
-          <ReplayMask>
-            <OwnerMark
-              owner={chosen.value}
-              workspace={workspace}
-              mine
-              size={OWNER_MARK_SIZE.INLINE}
-            />
-          </ReplayMask>
-          <ChipName>
-            {chosen.masked ? <ReplayMask>{chosen.label}</ReplayMask> : chosen.label}
-          </ChipName>
-        </Chip>
-      </ReplayUnmask>
+      <Chip
+        look={CHIP_LOOK.FIELD}
+        chevron
+        disabled={disabled}
+        aria-label={`${SKILLS_LINE.SKILL_FOR}: ${chosen.label}`}
+        {...menu.trigger(dropBelowStart)}
+      >
+        <ReplayPrivate>
+          <OwnerMark
+            owner={chosen.value}
+            workspace={workspace}
+            mine
+            size={OWNER_MARK_SIZE.INLINE}
+          />
+        </ReplayPrivate>
+        <ChipName>
+          {chosen.masked ? <ReplayPrivate>{chosen.label}</ReplayPrivate> : chosen.label}
+        </ChipName>
+      </Chip>
+
       {menu.drawn === undefined ? null : (
         <Menu
           label={SKILLS_LINE.SKILL_FOR}
           menu={menu.drawn}
-          replayUnmasked
           groups={[
             options.map((each) => ({
               label: each.label,
               replayMasked: each.masked,
               icon: (
-                <ReplayMask>
+                <ReplayPrivate>
                   <OwnerMark
                     owner={each.value}
                     workspace={workspace}
                     mine
                     size={OWNER_MARK_SIZE.ROW}
                   />
-                </ReplayMask>
+                </ReplayPrivate>
               ),
               checked: each.value === scope,
               onSelect: () => onScope(each.value),
@@ -721,7 +712,6 @@ export function SkillFormDialog({
               action: {
                 label: EDIT_AGAIN,
                 onPress: () => onEditAgain({ scope, form: kept }),
-                replayUnmasked: true,
               },
               persists: true,
             }),
@@ -787,7 +777,6 @@ export function SkillFormDialog({
       open={open}
       title={editing === undefined ? SKILLS_LINE.CREATE_SKILL : SKILLS_LINE.EDIT_SKILL}
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       busy={busy}
       holding={form.name !== "" || form.instructions !== ""}
       initialFocus={firstMode === CREATE_MODE.LINK ? sourceField : nameField}
@@ -825,38 +814,36 @@ export function SkillFormDialog({
     >
       {unread ? (
         content.isPending || content.isFetching ? (
-          <ReplayMask>
+          <ReplayPrivate>
             <SpinnerRegion label={`Loading ${editing.name}`} delay />
-          </ReplayMask>
+          </ReplayPrivate>
         ) : (
           <ErrorState
             failure={unreadShown(FAILURE_SURFACE.SKILL_READ)}
             onRetry={() => void content.refetch()}
           >
-            <ReplayMask>
+            <ReplayPrivate>
               {content.data !== undefined && "failure" in content.data
                 ? failureLine(content.data)
                 : SKILLS_LINE.VIEW_FAILED}
-            </ReplayMask>
+            </ReplayPrivate>
           </ErrorState>
         )
       ) : editing === undefined ? (
         <Stack gap={GAP.FIELD}>
           <div className="border-b border-border">
-            <ReplayUnmask>
-              <ChoiceBar
-                label={SKILLS_LINE.HOW}
-                items={MODES}
-                value={mode}
-                look={CHOICE_BAR_LOOK.UNDERLINE}
-                panels={(each) => ({ tab: modeTabIds[each], panel: modePanelId })}
-                disabled={busy}
-                onChange={(next) => {
-                  writing.clear();
-                  setMode(next);
-                }}
-              />
-            </ReplayUnmask>
+            <ChoiceBar
+              label={SKILLS_LINE.HOW}
+              items={MODES}
+              value={mode}
+              look={CHOICE_BAR_LOOK.UNDERLINE}
+              panels={(each) => ({ tab: modeTabIds[each], panel: modePanelId })}
+              disabled={busy}
+              onChange={(next) => {
+                writing.clear();
+                setMode(next);
+              }}
+            />
           </div>
           <div id={modePanelId} role="tabpanel" aria-labelledby={modeTabIds[mode]}>
             {linking ? (

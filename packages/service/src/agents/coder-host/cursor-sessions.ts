@@ -20,7 +20,7 @@ import {
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { apiKeyLaunch } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
-import { cursorCommandRoute } from "./harness-commands.js";
+import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
 import {
   type LaunchConfig,
@@ -35,7 +35,10 @@ function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
 }
 
 const selectionOf = Effect.fnUntraced(function* (agent: Agent) {
-  const cursorModels = yield* (yield* CursorModelCatalog).forAccount(agent.userId);
+  const cursorModels = yield* (yield* CursorModelCatalog).forAccount(
+    agent.userId,
+    agent.organizationId,
+  );
 
   const selection = cursorModelSelectionOf(
     cursorModels,
@@ -111,7 +114,7 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     launch,
     config,
     ahead,
-    commandRoute: cursorCommandRoute,
+    ...HARNESS_COMMANDS[RUNNER_HARNESS.CURSOR],
   };
 }
 

@@ -1,5 +1,3 @@
-import type { UnparsedWireValue } from "@repo/wire";
-import { Schema } from "effect";
 import { iosAppRouteOfAddress, iosHostConnectCode } from "./ios-app-links.js";
 import { openTargetOf } from "./open-address.js";
 import { parsedUrl } from "./parsed-url.js";
@@ -16,7 +14,7 @@ export const LINK_OPEN_LIST: readonly LinkOpen[] = [LINK_OPEN.BROWSER, LINK_OPEN
 
 export const LINK_OPEN_LABEL = {
   [LINK_OPEN.BROWSER]: "Browser",
-  [LINK_OPEN.MAC_APP]: "Mac app",
+  [LINK_OPEN.MAC_APP]: "Desktop app",
 } as const satisfies Record<LinkOpen, string>;
 
 export const OPEN_IN_MAC_APP = "Open in the Mac app";
@@ -57,12 +55,6 @@ export function withoutStayOnWeb(address: string): string | undefined {
   url.searchParams.delete(STAY_ON_WEB.QUERY);
 
   return url.href;
-}
-
-const readsLinkOpen = Schema.is(Schema.Literals(LINK_OPEN_LIST));
-
-export function isLinkOpen(value: UnparsedWireValue): value is LinkOpen {
-  return readsLinkOpen(value);
 }
 
 export function linkOpenTarget(

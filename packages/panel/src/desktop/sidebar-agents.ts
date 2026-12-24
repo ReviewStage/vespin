@@ -14,10 +14,10 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
-import { useTaskListCollections } from "../task-list-collections.js";
+import { useSidebarAgentsOf, useTaskListCollections } from "../task-list-collections.js";
 import { useListedInbox } from "../tasks/use-inbox-slices.js";
 import type { Pins } from "../tasks/use-pin-writes.js";
-import { useListedAgentPullRequests, useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
+import { useListedAgentPullRequests } from "../tasks/use-workspace-agents.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import type { SidebarAgentGroups, SidebarAgentRows } from "./sidebar-agent-rows.js";
@@ -86,7 +86,7 @@ export function useSidebarAgents({
 }): SidebarAgentLists {
   const workspaceId = tasks.workspace?.id;
   const carried = tasks.signedIn && tasks.agentsCarried;
-  const agents = useUnarchivedAgents(carried ? workspaceId : undefined) ?? NONE;
+  const agents = useSidebarAgentsOf(carried ? workspaceId : undefined) ?? NONE;
   const { managers } = useWorkspaceManagers(workspaceId, tasks.signedIn, tasks.agentsCarried);
   const looks = useTaskLooks(carried ? workspaceId : undefined);
   const listedPullRequests = useListedAgentPullRequests(carried);

@@ -1,6 +1,11 @@
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
-import { type LinkedMessage, readLinkedMessage } from "@repo/database/models/message-previews";
+import {
+  type LinkedAgentLine,
+  type LinkedMessage,
+  readLinkedMessage,
+} from "@repo/database/models/message-previews";
 import { keepMessageQuotes, type MessageQuoteWrite } from "@repo/database/models/message-quotes";
+import { agentMessageWords } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -16,6 +21,7 @@ import { agentName } from "@repo/features/model-label";
 import { cutText, isUuid } from "@repo/wire";
 import { Array as Arr, DateTime, Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
+import { onPrivateSide } from "./answer-reach.js";
 
 type QuoteHolderPlace =
   | { readonly kind: typeof QUOTE_PLACE.CHAT; readonly agentId: string }
@@ -53,6 +59,23 @@ export function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePr
   };
 }
 
+export function agentLinePreviewOf(agent: Agent, line: LinkedAgentLine): MessagePreview {
+  const words = agentMessageWords(line.text) ?? line.text;
+  const text = cutText(words, MESSAGE_PREVIEW_BOUNDS.MAX_TEXT_CHARS);
+
+  return {
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorAgentId: line.senderAgentId,
+    authorName: line.senderName ?? "",
+    at: line.placedAt.getTime(),
+    sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+    sourceName: agentName(agent),
+    agentName: agentName(agent),
+    text,
+    ...(text.length < words.length ? { cut: true } : undefined),
+  };
+}
+
 function readByEveryReaderOfHolder(
   place: QuoteHolderPlace,
   key: LinkedMessageKey,
@@ -62,6 +85,17 @@ function readByEveryReaderOfHolder(
     ? key.agentId === place.agentId && linked.chatId === key.messageId
     : linked.itemId === place.itemId;
 }
+
+const keepsWordsOf = Effect.fnUntraced(function* (send: QuotedSend, source: Agent) {
+  if (!onPrivateSide(source)) return true;
+  const holder = yield* readVisibleAgent(send.senderUserId, send.place.agentId);
+
+  return Option.exists(
+    holder,
+    ({ privateManagerId }) =>
+      privateManagerId !== null && privateManagerId === source.privateManagerId,
+  );
+});
 
 const quoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessageKey) {
   if (!isUuid(key.agentId)) return Option.none<MessageQuoteWrite>();
@@ -79,6 +113,10 @@ const quoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessag
   }
 
   const agent = yield* readVisibleAgent(send.senderUserId, key.agentId);
+
+  if (Option.isSome(agent) && !(yield* keepsWordsOf(send, agent.value))) {
+    return Option.none<MessageQuoteWrite>();
+  }
 
   return Option.map(agent, (source) => ({
     holder: send.holder,

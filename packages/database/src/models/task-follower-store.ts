@@ -9,11 +9,11 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { member, user } from "../schemas/auth.js";
 import { task } from "../schemas/task.js";
 import { taskFollower } from "../schemas/task-follower.js";
-import { InstantColumnSchema } from "./columns.js";
 import { reachableTask, taskReachableBy } from "./workspace-store.js";
 
 export type TaskFollowerEffect<A, E = never> = Effect.Effect<A, StoreFailure | E, DatabaseServices>;
@@ -38,19 +38,7 @@ export interface TaskFollowersWritten {
 
 const KeySchema = Schema.Struct({ taskId: Schema.String, userId: Schema.String });
 
-const FollowerRowSchema = Schema.Struct({
-  userId: Schema.String,
-  assignee: Schema.Boolean,
-  machines: Schema.Boolean,
-  followedAt: InstantColumnSchema,
-});
-
 const IdRowSchema = Schema.Struct({ id: Schema.String });
-
-const ReachedRowSchema = Schema.Struct({
-  id: Schema.String,
-  assigneeId: Schema.NullOr(Schema.String),
-});
 
 function memberOfTaskWorkspace(userId: string | typeof taskFollower.userId) {
   return exists(
@@ -61,9 +49,8 @@ function memberOfTaskWorkspace(userId: string | typeof taskFollower.userId) {
   );
 }
 
-const findReachableTask = SqlSchema.findOneOption({
+const findReachableTask = findRowOption({
   Request: KeySchema,
-  Result: ReachedRowSchema,
   execute: ({ taskId, userId }) =>
     Database.use((db) =>
       db
@@ -74,9 +61,8 @@ const findReachableTask = SqlSchema.findOneOption({
     ),
 });
 
-const lockReachableTask = SqlSchema.findOneOption({
+const lockReachableTask = findRowOption({
   Request: KeySchema,
-  Result: ReachedRowSchema,
   execute: ({ taskId, userId }) =>
     Database.use((db) =>
       db
@@ -101,9 +87,8 @@ const findFollowableTask = SqlSchema.findOneOption({
     ),
 });
 
-const findFollowers = SqlSchema.findAll({
+const findFollowers = findRows({
   Request: Schema.String,
-  Result: FollowerRowSchema,
   execute: (taskId) =>
     Database.use((db) =>
       db
@@ -120,13 +105,8 @@ const findFollowers = SqlSchema.findAll({
     ),
 });
 
-const findNamedFollowers = SqlSchema.findAll({
+const findNamedFollowers = findRows({
   Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({
-    ...FollowerRowSchema.fields,
-    taskId: Schema.String,
-    name: Schema.String,
-  }),
   execute: ({ userId, taskIds }) =>
     Database.use((db) =>
       db
@@ -210,7 +190,7 @@ const deleteFollower = SqlSchema.findOneOption({
     ),
 });
 
-function followerOf(row: typeof FollowerRowSchema.Type): TaskFollower {
+function followerOf(row: RowOf<typeof findFollowers>): TaskFollower {
   return {
     userId: row.userId,
     assignee: row.assignee,

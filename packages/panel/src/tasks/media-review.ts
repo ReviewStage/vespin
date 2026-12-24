@@ -14,7 +14,7 @@ import {
   editHeld,
   type PendingComment,
   removeHeld,
-  sendReview,
+  sendHeldLines,
   type ThreadReview,
   useHeldEdits,
 } from "./page-review.js";
@@ -105,40 +105,30 @@ export function useMediaReview(
     if (control === undefined || mediaId === undefined || editing) return false;
     const words = summary.trim();
 
-    const last: HeldMediaComment[] =
+    const last: HeldMediaComment | undefined =
       words === ""
-        ? []
-        : [
-            {
-              mediaId,
-              quote,
-              clientKey: crypto.randomUUID(),
-              element: undefined,
-              words,
-              attachments: [],
-            },
-          ];
+        ? undefined
+        : {
+            mediaId,
+            quote,
+            clientKey: crypto.randomUUID(),
+            element: undefined,
+            words,
+            attachments: [],
+          };
 
-    const comments = [...held, ...last];
-
-    if (comments.length === 0) return false;
+    if (held.length === 0 && last === undefined) return false;
 
     return sends.run(async () => {
-      if (last.length > 0) setAll((now) => [...now, ...last]);
+      const sent = await sendHeldLines({
+        control,
+        held,
+        summary: last,
+        startOf,
+        setLines: setAll,
+      });
 
-      const sent = await sendReview(control, comments, startOf, (clientKey) =>
-        setAll((now) =>
-          now.map((comment) =>
-            comment.clientKey === clientKey ? { ...comment, landed: true } : comment,
-          ),
-        ),
-      );
-
-      if (!sent) return true;
-      const keys = new Set(comments.map((comment) => comment.clientKey));
-      setAll((now) => now.filter((comment) => !keys.has(comment.clientKey)));
-
-      return undefined;
+      return sent ? undefined : true;
     });
   };
 

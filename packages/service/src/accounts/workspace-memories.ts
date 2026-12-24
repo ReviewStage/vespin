@@ -1,4 +1,4 @@
-import { readVisibleAgent } from "@repo/database/models/agent-store";
+import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type MemoryRecallTally,
   tallyMemoryRecalls,
@@ -26,6 +26,7 @@ import {
   type WorkspaceStoreEffect,
   workspaceOf,
 } from "@repo/database/models/workspace-store";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { looksLikeCredential } from "@repo/features/credential-shape";
 import type { MemorySaveAnswer, MemorySummary } from "@repo/features/memory-wire";
 import { managesAs } from "@repo/features/workspace-role";
@@ -185,6 +186,7 @@ function summaryOf(
     ...sourcesOf(readings.sources.get(kept.id)),
     recalls30d: tally?.recalls30d ?? 0,
     lastRecalledAt: tally?.lastRecalledAt ?? null,
+    pinned: kept.pinnedAt !== null,
   };
 }
 
@@ -242,6 +244,7 @@ export const WORKSPACE_MEMORY_SAVE = {
   CREDENTIAL: "credential",
   NOT_FOUND: "not_found",
   ID_TAKEN: "id_taken",
+  PINS_FULL: "pins_full",
 } as const;
 
 export type WorkspaceMemorySaveAnswer =
@@ -280,6 +283,7 @@ export function saveWorkspaceMemory(
   source?: MemorySource,
   scope: MemoryKeepScope = WORKSPACE_MEMORIES,
   id?: string,
+  pinned?: boolean,
 ): WorkspaceStoreEffect<WorkspaceMemorySaveAnswer> {
   return Effect.gen(function* () {
     const role = yield* roleIn(userId, workspaceId, scope);
@@ -287,13 +291,25 @@ export function saveWorkspaceMemory(
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY_SAVE.NOT_MEMBER } as const;
 
     if (looksLikeCredential(text)) return { kind: WORKSPACE_MEMORY_SAVE.CREDENTIAL } as const;
-    const outcome = yield* rememberMemory(workspaceId, userId, text, replaces, source, scope, id);
+
+    const outcome = yield* rememberMemory(
+      workspaceId,
+      userId,
+      text,
+      replaces,
+      source,
+      scope,
+      id,
+      pinned,
+    );
 
     switch (outcome.kind) {
       case MEMORY_OUTCOME.NOT_FOUND:
         return { kind: WORKSPACE_MEMORY_SAVE.NOT_FOUND } as const;
       case MEMORY_OUTCOME.ID_TAKEN:
         return { kind: WORKSPACE_MEMORY_SAVE.ID_TAKEN } as const;
+      case MEMORY_OUTCOME.PINS_FULL:
+        return { kind: WORKSPACE_MEMORY_SAVE.PINS_FULL } as const;
       default: {
         const kept = outcome.memory;
         const readings = yield* readingsOf(userId, workspaceId, [kept]);
@@ -411,6 +427,22 @@ export function listWorkspaceMemoriesSince(
 
 export function managerMemories(managerId: string): MemoryScope {
   return { kind: MEMORY_SCOPE.WORKSPACE_AND_MANAGER, managerId };
+}
+
+export function memoryManagerOf(
+  agent: Pick<Agent, "id" | "kind" | "privateManagerId">,
+): string | undefined {
+  if (agent.privateManagerId !== null) return agent.privateManagerId;
+
+  return agent.kind === AGENT_KIND.MANAGER ? agent.id : undefined;
+}
+
+export function memoriesRecalledBy(
+  agent: Pick<Agent, "id" | "kind" | "privateManagerId">,
+): MemoryScope {
+  const managerId = memoryManagerOf(agent);
+
+  return managerId === undefined ? WORKSPACE_MEMORIES : managerMemories(managerId);
 }
 
 export function correctionScope(

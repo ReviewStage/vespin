@@ -1,4 +1,8 @@
-import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import {
+  keptRefusedAgent,
+  messageRefusalWords,
+  type RefusedAgent,
+} from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -16,7 +20,7 @@ import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { AppManagerChat } from "@repo/host/app-state";
-import { selectInboxReader } from "@repo/host/app-state-reads";
+import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
@@ -25,6 +29,7 @@ import {
   archivedChip,
   BAR_TITLE,
   BUTTON_LOOK,
+  ChipPullRequestsProvider,
   Composer,
   ComposerInCard,
   composerHead,
@@ -33,6 +38,7 @@ import {
   type GapReads,
   GLYPH,
   GlassDock,
+  keptMembers,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
@@ -51,6 +57,7 @@ import {
   type UndeliveredLine,
   UndeliveredReply,
   useColors,
+  useKept,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -66,13 +73,11 @@ import {
   useState,
 } from "react";
 import { useMessageLink } from "../agents/message-link.js";
-import { THREAD_BOX, type ThreadBoxStands, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentMedia,
   useAgentTranscript,
   useCardManagerChat,
-  useFollowedAgent,
   useHeldTranscript,
   useManagerChat,
   useManagerChatThread,
@@ -102,6 +107,7 @@ import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
+import { attachMenu } from "../attach-menu.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useInboxThread } from "../inbox/use-inbox.js";
@@ -114,6 +120,9 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
+import { useAgentRow } from "../tasks/task-windows.js";
+import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
@@ -132,8 +141,6 @@ const CARD_TEST_IDS = {
   field: "feed-card-composer-field",
   add: "feed-card-composer-attach",
 } as const;
-
-const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 
 const READ_WORDS = {
   READING: "Loading the thread",
@@ -168,6 +175,7 @@ function ChatThreadComposer({
 
   const props = {
     placeholder: composer.placeholder,
+    placeholderInReplay: true,
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
@@ -179,7 +187,7 @@ function ChatThreadComposer({
       onSent,
     ),
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
-    onAdd: composer.attach,
+    addMenu: attachMenu(composer.attach),
     dictation: dictated.dictation,
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
@@ -204,13 +212,12 @@ export function ChatThreadBox({
   readonly root: string;
   readonly onSent?: (() => void) | undefined;
 }) {
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
   const composer = useAgentComposer(agentId, agent, transcript, status, undefined, root);
-  useThreadBoxCarry(agentId, root, CHAT_STANDS, composer.carry);
   const sending = useCardManagerChat(agentId)?.rows?.sending;
 
   const refused = (sending ?? []).flatMap((sent) =>
@@ -253,7 +260,6 @@ function ManagerThreadComposerArea({
   editMessage,
   undeliveredActs,
   ask,
-  askKnown,
   managerName,
   askInThread,
   onUnarchive,
@@ -267,7 +273,6 @@ function ManagerThreadComposerArea({
   readonly editMessage: RefObject<AgentComposer["editMessage"] | undefined>;
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly ask: ReturnType<typeof useChatThreadAsk>["ask"];
-  readonly askKnown: boolean;
   readonly managerName: string;
   readonly askInThread: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
@@ -277,19 +282,12 @@ function ManagerThreadComposerArea({
   useEffect(() => {
     editMessage.current = composer.editMessage;
     undeliveredActs.current = composer.undelivered;
-  }, [editMessage, composer.editMessage, undeliveredActs, composer.undelivered]);
 
-  useThreadBoxCarry(
-    id,
-    root,
-    !askKnown
-      ? undefined
-      : ask === undefined
-        ? CHAT_STANDS
-        : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
-    composer.carry,
-    CHAT_STANDS,
-  );
+    return () => {
+      editMessage.current = undefined;
+      undeliveredActs.current = undefined;
+    };
+  }, [editMessage, composer.editMessage, undeliveredActs, composer.undelivered]);
 
   if (ask === undefined || composer.answering !== undefined) {
     return <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />;
@@ -322,7 +320,7 @@ export function ManagerThread({
   const barRoom = useBarRoom();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
   const shown = useShownAgent(id);
   const onUnarchive = useUnarchive(id, shown);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
@@ -518,18 +516,29 @@ export function ManagerThread({
     return Math.max(...held.map((each) => each.createdAt));
   }, [ready, chatPage?.messages, root]);
 
-  const newLine = useThreadNewLine(id, root, ready ? chatView : undefined, readerId);
+  const { id: newLine, markedFrom } = useThreadNewLine(
+    id,
+    root,
+    ready ? chatView : undefined,
+    readerId,
+  );
 
-  useManagerThreadLooks(
+  const markThreadUnread = useManagerThreadLooks(
     newestAt === undefined || shown?.kind !== AGENT_KIND.MANAGER ? undefined : id,
     root,
     newestAt,
   );
 
-  const askLinks = useMemo(
-    () => ({ repository: agent?.repository ?? null, openLink }),
-    [agent?.repository, openLink],
+  const markUnread = useMemo(
+    () =>
+      markThreadUnread === undefined
+        ? undefined
+        : (messageId: string, sentAt: number) =>
+            markThreadUnread(messageId, sentAt, markedFrom(sentAt)),
+    [markThreadUnread, markedFrom],
   );
+
+  const askLinks = useMemo(() => ({ repository: null, openLink }), [openLink]);
 
   const askDrawing = useChatAskDrawing({
     agentId: id,
@@ -538,7 +547,7 @@ export function ManagerThread({
     readerId,
     managerName,
     links: askLinks,
-    workspaceId: shown?.workspaceId,
+    shown,
   });
 
   const askIds = useMemo(() => askDrawing.asks.map(({ item }) => item.id), [askDrawing.asks]);
@@ -593,7 +602,9 @@ export function ManagerThread({
     ],
   );
 
-  const rows = items ?? NO_ROWS;
+  const rows = useKept(items ?? NO_ROWS, shareAppState);
+
+  const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
   const [reveal, setReveal] = useState<TranscriptReveal | undefined>(undefined);
 
   useEffect(() => {
@@ -618,7 +629,11 @@ export function ManagerThread({
   const cuts = useMemo(() => openCuts(rows), [rows]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
   const pictureIds = useMemo(() => shownPictureIds(rows), [rows]);
-  const pictureSet = useMemo(() => new Set(pictureIds), [pictureIds]);
+
+  const pictureSet = useKept(
+    useMemo((): ReadonlySet<string> => new Set(pictureIds), [pictureIds]),
+    keptMembers,
+  );
 
   const mediaIds = useMemo(
     () => shownMediaIds(rows).filter((each) => !pictureSet.has(each)),
@@ -628,10 +643,21 @@ export function ManagerThread({
   const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
   const media = useAgentMedia(id, mediaIds);
   const sentFiles = useSentFiles(useMemo(() => shownFiles(rows), [rows]));
+  const mediaSources = media.sources;
+  const pictureRef = pictures.refOf;
 
-  const chatMessages = useMemo(
-    () => new Set((chatPage?.messages ?? []).map((message) => message.id)),
-    [chatPage?.messages],
+  const mediaSource = useCallback(
+    (mediaId: string) =>
+      pictureSet.has(mediaId) ? pictureRef(mediaId) : mediaSources.get(mediaId),
+    [pictureSet, pictureRef, mediaSources],
+  );
+
+  const chatMessages = useKept(
+    useMemo(
+      (): ReadonlySet<string> => new Set((chatPage?.messages ?? []).map((message) => message.id)),
+      [chatPage?.messages],
+    ),
+    keptMembers,
   );
 
   const resolveOf = useChatMessageResolve(id);
@@ -650,6 +676,7 @@ export function ManagerThread({
     composer,
     calling: false,
     chatMessages,
+    markUnread,
     resolveOf,
   });
 
@@ -667,6 +694,7 @@ export function ManagerThread({
   );
 
   const messageLink = useMessageLink(id, shown?.workspaceId, inFlight);
+  const refusedAgent = useKept<RefusedAgent | undefined>(agent, keptRefusedAgent);
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
@@ -675,14 +703,14 @@ export function ManagerThread({
       return sent?.refused === undefined
         ? undefined
         : {
-            why: messageRefusalWords(sent.refused, agent, readerId),
+            why: messageRefusalWords(sent.refused, refusedAgent, readerId),
             newThread: false,
             onRetry: () => undeliveredActs.current?.retry(lineId),
             onEdit: () => undeliveredActs.current?.edit(lineId),
             onDelete: () => undeliveredActs.current?.drop(lineId),
           };
     },
-    [sending, agent, readerId],
+    [sending, refusedAgent, readerId],
   );
 
   const { threadMessages, drawnMessages } = useMemo(() => {
@@ -708,8 +736,7 @@ export function ManagerThread({
     };
   }, [chatPage?.messages, root, askMessage, threadRead?.asks, threadRead?.root]);
 
-  const { ask, reading: askReading } = useChatThreadAsk(id, threadMessages);
-  const askKnown = !askReading && threadMessages.includes(root);
+  const { ask } = useChatThreadAsk(id, threadMessages);
   const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
   const askAsNew = useStartsAsNew(ask?.listed.item.id);
 
@@ -728,6 +755,13 @@ export function ManagerThread({
   const chatAsk = useCallback(
     (messageId: string) => drawnChatAsk(messageId, messageId === composedAskId),
     [drawnChatAsk, composedAskId],
+  );
+
+  const managerFace = chatFaces?.faces.manager;
+
+  const pictureOrigin = useMemo(
+    () => ({ mark: agentTitleMark({ face: managerFace, working: false }) }),
+    [managerFace],
   );
 
   const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
@@ -752,84 +786,92 @@ export function ManagerThread({
       };
 
   return (
-    <GlassDock
-      bar={
-        <ManagerThreadComposerArea
-          id={id}
-          agent={agent}
-          transcript={transcript}
-          status={status}
-          root={root}
-          named={named}
-          editMessage={editMessage}
-          undeliveredActs={undeliveredActs}
-          ask={ask}
-          askKnown={askKnown}
-          managerName={managerName}
-          askInThread={transcriptAsking !== undefined}
-          onUnarchive={onUnarchive}
-        />
-      }
-    >
-      <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-        <PictureOriginProvider
-          origin={{ mark: agentTitleMark({ face: chatFaces?.faces.manager, working: false }) }}
-        >
-          <AgentTranscript
-            items={rows}
-            bar={barRoom}
-            head={null}
-            empty={empty}
-            reveal={reveal}
-            gaps={gapReads}
-            sending={ownSending}
-            repository={agent?.repository}
-            onOpenLink={openLink}
-            onToggle={(item) => setToggles((was) => toggledAt(was, item))}
-            onOpenPage={(item) =>
-              router.push({
-                pathname: onOwnTab("/agents/[id]/page"),
-                params: { id, page: item.page, version: String(item.version), title: item.title },
-              })
-            }
-            mediaSource={(mediaId) =>
-              pictureSet.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-            }
-            fileSource={sentFiles.source}
-            onRetryFile={sentFiles.retry}
-            onRetryMedia={(mediaId) =>
-              pictureSet.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-            }
-            onOpenAddress={openInSafari}
-            messageLink={messageLink}
-            messageMore={messageActs.more}
-            messageGroups={reminders.groups}
-            messageReminded={reminders.reminded}
-            messageMade={messageMade}
-            workspaceStepOf={workspaceStepOf}
-            look={TRANSCRIPT_LOOK.CHANNEL}
-            channel={chatFaces?.faces}
-            onReact={onReact}
-            onOpenEditHistory={editHistory.open}
-            undelivered={undelivered}
-            inboxReply={askDrawing.inboxReply}
-            chatAsk={chatAsk}
-            chatAskMedia={askDrawing.chatAskMedia}
-            setupResult={drawSetupResult}
-            asking={transcriptAsking}
-            chatAskWaiting={askDrawing.chatAskWaiting}
+    <LinkWorkspace id={shown?.workspaceId}>
+      <GlassDock
+        bar={
+          <ManagerThreadComposerArea
+            id={id}
+            agent={agent}
+            transcript={transcript}
+            status={status}
+            root={root}
+            named={named}
+            editMessage={editMessage}
+            undeliveredActs={undeliveredActs}
+            ask={ask}
+            managerName={managerName}
+            askInThread={transcriptAsking !== undefined}
+            onUnarchive={onUnarchive}
           />
-        </PictureOriginProvider>
-      </PicturesProvider>
-      {reminders.sheet}
-      {editHistory.sheet}
-      {subtitled ? (
-        <StackSubtitle
-          words={rootMessage?.slackMirrored === true ? CHAT_THREAD_WORDS.SLACK : ""}
-          leading={regular}
-        />
-      ) : null}
-    </GlassDock>
+        }
+      >
+        <PicturesProvider
+          owner={PICTURE_OWNER.AGENT}
+          ownerId={id}
+          kind={PRODUCT_PICTURE_KIND.AGENT}
+        >
+          <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
+            <PictureOriginProvider origin={pictureOrigin}>
+              <AgentTranscript
+                items={rows}
+                bar={barRoom}
+                head={null}
+                empty={empty}
+                reveal={reveal}
+                gaps={gapReads}
+                sending={ownSending}
+                repository={null}
+                onOpenLink={openLink}
+                onToggle={(item) => setToggles((was) => toggledAt(was, item))}
+                onOpenPage={(item) =>
+                  router.push({
+                    pathname: onOwnTab("/agents/[id]/page"),
+                    params: {
+                      id,
+                      page: item.page,
+                      version: String(item.version),
+                      title: item.title,
+                    },
+                  })
+                }
+                mediaSource={mediaSource}
+                fileSource={sentFiles.source}
+                onRetryFile={sentFiles.retry}
+                onRetryMedia={(mediaId) =>
+                  pictureSet.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+                }
+                onOpenAddress={openInSafari}
+                messageLink={messageLink}
+                messageMore={messageActs.more}
+                messageGroups={reminders.groups}
+                messageReminded={reminders.reminded}
+                messageMade={messageMade}
+                workspaceStepOf={workspaceStepOf}
+                look={TRANSCRIPT_LOOK.CHANNEL}
+                channel={chatFaces?.faces}
+                onReact={onReact}
+                onOpenEditHistory={editHistory.open}
+                undelivered={undelivered}
+                inboxReply={askDrawing.inboxReply}
+                chatAsk={chatAsk}
+                chatAskMedia={askDrawing.chatAskMedia}
+                setupResult={drawSetupResult}
+                asking={transcriptAsking}
+                chatAskWaiting={askDrawing.chatAskWaiting}
+              />
+            </PictureOriginProvider>
+          </ChipPullRequestsProvider>
+        </PicturesProvider>
+        {reminders.sheet}
+        {editHistory.sheet}
+        {subtitled ? (
+          <StackSubtitle
+            words={rootMessage?.slackMirrored === true ? CHAT_THREAD_WORDS.SLACK : ""}
+            leading={regular}
+          />
+        ) : null}
+      </GlassDock>
+    </LinkWorkspace>
   );
 }
 

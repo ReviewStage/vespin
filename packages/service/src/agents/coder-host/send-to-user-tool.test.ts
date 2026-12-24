@@ -7,10 +7,13 @@ import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import {
   MANAGER_CHAT_OUTCOME,
+  readManagerChatMessageByKey,
   readManagerChatPage,
+  readRunningTurnCallThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { recordOrigin } from "@repo/database/models/origins";
+import { registerPushDevice } from "@repo/database/models/push-device-store";
 import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
@@ -19,32 +22,50 @@ import {
 import { createTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { agentTable } from "@repo/database/schemas/agent";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { origin, originLink } from "@repo/database/schemas/origin";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  MESSAGE_SENDER,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  openChiefOfStaff,
+  openPrivateManager,
+  openPrivateTask,
   openRunningTurn,
   openWorkspace,
   takeAutomationLine,
   takeChatLine,
 } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS, AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
+  AGENT_KIND,
+  VOICE_SPEAKER,
+} from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
+import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
+import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
-import { sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
+import { MESSAGE_CHANNEL, sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "@repo/wire/testing";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
@@ -60,6 +81,7 @@ import {
   BlobStoreFailure,
 } from "../../storage/blob-store.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
+import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
@@ -67,6 +89,8 @@ import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { keptHandedImages } from "../attached-files.js";
 import { CODER } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
+import { spokenLineChat } from "./manager-chat-line.js";
+import { runEditChat } from "./manager-chat-tools.js";
 import { runSendToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -107,6 +131,37 @@ const selfUploadingSandbox =
       uploadPhoneCopy: () => Promise.resolve(false),
     },
   });
+
+const burningSandbox =
+  (
+    store: MemoryBlobStore,
+    burned: Uint8Array,
+    onMarks: (marks: readonly RecordingMark[]) => void = () => undefined,
+  ): InboxSandboxDoor =>
+  () => {
+    const land = (upload: { readonly url: string }) => {
+      store.acceptUpload(upload.url, CONVERSATION_MEDIA_TYPE.MP4, burned);
+
+      return Promise.resolve(true);
+    };
+
+    return Promise.resolve({
+      checkout: CODER.CHECKOUT_PATH,
+      readFile: () => Promise.resolve(null),
+      writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
+      selfUpload: {
+        probe: () => Promise.resolve(null),
+        upload: () => Promise.resolve(),
+        uploadPhoneCopy: () => Promise.resolve(false),
+        uploadBurnedVideo: (_path, marks, upload) => {
+          onMarks(marks);
+
+          return land(upload);
+        },
+        uploadBurnedComparisonVideo: (_options, upload) => land(upload),
+      },
+    });
+  };
 
 const unlandedSandbox =
   (whole: Uint8Array, read: Uint8Array): InboxSandboxDoor =>
@@ -270,7 +325,12 @@ const workerOf = (manager: Agent) =>
       name: "Invite flow",
     });
 
-    const started = yield* createAgent(manager.userId, {
+    return yield* startedOn(manager.userId, taskId);
+  });
+
+const startedOn = (userId: string, taskId: string) =>
+  Effect.gen(function* () {
+    const started = yield* createAgent(userId, {
       taskId,
       idempotencyKey: randomUUID(),
       model: "anthropic/claude-opus-5.5",
@@ -339,6 +399,31 @@ const shownBy = (worker: Agent, pictures: readonly WireRecord[]) =>
 
 const blobs = memoryBlobStore();
 
+const pictureShownBy = (worker: Agent) =>
+  Effect.gen(function* () {
+    const bytes = pngBytes(4, 3);
+    const blobKey = `kept/${randomUUID()}.png`;
+    blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.PNG, etag: '"1"' });
+
+    const kept = yield* keepStoredPictures(
+      { userId: worker.userId, conversationId: worker.conversationId },
+      [
+        {
+          stored: { id: randomUUID(), blobKey, byteCount: bytes.byteLength },
+          sha256: sha256Hex(bytes),
+          contentType: CONVERSATION_MEDIA_TYPE.PNG,
+          width: 4,
+          height: 3,
+        },
+      ],
+    );
+
+    const id = Option.getOrThrow(kept)[0]?.id ?? "";
+    yield* shownBy(worker, [{ id }]);
+
+    return id;
+  });
+
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
   it.effect("a picture keeps the place in the words it was written at", () =>
     Effect.gen(function* () {
@@ -391,17 +476,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         const slack = yield* mirroredSlackThread(manager);
         const burns: (readonly RecordingMark[])[] = [];
 
-        const sandbox: InboxSandboxDoor = () =>
-          Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
-            readFile: () => Promise.resolve(null),
-            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
-            burnedVideo: ({ marks }) => {
-              burns.push(marks);
-
-              return Promise.resolve(BURNED);
-            },
-          });
+        const sandbox = burningSandbox(blobs, BURNED, (marks) => burns.push(marks));
 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
@@ -420,6 +495,36 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
   );
 
   it.effect(
+    "a Chief of Staff's Slack-mirrored reply shares no picture or recording a private Manager's side showed",
+    () =>
+      Effect.gen(function* () {
+        const { userId, organizationId } = yield* openManager;
+        const chief = yield* openChiefOfStaff(userId, organizationId);
+        const manager = yield* openPrivateManager(userId, organizationId);
+        const task = yield* openPrivateTask(userId, organizationId, manager.id, "Raise");
+        const worker = yield* startedOn(userId, task.id);
+        const flow = yield* keptRecording(worker, webmBytes(16, 12), KEPT_MARKS);
+        yield* shownBy(worker, [{ id: flow }]);
+        const own = yield* pictureShownBy(manager);
+        const open = yield* pictureShownBy(yield* workerOf(chief));
+        const slack = yield* mirroredSlackThread(chief);
+
+        const posted = yield* runSendToUser(
+          callOf(chief, randomUUID()),
+          unparsedWire({
+            text: `All three.\n\n![Flow](${flow})\n\n![Own](${own})\n\n![Open](${open})`,
+            thread_ts: MIRRORED_ROOT,
+          }),
+          sandboxWithScreenshot,
+        ).pipe(Effect.provideService(SlackBot, slack.bot));
+
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(slack.names).toEqual(["picture-1.png"]);
+        expect(slack.sent).toEqual([pngBytes(4, 3)]);
+      }),
+  );
+
+  it.effect(
     "two kept recordings each shown as the other's comparison are both shared side by side",
     () =>
       Effect.gen(function* () {
@@ -433,13 +538,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         ]);
         const slack = yield* mirroredSlackThread(manager);
 
-        const sandbox: InboxSandboxDoor = () =>
-          Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
-            readFile: () => Promise.resolve(null),
-            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
-            burnedComparisonVideo: () => Promise.resolve(BURNED),
-          });
+        const sandbox = burningSandbox(blobs, BURNED);
 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
@@ -568,6 +667,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
   );
 
   it.effect(
+    "a picture on a server without file storage is refused with no retry offered, and the words alone still send",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+
+        const send = (text: string) =>
+          sentWith(manager, text).pipe(Effect.provideService(BlobStore, BlobStore.defaultValue()));
+
+        expect(yield* send(WITH_SCREENSHOT)).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason:
+            "Not sent: file storage is not configured on this server, so no message can carry a picture, a recording, or a sound clip. Do not retry with one; send the words as plain text.",
+        });
+        expect(yield* send("The form now reads well.")).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+      }),
+  );
+
+  it.effect(
     "a sound clip whose retyping copy fails is refused for a retry, writes no chat line, and leaves its upload to be purged",
     () =>
       Effect.gen(function* () {
@@ -580,7 +699,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           selfUploadingSandbox(store, m4aBytes()),
         ).pipe(Effect.provideService(SlackBot, NO_SLACK), copyRefused, Effect.provide(store.layer));
 
-        assert.equal(posted.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(posted));
+        expect(posted).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: "Not sent: the message could not be kept just now. The call may be made again.",
+        });
+
         const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
         assert.deepEqual(chat, []);
         const uploaded = store.presigned.map((each) => each.pathname);
@@ -657,31 +780,7 @@ const sandboxHolding =
       ),
   });
 
-const shownPicture = (manager: Agent) =>
-  Effect.gen(function* () {
-    const worker = yield* workerOf(manager);
-    const bytes = pngBytes(4, 3);
-    const blobKey = `kept/${randomUUID()}.png`;
-    blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.PNG, etag: '"1"' });
-
-    const kept = yield* keepStoredPictures(
-      { userId: worker.userId, conversationId: worker.conversationId },
-      [
-        {
-          stored: { id: randomUUID(), blobKey, byteCount: bytes.byteLength },
-          sha256: sha256Hex(bytes),
-          contentType: CONVERSATION_MEDIA_TYPE.PNG,
-          width: 4,
-          height: 3,
-        },
-      ],
-    );
-
-    const id = Option.getOrThrow(kept)[0]?.id ?? "";
-    yield* shownBy(worker, [{ id }]);
-
-    return id;
-  });
+const shownPicture = (manager: Agent) => Effect.flatMap(workerOf(manager), pictureShownBy);
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not resolve", (it) => {
   it.effect(
@@ -790,6 +889,29 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
       }),
   );
 
+  it.effect(
+    "a picture at an address of Vespin's own that names no stored file is refused, and one on another site is left as written",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const ours = `https://vespin.dev/acme/agent/${manager.id}`;
+
+        const sent = yield* sentWith(manager, `Home.\n\n![Home](${ours})`);
+
+        expect(sent.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(sent.reason)).toMatch(
+          /^Not sent: a picture names a Vespin address that is no picture you may embed; /u,
+        );
+        expect(String(sent.reason)).toContain(ours);
+
+        const theirs = yield* sentWith(manager, "Home.\n\n![Home](https://example.com/home.png)");
+
+        expect(theirs.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        expect(line?.text).toBe("Home.\n\n![Home](https://example.com/home.png)");
+      }),
+  );
+
   it.effect("each embed that does not resolve is named with why, and none is posted", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;
@@ -819,6 +941,183 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
       expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
     }),
   );
+
+  it.effect(
+    "an embed whose caption holds an unescaped double quote is refused, naming it, and none is posted",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const broken = `![](${id} "Before (main): typing "merge", the list stays")`;
+
+        const sent = yield* sentWith(
+          manager,
+          [`![](${id} "After: typing \\"merge\\" filters")`, broken].join("\n\n"),
+        );
+
+        expect(sent.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(sent.reason)).toMatch(/^Not sent: a picture embed does not close, /u);
+        expect(String(sent.reason)).toContain(String.raw`as \" or use single quotes`);
+        expect(String(sent.reason).endsWith(`: ${broken}`)).toBe(true);
+        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      }),
+  );
+});
+
+const editedWith = (
+  manager: Agent,
+  messageId: string,
+  text: string,
+  sandbox: InboxSandboxDoor = sandboxWithScreenshot,
+) =>
+  runEditChat(
+    callOf(manager, randomUUID()),
+    unparsedWire({ message_id: messageId, text }),
+    sandbox,
+  ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
+  it.effect(
+    "an edit that embeds a picture its message already shows keeps that picture and leaves the embed out of its words",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const sent = yield* sentWith(manager, `Home.\n\n![Home, dark](${id} "Home, dark")`);
+
+        const edited = yield* editedWith(
+          manager,
+          String(sent.message_id),
+          `Home, fixed.\n\n![Home, dark](${id} "Home, dark")`,
+        );
+
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        expect({
+          status: edited.status,
+          text: line?.text,
+          pictures: line?.attachments.length,
+        }).toEqual({ status: ACTION_RESULT_STATUS.ACCEPTED, text: "Home, fixed.", pictures: 1 });
+      }),
+  );
+
+  it.effect(
+    "an edit that embeds a picture its message does not show is refused, naming the embed",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const sent = yield* sentWith(manager, `Home.\n\n![Home, dark](${id} "Home, dark")`);
+
+        const edited = yield* editedWith(
+          manager,
+          String(sent.message_id),
+          "Home, fixed.\n\n![Settings](shots/settings.png)",
+          sandboxHolding(pngBytes(5, 3)),
+        );
+
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        expect({
+          status: edited.status,
+          namesEmbed: String(edited.reason).includes("shots/settings.png"),
+          text: line?.text,
+        }).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, namesEmbed: true, text: "Home." });
+      }),
+  );
+
+  it.effect(
+    "an edit whose embed caption holds an unescaped double quote is refused, naming it, and its words stay",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const sent = yield* sentWith(manager, `Home.\n\n![Home, dark](${id} "Home, dark")`);
+        const broken = `![Home, dark](${id} "Typing "merge", the list stays")`;
+
+        const edited = yield* editedWith(
+          manager,
+          String(sent.message_id),
+          `Home, fixed.\n\n${broken}`,
+        );
+
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        expect({
+          status: edited.status,
+          reason: String(edited.reason),
+          text: line?.text,
+        }).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: expect.stringMatching(/^Not edited: a picture embed does not close, /u),
+          text: "Home.",
+        });
+        expect(String(edited.reason).endsWith(`: ${broken}`)).toBe(true);
+      }),
+  );
+});
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
+  it.effect.each([
+    {
+      intent: MANAGER_CHAT_INTENT.ANSWER,
+      notice: { needsYou: false },
+      pushed: PUSH_KIND.RUN_FAILED,
+    },
+    {
+      intent: MANAGER_CHAT_INTENT.RESULT,
+      notice: { needsYou: false },
+      pushed: PUSH_KIND.RUN_FAILED,
+    },
+    { intent: MANAGER_CHAT_INTENT.ALERT, notice: { needsYou: true }, pushed: PUSH_KIND.RUN_FAILED },
+    { intent: MANAGER_CHAT_INTENT.ASK, ask: QUEUE_ASK, notice: null, pushed: PUSH_KIND.ASK },
+    { intent: MANAGER_CHAT_INTENT.QUIET, notice: null, pushed: undefined },
+  ])("$intent reaches the member it is for, and only quiet leaves the chat read", (each) => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const manager = yield* openManager;
+      yield* registerPushDevice(manager.userId, {
+        token: randomUUID().replaceAll("-", "").repeat(2),
+        environment: PUSH_ENVIRONMENT.SANDBOX,
+        bundleId: "dev.vespin.ios",
+        apiVersion: HOSTED_API_VERSION,
+      });
+
+      const sent = yield* asked(manager, {
+        text: "The **queue** drains again.",
+        intent: each.intent,
+        ...(each.ask === undefined ? undefined : { ask: each.ask }),
+      });
+
+      expect(sent.status, JSON.stringify(sent)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+      const [row] = yield* Database.use((db) =>
+        db
+          .select({ saidAt: agentTable.saidAt, notice: agentTable.notice })
+          .from(agentTable)
+          .where(eq(agentTable.id, manager.id)),
+      );
+
+      expect(row?.saidAt === null).toBe(each.intent === MANAGER_CHAT_INTENT.QUIET);
+      expect(row?.notice ?? null).toEqual(
+        each.notice === null
+          ? null
+          : {
+              ...each.notice,
+              messageId: sent.message_id,
+              to: manager.userId,
+              text: "The queue drains again.",
+              at: expect.any(Number),
+            },
+      );
+      expect(
+        sender.sent.map(({ payload }) => ({ kind: payload.kind, body: payload.aps.alert?.body })),
+      ).toEqual(
+        each.pushed === undefined ? [] : [{ kind: each.pushed, body: "The queue drains again." }],
+      );
+    }).pipe(Effect.provide(sender.layer));
+  });
 });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
@@ -912,6 +1211,57 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           `${(AGENT_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1)} MB`,
         );
         expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "an ask naming an earlier ask's picture by its Inbox address, in its words or as an option's media, is refused and writes no chat line",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const first = yield* asked(manager, { text: WITH_SCREENSHOT, ask: QUEUE_ASK });
+        expect(first.status, JSON.stringify(first)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const earlier = Option.getOrThrow(
+          yield* agentInboxItemOfKey(
+            { userId: manager.userId, agentId: manager.id },
+            String(first.message_id),
+          ),
+        );
+
+        const [, address = ""] =
+          /!\[[^\]]*\]\(<?([^\s)>]+)/u.exec(earlier.thread?.[0]?.text ?? "") ?? [];
+
+        expect(inboxAttachmentOf(address)?.itemId).toBe(earlier.id);
+
+        const inWords = yield* asked(manager, {
+          text: `Ship the new form?\n\n![The form](${address} "Before")`,
+          ask: REGION_ASK,
+        });
+
+        expect(inWords.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(inWords.reason).toBe(
+          `Not sent: a picture names a Vespin address that is no picture you may embed; embed the picture by its sandbox path or its ${AGENT_TOOL.SHOW_MEDIA} id instead: ${address}`,
+        );
+
+        const asMedia = yield* asked(manager, {
+          text: "Ship the new form?",
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [
+              { label: "Approve", media: [{ url: address, label: "After" }] },
+              { label: "Request changes" },
+            ],
+          },
+        });
+
+        expect(asMedia.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(asMedia.reason)).toContain(
+          `Not posted: an option's media names a Vespin address that is no picture you may embed; embed the picture by its sandbox path or its ${AGENT_TOOL.SHOW_MEDIA} id instead: ${address}`,
+        );
+
+        const lines = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        expect(lines.map((line) => line.id)).toEqual([first.message_id]);
       }),
   );
 
@@ -1271,6 +1621,123 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         );
 
         expect(item.fromMessage?.chatId).toBe("a1a1a1a1");
+      }),
+  );
+});
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (it) => {
+  it.effect(
+    "a call's lines share one thread rooted at the voice's opening line, with its request and the Manager's reply in it, while a turn the call did not cause answers at the top",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+        const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const callId = randomUUID();
+
+        const spoken = [
+          {
+            key: randomUUID(),
+            speaker: VOICE_SPEAKER.VOICE,
+            text: "Hey Dean, what can I help you with?",
+          },
+          { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Is the build green?" },
+          { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Ship it once it's green." },
+        ];
+
+        yield* Effect.forEach(spoken, (line) =>
+          write.recordVoiceLine(target, {
+            ...line,
+            callId,
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
+          }),
+        );
+
+        const lines = yield* Effect.forEach(spoken, (line) =>
+          Effect.map(readManagerChatMessageByKey(manager.userId, manager.id, line.key), (read) =>
+            Option.getOrThrow(read),
+          ),
+        );
+
+        const root = lines[0]?.id;
+        const asking = spoken[2]?.key ?? "";
+        const request = yield* spokenLineChat(manager.userId, manager, asking);
+
+        const callTurn = yield* openRunningTurn(target, []);
+        yield* Database.use((db) =>
+          db
+            .update(messages)
+            .set({ turnId: callTurn })
+            .where(
+              and(
+                eq(messages.conversationId, manager.conversationId),
+                eq(messages.clientId, sentLineId(asking)),
+              ),
+            ),
+        );
+
+        const reply = yield* sentWith(manager, "It ships once CI is green.");
+        const firstAsk = yield* asked(manager, { text: "Which queue?", ask: QUEUE_ASK });
+        const secondAsk = yield* asked(manager, { text: "Which region?", ask: REGION_ASK });
+        const stranger = yield* openGithubUser();
+        const strangerReads = yield* readRunningTurnCallThread(stranger, manager.id);
+
+        const typedTurn = yield* openRunningTurn(target, []);
+        yield* Database.use((db) =>
+          db.insert(messages).values({
+            ...target,
+            seq: sql<number>`(select coalesce(max(${messages.seq}), 0) + 1 from ${messages} where ${messages.conversationId} = ${manager.conversationId})`,
+            turnId: typedTurn,
+            clientId: randomUUID(),
+            role: "user",
+            parts: [{ type: "text", text: "Post the release notes." }],
+            metadata: { channel: MESSAGE_CHANNEL.TYPED },
+            placedAt: new Date(),
+            finishedAt: new Date(),
+            sender: MESSAGE_SENDER.MEMBER,
+            senderUserId: manager.userId,
+          }),
+        );
+        const joining = randomUUID();
+        yield* write.recordVoiceLine(target, {
+          key: joining,
+          callId,
+          speaker: VOICE_SPEAKER.CALLER,
+          text: "And tag the release.",
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
+        });
+        yield* Database.use((db) =>
+          db
+            .update(messages)
+            .set({ awaitsTurnId: typedTurn })
+            .where(
+              and(
+                eq(messages.conversationId, manager.conversationId),
+                eq(messages.clientId, sentLineId(joining)),
+              ),
+            ),
+        );
+
+        const elsewhere = yield* sentWith(manager, "The release notes are up.");
+
+        expect({
+          lines: lines.map((line) => line.threadRoot),
+          request: request?.threadRoot,
+          reply: reply.thread_ts,
+          asks: [firstAsk, secondAsk].map((each) => [each.status, each.thread_ts]),
+          strangerReads: Option.isNone(strangerReads),
+          elsewhere: elsewhere.thread_ts,
+        }).toEqual({
+          lines: [null, root, root],
+          request: root,
+          reply: root,
+          asks: [
+            [ACTION_RESULT_STATUS.ACCEPTED, root],
+            [ACTION_RESULT_STATUS.ACCEPTED, null],
+          ],
+          strangerReads: true,
+          elsewhere: null,
+        });
       }),
   );
 });

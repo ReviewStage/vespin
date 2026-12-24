@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [share]
 ---
 - launchApp:
     clearState: true
@@ -11,9 +12,8 @@ appId: dev.vespin.ios
     timeout: 30000
 - assertVisible: "New message"
 - assertVisible: "To:"
+- waitForAnimationToEnd
 - takeScreenshot: share-page-empty
-- tapOn:
-    id: "share-to"
 - inputText: "chief"
 - assertVisible: "Chief of Staff"
 - assertNotVisible: "Release manager"
@@ -27,10 +27,10 @@ appId: dev.vespin.ios
     id: "share-to"
 - eraseText: 1
 - assertNotVisible: "Chief of Staff"
-- inputText: "invitations"
+- inputText: "legacy"
 - tapOn:
-    text: "Build teammate invitations"
+    text: "Drop the legacy invite table"
     index: 0
-- assertVisible: "Build teammate invitations"
+- assertVisible: "Drop the legacy invite table"
 - waitForAnimationToEnd
 - takeScreenshot: share-page-picked

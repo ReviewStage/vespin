@@ -4,21 +4,11 @@ import { Effect, Layer } from "effect";
 import { SignInRevocation } from "../auth/sign-in-revocation.js";
 import { HostedEnvironment } from "../environment.js";
 import { fixtureGitHubApp, overNoGitHub } from "./github-app-fake.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "./integration-connect.js";
 
 export const accountDeletionTestServices = Layer.mergeAll(
-  Layer.succeed(HostedEnvironment, {
-    posthogPersonalApiKey: undefined,
-    posthogProjectId: undefined,
-    posthogApiHost: undefined,
-    posthogProjectApiKey: undefined,
-    posthogIngestHost: undefined,
-    cronSecret: undefined,
-    githubWebhookSecret: undefined,
-    providerKeyEncryptionKeys: undefined,
-    titleAnthropicApiKey: undefined,
-    previewApiKeys: {},
-  }),
+  Layer.succeed(HostedEnvironment, noHostedEnvironment),
   integrationConnectOf(() => ({ ...CONNECTOR_ASKED_NOTHING, revoke: () => Effect.void })),
   SignInRevocation.layer(undefined).pipe(Layer.provide(overNoGitHub(fixtureGitHubApp(undefined)))),
   memorySandbox().layer,

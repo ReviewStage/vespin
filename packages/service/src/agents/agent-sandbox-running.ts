@@ -16,6 +16,7 @@ import {
   snapshotTakingStands,
 } from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
+import { sessionPlacedSandbox } from "./sandbox-placement.js";
 
 const RESUME = {
   SPACING: Duration.seconds(2),
@@ -57,7 +58,27 @@ const unreachable = (reason: SandboxUnreachableReason) => new AgentSandboxUnreac
 
 const sandboxUnavailable = () => unreachable(SANDBOX_UNREACHABLE.SANDBOX_UNAVAILABLE);
 
+export interface PlacedSandboxRunning {
+  readonly api: SandboxService;
+  readonly sandbox: SandboxRunning;
+}
+
 export function runningAgentSandbox(
+  image: AgentImageService,
+  sessionId: string,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
+): Effect.Effect<PlacedSandboxRunning, AgentSandboxUnreachable> {
+  return Effect.gen(function* () {
+    const api = yield* sessionPlacedSandbox(sessionId).pipe(
+      Effect.provideContext(context),
+      Effect.mapError(sandboxUnavailable),
+    );
+
+    return { api, sandbox: yield* runningSandboxOn(api, image, sessionId, context) };
+  });
+}
+
+function runningSandboxOn(
   api: SandboxService,
   image: AgentImageService,
   sessionId: string,

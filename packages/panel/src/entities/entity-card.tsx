@@ -8,7 +8,6 @@ import {
 import type { MentionLines } from "@repo/features/mention-link";
 import { HoverCardSkeleton } from "@repo/ui";
 import type { ReactNode } from "react";
-import { AppCard } from "../actor-ref.js";
 import { tabCard } from "../desktop/tab-card.js";
 import {
   AutomationChipCard,
@@ -117,7 +116,7 @@ const ENTITY_CARD: EntityCards = {
     <MentionedAgentCard agentId={agent.agentId} reading={reading(at)} fallback={at.own} />
   ),
   [ENTITY_KIND.WORKER]: OWN_CARD,
-  [ENTITY_KIND.APP]: () => <AppCard />,
+  [ENTITY_KIND.APP]: () => undefined,
   [ENTITY_KIND.CHANGES]: (changes, at) => (
     <AgentPullRequestChipCard
       agentId={changes.agentId}
@@ -188,6 +187,7 @@ const ENTITY_CARD: EntityCards = {
     <MachineChipCard machineId={machine.machineId} workspace={at.workspace} name={at.name} />
   ),
   [ENTITY_KIND.SLACK_USER]: OWN_CARD,
+  [ENTITY_KIND.SLACK_USERGROUP]: OWN_CARD,
 };
 
 function cardOf<K extends EntityKind>(kind: K, entity: EntityOf<K>, at: EntityCardAt): ReactNode {
@@ -200,6 +200,8 @@ export function branchNote(repository: string | undefined): string | undefined {
 
 export function entityHasCard(entity: Entity, hasOwn: boolean): boolean {
   switch (entity.kind) {
+    case ENTITY_KIND.APP:
+      return false;
     case ENTITY_KIND.COMMENT:
     case ENTITY_KIND.WORKER:
     case ENTITY_KIND.PULL_REQUEST_THREAD:
@@ -218,6 +220,7 @@ export function entityHasCard(entity: Entity, hasOwn: boolean): boolean {
     case ENTITY_KIND.DATE:
     case ENTITY_KIND.COMPUTER:
     case ENTITY_KIND.SLACK_USER:
+    case ENTITY_KIND.SLACK_USERGROUP:
       return hasOwn;
     case ENTITY_KIND.SERVER:
     case ENTITY_KIND.TOOL:

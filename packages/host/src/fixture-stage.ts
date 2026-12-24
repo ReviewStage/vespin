@@ -1,25 +1,38 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { LIVED_IN_WORKSPACE_ID } from "@repo/demo/workspace";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
+import type { AgentAttachment } from "@repo/features/agent-wire";
+import { COMPOSER_DRAFT_PLACE, type ComposerDraftPlace } from "@repo/features/composer-draft-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_SHOWER, type PageVersion } from "@repo/features/page-wire";
 import {
+  type ListedTasksView,
   TASK_CALL_FAILURE,
   type TasksPageAnswer,
   type TasksPageParams,
+  type TasksView,
 } from "@repo/features/tasks-view";
-import { APP_SETTING_DEFAULTS, EXPERIMENT } from "@repo/settings";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import {
+  APP_SETTING_DEFAULTS,
+  SETUP_AUDIENCE,
+  SETUP_STEP,
+  setupPlaceStored,
+  setupSteps,
+} from "@repo/settings";
+import { ACT_KIND } from "./acts.js";
 import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "./app-state.js";
+import type { PortActKind } from "./contract/kinds.js";
 import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
 export const FIXTURE_IDS = {
-  WORKSPACE: "workspace-personal",
+  WORKSPACE: LIVED_IN_WORKSPACE_ID,
   TASK: "0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60",
   AGENT: "4c8e2a6b-1d3f-4e5a-9b7c-2d4e6f8a0b1c",
   PAGE: "7a1c3e5b-9d2f-4a6c-8e0b-5f7a9c1e3b5d",
   MANAGER_PAGE: "2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a",
   MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+  CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
 } as const;
 
 export const FIXTURE_TASK_NAME = "Teammate invitations";
@@ -110,69 +123,75 @@ export function fixtureNewestPage(pageId: string): TasksPageAnswer {
 export const FIXTURE_STAGE = {
   THREAD_DRAFT: "thread-draft",
   TIPS: "tips",
+  OFFLINE: "offline",
+  USAGE_ACTIVITY_UNREAD: "usage-activity-unread",
+  PUBLIC_DEMO: "public-demo",
+  GITHUB_APPROVAL: "github-approval",
+  SETUP_GITHUB_APPROVAL: "setup-github-approval",
+  SETUP_GITHUB_HELD: "setup-github-held",
+  SETUP_GITHUB: "setup-github",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
+
+export const PUBLIC_DEMO_RUN = {
+  profile: RUN_PROFILE.LIVED_IN,
+  fixtureStage: FIXTURE_STAGE.PUBLIC_DEMO,
+} as const;
 
 export interface FixtureStageDefinition {
   readonly name: FixtureStage;
   readonly profiles: readonly RunProfile[];
   readonly description: string;
   readonly apply: (state: AppStateSnapshot) => AppStateSnapshot;
+  readonly unanswered?: readonly PortActKind[];
+  readonly tasksView?: (view: ListedTasksView) => ListedTasksView;
+}
+
+type FixtureComposerDraftPlace = Extract<
+  ComposerDraftPlace,
+  { readonly kind: typeof COMPOSER_DRAFT_PLACE.AGENT | typeof COMPOSER_DRAFT_PLACE.INBOX }
+>;
+
+export interface FixtureComposerDraft {
+  readonly place: FixtureComposerDraftPlace;
+  readonly text: string;
+  readonly attachments: readonly AgentAttachment[];
+  readonly updatedAt: number;
 }
 
 const THREAD_DRAFT_TEXT = "Ship the expired-invite copy behind a quick smoke check first.";
 
-function applyThreadDraft(state: AppStateSnapshot): AppStateSnapshot {
-  if (state.account.status !== ACCOUNT_STATUS.SIGNED_IN) return state;
+export function stagedThreadDraft(state: AppStateSnapshot): FixtureComposerDraft | undefined {
+  if (
+    state.run.fixtureStage !== FIXTURE_STAGE.THREAD_DRAFT ||
+    !fixtureStageApplies(FIXTURE_STAGE.THREAD_DRAFT, state.run.profile) ||
+    state.account.status !== ACCOUNT_STATUS.SIGNED_IN
+  ) {
+    return undefined;
+  }
 
   const taskInboxes = state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK];
 
-  if (taskInboxes === undefined) return state;
+  if (taskInboxes === undefined) return undefined;
 
   const firstEntry = Object.entries(taskInboxes).find(([, items]) => items.length > 0);
   const firstItem = firstEntry?.[1][0];
 
-  if (firstEntry === undefined || firstItem === undefined) return state;
+  if (firstEntry === undefined || firstItem === undefined) return undefined;
 
   const [taskId] = firstEntry;
 
-  const place = {
-    kind: COMPOSER_DRAFT_PLACE.INBOX,
-    taskId,
-    agentId: firstItem.agentId,
-    itemId: firstItem.id,
-  } as const;
-
-  const key = composerDraftPlaceKey(place);
-
-  const draft: ComposerDraftLiveRow = {
-    id: key,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: key,
-    place,
-    text: THREAD_DRAFT_TEXT,
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
-    updatedAt: firstItem.updatedAt + 60_000,
-  };
-
-  const userId = state.account.id;
-
-  if (userId === undefined) return state;
-
-  const current = state[LIVE_READ.COMPOSER_DRAFTS][userId]?.rows ?? [];
-  const next = [...current.filter((row) => row.placeKey !== key), draft];
-
   return {
-    ...state,
-    [LIVE_READ.COMPOSER_DRAFTS]: {
-      ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [userId]: { rows: next },
+    place: {
+      kind: COMPOSER_DRAFT_PLACE.INBOX,
+      taskId,
+      agentId: firstItem.agentId,
+      itemId: firstItem.id,
     },
+    text: THREAD_DRAFT_TEXT,
+    attachments: [],
+    updatedAt: firstItem.updatedAt + 60_000,
   };
 }
 
@@ -188,23 +207,199 @@ function applyTips(state: AppStateSnapshot): AppStateSnapshot {
     settings: {
       ...settings,
       accountRead: true,
-      experiments: { ...settings.experiments, [EXPERIMENT.TIPS]: true },
     },
   };
+}
+
+function applyOffline(state: AppStateSnapshot): AppStateSnapshot {
+  return { ...state, network: { ...state.network, online: false } };
+}
+
+const GITHUB_APPROVAL_REQUESTED_AT = Date.UTC(2026, 9, 7, 15);
+
+function githubApprovalView<View extends TasksView>(view: View): View {
+  return {
+    ...view,
+    workspaces: view.workspaces.map((workspace) => ({
+      ...workspace,
+      github: null,
+      githubInstallations: [],
+      githubApprovalRequestedAt: GITHUB_APPROVAL_REQUESTED_AT,
+    })),
+  };
+}
+
+function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
+  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
+    workspace,
+    held.rows === undefined
+      ? held
+      : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
+  ]);
+
+  return {
+    ...state,
+    tasks: githubApprovalView(state.tasks),
+    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
+  };
+}
+
+function openedOnSetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
+  const audience = SETUP_AUDIENCE.TEAM;
+  const at = setupSteps(audience).indexOf(SETUP_STEP.GITHUB);
+
+  const settings = state.settings ?? { experiments: {}, stored: APP_SETTING_DEFAULTS };
+
+  return {
+    ...state,
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: {
+        ...settings.stored,
+        setupFinished: false,
+        setupPlace: setupPlaceStored({ audience, at, team: FIXTURE_IDS.WORKSPACE }),
+      },
+    },
+  };
+}
+
+function githubHeldView<View extends TasksView>(view: View): View {
+  const held = {
+    github: { login: "acme-org", active: true },
+    githubInstallations: [{ installationId: 101, login: "acme-org", active: true }],
+  };
+
+  const hasOther = view.workspaces.some((workspace) => workspace.id !== FIXTURE_IDS.WORKSPACE);
+
+  const workspaces = [
+    ...view.workspaces.map((workspace) =>
+      workspace.id === FIXTURE_IDS.WORKSPACE
+        ? { ...workspace, role: WORKSPACE_ROLE.OWNER, github: null, githubInstallations: [] }
+        : { ...workspace, role: WORKSPACE_ROLE.OWNER, ...held },
+    ),
+    ...(hasOther
+      ? []
+      : [
+          {
+            id: "workspace-personal-held",
+            name: "Personal",
+            role: WORKSPACE_ROLE.OWNER,
+            personal: true as const,
+            ...held,
+          },
+        ]),
+  ];
+
+  return { ...view, workspaces };
+}
+
+function applySetupGitHubHeld(state: AppStateSnapshot): AppStateSnapshot {
+  const audience = SETUP_AUDIENCE.TEAM;
+  const at = setupSteps(audience).indexOf(SETUP_STEP.GITHUB);
+
+  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
+    workspace,
+    held.rows === undefined
+      ? held
+      : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
+  ]);
+
+  const settings = state.settings ?? { experiments: {}, stored: APP_SETTING_DEFAULTS };
+
+  return {
+    ...state,
+    tasks: githubHeldView(state.tasks),
+    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: {
+        ...settings.stored,
+        setupFinished: false,
+        setupPlace: setupPlaceStored({ audience, at, team: FIXTURE_IDS.WORKSPACE }),
+      },
+    },
+  };
+}
+
+function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
+  return openedOnSetupGitHub(applyGitHubApproval(state));
+}
+
+function applySetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
+  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
+    workspace,
+    held.rows === undefined
+      ? held
+      : { ...held, rows: { ...held.rows, repositories: [], unchecked: held.rows.repositories } },
+  ]);
+
+  return openedOnSetupGitHub({
+    ...state,
+    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
+  });
 }
 
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
-    profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_LARGE, RUN_PROFILE.INBOX_PRIORITY],
+    profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_LARGE],
     description: "Pre-populate an unsent reply draft on the top Inbox thread",
-    apply: applyThreadDraft,
+    apply: (state) => state,
   },
   [FIXTURE_STAGE.TIPS]: {
     name: FIXTURE_STAGE.TIPS,
     profiles: [RUN_PROFILE.TASKS, RUN_PROFILE.PERSON, RUN_PROFILE.INBOX],
     description: "Show the sidebar's tip card at once, from the first tip in the list",
     apply: applyTips,
+  },
+  [FIXTURE_STAGE.OFFLINE]: {
+    name: FIXTURE_STAGE.OFFLINE,
+    profiles: [RUN_PROFILE.SETTINGS_INTEGRATIONS, RUN_PROFILE.TASKS],
+    description: "Draw the window as if the service can't be reached",
+    apply: applyOffline,
+  },
+  [FIXTURE_STAGE.USAGE_ACTIVITY_UNREAD]: {
+    name: FIXTURE_STAGE.USAGE_ACTIVITY_UNREAD,
+    profiles: [RUN_PROFILE.SETTINGS_USAGE],
+    description:
+      "Leave the Usage page's activity read unanswered, so its agent and merge tiles fail",
+    apply: (state) => state,
+    unanswered: [ACT_KIND.WORKSPACE_BILLING_ACTIVITY],
+  },
+  [FIXTURE_STAGE.PUBLIC_DEMO]: {
+    name: FIXTURE_STAGE.PUBLIC_DEMO,
+    profiles: [RUN_PROFILE.LIVED_IN],
+    description: "Draw the window as the public /demo: the demo banner, and writes refused",
+    apply: (state) => state,
+  },
+  [FIXTURE_STAGE.GITHUB_APPROVAL]: {
+    name: FIXTURE_STAGE.GITHUB_APPROVAL,
+    profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.SETTINGS_WORKSPACE],
+    description: "Leave the workspace's GitHub waiting on an organization owner's approval",
+    apply: applyGitHubApproval,
+    tasksView: githubApprovalView,
+  },
+  [FIXTURE_STAGE.SETUP_GITHUB_APPROVAL]: {
+    name: FIXTURE_STAGE.SETUP_GITHUB_APPROVAL,
+    profiles: [RUN_PROFILE.INBOX],
+    description: "Open setup on Connect GitHub, waiting on an organization owner's approval",
+    apply: applySetupGitHubApproval,
+    tasksView: githubApprovalView,
+  },
+  [FIXTURE_STAGE.SETUP_GITHUB_HELD]: {
+    name: FIXTURE_STAGE.SETUP_GITHUB_HELD,
+    profiles: [RUN_PROFILE.INBOX],
+    description: "Open setup on Connect GitHub with an account connected to another workspace",
+    apply: applySetupGitHubHeld,
+    tasksView: githubHeldView,
+  },
+  [FIXTURE_STAGE.SETUP_GITHUB]: {
+    name: FIXTURE_STAGE.SETUP_GITHUB,
+    profiles: [RUN_PROFILE.INBOX],
+    description: "Open setup on Connect GitHub, the App installed and no repository checked",
+    apply: applySetupGitHub,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 
@@ -216,6 +411,36 @@ export function fixtureStageNamed(name: string | null | undefined): FixtureStage
 
 export function fixtureStageApplies(stage: FixtureStage, profile: string): boolean {
   return FIXTURE_STAGES[stage].profiles.some((supported) => supported === profile);
+}
+
+export function fixtureStageUnanswered(
+  run: { readonly profile: string; readonly fixtureStage?: string | undefined },
+  kind: PortActKind,
+): boolean {
+  const stage = fixtureStageNamed(run.fixtureStage);
+
+  if (stage === undefined || !fixtureStageApplies(stage, run.profile)) return false;
+  const definition: FixtureStageDefinition = FIXTURE_STAGES[stage];
+
+  return definition.unanswered?.includes(kind) === true;
+}
+
+const STAGED_VIEWS = new WeakMap<ListedTasksView, ListedTasksView>();
+
+export function fixtureStageTasksView(
+  run: { readonly profile: string; readonly fixtureStage?: string | undefined },
+  view: ListedTasksView,
+): ListedTasksView {
+  const stage = fixtureStageNamed(run.fixtureStage);
+
+  if (stage === undefined || !fixtureStageApplies(stage, run.profile)) return view;
+  const { tasksView }: FixtureStageDefinition = FIXTURE_STAGES[stage];
+
+  if (tasksView === undefined) return view;
+  const staged = STAGED_VIEWS.get(view) ?? tasksView(view);
+  STAGED_VIEWS.set(view, staged);
+
+  return staged;
 }
 
 export function applyFixtureStage(state: AppStateSnapshot): AppStateSnapshot {

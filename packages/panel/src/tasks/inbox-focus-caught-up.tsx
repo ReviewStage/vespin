@@ -63,7 +63,7 @@ export function FocusCaughtUp({
       holdsKeys={holdsKeys}
     >
       <Card>
-        <EmptyState icon={<GLYPH.DONE />} title={FOCUS_CAUGHT_UP_WORDS.TITLE} replayUnmasked>
+        <EmptyState icon={<GLYPH.DONE />} title={FOCUS_CAUGHT_UP_WORDS.TITLE}>
           {tally === "" ? undefined : tally}
         </EmptyState>
       </Card>

@@ -36,20 +36,14 @@ import { HostedInstalledSkillClient } from "@repo/features/installed-skill-clien
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import {
-  MANAGER_CHAT_PIN_ROWS_READ,
-  MANAGER_THREAD_ROWS_READ,
-  MESSAGES_READ,
-} from "@repo/features/messages-live";
+import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import {
-  carried,
   GATEWAY_EVENT,
   GATEWAY_METHOD,
   type GatewayMethodTable,
   type GatewayShutdownSteps,
-  NODE_CAPABILITY_STATUS,
 } from "@repo/gateway";
 import {
   APP_SETTING_SCHEMA,
@@ -76,6 +70,7 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
@@ -98,7 +93,6 @@ import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
 import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
-import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
 import { HostKernelTag, HostService } from "./effect/kernel.js";
@@ -118,6 +112,7 @@ import {
 } from "./effect/seams.js";
 import { FirstDrawn } from "./first-drawn.js";
 import { firstOpenedWarmed } from "./first-opened.js";
+import { fixtureInboxStore } from "./fixture-inbox-stored.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import {
@@ -145,10 +140,9 @@ import {
 } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { type ManagerPinsPool, managerPinsPool } from "./manager-pins-pool.js";
 import { type ManagerThreadsPool, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesParams, messagesPool } from "./messages-pool.js";
-import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { openAddress } from "./open-address.js";
 import { inboxAnswers, outboxLanded } from "./outbox-landed.js";
 import {
   OLDER_PAGE,
@@ -206,9 +200,8 @@ function goneWhereNotFound<A extends object>(answer: A) {
 
 function keptModelsOf(settings: SettingsComposer): KeptModels {
   return {
-    loaded: (userId) =>
-      settings.store.keptModels(userId).pipe(Effect.orElseSucceed(() => undefined)),
-    keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
+    loaded: (key) => settings.store.keptModels(key).pipe(Effect.orElseSucceed(() => undefined)),
+    keep: (key, answer) => Effect.ignore(settings.store.keepModels(key, answer)),
     forget: () => Effect.void,
   };
 }
@@ -246,7 +239,7 @@ function machineCommandsDevice(
 ): MachineCommandsDevice {
   const stored = Effect.map(Effect.orDie(settings.store.snapshot()), (snapshot) => snapshot.stored);
 
-  const written = (write: Effect.Effect<SettingsUpdateResult, unknown>) =>
+  const written = (write: Effect.Effect<SettingsUpdateResult, PlatformError>) =>
     Effect.map(
       settings.settingsWrite(
         () => write,
@@ -415,7 +408,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const focus = yield* windowFocus;
 
     const offlineRefused = offlineRefusedCount((count) =>
-      kernel.emit(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, carried({ count })),
+      kernel.emit(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, { count }),
     );
 
     const backend: LocalStoreBackendSeam | undefined = Option.isSome(localBackend)
@@ -439,7 +432,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const wordsUnheard = keptWords.heard(() => {
       wordsMoved += 1;
-      kernel.emit(GATEWAY_EVENT.INBOX_WORDS_MOVED, carried({ moved: wordsMoved }));
+      kernel.emit(GATEWAY_EVENT.INBOX_WORDS_MOVED, { moved: wordsMoved });
     });
 
     yield* Effect.addFinalizer(() => Effect.sync(wordsUnheard));
@@ -549,21 +542,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     let threads: ManagerThreadsPool | undefined;
-    let pins: ManagerPinsPool | undefined;
-
-    const sparedOf = (agentId: string) =>
-      Effect.map(
-        Effect.all([
-          threads === undefined ? Effect.succeed(new Set<string>()) : threads.spared(agentId),
-          pins === undefined ? Effect.succeed(new Set<string>()) : pins.spared(agentId),
-        ]),
-        ([listed, pinned]): ReadonlySet<string> => new Set([...listed, ...pinned]),
-      );
 
     const messages = yield* messagesPool({
       pool,
       on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
-      spared: sparedOf,
+      spared: (agentId) =>
+        threads === undefined ? Effect.succeed(new Set<string>()) : threads.spared(agentId),
       seal: ({ key, poll, after, sync, before }) => {
         const userId = accountId();
 
@@ -613,33 +597,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     threads = threadsPool;
 
-    const pinsPool = yield* managerPinsPool({
-      pool,
-      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
-      lay: messages.lay,
-      unpinned: messages.unpinned,
-      kept: messages.kept,
-      messagesStood: messages.stood,
-      seal: ({ agentId, poll, after, sync }) => {
-        const userId = accountId();
-
-        if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
-
-        return Effect.map(
-          served(
-            agentClient.liveRead(
-              MANAGER_CHAT_PIN_ROWS_READ,
-              { id: agentId, userId, sync },
-              poll ? { after } : undefined,
-            ),
-          ),
-          goneWhereNotFound,
-        );
-      },
-    });
-
-    pins = pinsPool;
-
     const taskHolds = yield* Deferred.make<TasksHeld>();
     const inboxAnswered = inboxAnswers();
 
@@ -655,7 +612,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       }),
       turns,
       threads: threadsPool,
-      pins: pinsPool,
       tasksHeld: {
         task: (taskId) => Effect.flatMap(Deferred.await(taskHolds), (held) => held.task(taskId)),
         comments: (taskId) =>
@@ -702,12 +658,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           credential: account.credential,
         }),
         openExternal: (url) =>
-          Effect.map(
-            kernel.nodes.invoke(HOST_NODE_CAPABILITY.OPEN_EXTERNAL, {
+          Effect.isSuccess(
+            openAddress(
+              kernel.openExternal,
               url,
-              landing: `${kernel.hostedServiceBaseUrl}${INTEGRATION_LANDING.PATH}`,
-            }),
-            (result) => result.status === NODE_CAPABILITY_STATUS.OK,
+              `${kernel.hostedServiceBaseUrl}${INTEGRATION_LANDING.PATH}`,
+            ),
           ),
       }),
     );
@@ -775,11 +731,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const agents = yield* served(
       composeAgents({
         kernel,
-        drawsGaps: yield* DrawsGaps,
-        threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: () => inboxKeeping,
         inboxKeepingKnown: keeping.known,
         accountSettingsMoved: Effect.suspend(() => settings.reconcileAccountPreferences()),
+        preferenceWorkspace: {
+          shown: settings.shownWorkspace,
+          moved: settings.workspaceShown,
+          rows: settings.preferenceRows,
+        },
         retryInboxRows: Effect.suspend(() => {
           const value = accountId();
 
@@ -802,9 +761,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kept,
         focus,
         keptModels: keptModelsOf(settings),
+        modelsWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
-        keptManagerThreads: held,
-        keptPullRequests: held,
         reader: () => {
           const signedIn = account.session.snapshot();
 
@@ -874,6 +832,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
+        preferenceRows: settings.preferenceRows,
+        keysWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
         member,
       }),
@@ -1081,7 +1041,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const publishSyncApplied = (families: readonly SyncSwitch[]) => {
       syncApplied = families;
-      kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, carried({ families }));
+      kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, { families });
     };
 
     const openKept = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
@@ -1244,7 +1204,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* poolTurns.end;
       yield* messages.forget;
       yield* threadsPool.forget;
-      yield* pinsPool.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
@@ -1308,11 +1267,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           const access = yield* account.accessState;
 
           return {
-            settings: carried(snapshot),
-            account: carried(account.snapshot()),
-            sessionReplay: carried(replay),
-            access: carried(access),
-            syncApplied: carried(syncApplied),
+            settings: snapshot,
+            account: account.snapshot(),
+            sessionReplay: replay,
+            access: access,
+            syncApplied: syncApplied,
           };
         }),
     };
@@ -1364,7 +1323,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       poolActs,
     ]);
 
-    const service = createGatewayService({ nodes: kernel.nodes, methods });
+    const service = createGatewayService({ methods });
     yield* hostService.set(service);
 
     const drainSteps: GatewayShutdownSteps = yield* shutdownStepsFlushingEvents(
@@ -1382,10 +1341,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const assembly: HostAssembly = {
       gateway: service.gateway,
       acts,
-      nodes: kernel.nodes,
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
+      ...(kernel.runMode.requiresAccount
+        ? undefined
+        : { fixtureInbox: fixtureInboxStore(pool, keptWords) }),
       armed: Effect.gen(function* () {
         if (account.capabilitiesActive()) yield* openCapabilities;
         yield* Effect.forkScoped(account.session.refreshOnce());
@@ -1404,6 +1365,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }
       }),
       drain,
+      accountInboxFollow: agents.accountInboxFollow,
       taskListMoves: tasks.taskListMoves,
       agentsListed: tasks.agentsListed,
     };

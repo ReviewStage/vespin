@@ -1,5 +1,4 @@
 import { computerAppNamed } from "@repo/features/agent-parts";
-import { CHECK_SUMMARY } from "@repo/features/agent-wire";
 import { fileName } from "@repo/features/code-ref-words";
 import {
   ENTITY_KIND,
@@ -212,7 +211,15 @@ function MessageEntityMark({
     );
   }
 
-  return <AgentEntityMark agent={{ kind: ENTITY_KIND.AGENT, agentId: message.agentId }} at={at} />;
+  return (
+    <AgentEntityMark
+      agent={{
+        kind: ENTITY_KIND.AGENT,
+        agentId: preview.preview.authorAgentId ?? message.agentId,
+      }}
+      at={at}
+    />
+  );
 }
 
 const AUTOMATION_MARK: EntityMark<
@@ -242,7 +249,7 @@ const ENTITY_MARK: EntityMarks = {
     standing?.pullRequest === undefined ? (
       <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />
     ) : (
-      <PullRequestMark pullRequest={{ ...standing.pullRequest, checks: CHECK_SUMMARY.NONE }} />
+      <PullRequestMark pullRequest={standing.pullRequest} />
     ),
   [ENTITY_KIND.PULL_REQUEST_THREAD]: () => <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST_THREAD} />,
   [ENTITY_KIND.ISSUE]: (_issue, { standing }) =>
@@ -283,6 +290,7 @@ const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.SLACK_USER]: (slackUser, at) => (
     <SlackUserMark name={at.name} avatar={slackUser.avatar} />
   ),
+  [ENTITY_KIND.SLACK_USERGROUP]: () => <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />,
 };
 
 function markOf<K extends EntityKind>(kind: K, entity: EntityOf<K>, at: EntityMarkAt): ReactNode {

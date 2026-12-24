@@ -1,5 +1,5 @@
 import { isRecord, itemKind, LEGACY_APP_WORD, MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { Predicate, Schema } from "effect";
+import { Schema } from "effect";
 import {
   AGENT_SENDER,
   type AgentSender,
@@ -16,7 +16,7 @@ import { withVia, writeViaRowFields } from "./write-via.js";
 
 export const TRANSCRIPT_WINDOW = 100;
 
-const SENDER_NAME = {
+export const SENDER_NAME = {
   APP: PRODUCT_NAME,
   FORMER_MEMBER: "Former member",
 } as const;
@@ -168,9 +168,6 @@ function windowMessageOf(
       ...(row.journalId === null || row.afterStep === null
         ? undefined
         : { arrivedIn: { journalId: row.journalId, afterStep: row.afterStep } }),
-      ...(row.journalId === null && Predicate.isString(row.turnSnapshotCommit)
-        ? { filesRestorable: true as const }
-        : undefined),
     };
   }
 

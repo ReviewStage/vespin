@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [accessibility]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
@@ -25,6 +26,7 @@ env:
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
       PARTIAL: "true"
+      TIMES: "120"
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -33,10 +35,21 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
 - runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
     file: subflows/tab.yaml
     env:
       TAB: Tasks
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://tasks"
 - scrollUntilVisible:
     element: "Weekly digest email"
     direction: DOWN
@@ -48,7 +61,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-task
@@ -115,7 +128,7 @@ env:
       true: ${SIDE_RAIL == 'true'}
     commands:
       - repeat:
-          times: 30
+          times: 90
           while:
             notVisible:
               text: "On a desktop"
@@ -155,7 +168,7 @@ env:
 - runFlow:
     file: subflows/switcher.yaml
 - extendedWaitUntil:
-    visible: "Ada Lovelace, Personal workspace"
+    visible: "Dean Stratakos, Personal workspace"
     timeout: 10000
 - runFlow:
     file: subflows/account-settings.yaml
@@ -190,8 +203,8 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
-    element: "Grace Hopper"
-- assertVisible: "Grace Hopper"
+    element: "Charles Pan"
+- assertVisible: "Charles Pan"
 - takeScreenshot: accessibility-settings-workspace
 - launchApp:
     arguments:
@@ -205,7 +218,7 @@ env:
     env:
       LINK: "vespin://settings/machines"
 - extendedWaitUntil:
-    visible: "Ada's MacBook Pro"
+    visible: "Dean's MacBook Pro"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000

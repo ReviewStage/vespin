@@ -8,6 +8,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "@repo/host/contract";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
@@ -24,6 +25,7 @@ import {
   OutsideSteps,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
+  SettingsAttentionMark,
   SettingsBlock,
   SettingsLine,
   SettingsRow,
@@ -36,25 +38,20 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { refusedShown } from "../failure-report.js";
-import { mcpClientsQuery, mcpClientsRetryMutation } from "../live-reads.js";
+import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
 import { selectAccount, selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { ReadFailed } from "./marks.js";
 import { useMcpClientRevoke } from "./mcp-clients-section.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-
-const SECTION = {
-  CAPTION: CLI_WORDS.CAPTION,
-} as const;
 
 const PAGE_LINE = {
   INSTALL_LABEL: CLI_WORDS.INSTALL_LABEL,
@@ -68,7 +65,6 @@ const PAGE_LINE = {
   SIGN_IN_WORDS: CLI_WORDS.SIGN_IN_WORDS,
   WAITING: `Waiting for the ${PRODUCT_NAME.toLowerCase()} command to sign in`,
   LOGIN_COMMAND: "Sign-in command",
-  SIGNED_IN: CLI_WORDS.SIGNED_IN,
   SIGNED_IN_THING: "Command-line sign-in",
   SIGN_OUT: CLI_WORDS.SIGN_OUT,
   SIGNING_OUT: CLI_WORDS.SIGNING_OUT,
@@ -82,11 +78,15 @@ function sectionSkeleton(installs: boolean): readonly SettingsSectionSkeletonLay
     {
       headed: true,
       rows: [
-        { described: true, controls: [] },
-        { described: true, controls: installs ? [SETTINGS_SKELETON_CONTROL.BUTTON] : [] },
+        { described: false, controls: [] },
+        { described: false, controls: installs ? [SETTINGS_SKELETON_CONTROL.BUTTON] : [] },
       ],
     },
   ];
+}
+
+function notOnPathWords(version: string): string {
+  return `Installed, version ${version}. Add ${CLI_LINK_FOLDER} to your PATH`;
 }
 
 function InstalledLine({ version, onPath }: { version: string; onPath: boolean }) {
@@ -94,7 +94,7 @@ function InstalledLine({ version, onPath }: { version: string; onPath: boolean }
     `Installed, version ${version}`
   ) : (
     <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION}>
-      Installed, version {version}. Add {CLI_LINK_FOLDER} to your PATH
+      {notOnPathWords(version)}
     </SettingsRowStateLine>
   );
 }
@@ -176,15 +176,9 @@ function InstallRow({ installs }: { installs: boolean }): React.JSX.Element {
     <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.CLI_INSTALL)}>
       <SettingsRow
         label={PAGE_LINE.INSTALL_LABEL}
-        description={
-          installed === undefined ? (
-            installs ? (
-              PAGE_LINE.INSTALL_HERE
-            ) : (
-              PAGE_LINE.INSTALL_NPM
-            )
-          ) : (
-            <InstalledLine version={installed.version} onPath={installed.onPath} />
+        adornment={
+          installed === undefined || installed.onPath ? undefined : (
+            <SettingsAttentionMark note={notOnPathWords(installed.version)} />
           )
         }
         error={refusedShown(failed, FAILURE_SURFACE.CLI_INSTALL)}
@@ -238,25 +232,6 @@ function SetUpSteps({ installs }: { installs: boolean }): React.JSX.Element {
   );
 }
 
-function GrantLine({ grant }: { grant: McpClient }): React.JSX.Element {
-  return (
-    <>
-      {PAGE_LINE.SIGNED_IN}
-      {grant.lastRefreshedAt !== null ? (
-        <>
-          {", active "}
-          <Time at={grant.lastRefreshedAt} look={TIME_LOOK.AGO} />
-        </>
-      ) : grant.allowedAt !== null ? (
-        <>
-          {" "}
-          <Time at={grant.allowedAt} look={TIME_LOOK.PROVENANCE} />
-        </>
-      ) : null}
-    </>
-  );
-}
-
 function SignedInRow({
   email,
   grant,
@@ -280,10 +255,16 @@ function SignedInRow({
     <>
       <MenuRow
         thing={PAGE_LINE.SIGNED_IN_THING}
-        actions={[{ label: PAGE_LINE.SIGN_OUT, danger: true, onSelect: confirm.ask }]}
+        actions={[
+          {
+            label: PAGE_LINE.SIGN_OUT,
+            icon: <GLYPH.DISCONNECT />,
+            danger: true,
+            onSelect: confirm.ask,
+          },
+        ]}
         row={{
-          label: <ReplayMask>{email}</ReplayMask>,
-          description: <GrantLine grant={grant} />,
+          label: <ReplayPrivate>{email}</ReplayPrivate>,
         }}
       />
       <ConfirmDialog
@@ -293,7 +274,6 @@ function SignedInRow({
           ...CLI_SIGN_OUT_QUESTION,
           running: PAGE_LINE.SIGNING_OUT,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
         }}
       />
     </>
@@ -309,12 +289,11 @@ export function CliSection(): React.JSX.Element {
 
   const account = useAppStateSlice(selectAccount);
   const accountId = signedInAccountId(account);
-  const read = useQuery(mcpClientsQuery(accountId));
-  const retry = useMutation(mcpClientsRetryMutation());
-  const rows = read.data;
+  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const rows = heldValue(held);
   const [signedOutAt, setSignedOutAt] = useState<number | null | undefined>(undefined);
 
-  if (rows === undefined && !read.isError) {
+  if (rows === undefined && held.standing !== HELD_STANDING.NEVER_FAILED) {
     return (
       <SettingsSectionsSkeleton
         label={loadingWords("the command's sign-in")}
@@ -333,14 +312,14 @@ export function CliSection(): React.JSX.Element {
   const email = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined;
 
   return (
-    <SettingsSection {...settingsSectionHead(SECTION_HEAD.CLI_SIGN_IN)} caption={SECTION.CAPTION}>
+    <SettingsSection {...settingsSectionHead(SECTION_HEAD.CLI_SIGN_IN)}>
       {rows === undefined ? (
         <>
           <ReadFailed
             line={PAGE_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.MCP_CLIENTS_READ}
-            error={read.error}
-            onRetry={() => retry.mutate()}
+            error={held}
+            onRetry={retry}
           />
           <InstallRow installs={installs} />
         </>

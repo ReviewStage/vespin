@@ -13,7 +13,6 @@ import { fileName } from "@repo/features/code-ref-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import {
-  MESSAGE_HIT_OPENING,
   MESSAGE_HIT_WORDS,
   type MessageHitOpening,
   messageHitMarks,
@@ -69,8 +68,8 @@ import type {
   WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
-import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
-import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
+import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
@@ -121,10 +120,9 @@ import {
   type CommandItem,
 } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import {
   Fragment,
@@ -162,19 +160,18 @@ import {
   type PanelCommand,
   panelCommandOf,
 } from "../command-items.js";
+import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { MessageHitAuthorIcon, MessageHitIcon } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
-import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel } from "../links-at-hand.js";
 import type { LinkAtHand } from "../links-at-hand-model.js";
 import {
+  type LiveReadHeld,
   repositoryPathsQuery,
-  repositoryPathsRetryMutation,
-  useHeld,
+  useLiveRead,
   workspaceMembersQuery,
-  workspaceMembersRetryMutation,
 } from "../live-reads.js";
 import { MemberDirectory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -211,9 +208,11 @@ import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item
 import { useOpenMessageHit } from "../tasks/message-hit-open.js";
 import { MESSAGE_SEARCH_VIEW_WORDS } from "../tasks/message-search-view-model.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
+import { DRAWN_KINDS, SIDE_PANEL_TAB_KIND } from "../tasks/side-panel-tab-kinds.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
 import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
 import {
   type AgentsControl,
   type HeldPeople,
@@ -224,14 +223,9 @@ import { anyChoiceOf } from "../tasks/use-inbox-listing.js";
 import { type InboxSearch, useInboxSearch } from "../tasks/use-inbox-search.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
-import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { type MessageSearchRead, useMessageSearch } from "../tasks/use-message-search.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
-import {
-  DRAWN_KINDS,
-  SIDE_PANEL_TAB_KIND,
-  type SidePanelControl,
-} from "../tasks/use-side-panel.js";
+import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
 import { type ReadMarks, useReadMarks } from "../tasks/use-task-looks.js";
 import { useTaskOrigin } from "../tasks/use-task-origin.js";
@@ -246,7 +240,6 @@ import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
-import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
@@ -509,7 +502,6 @@ interface PaletteRow {
   loose?: boolean | undefined;
   onChoose: () => void;
   replayMasked?: boolean | undefined;
-  replayPrivate?: boolean | undefined;
   snippet?: { readonly text: string; readonly ranges: readonly MatchRange[] } | undefined;
 }
 
@@ -527,7 +519,7 @@ interface DrawnSection {
   readonly id: string;
   readonly counted: PaletteSectionId;
   readonly label?: string | undefined;
-  readonly labelPrivate?: boolean | undefined;
+  readonly labelMasked?: boolean | undefined;
   readonly rows: readonly PaletteRow[];
   readonly note?: ReactNode;
   readonly act?: CommandGroup["act"];
@@ -660,7 +652,7 @@ function filesNotice(
   }
 
   return held.read === FILES_READ.MISSED
-    ? { kind: PALETTE_NOTICE.SAID, line: <ReplayMask>{held.notice}</ReplayMask> }
+    ? { kind: PALETTE_NOTICE.SAID, line: <ReplayPrivate>{held.notice}</ReplayPrivate> }
     : undefined;
 }
 
@@ -676,8 +668,7 @@ function tasksNotice(
 
 function peopleNotice(
   tasks: Pick<TasksControl, "signedIn" | "workspace" | "workspaces" | "listFailed">,
-  read: UseQueryResult<WorkspaceMembersAnswer>,
-  retry: () => void,
+  { held, retry }: LiveReadHeld<WorkspaceMembersAnswer>,
 ): PaletteNotice | undefined {
   if (tasks.workspace === undefined) {
     const coming = tasks.signedIn && tasks.workspaces.length === 0 && !tasks.listFailed;
@@ -685,9 +676,9 @@ function peopleNotice(
     return coming ? { kind: PALETTE_NOTICE.READING, line: PEOPLE_READING_LINE } : undefined;
   }
 
-  if (read.data !== undefined) return undefined;
+  if (standingHolds(held.standing)) return undefined;
 
-  return read.isError
+  return held.standing === HELD_STANDING.NEVER_FAILED
     ? { kind: PALETTE_NOTICE.FAILED, line: PEOPLE_FAILED_LINE, onRetry: retry }
     : { kind: PALETTE_NOTICE.READING, line: PEOPLE_READING_LINE };
 }
@@ -747,7 +738,6 @@ function fileRow(path: string, open: (path: string) => void): PaletteRow {
   return {
     ...fileLook(path),
     replayMasked: true,
-    replayPrivate: true,
     loose: true,
     card: <FileCard path={path} />,
     onChoose: () => open(path),
@@ -799,7 +789,7 @@ function PaletteTaskMark({
   tasks,
   task,
 }: {
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "typedNames">;
   task: TaskSummary;
 }): React.JSX.Element {
   return <TaskRowStatus task={useNamedTask(task.id, tasks.typedNames) ?? task} />;
@@ -882,7 +872,6 @@ function taskRows(
 
       return {
         replayMasked: true,
-        replayPrivate: true,
         icon: tabLook({ kind: TAB_KIND.PLAN, name: task.name, status: task.status }).icon,
         detail:
           madeBy === null
@@ -944,7 +933,6 @@ function agentRows(
   rows: TaskListRows,
   inboxWaiting: readonly AppInboxTask[],
   inboxStanding: InboxStanding,
-  inboxOn: boolean,
   doors: PanelOfferDoors,
   show: (pick: () => void) => void,
   changes: {
@@ -959,9 +947,7 @@ function agentRows(
   const taskName = rows.task(taskId)?.name;
   const waiting = inboxWaiting.find((each) => each.taskId === taskId)?.items.length ?? 0;
 
-  const inbox = inboxOn
-    ? inboxEntries(taskAgents, waiting, () => tasks.onShowInbox({ taskId }))
-    : [];
+  const inbox = inboxEntries(taskAgents, waiting, () => tasks.onShowInbox({ taskId }));
 
   const agents = agentEntries(tasks.mainTabs, taskAgents, directory).map((entry) => ({
     ...entry,
@@ -1053,7 +1039,7 @@ function runRows(
 }
 
 function archivedAgentRows(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "agentView" | "onShowAgent">,
   agents: AgentsControl,
   taskName: string | undefined,
   show: (pick: () => void) => void,
@@ -1107,10 +1093,11 @@ function peopleRows(
 function automationRows(
   automations: readonly AutomationSummary[],
   workspaceName: string | undefined,
+  now: number,
   open: (automationId: string) => void,
 ): readonly PaletteRow[] {
   return automations.map((automation) => {
-    const trigger = automationTriggerText(automation.trigger, automation.repositories ?? []);
+    const trigger = automationTriggerText(automation.trigger, automation.repositories ?? [], now);
 
     return {
       replayMasked: true,
@@ -1205,7 +1192,6 @@ function messageRow(
 
   return {
     replayMasked: true,
-    replayPrivate: true,
     icon: seams.grouped ? <MessageHitAuthorIcon hit={hit} /> : <MessageHitIcon hit={hit} />,
     label,
     terms: [label],
@@ -1219,6 +1205,7 @@ const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.TASKS,
   APP_COMMAND.INBOX,
   APP_COMMAND.DRAFTS,
+  APP_COMMAND.SEARCH,
   APP_COMMAND.AUTOMATIONS,
   APP_COMMAND.SETTINGS,
   APP_COMMAND.KEYBOARD_SHORTCUTS,
@@ -1341,7 +1328,7 @@ function tabAgentOf(tab: TasksControl["mainTabs"]["tab"]): string | undefined {
 
 function listedAgentRow(
   agent: ListedAgent,
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "agents" | "agentView" | "onShowAgent">,
   rows: TaskListRows,
   directory: EditReader,
   show: (pick: () => void) => void,
@@ -1371,7 +1358,7 @@ function listedAgentRow(
 
 type InboxStanding = Pick<InboxView, "open" | "chosen">;
 
-function holdsTaskPanel(tasks: TasksControl, inbox: InboxStanding): boolean {
+function holdsTaskPanel(tasks: Pick<TasksControl, "agentView">, inbox: InboxStanding): boolean {
   return tasks.agentView.agentId === undefined && !inbox.open;
 }
 
@@ -1418,7 +1405,7 @@ function panelTabRows(
 }
 
 function readMarkRows(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "region">,
   reads: ReadMarks,
   choose: (run: () => void) => void,
 ): readonly PaletteRow[] {
@@ -1554,23 +1541,22 @@ function useOpenThingKeys(
 
 function settingsPageRows(
   capabilities: readonly HostCapability[],
-  experiments: ExperimentChoices,
   billing: boolean,
   open: (page: SettingsView) => void,
 ): readonly PaletteRow[] {
-  return SETTINGS_PAGE_LIST.filter((page) =>
-    settingsPageShown(page, capabilities, experiments, billing),
-  ).map((page) => {
-    const { title, icon } = settingsPageOf(page);
+  return SETTINGS_PAGE_LIST.filter((page) => settingsPageShown(page, capabilities, billing)).map(
+    (page) => {
+      const { title, icon } = settingsPageOf(page);
 
-    return {
-      icon,
-      label: title,
-      terms: [title],
-      keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
-      onChoose: () => open(page),
-    };
-  });
+      return {
+        icon,
+        label: title,
+        terms: [title],
+        keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
+        onChoose: () => open(page),
+      };
+    },
+  );
 }
 
 function settingRows(
@@ -1624,13 +1610,12 @@ function snippetItem(
   return {
     id,
     label: row.label,
-    icon: row.replayMasked === true ? <ReplayMask>{row.icon}</ReplayMask> : row.icon,
+    icon: row.replayMasked === true ? <ReplayPrivate>{row.icon}</ReplayPrivate> : row.icon,
     detail: <Highlighted text={snippet.text} ranges={snippet.ranges} />,
     detailUnder: true,
     hint: row.endMark,
     card: row.card,
     replayMasked: row.replayMasked,
-    replayPrivate: row.replayPrivate,
     words: row.label,
     onSelect: row.onChoose,
   };
@@ -1696,12 +1681,11 @@ function paletteItem(
   return {
     id,
     label: <Highlighted text={row.label} ranges={hit?.label ?? []} />,
-    icon: row.replayMasked === true ? <ReplayMask>{row.icon}</ReplayMask> : row.icon,
+    icon: row.replayMasked === true ? <ReplayPrivate>{row.icon}</ReplayPrivate> : row.icon,
     detail: words,
     hint: end,
     card: row.card,
     replayMasked: row.replayMasked,
-    replayPrivate: row.replayPrivate,
     words: row.label,
     onSelect: row.onChoose,
   };
@@ -1735,17 +1719,15 @@ function PaletteFilters({
 
   return (
     <div ref={band}>
-      <ReplayUnmask>
-        <ChoiceBar
-          label="Filter"
-          items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}
-          value={filter}
-          onChange={onFilter}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          size={CHOICE_BAR_SIZE.COMPACT}
-          focus={CHOICE_BAR_FOCUS.NONE}
-        />
-      </ReplayUnmask>
+      <ChoiceBar
+        label="Filter"
+        items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}
+        value={filter}
+        onChange={onFilter}
+        look={CHOICE_BAR_LOOK.SEGMENTED}
+        size={CHOICE_BAR_SIZE.COMPACT}
+        focus={CHOICE_BAR_FOCUS.NONE}
+      />
     </div>
   );
 }
@@ -1760,15 +1742,13 @@ function PaletteFooter({ typed, runs }: { typed: boolean; runs: boolean }): Reac
     <>
       {hints.map((hint) => (
         <span key={hint.label} aria-hidden="true">
-          <ReplayUnmask>
-            {hint.chords.map((chord, index) => (
-              <Fragment key={chord.key.accelerator}>
-                {index > 0 && chord.bare !== true ? " / " : null}
-                <Shortcut chord={chord} />
-              </Fragment>
-            ))}{" "}
-            {hint.label}
-          </ReplayUnmask>
+          {hint.chords.map((chord, index) => (
+            <Fragment key={chord.key.accelerator}>
+              {index > 0 && chord.bare !== true ? " / " : null}
+              <Shortcut chord={chord} />
+            </Fragment>
+          ))}{" "}
+          {hint.label}
         </span>
       ))}
     </>
@@ -1816,7 +1796,6 @@ const PaletteDialog = memo(function PaletteDialog({
     <CommandDialog
       {...dialog}
       label="Command palette"
-      replayUnmasked
       keepMounted
       groups={groups}
       filter={COMMAND_FILTER.NONE}
@@ -1886,7 +1865,6 @@ const PaletteBody = memo(function PaletteBody({
   readonly opening: PaletteOpening;
 }): React.JSX.Element {
   const phone = usePhoneRoom();
-  const experiments = useExperimentsIn(tasks.workspace?.id);
   const billing = useBillingShown(tasks.workspace);
   const inboxWaiting = useInboxWaitingTasks();
   const directory = useWorkspaceDirectory(tasks.workspace);
@@ -1912,8 +1890,12 @@ const PaletteBody = memo(function PaletteBody({
   );
 
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
-  const inboxOn = useInboxOn();
-  const filters = inboxOn ? offered : offered.filter((each) => each !== PALETTE_FILTER.INBOX);
+  const demo = useAppStateSlice(selectDemoRun) === true;
+
+  const filters = useMemo(
+    () => offered.filter((each) => !(demo && each === PALETTE_FILTER.SETTINGS)),
+    [offered, demo],
+  );
 
   if (!filters.includes(filter)) setFilter(PALETTE_FILTER.ALL);
   const openings = opening.count;
@@ -2022,9 +2004,8 @@ const PaletteBody = memo(function PaletteBody({
 
   const tokens = searchTokens(sought);
   const pageEmpty = phone && filter === PALETTE_FILTER.ALL && tokens.length === 0;
-  const membersRead = useQuery(workspaceMembersQuery(tasks.workspace?.id));
-  const { mutate: retryMembers } = useMutation(workspaceMembersRetryMutation());
-  const members = membersRead.data?.members;
+  const membersRead = useLiveRead(workspaceMembersQuery(tasks.workspace?.id));
+  const members = heldValue(membersRead.held)?.members;
 
   const tasksShown =
     open && tasks.signedIn && (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.TASKS);
@@ -2113,7 +2094,6 @@ const PaletteBody = memo(function PaletteBody({
   const inboxAsked =
     open &&
     tasks.signedIn &&
-    inboxOn &&
     (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.INBOX || tokens.length > 0);
 
   const inboxSearch = useInboxSearch(tasks, inboxAsked, sought);
@@ -2135,13 +2115,7 @@ const PaletteBody = memo(function PaletteBody({
 
   const messageSearch = useMessageSearch(sought, tasks.workspace?.id, messagesAsked);
 
-  const messageHits = useMemo(
-    () =>
-      openedMessageHits(messageSearch.hits).filter(
-        ({ opening }) => inboxOn || opening.kind !== MESSAGE_HIT_OPENING.INBOX,
-      ),
-    [messageSearch.hits, inboxOn],
-  );
+  const messageHits = useMemo(() => openedMessageHits(messageSearch.hits), [messageSearch.hits]);
 
   const automationsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AUTOMATIONS || tokens.length > 0);
@@ -2173,13 +2147,12 @@ const PaletteBody = memo(function PaletteBody({
   const filesPlace =
     taskId === undefined || repository === null ? undefined : { taskId, repository };
 
-  const filesRead = useHeld({ ...repositoryPathsQuery(filesPlace), enabled: filesAsked });
-  const held = filesOpen ? filesHeld(filesRead) : undefined;
-  const filesRetry = useMutation(repositoryPathsRetryMutation());
+  const { held: filesRead, retry: retryFiles } = useLiveRead({
+    ...repositoryPathsQuery(filesPlace),
+    enabled: filesAsked,
+  });
 
-  const retryFiles = () => {
-    if (filesPlace !== undefined) filesRetry.mutate(filesPlace);
-  };
+  const held = filesOpen ? filesHeld(filesRead) : undefined;
 
   const paths = held?.read === FILES_READ.LISTED ? held.paths : undefined;
   const fileQuery = filter === PALETTE_FILTER.FILES || tokens.length > 0 ? sought : undefined;
@@ -2230,7 +2203,6 @@ const PaletteBody = memo(function PaletteBody({
           rows,
           inboxWaiting,
           inboxStanding,
-          inboxOn,
           offerDoors,
           onTasks,
           changes,
@@ -2257,6 +2229,7 @@ const PaletteBody = memo(function PaletteBody({
           ? automations.read.automations
           : [],
         tasks.workspace?.name,
+        now,
         (automationId) =>
           onTasks(() => automationsDoor.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId })),
       ),
@@ -2283,7 +2256,7 @@ const PaletteBody = memo(function PaletteBody({
       ].map((row) => ({ ...row, loose: true })),
     ],
     [PALETTE_FILTER.SETTINGS]: () => [
-      settingsPageRows(settings.capabilities, experiments, billing, openPage),
+      settingsPageRows(settings.capabilities, billing, openPage),
       settingRows(settings.rows, land),
     ],
   } as const satisfies Record<
@@ -2341,12 +2314,7 @@ const PaletteBody = memo(function PaletteBody({
       filter === PALETTE_FILTER.AGENTS ? tasksNotice(tasks) : undefined,
     [PALETTE_FILTER.INBOX]: () => (inboxAsked ? inboxNotice(inboxSearch) : undefined),
     [PALETTE_FILTER.MESSAGES]: () => (messagesAsked ? messagesNotice(messageSearch) : undefined),
-    [PALETTE_FILTER.PEOPLE]: () =>
-      peopleNotice(tasks, membersRead, () => {
-        const workspaceId = tasks.workspace?.id;
-
-        if (workspaceId !== undefined) retryMembers({ workspaceId });
-      }),
+    [PALETTE_FILTER.PEOPLE]: () => peopleNotice(tasks, membersRead),
     [PALETTE_FILTER.AUTOMATIONS]: () =>
       automationsAsked ? automationsNotice(tasks, automations) : undefined,
     [PALETTE_FILTER.FILES]: () =>
@@ -2371,11 +2339,9 @@ const PaletteBody = memo(function PaletteBody({
 
   const noteOf = (section: PaletteSection): ReactNode =>
     section.notice !== undefined ? (
-      <ReplayUnmask>
-        <NoticeLine notice={section.notice} />
-      </ReplayUnmask>
+      <NoticeLine notice={section.notice} />
     ) : cut && section.kind === PALETTE_FILTER.FILES ? (
-      <ReplayUnmask>{TRUNCATED_LINE}</ReplayUnmask>
+      TRUNCATED_LINE
     ) : undefined;
 
   const pageGroups = (): readonly DrawnSection[] => {
@@ -2387,7 +2353,7 @@ const PaletteBody = memo(function PaletteBody({
       tasks.workspace?.id,
       {
         task: (id) => tasksById.get(id),
-        thread: (id) => (inboxOn ? inboxById.get(id) : undefined),
+        thread: (id) => inboxById.get(id),
         agent: (id) => {
           const listed = collections.agents.get(id);
 
@@ -2486,7 +2452,7 @@ const PaletteBody = memo(function PaletteBody({
         id: place.placeId,
         counted: PALETTE_FILTER.MESSAGES,
         label: messageHitPlaceHeading(place, workspaceName),
-        labelPrivate: true,
+        labelMasked: true,
         rows: place.hits.map((opened) => messageRowOf(opened, true)),
         note:
           at === 0 && notice?.kind === PALETTE_NOTICE.FAILED
@@ -2560,15 +2526,7 @@ const PaletteBody = memo(function PaletteBody({
         page={
           phone
             ? {
-                head: (
-                  <PhoneHead
-                    place="search"
-                    start={null}
-                    title={SEARCH_TITLE}
-                    titleReplayUnmasked
-                    end={null}
-                  />
-                ),
+                head: <PhoneHead place="search" start={null} title={SEARCH_TITLE} end={null} />,
                 foot: <MobileBar tasks={tasks} leave={() => setOpen(false)} searching />,
               }
             : undefined

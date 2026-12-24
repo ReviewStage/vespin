@@ -1,7 +1,5 @@
 import { repositoryPathOf } from "./repository-path.ts";
 
-export const NATIVE_SIZE_GUARD_RULE = "vespin/native-size-on-scale";
-
 const UI_NATIVE_SOURCE = "packages/ui-native/src/";
 
 const UI_NATIVE_TOKENS = "packages/ui-native/src/tokens/";

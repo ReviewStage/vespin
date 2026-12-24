@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { iosAgentRoute, iosAppRouteOf, iosPullRequestRoute } from "./ios-app-links.js";
-import { MENU_OWN_PAGE, MENU_SUBJECT, menuFocusOf, menuOwnPageOf } from "./ios-menu-commands.js";
+import {
+  MENU_OWN_PAGE,
+  MENU_SUBJECT,
+  menuFocusOf,
+  menuOwnPageLink,
+  menuOwnPageOf,
+} from "./ios-menu-commands.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
+import { LINK_ORIGIN } from "./link-home.js";
 
 describe("the menu's subject on an agent's routes", () => {
   it.each([
@@ -22,7 +29,37 @@ describe("the menu's subject on an agent's routes", () => {
 
     expect(menuOwnPageOf(pathname, { page: "page-1" })).toEqual({
       kind: MENU_OWN_PAGE.AGENT_PAGE,
+      agentId: "agent-1",
       pageId: "page-1",
     });
+  });
+
+  it.each([
+    {
+      name: "a taskless Manager's page",
+      agentTaskId: undefined,
+      link: `${LINK_ORIGIN}/stage/agent/agent-1/page/page-1`,
+    },
+    {
+      name: "a page on the agent's task",
+      agentTaskId: "task-1",
+      link: `${LINK_ORIGIN}/stage/task/task-1/page/page-1`,
+    },
+  ])("copies the link to $name", ({ agentTaskId, link }) => {
+    const route = iosAppRouteOf({
+      kind: LINK_DESTINATION.PAGE,
+      agentId: "agent-1",
+      pageId: "page-1",
+    });
+
+    const [pathname = ""] = route.split("?");
+    const page = menuOwnPageOf(pathname, { page: "page-1" });
+
+    const stepOf = (workspaceId: string | undefined) =>
+      workspaceId === "workspace-1" ? "stage" : undefined;
+
+    expect(
+      page && menuOwnPageLink(page, { workspaceId: "workspace-1", agentTaskId }, stepOf),
+    ).toEqual(link);
   });
 });

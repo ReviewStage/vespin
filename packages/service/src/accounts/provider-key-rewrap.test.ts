@@ -12,7 +12,7 @@ import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/prov
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { githubPersonalToken } from "@repo/database/schemas/github-personal-token";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -39,12 +39,14 @@ function ring(value: string): KeyRing {
 const storeKey = (
   keys: KeyRing,
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   key: string,
   kind: ProviderKeyKind = PROVIDER_KEY_KIND.API_KEY,
 ) =>
   saveProviderKey(
     userId,
+    workspaceId,
     provider,
     kind,
     sealProviderKey(keys, { userId, provider, kind }, Redacted.make(key)),
@@ -56,9 +58,10 @@ const storeKey = (
 const openedUnder = (
   keys: KeyRing,
   userId: string,
+  workspaceId: string,
   kind: ProviderKeyKind = PROVIDER_KEY_KIND.API_KEY,
 ) =>
-  Effect.map(listProviderKeyRows(userId, kind), (rows) =>
+  Effect.map(listProviderKeyRows(userId, workspaceId, kind), (rows) =>
     rows.map((row) => {
       const opened = openProviderKey(keys, { userId, provider: row.provider, kind }, row);
 
@@ -80,9 +83,11 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
         yield* db.delete(githubPersonalToken);
         const owner = `user-${randomUUID()}`;
         yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
+        const workspace = yield* openWorkspace(owner);
         yield* storeKey(
           ring(KEK.ONE),
           owner,
+          workspace,
           PROVIDER_KEY_PROVIDER.OPENAI,
           "sk-proj-endpoint-openai",
         );
@@ -144,7 +149,7 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
           changed: 0,
           unreadable: 0,
         });
-        assert.deepEqual(yield* openedUnder(ring(KEK.TWO), owner), [
+        assert.deepEqual(yield* openedUnder(ring(KEK.TWO), owner, workspace), [
           [PROVIDER_KEY_PROVIDER.OPENAI, 2, "sk-proj-endpoint-openai"],
         ]);
       }),

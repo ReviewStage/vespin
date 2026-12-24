@@ -11,7 +11,6 @@ import {
   type AgentQueueChange,
   agentAttachmentTypeOf,
   hasWordsOrFiles,
-  isUploadedAttachment,
   type MessageAttachment,
   messageAttachmentsSchema,
   QUEUE_CHANGE,
@@ -74,10 +73,11 @@ function keepLandedFiles(
   for (const [index, file] of (landed?.files ?? []).entries()) {
     const held = attachments[index];
 
-    if (file.id === undefined || held === undefined || isUploadedAttachment(held)) continue;
+    if (file.id === undefined || held === undefined) continue;
+    const url = fileUrl(held);
 
-    if (pictureNow(client, owner, file.id).kind !== PICTURE_STATE.READY) {
-      keepPictureRead(client, owner, file.id, fileUrl(held));
+    if (url !== "" && pictureNow(client, owner, file.id).kind !== PICTURE_STATE.READY) {
+      keepPictureRead(client, owner, file.id, url);
     }
   }
 }
@@ -134,8 +134,9 @@ export function useAgentQueue(agentId: string, queue: AgentQueue | undefined): A
 
     const drawnAs = files.map((file) => {
       const id = crypto.randomUUID();
+      const url = fileUrl(file);
 
-      if (!isUploadedAttachment(file)) keepPictureRead(queryClient, agentId, id, fileUrl(file));
+      if (url !== "") keepPictureRead(queryClient, agentId, id, url);
 
       return id;
     });
@@ -157,7 +158,6 @@ export function useAgentQueue(agentId: string, queue: AgentQueue | undefined): A
 
         if (!("failure" in answer) || words === undefined) return answer;
         toast({
-          replayUnmasked: true,
           words,
           ...(answer.failure === AGENT_CALL_FAILURE.NOT_FOUND && messageId !== undefined
             ? { detail: QUEUE_LEFT_WORDS }
@@ -326,13 +326,12 @@ export function useQueueEditing(
       const again = refused.current;
       const id = again !== undefined && again.text === text ? again.id : crypto.randomUUID();
       refused.current = undefined;
-      const clearsDraft = composer.sentHeld();
+      composer.sentHeld();
       void change({
         change: QUEUE_CHANGE.ADD,
         id,
         text,
         ...(attachments.length === 0 ? undefined : { attachments }),
-        ...(clearsDraft === undefined ? undefined : { clearsDraft }),
       }).then((answer) => {
         if (!("failure" in answer)) return;
         putBackRefused({

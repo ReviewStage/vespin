@@ -29,10 +29,13 @@ private enum ModifierName {
   static let workingBreath = WorkingBreathModifier.name
   static let dictationWave = DictationWaveModifier.name
   static let sparedMarks = SparedMarksModifier.name
+  static let cornerDot = CornerDotModifier.name
+  static let replayPrivate = ReplayPrivateModifier.name
+  static let replayShownGlyph = ReplayShownGlyphModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
-    rowTime, workingBreath, dictationWave, sparedMarks,
+    rowTime, workingBreath, dictationWave, sparedMarks, cornerDot, replayPrivate, replayShownGlyph,
   ]
 }
 
@@ -51,6 +54,8 @@ public final class NativeInteractionsModule: Module {
       InputWatch.start()
       SettledKeyboard.start()
       EditingField.start()
+      ReplayChrome.start()
+      ReplayPrivateFields.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
       }
@@ -123,6 +128,15 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.sparedMarks) { params, appContext, _ in
         return try SparedMarksModifier(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register(ModifierName.cornerDot) { params, appContext, _ in
+        return try CornerDotModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.replayPrivate) { params, appContext, _ in
+        return try ReplayPrivateModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.replayShownGlyph) { params, appContext, _ in
+        return try ReplayShownGlyphModifier(from: params, appContext: appContext)
+      }
     }
 
     OnDestroy {
@@ -136,10 +150,14 @@ public final class NativeInteractionsModule: Module {
     }
 
     View(ContextMenuView.self) {
-      Events("onPressPlace", "onPressPreview")
+      Events("onPressPlace", "onPressPreview", "onTap")
 
       Prop("menu") { (view: ContextMenuView, menu: String) in
         view.menu = menu
+      }
+
+      Prop("taps") { (view: ContextMenuView, taps: Bool) in
+        view.taps = taps
       }
 
       Prop("corner") { (view: ContextMenuView, corner: Double) in
@@ -154,6 +172,10 @@ public final class NativeInteractionsModule: Module {
       let lowered = windows.reduce(false) { ended, window in window.endEditing(true) || ended }
       NSLog("[Vespin] lowerKeyboard ended editing: %@", lowered ? "yes" : "no")
       return lowered
+    }.runOnQueue(.main)
+
+    AsyncFunction("cameraAvailable") { () -> Bool in
+      UIImagePickerController.isSourceTypeAvailable(.camera)
     }.runOnQueue(.main)
 
     AsyncFunction("pickFiles") { (allowMultiple: Bool, promise: Promise) in

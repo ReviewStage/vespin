@@ -48,6 +48,8 @@ export type ButtonCorners = (typeof BUTTON_CORNERS)[keyof typeof BUTTON_CORNERS]
 export const BUTTON_SIZE = {
   CONTROL: "control",
   COMPACT: "compact",
+  PROMINENT: "prominent",
+  GATE: "gate",
 } as const;
 
 export type ButtonSize = (typeof BUTTON_SIZE)[keyof typeof BUTTON_SIZE];
@@ -147,9 +149,15 @@ function boxSize(
 
   if (iconOnly && size === ICON_BUTTON_SIZE.PICKER) return "icon-picker";
 
+  if (iconOnly && size === BUTTON_SIZE.PROMINENT) return "icon-prominent";
+
   if (iconOnly) return compact ? "icon-compact" : "icon";
 
   if (variant === BUTTON_VARIANT.ROW) return "row";
+
+  if (size === BUTTON_SIZE.PROMINENT) return "prominent";
+
+  if (size === BUTTON_SIZE.GATE) return "gate";
 
   return compact ? "compact" : "control";
 }
@@ -513,6 +521,7 @@ export function IconButtonLink({
   icon,
   label,
   variant,
+  size,
   newTab = false,
   onClick,
   ...hint
@@ -521,14 +530,13 @@ export function IconButtonLink({
   icon: ReactNode;
   label: string;
   variant?: ButtonVariant;
+  size?: ButtonSize | undefined;
   newTab?: boolean;
   onClick?: ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined;
 }): React.JSX.Element {
   return (
     <a
-      className={linkClasses(
-        buttonLook({ variant, size: undefined, corners: undefined, iconOnly: true }),
-      )}
+      className={linkClasses(buttonLook({ variant, size, corners: undefined, iconOnly: true }))}
       data-icon-only="true"
       data-variant={variant ?? BUTTON_VARIANT.QUIET}
       {...hint}

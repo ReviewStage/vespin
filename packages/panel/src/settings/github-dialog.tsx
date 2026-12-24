@@ -23,14 +23,16 @@ import {
   SETTINGS_ROW_STATE,
   SettingsRowStateLine,
   useConfirmDialog,
+  useMinute,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
@@ -83,21 +85,28 @@ function Problem({ children }: { children: string }): React.JSX.Element {
   );
 }
 
+function expiryLine(expiresAt: number | null, now: number): string {
+  if (expiresAt === null) return "No expiry";
+
+  return `${expiresAt <= now ? "Expired" : "Expires"} ${dayText(expiresAt)}`;
+}
+
 export function TokenFacts({
   token,
 }: {
   token: GitHubTokenSummary & { readonly sending?: true };
 }): React.JSX.Element {
+  const now = useMinute();
+
   if (token.sending === true) {
-    return <ReplayMask>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayMask>;
+    return <ReplayPrivate>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayPrivate>;
   }
 
   const status = statusLabel(token.status);
-  const expiry = token.expiresAt === null ? "" : `, expires ${dayText(token.expiresAt)}`;
 
   return (
     <>
-      <ReplayMask>{`${token.login}'s token ending ${token.hint}${expiry}`}</ReplayMask>
+      <ReplayPrivate>{expiryLine(token.expiresAt, now)}</ReplayPrivate>
       {status === undefined ? null : <Problem>{status}</Problem>}
     </>
   );
@@ -128,18 +137,14 @@ export function useGitHubTokenDisconnect() {
 
       return Promise.resolve(undefined);
     },
-    answered: sameAnswer,
   });
 
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.GITHUB_TOKEN_REMOVE),
-  );
+  const removal = useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.GITHUB_TOKEN_REMOVE));
 
   return {
     act: {
       label: "Disconnect",
+      icon: <GLYPH.DISCONNECT />,
       danger: true,
       disabled: removal.busy,
       onSelect: removal.ask,
@@ -154,7 +159,6 @@ export function useGitHubTokenDisconnect() {
           verb: "Disconnect token",
           running: "Disconnecting",
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
         }}
       />
     ),
@@ -262,7 +266,6 @@ export function GitHubTokenDialog({
       open={open}
       title="Personal access token"
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       busy={saving}
       initialFocus={field}
       onDismiss={() => {

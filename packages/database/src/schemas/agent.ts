@@ -16,6 +16,7 @@ import {
   type ContextWindow,
   type FromMessage,
   MANAGER_ROLE,
+  type ManagerNotice,
   type ManagerRole,
 } from "@repo/features/agent-wire";
 import type { AutomationFiring } from "@repo/features/automation-wire";
@@ -34,6 +35,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
@@ -137,6 +139,7 @@ export const agentTable = pgTable(
     compactedAt: timestamptz("compacted_at"),
     publishedRead: jsonb("published_read").$type<StoredPublishedRead>(),
     saidAt: timestamptz("said_at"),
+    notice: jsonb("notice").$type<ManagerNotice>(),
     face: jsonb("face").$type<ManagerFace>(),
     managerRole: text("manager_role").$type<ManagerRole>(),
     managerTemplate: text("manager_template").$type<ManagerTemplate>(),
@@ -147,6 +150,7 @@ export const agentTable = pgTable(
     archivedAt: timestamptz("archived_at"),
     archivedBy: jsonb("archived_by").$type<StoredArchive>(),
     disabledServers: jsonb("disabled_servers").$type<readonly string[]>(),
+    allowedServers: jsonb("allowed_servers").$type<readonly string[]>(),
     mentionedServers: jsonb("mentioned_servers").$type<readonly string[]>(),
     author: text("author").$type<AgentAuthor>(),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
@@ -156,6 +160,7 @@ export const agentTable = pgTable(
     }),
     runnerTokenHash: text("runner_token_hash"),
     runnerLaunch: bigint("runner_launch", { mode: "number" }).notNull().default(0),
+    visibility: text("visibility").$type<Visibility>().notNull().default(VISIBILITY.PUBLIC),
     kind: text("kind").$type<AgentKind>().notNull().default(AGENT_KIND.CODER),
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),
@@ -175,6 +180,7 @@ export const agentTable = pgTable(
     index("agent_user_live").on(table.userId).where(sql`${table.archivedAt} is null`),
     uniqueIndex("agent_conversation").on(table.conversationId),
     index("agent_org_created").on(table.organizationId, table.createdAt),
+    index("agent_org_user_created").on(table.organizationId, table.userId, table.createdAt),
     index("agent_org_kind").on(table.organizationId, table.kind),
     index("agent_automation_run")
       .on(table.automationRunId)

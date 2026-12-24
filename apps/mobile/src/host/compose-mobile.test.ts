@@ -2,11 +2,15 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AUTH_SESSION_END } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { Context, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 import {
   composeMobile,
@@ -30,6 +34,7 @@ const testDevice: DeviceSeams = {
     dismiss: () => undefined,
   },
   keepShareToken: () => true,
+  setBadgeCount: () => undefined,
 };
 
 const stubDevice: DeviceSeams = { ...testDevice, authSession: stubAuthSession };
@@ -38,7 +43,7 @@ const standingHost = (
   stateRoot: string,
   fixture: RunProfile | undefined,
   device: DeviceSeams = testDevice,
-  switches: Pick<MobileHostOptions, "fixtureEmptyTasks" | "fixtureNoChiefOfStaff"> = {},
+  fixtureScenario: MobileHostOptions["fixtureScenario"] = {},
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
@@ -53,7 +58,7 @@ const standingHost = (
         appVersion: "0.1.0",
         stateRoot,
         device,
-        ...switches,
+        fixtureScenario,
       }),
     );
 
@@ -79,6 +84,16 @@ const standsStillWithin = (turns: number, versionNow: Effect.Effect<number>) =>
     return false;
   });
 
+const markedWithin = (turns: number, marked: () => boolean) =>
+  Effect.gen(function* () {
+    for (let turn = 0; turn < turns; turn += 1) {
+      if (marked()) return true;
+      yield* Effect.yieldNow;
+    }
+
+    return marked();
+  });
+
 it.effect(
   "stages the Inbox fixture's empty-tasks and no-Chief-of-Staff switches once, then stands still",
   () =>
@@ -87,8 +102,8 @@ it.effect(
         const root = yield* ownFolder;
 
         const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
-          fixtureEmptyTasks: true,
-          fixtureNoChiefOfStaff: true,
+          emptyTasks: true,
+          noChiefOfStaff: true,
         });
 
         const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
@@ -96,6 +111,134 @@ it.effect(
         );
 
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+      }),
+    ),
+);
+
+it.effect(
+  "lays the Inbox fixture's threads and their messages into the stored Inbox under the stored switch, reading none from app state, and lays a later mark there too",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { acts, bridge, inboxRows } = yield* standingHost(
+          root,
+          RUN_PROFILE.INBOX,
+          testDevice,
+          {
+            inboxStored: true,
+          },
+        );
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        const state = yield* Effect.promise(() => bridge.requestAppState());
+
+        expect(state[LIVE_READ.INBOX_ITEMS]).toEqual({
+          rows: { [INBOX_SCOPE_KIND.TASK]: {} },
+          stored: true,
+        });
+
+        const asked = inboxRows
+          .standing()
+          ?.collection.toArray.find(
+            (row) => row.title === "Ship invites without the audit log line?",
+          );
+
+        expect(asked?.taskId).toBeNull();
+
+        const options = inboxRows
+          .messages()
+          ?.toArray.filter((message) => message.threadId === asked?.id)
+          .flatMap(({ ask }) =>
+            ask !== undefined && "options" in ask ? ask.options.map((option) => option.label) : [],
+          );
+
+        expect(options).toEqual(["Ship without it", "Hold for the audit log"]);
+
+        const itemId = asked?.id ?? "";
+        const unread = asked?.unread !== true;
+
+        yield* Effect.promise(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread }));
+
+        expect(
+          yield* markedWithin(STAGE_TURNS, () => inboxRows.row(itemId)?.unread === unread),
+        ).toBe(true);
+      }),
+    ),
+);
+
+it.effect(
+  "keeps a Manager thread the Inbox fixture stages unread as read once it is marked so",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+        const { acts, bridge } = yield* standingHost(root, RUN_PROFILE.INBOX);
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        const threadsNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) =>
+            Object.values(state[LIVE_READ.MANAGER_THREADS]).flatMap(
+              (held) => held.rows?.threads ?? [],
+            ),
+          ),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        const [staged] = yield* threadsNow;
+
+        if (staged === undefined) throw new Error("The Inbox fixture stages no Manager thread.");
+        const { agentId, rootId: thread } = staged;
+
+        expect(staged.unread).toBe(true);
+
+        yield* Effect.promise(() =>
+          acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, thread, readMark: READ_MARK.READ }),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect((yield* threadsNow).find(({ rootId }) => rootId === thread)?.unread).toBe(false);
+      }),
+    ),
+);
+
+it.effect(
+  "holds the stored Inbox back for a second and a half under the late switch, then lays it",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { bridge, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+          inboxStored: true,
+          inboxLate: true,
+        });
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        const storedNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state[LIVE_READ.INBOX_ITEMS].stored === true),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* storedNow).toBe(false);
+        expect(inboxRows.standing()?.collection.toArray ?? []).toEqual([]);
+
+        yield* TestClock.adjust("1500 millis");
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* storedNow).toBe(true);
+        expect(inboxRows.standing()?.collection.toArray.length).toBeGreaterThan(0);
       }),
     ),
 );

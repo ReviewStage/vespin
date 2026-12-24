@@ -18,16 +18,9 @@ import {
 import type { UnparsedWireValue } from "@repo/wire";
 import { Clock, Effect, Result, Schema } from "effect";
 import { isAgentBranch } from "../agents/coder-host/bounds.js";
+import { GITHUB_WEBHOOK_EVENT } from "../github/github-webhook-event.js";
 import { readDelivery } from "../triggers/trigger-source.js";
 import { AutomationCadence, type AutomationCadenceUnavailable } from "./automation-cadence.js";
-
-const GITHUB_EVENT = {
-  PULL_REQUEST: "pull_request",
-  ISSUES: "issues",
-  CHECK_SUITE: "check_suite",
-  PUSH: "push",
-  RELEASE: "release",
-} as const;
 
 const GITHUB_ACTION = {
   OPENED: "opened",
@@ -55,8 +48,6 @@ const AGENT_OPENING_ACTIONS: ReadonlySet<string> = new Set([
   "reopened",
   "ready_for_review",
 ]);
-
-const MAXIMUM_AUTOMATIONS = 100;
 
 const LabelSchema = Schema.Struct({ name: Schema.String });
 
@@ -255,7 +246,7 @@ function githubEventsOf(
   payload: UnparsedWireValue,
   agentLogin: string | undefined,
 ): readonly GitHubEventRead[] {
-  if (event === GITHUB_EVENT.PULL_REQUEST) {
+  if (event === GITHUB_WEBHOOK_EVENT.PULL_REQUEST) {
     const read = readDelivery(PullRequestSchema, payload);
 
     return Result.isFailure(read) ? [] : pullRequestEvents(read.success, agentLogin);
@@ -280,7 +271,7 @@ function githubEventOf(
   } as const;
 
   switch (event) {
-    case GITHUB_EVENT.ISSUES: {
+    case GITHUB_WEBHOOK_EVENT.ISSUES: {
       const read = readDelivery(IssueSchema, payload);
 
       if (Result.isFailure(read) || read.success.issue.pull_request !== undefined) return undefined;
@@ -316,7 +307,7 @@ function githubEventOf(
       };
     }
 
-    case GITHUB_EVENT.CHECK_SUITE: {
+    case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
       const read = readDelivery(CheckSuiteSchema, payload);
 
       if (Result.isFailure(read)) return undefined;
@@ -350,7 +341,7 @@ function githubEventOf(
       };
     }
 
-    case GITHUB_EVENT.PUSH: {
+    case GITHUB_WEBHOOK_EVENT.PUSH: {
       const read = readDelivery(PushSchema, payload);
 
       if (Result.isFailure(read)) return undefined;
@@ -377,7 +368,7 @@ function githubEventOf(
       };
     }
 
-    case GITHUB_EVENT.RELEASE: {
+    case GITHUB_WEBHOOK_EVENT.RELEASE: {
       const read = readDelivery(ReleaseSchema, payload);
 
       if (Result.isFailure(read) || read.success.action !== GITHUB_ACTION.PUBLISHED) {
@@ -460,11 +451,9 @@ function triggerMatches(trigger: AutomationTrigger, read: GitHubEventRead): bool
 }
 
 const queueRunsOf = Effect.fnUntraced(function* (deliveryId: string, read: GitHubEventRead) {
-  const listening = (yield* githubAutomationsOn(
-    read.repository,
-    read.event,
-    MAXIMUM_AUTOMATIONS,
-  )).filter((automation) => triggerMatches(automation.trigger, read));
+  const listening = (yield* githubAutomationsOn(read.repository, read.event)).filter((automation) =>
+    triggerMatches(automation.trigger, read),
+  );
 
   const firedAt = yield* Clock.currentTimeMillis;
   const cadence = yield* AutomationCadence;

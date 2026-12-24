@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [task-list]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -47,6 +48,12 @@ env:
       ROW: "ledger"
 - takeScreenshot: tasks-view-repository
 - runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
     file: subflows/switcher-shown.yaml
 - takeScreenshot: tasks-view-switcher
 - runFlow:
@@ -61,3 +68,8 @@ env:
     file: subflows/show-sidebar.yaml
 - assertVisible: "Workspace: Relay.*Waiting in another workspace"
 - takeScreenshot: tasks-view-switcher-waiting
+- runFlow:
+    file: subflows/switcher.yaml
+- waitForAnimationToEnd
+- assertVisible: ".*[0-9]+ waiting"
+- takeScreenshot: tasks-view-switcher-waiting-menu

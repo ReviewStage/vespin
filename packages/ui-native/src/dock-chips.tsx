@@ -200,20 +200,17 @@ export function DockChips({
 
   const landed = latest !== undefined && latest.count > 0 ? latest : undefined;
   const atEnd = landed === undefined ? latest : undefined;
+  const trailing = atEnd === undefined ? BAR_MARGIN : ROW_GAP;
 
   const capsules = !capsuled ? (
     <Spacer />
   ) : (
-    <FadingScroll inset={{ leading: BAR_MARGIN, trailing: atEnd === undefined ? BAR_MARGIN : 0 }}>
+    <FadingScroll inset={{ leading: BAR_MARGIN, trailing }}>
       <HStack
         spacing={ROW_GAP}
         modifiers={[
           fixedSize({ horizontal: true }),
-          padding({
-            vertical: GLASS_SHADOW_ROOM,
-            leading: BAR_MARGIN,
-            trailing: atEnd === undefined ? BAR_MARGIN : ROW_GAP,
-          }),
+          padding({ vertical: GLASS_SHADOW_ROOM, leading: BAR_MARGIN, trailing }),
         ]}
       >
         {ask === undefined ? null : <AskCapsule ask={ask} />}

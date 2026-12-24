@@ -27,7 +27,7 @@ const MARK_PLACE_CLASS = {
 } as const satisfies Record<PictureCommentMarkPlace, string>;
 
 const MARK =
-  "ui-picture-comment-mark inline-flex whitespace-nowrap items-center gap-ui-4 rounded-ui-full border border-border-strong bg-ground px-ui-6 font-emphasis text-caption-inline text-foreground tabular-nums [&>svg]:size-ui-12";
+  "ui-picture-comment-mark inline-flex whitespace-nowrap items-center gap-ui-4 rounded-ui-full border border-border-strong bg-ground px-ui-6 font-emphasis text-caption-inline text-foreground tabular-nums [&>svg]:size-caption-glyph";
 
 const MARK_PRESS =
   "m-0 cursor-press py-0 transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit hover:not-active:bg-well active:bg-fill-pressed pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-touch pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";

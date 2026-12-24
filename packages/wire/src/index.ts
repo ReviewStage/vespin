@@ -3,7 +3,6 @@ export {
   type ActionResult,
   type ActionResultStatus,
   actionRefused,
-  isActionResult,
   UNKNOWN_ACTION_STATUS,
   type UnknownActionResult,
 } from "./action-result.js";
@@ -25,20 +24,14 @@ export {
   HTTP_METHOD,
   HTTP_STATUS,
   type HttpMethod,
-  isInstant,
-  isOptionalWireString,
   isRecord,
-  isUnitLevel,
   isWireArray,
   isWireBoolean,
   isWireNumber,
   isWireString,
   jsonRoundTrip,
-  nonNegativeNumber,
   PlainWireRecordSchema,
   positiveInteger,
-  recordFromJsonLine,
-  resolveOptions,
   text,
   type UnparsedWireValue,
   unparsedWire,
@@ -48,7 +41,6 @@ export {
   type WireValue,
   WireValueSchema,
   wholeNumber,
-  wholeText,
   wireRecord,
   withoutTrailingSlash,
 } from "./json.js";
@@ -97,13 +89,14 @@ export { sha256Hex } from "./sha256-hex.js";
 
 export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 
-export { cutText } from "./text-cut.js";
+export { cutMiddle, cutText, isMiddleCut } from "./text-cut.js";
 
 export {
   TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
+  TURN_UNFINISHED,
   type TurnOpenStatus,
   type TurnOrigin,
   type TurnStatus,

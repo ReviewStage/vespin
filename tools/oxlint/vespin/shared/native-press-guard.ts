@@ -1,7 +1,5 @@
 import { repositoryPathOf } from "./repository-path.ts";
 
-export const NATIVE_PRESS_GUARD_RULE = "vespin/no-raw-press-outside-ui-native";
-
 const UI_NATIVE_PACKAGE = "packages/ui-native/";
 
 export const REACT_NATIVE_MODULE = "react-native";

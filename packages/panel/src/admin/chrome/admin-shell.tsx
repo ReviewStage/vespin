@@ -19,7 +19,9 @@ import {
   useMenu,
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
+import { escapeDismisses } from "@repo/ui/escape-dismisses";
 import { UNREPORTED } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { LogOutIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ProductIdentity } from "../../desktop/product-identity.js";
@@ -41,7 +43,7 @@ const SIDEBAR_OVERLAY = {
 
 type SidebarOverlay = (typeof SIDEBAR_OVERLAY)[keyof typeof SIDEBAR_OVERLAY];
 
-const SIGN_OUT_REFUSED = "The account could not be signed out. Try again.";
+const SIGN_OUT_REFUSED = "Couldn't sign out.";
 
 function AccountFoot({
   account,
@@ -61,7 +63,7 @@ function AccountFoot({
         icon={<AccountAvatar account={account} size={AVATAR_SIZE.ROW} />}
         menu={menu.trigger(riseAbove)}
       >
-        {accountLabel(account)}
+        <ReplayPrivate>{accountLabel(account)}</ReplayPrivate>
       </NavItem>
       {menu.drawn === undefined ? null : (
         <Menu
@@ -162,11 +164,9 @@ function useDrawerDismiss(
     };
 
     const key = (event: KeyboardEvent) => {
-      const target = event.target;
+      if (!escapeDismisses(event)) return;
 
-      if (event.key !== "Escape" || !(target instanceof Node)) return;
-
-      if (shell.current?.contains(target) !== true) return;
+      if (!(event.target instanceof Node) || shell.current?.contains(event.target) !== true) return;
       onClose();
       toggle.current?.focus();
     };

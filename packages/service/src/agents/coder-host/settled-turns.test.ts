@@ -4,12 +4,17 @@ import { Database } from "@repo/database/core/query";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
 import { createTask } from "@repo/database/models/task-store";
-import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
+import {
+  type SettledAgentTurn,
+  SettledTurnListener,
+  storeWriter,
+  TURN_PAUSE,
+} from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
@@ -34,7 +39,6 @@ const failedTurnOfAwayMember = Effect.gen(function* () {
   const db = yield* Database;
   const member = `user-${randomUUID()}`;
   yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
-  yield* connectAgentApiKeys(member);
 
   const phone = {
     token: randomUUID().replaceAll("-", "").repeat(2),
@@ -44,6 +48,7 @@ const failedTurnOfAwayMember = Effect.gen(function* () {
   yield* registerPushDevice(member, { ...phone, bundleId: "dev.vespin.ios" });
   yield* setPushDeviceNotify(member, phone, PUSH_NOTIFY.AWAY);
   const organizationId = yield* openWorkspace(member);
+  yield* connectAgentApiKeys(member);
   const task = yield* createTask(member, { organizationId });
 
   const created = yield* createAgent(member, {
@@ -114,6 +119,43 @@ const heardWith = (read: SettledTurnAgentRead | undefined, turn: SettledAgentTur
     Effect.provide(Layer.mergeAll(sender.layer, memorySandbox().layer, analytics.layer, noNetwork)),
   );
 };
+
+it.layer(getTestDB())("a turn held before it starts", (it) => {
+  it.effect("is counted as paused once, for the reason that first held it", () =>
+    Effect.gen(function* () {
+      const analytics = recordingProductAnalytics();
+      const { userId, conversationId } = yield* failedTurnOfAwayMember;
+      const target = { userId, conversationId };
+
+      yield* Effect.gen(function* () {
+        const writer = yield* storeWriter({ tools: {} });
+        const until = DateTime.toDateUtc(DateTime.add(yield* DateTime.now, { hours: 1 }));
+        yield* writer.enqueueTurn(target, {
+          turnId: randomUUID(),
+          origin: TURN_ORIGIN.TYPED,
+          runtimeTurnId: "t0",
+        });
+        yield* writer.holdQueuedTurns(target, until, 60_000, true);
+        yield* writer.holdQueuedTurns(target, until, 60_000, true);
+        yield* writer.holdQueuedTurnsForDevice(target);
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(analytics.layer, memorySandbox().layer, noNetwork)),
+      );
+
+      expect(analytics.recorded.map(({ name, properties }) => ({ name, properties }))).toEqual([
+        {
+          name: SERVER_EVENT.TURN_PAUSE,
+          properties: {
+            reason: TURN_PAUSE.USAGE_CAP,
+            agent_kind: AGENT_KIND.CODER,
+            machine: AGENT_MACHINE.VERCEL,
+          },
+        },
+      ]);
+    }),
+  );
+});
 
 it.layer(getTestDB())("a settled turn's listeners", (it) => {
   it.effect("read the turn's agent once and still alert its member", () =>

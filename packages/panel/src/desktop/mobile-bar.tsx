@@ -3,14 +3,12 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BarItem, BarItems, MENU_KEEPS_CLEAR, SearchIcon } from "@repo/ui";
 import { raiseKeyboard } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { InboxIcon, ListTodoIcon } from "lucide-react";
 import { useAdminView } from "../admin/admin-route.js";
 import { type AdminView, adminSection } from "../admin/routing.js";
 import { runAppCommand } from "../app-commands.js";
 import { useAutomationsPlace } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { useAutomationsDoor, useBoardDoor, useInboxDoor } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace, useWindowPlace } from "../places/routed-places.js";
@@ -95,7 +93,6 @@ export function MobileBar({
   const inTasks = among && !inInbox && boardOpen;
   const inAutomations = among && !inInbox && automationsOpen;
   const inboxCount = useInboxViewCount(tasks);
-  const inboxOn = useInboxOn();
 
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
@@ -120,52 +117,48 @@ export function MobileBar({
       aria-label="Places"
       {...MENU_KEEPS_CLEAR}
     >
-      <ReplayUnmask>
-        <BarItems>
-          <BarItem
-            icon={<GLYPH.MANAGER />}
-            label={CHIEF_OF_STAFF.NAME}
-            current={inChief}
-            onPress={go(openChief)}
-          >
-            {CHIEF_OF_STAFF.SHORT}
-          </BarItem>
-          {inboxOn ? (
-            <BarItem
-              icon={<InboxIcon />}
-              current={inInbox}
-              count={inboxCount.count}
-              onPress={go(inbox.open)}
-            >
-              Inbox
-            </BarItem>
-          ) : null}
-          <BarItem icon={<ListTodoIcon />} current={inTasks} onPress={go(board.open)}>
-            Tasks
-          </BarItem>
-          <BarItem
-            icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}
-            current={inAutomations}
-            onPress={go(() => automations.open())}
-          >
-            Automations
-          </BarItem>
-          <BarItem
-            icon={<SearchIcon />}
-            current={searching}
-            onPress={
-              searching
-                ? () => undefined
-                : go(() => {
-                    raiseKeyboard();
-                    runAppCommand(APP_COMMAND.COMMAND_PALETTE);
-                  })
-            }
-          >
-            Search
-          </BarItem>
-        </BarItems>
-      </ReplayUnmask>
+      <BarItems>
+        <BarItem
+          icon={<GLYPH.MANAGER />}
+          label={CHIEF_OF_STAFF.NAME}
+          current={inChief}
+          onPress={go(openChief)}
+        >
+          {CHIEF_OF_STAFF.SHORT}
+        </BarItem>
+        <BarItem
+          icon={<InboxIcon />}
+          current={inInbox}
+          count={inboxCount.count}
+          onPress={go(inbox.open)}
+        >
+          Inbox
+        </BarItem>
+        <BarItem icon={<ListTodoIcon />} current={inTasks} onPress={go(board.open)}>
+          Tasks
+        </BarItem>
+        <BarItem
+          icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}
+          current={inAutomations}
+          onPress={go(() => automations.open())}
+        >
+          Automations
+        </BarItem>
+        <BarItem
+          icon={<SearchIcon />}
+          current={searching}
+          onPress={
+            searching
+              ? () => undefined
+              : go(() => {
+                  raiseKeyboard();
+                  runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+                })
+          }
+        >
+          Search
+        </BarItem>
+      </BarItems>
     </nav>
   );
 }

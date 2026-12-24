@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
+  type AgentPullRequestPublished,
   type AgentPullRequestRead,
   type AgentPullRequestRow,
   readAgentPullRequests,
@@ -13,7 +14,6 @@ import {
   type Agent,
   hasRepository,
   type KeptPublished,
-  readAgent,
   readAgentKeptPublished,
   readAgentPublished,
   recordAgentPublishedRead,
@@ -28,7 +28,7 @@ import {
   pullRequestAuthorOf,
 } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
-import { Cache, Clock, Data, Duration, Effect, Exit, Option, Predicate } from "effect";
+import { Clock, Data, Duration, Effect, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { reconsiderRunArchive } from "../../automations/run-archive.js";
@@ -43,7 +43,10 @@ import { pullRequestQueued } from "../../github/pull-request-merging.js";
 import {
   branchStands,
   checkSummaryOf,
+  checkSummaryOfHead,
   type GitHubPullRequest,
+  headCheckFailed,
+  headChecksOf,
   type PullRequestReadFailure,
   pullRequestByNumber,
   pullRequestOfBranch,
@@ -65,6 +68,7 @@ type PullRequestEnd = typeof PULL_REQUEST_STATE.MERGED | typeof PULL_REQUEST_STA
 interface Published {
   readonly answer: AgentPullRequestAnswer;
   readonly stored: StoredPullRequest | null;
+  readonly failedChecks: readonly string[];
   readonly ended: PullRequestEnd | undefined;
 }
 
@@ -108,12 +112,12 @@ function withChecks(
   kept: StoredPullRequest | null,
 ): Effect.Effect<Published, PullRequestReadFailure, HttpClient.HttpClient> {
   const read = Effect.all([
-    checkSummaryOf(bearer, repository, found.headSha),
+    headChecksOf(bearer, repository, found.headSha),
     queuedOf(bearer, repository, found, kept),
   ]);
 
   return Effect.map(read, ([checks, queued]) => {
-    const pullRequest = wirePullRequestOf(found, checks, queued);
+    const pullRequest = wirePullRequestOf(found, checkSummaryOfHead(checks), queued);
 
     const stored: StoredPullRequest = {
       ...pullRequest,
@@ -124,6 +128,7 @@ function withChecks(
     return {
       answer: { repository, branch: found.headRef, pullRequest },
       stored,
+      failedChecks: checks.checks.filter(headCheckFailed).map((check) => check.name),
       ended: firstSeenEnd(found, kept),
     };
   });
@@ -146,6 +151,7 @@ function nothing(agent: Agent): Published {
   return {
     answer: { repository: agent.repository, branch: null, pullRequest: null },
     stored: null,
+    failedChecks: [],
     ended: undefined,
   };
 }
@@ -194,13 +200,14 @@ const publishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
     ? {
         answer: { repository: agent.repository, branch: agent.branch, pullRequest: null },
         stored: null,
+        failedChecks: [],
         ended: undefined,
       }
     : nothing(agent);
 });
 
 interface LinkedRead {
-  readonly read: AgentPullRequestRead;
+  readonly read: AgentPullRequestPublished;
   readonly ended: PullRequestEnd | undefined;
 }
 
@@ -235,7 +242,7 @@ const linkedOnGitHub = (
 
           if (Option.isNone(found)) return [];
 
-          const { stored, ended } = yield* withChecks(
+          const { stored, failedChecks, ended } = yield* withChecks(
             bearer,
             repository,
             found.value,
@@ -244,7 +251,12 @@ const linkedOnGitHub = (
 
           if (stored === null) return [];
 
-          return [{ read: { repository, headBranch: row.headBranch, pullRequest: stored }, ended }];
+          return [
+            {
+              read: { repository, headBranch: row.headBranch, pullRequest: stored, failedChecks },
+              ended,
+            },
+          ];
         }).pipe(Effect.catch(linkedUnread)),
       { concurrency: "unbounded" },
     );
@@ -296,12 +308,12 @@ const recordRepository = (
     const rows = known.filter((row) => row.pullRequest.number !== current);
 
     const linked = yield* linkedOnGitHub(userId, agent, repository, rows, delivered);
-    const { stored, answer } = found;
+    const { stored, failedChecks, answer } = found;
 
     const newest =
       stored === null || answer.branch === null
         ? []
-        : [{ repository, headBranch: answer.branch, pullRequest: stored }];
+        : [{ repository, headBranch: answer.branch, pullRequest: stored, failedChecks }];
 
     const recorded = [...newest, ...linked.map((each) => each.read)];
 
@@ -377,6 +389,7 @@ const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   const none: Published = {
     answer: { repository: extra.repository, branch: null, pullRequest: null },
     stored: null,
+    failedChecks: [],
     ended: undefined,
   };
 
@@ -453,23 +466,6 @@ export const agentPullRequestOfNumber = /* @__PURE__ */ Effect.fn("web/agentPull
   },
 );
 
-export class PublishedKey extends Data.Class<{
-  readonly userId: string;
-  readonly agentId: string;
-  readonly ended: boolean;
-}> {}
-
-export type PublishedCache = Cache.Cache<
-  PublishedKey,
-  AgentPullRequestAnswer,
-  PublishedReadFailure | NoSuchAgent,
-  PublishedServices
->;
-
-class NoSuchAgent extends Data.TaggedError("NoSuchAgent")<{ readonly agentId: string }> {}
-
-const KEPT_AGENTS = 1_024;
-
 function keptAnswer(agent: Agent, kept: KeptPublished): AgentPullRequestAnswer {
   if (kept.published === null) {
     const branch = kept.read.pushed ? kept.read.branch : null;
@@ -503,21 +499,19 @@ function rateLimited(failure: PublishedReadFailure): boolean {
   );
 }
 
-const lookupPublished = (
-  key: PublishedKey,
-): Effect.Effect<AgentPullRequestAnswer, PublishedReadFailure | NoSuchAgent, PublishedServices> =>
+export const lookupPublished = (
+  userId: string,
+  agent: Agent,
+  ended: boolean,
+): Effect.Effect<AgentPullRequestAnswer, PublishedReadFailure, PublishedServices> =>
   Effect.gen(function* () {
-    const found = yield* readAgent(key.userId, key.agentId);
-
-    if (Option.isNone(found)) return yield* new NoSuchAgent({ agentId: key.agentId });
-    const agent = found.value;
-    const row = yield* readAgentKeptPublished(key.userId, agent.id);
+    const row = yield* readAgentKeptPublished(userId, agent.id);
     const kept = row !== null && row.read.branch === agent.branch ? row : null;
     const now = yield* Clock.currentTimeMillis;
 
-    if (kept !== null && keptStands(agent, key.ended, kept, now)) return keptAnswer(agent, kept);
+    if (kept !== null && keptStands(agent, ended, kept, now)) return keptAnswer(agent, kept);
 
-    return yield* agentPublished(key.userId, agent).pipe(
+    return yield* agentPublished(userId, agent).pipe(
       Effect.catch((failure) =>
         kept !== null && rateLimited(failure)
           ? Effect.succeed(keptAnswer(agent, kept))
@@ -525,23 +519,3 @@ const lookupPublished = (
       ),
     );
   });
-
-const publishedCache: Effect.Effect<PublishedCache> = Cache.makeWith(lookupPublished, {
-  capacity: KEPT_AGENTS,
-  requireServicesAt: "lookup",
-  timeToLive: (exit) => (Exit.isSuccess(exit) ? CODER.PUBLISHED_TTL : Duration.zero),
-});
-
-export function instancePublishedCache(): Effect.Effect<PublishedCache> {
-  let kept: PublishedCache | undefined;
-
-  return Effect.suspend(() =>
-    kept === undefined
-      ? Effect.map(publishedCache, (made) => (kept ??= made))
-      : Effect.succeed(kept),
-  );
-}
-
-export interface PublishedReach {
-  readonly published?: Effect.Effect<PublishedCache>;
-}

@@ -4,7 +4,8 @@ import { type NativeModule, requireNativeModule } from "expo";
 
 type SharedItems = Partial<SharedRead> & { readonly leftOut?: number };
 
-declare class ShareExtensionModule extends NativeModule {
+declare class ShareExtensionModule extends NativeModule<{ onBarRoom: () => void }> {
+  barRoom(): number | null;
   colorScheme(): "light" | "dark";
   readonly appVersion: string;
   sharedItems(): Promise<SharedItems>;
@@ -13,6 +14,8 @@ declare class ShareExtensionModule extends NativeModule {
   accessToken(): Promise<string | null>;
   accountTokens(): Promise<string | null>;
   keepRenewed(tokens: string, token: string, expiresAt: number): Promise<boolean>;
+  renewalBegan(): Promise<void>;
+  renewalEnded(): Promise<void>;
   picture(path: string): Promise<string | null>;
   keepDraft(json: string, pictures: readonly string[]): Promise<boolean>;
   donateManager(donation: ManagerSuggestionDonation): Promise<void>;

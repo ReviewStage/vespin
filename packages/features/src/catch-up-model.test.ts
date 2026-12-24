@@ -11,15 +11,17 @@ import {
   catchUpDraft,
   catchUpLeave,
   catchUpNewFrom,
-  catchUpOnWords,
   catchUpPressGate,
   catchUpRun,
   catchUpSend,
   catchUpSlots,
   catchUpTally,
   catchUpUndo,
+  managerInboxLine,
 } from "./catch-up-model.js";
+import { inboxRowOf } from "./inbox-digest.js";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
+import { inboxFeedEntries } from "./inbox-feed-model.js";
 import type { InboxKnownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
@@ -28,6 +30,8 @@ import {
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
+  INBOX_STATUS,
+  type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
 import { UNSENT_SEND_KIND, unsentSendsOf } from "./unsent-sends.js";
@@ -207,7 +211,6 @@ describe("catchUpDeck", () => {
       "second",
     ]);
     expect(catchUpRun(["first", "second"], "missing").order).toEqual(["first", "second"]);
-    expect(catchUpOnWords(6)).toBe("Catch up on 6");
   });
 
   it("offers Undo after Later even once the reminder hides the ask from Needs you, and keeps it in front while restoring", () => {
@@ -928,5 +931,72 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
     expect(catchUpTally({ sent: 4, skipped: 1, later: 0 }, { queued: 2, failed: 1 })).toBe(
       "1 answer sent, 1 skipped.\n2 answers will send when you're online.\n1 answer couldn't be sent. Check Drafts & sent.",
     );
+  });
+});
+
+describe("managerInboxLine", () => {
+  const MANAGER = "manager-1";
+  const NOW = 100;
+
+  const notice = (id: string): InboxItem => ({
+    id,
+    agentId: MANAGER,
+    key: id,
+    revision: 1,
+    version: 1,
+    title: id,
+    needsReply: false,
+    status: INBOX_STATUS.OPEN,
+    startedBy: { userId: READER, name: "Dana" },
+    thread: [said(`${id}-said`, 1)],
+    postedAt: 1,
+    updatedAt: 1,
+  });
+
+  const asking = (id: string): InboxItem => ({
+    ...notice(id),
+    needsReply: true,
+    waitsOn: { userId: READER, name: "Dana" },
+    thread: [
+      {
+        ...said(`${id}-asked`, 1),
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+      },
+    ],
+  });
+
+  const lineOf = (items: readonly InboxItem[]) =>
+    managerInboxLine(
+      inboxFeedEntries({
+        groups: [{ holder: undefined, items: items.map(inboxRowOf) }],
+        threads: [],
+        agents: [],
+        readerId: READER,
+        now: NOW,
+      }),
+      MANAGER,
+      READER,
+      NOW,
+    );
+
+  const quiet: readonly InboxItem[] = [
+    notice("fyi-1"),
+    notice("fyi-2"),
+    { ...asking("settled"), status: INBOX_STATUS.CLOSED, settledAt: 2 },
+    { ...asking("later"), remindAt: NOW + 1 },
+    { ...asking("someone-else"), waitsOn: { userId: "reader-2", name: "Ada" } },
+  ];
+
+  it("shows nothing for a Manager whose items none need the reader", () => {
+    expect(lineOf(quiet)).toBeUndefined();
+  });
+
+  it("counts only the Manager's own asks that wait on the reader", () => {
+    const others = { ...asking("other-manager"), agentId: "manager-2" };
+
+    expect(lineOf([...quiet, asking("ask-1"), asking("ask-2"), others])).toEqual({
+      words: "Inbox",
+      waiting: 2,
+    });
   });
 });

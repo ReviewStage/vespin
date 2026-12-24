@@ -18,9 +18,11 @@ import {
   LAYOUT_ELEMENT,
 } from "@repo/ui";
 import { memo, type ReactNode, useMemo, useState } from "react";
+import { uploadPreviewUrl } from "../attachment-upload.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
 
@@ -33,8 +35,9 @@ export function attachmentChips(attachments: readonly MessageAttachment[]): File
     const chip = {
       name: file.name,
       mediaType: file.mediaType,
-      url:
-        isUploadedAttachment(file) || file.data === ""
+      url: isUploadedAttachment(file)
+        ? uploadPreviewUrl(file)
+        : file.data === ""
           ? ""
           : `data:${file.mediaType};base64,${file.data}`,
     };
@@ -87,6 +90,10 @@ function FileChipOf({
   );
 }
 
+export function mediaIdsOf(files: readonly FileChip[]): readonly string[] {
+  return files.flatMap((file) => (file.mediaId === undefined ? [] : [file.mediaId]));
+}
+
 export const AttachedFileChips = memo(function AttachedFileChips({
   files,
   uploading = false,
@@ -97,9 +104,20 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   action?: ViewerAction | undefined;
 }): ReactNode {
   const [viewing, setViewing] = useState<number | undefined>(undefined);
+  const [commentsAsked, setCommentsAsked] = useState(false);
   const openable = files.filter((file) => chipBase64(file) !== "");
-  const open = (file: FileChip) => setViewing(openable.indexOf(file));
+
+  const open = (file: FileChip) => {
+    setCommentsAsked(false);
+    setViewing(openable.indexOf(file));
+  };
+
   const comments = useMediaCommentCounts(files.map((file) => file.mediaId));
+
+  useOpenOnPictureAsk(mediaIdsOf(openable), (mediaId) => {
+    setCommentsAsked(true);
+    setViewing(openable.findIndex((file) => file.mediaId === mediaId));
+  });
 
   const viewer =
     viewing === undefined ? null : (
@@ -109,6 +127,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
         onAt={setViewing}
         onClose={() => setViewing(undefined)}
         action={action}
+        withComments={commentsAsked}
       />
     );
 

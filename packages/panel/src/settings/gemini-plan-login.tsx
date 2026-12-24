@@ -29,19 +29,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
+import { useKeysWorkspace } from "./keys-workspace.js";
 
 const WORDS = {
-  STARTING: "Starting Gemini's sign-in",
+  STARTING: "Starting Google sign in. This may take a few seconds.",
   SIGN_IN: "Sign in with the Google account whose plan your agents run on",
   SIGN_IN_PAGE: "Open Google's sign-in page",
-  CODE: "Code Google shows",
-  CODE_PLACEHOLDER: "Paste the code",
+  CODE: "Paste the code Google shows",
+  CODE_PLACEHOLDER: "4/0A…",
   SENDING: "Signing in",
   SIGNING_IN: "Waiting for Gemini to sign in",
   START_FAILED: "Couldn't start Gemini's sign-in. Try again.",
   START_UNSUPPORTED: "Gemini's sign-in can't run on this deployment's sandboxes.",
   WAIT_FAILED: "Couldn't reach Gemini to finish connecting. Try again.",
-  CODE_FAILED: "Couldn't hand Gemini the code. Try again.",
+  CODE_FAILED: "Couldn't send the code. Try again.",
 } as const;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
@@ -87,6 +88,7 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
   const connected = useRef(onConnected);
   connected.current = onConnected;
   const landingAsked = useRef(landing);
+  const workspaceId = useKeysWorkspace();
 
   const moved = useCallback(
     (
@@ -135,7 +137,7 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
     if (standingId !== undefined) sendCancel({ loginId: standingId });
     setStanding(STARTING);
     setCode({ pasted: "", sending: false, refused: false });
-    void sendStart(landingAsked.current)
+    void sendStart({ ...landingAsked.current, workspaceId })
       .catch(() => UNANSWERED)
       .then((answer) => {
         if (mine !== starts.current) {
@@ -161,11 +163,14 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
         setStanding({
           kind: STANDING.STANDING,
           login: answer,
-          outcome: GEMINI_PLAN_LOGIN.STARTING,
-          loginUrl: undefined,
+          outcome:
+            answer.loginUrl === undefined
+              ? GEMINI_PLAN_LOGIN.STARTING
+              : GEMINI_PLAN_LOGIN.AWAITING_CODE,
+          loginUrl: answer.loginUrl,
         });
       });
-  }, [sendStart, sendCancel]);
+  }, [workspaceId, sendStart, sendCancel]);
 
   useEffect(() => {
     start();
@@ -182,8 +187,11 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
   const login = standing.kind === STANDING.STANDING ? standing.login : undefined;
   const outcome = standing.kind === STANDING.STANDING ? standing.outcome : undefined;
 
+  const awaitsCode = outcome === GEMINI_PLAN_LOGIN.AWAITING_CODE && !code.refused;
+
   useEffect(() => {
-    if (login === undefined || outcome === undefined) return;
+    if (login === undefined || outcome === undefined || awaitsCode) return;
+
     let waiting = true;
     void sendWait({
       loginId: login.loginId,
@@ -199,7 +207,7 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
     return () => {
       waiting = false;
     };
-  }, [login, outcome, sendWait, moved]);
+  }, [login, outcome, awaitsCode, sendWait, moved]);
 
   const send = useCallback(
     (pasted: string) => {

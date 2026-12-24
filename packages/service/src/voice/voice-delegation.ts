@@ -2,24 +2,30 @@ import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { EXCESS_KEYS, unparsedWire, type WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
+import { LIVE_SIDEBAND_EVENT } from "./live-sideband.js";
 import { bytesOf } from "./voice-instructions.js";
 
 const LIVE_SERVER_EVENT = {
-  INPUT_TRANSCRIPT_DELTA: "session.input_transcript.delta",
-  OUTPUT_TRANSCRIPT_DELTA: "session.output_transcript.delta",
-  DELEGATION_CREATED: "session.delegation.created",
-  PAUSED: "session.paused",
-  CLOSED: "session.closed",
+  INPUT_TRANSCRIPT_DELTA: LIVE_SIDEBAND_EVENT.INPUT_TRANSCRIPT_DELTA,
+  OUTPUT_TRANSCRIPT_DELTA: LIVE_SIDEBAND_EVENT.OUTPUT_TRANSCRIPT_DELTA,
+  DELEGATION_CREATED: LIVE_SIDEBAND_EVENT.DELEGATION_CREATED,
+  PAUSED: LIVE_SIDEBAND_EVENT.PAUSED,
+  CLOSED: LIVE_SIDEBAND_EVENT.CLOSED,
 } as const;
 
 const LIVE_CLIENT_EVENT = {
   THINKING_APPEND: "session.thinking.append",
-  COMMENTARY_APPEND: "session.commentary.append",
+  COMMENTARY_APPEND: LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
 } as const;
 
 const LIVE_APPEND_MAX_BYTES = 500;
 
 const REPLY_MAX_APPENDS = 4;
+
+const HANDOFF_LABEL = {
+  DEVELOPER: "The developer said:",
+  VOICE: "The call's voice assistant said:",
+} as const;
 
 export const VOICE_INPUT = {
   LIVE: "live",
@@ -157,6 +163,7 @@ interface VoiceState {
   readonly handedOn: ReadonlySet<string>;
   readonly heard: readonly Line[];
   readonly voiced: Line | undefined;
+  readonly described: readonly Line[];
   readonly open: EachSpeaker;
   readonly sealed: EachSpeaker;
   readonly working: boolean;
@@ -283,7 +290,13 @@ function growingLine(state: VoiceState, speaker: VoiceSpeaker): Line | undefined
 }
 
 function withLine(state: VoiceState, line: Line, opened: boolean): VoiceState {
-  if (line.speaker === VOICE_SPEAKER.VOICE) return { ...state, voiced: line };
+  if (line.speaker === VOICE_SPEAKER.VOICE) {
+    const described = opened
+      ? [...state.described, line]
+      : state.described.map((kept) => (kept.id === line.id ? line : kept));
+
+    return { ...state, voiced: line, described };
+  }
 
   return { ...state, heard: opened ? [...state.heard, line] : [...state.heard.slice(0, -1), line] };
 }
@@ -376,12 +389,26 @@ function heardFragment(state: VoiceState, delta: TranscriptDelta): Step {
   ];
 }
 
+function handoffText(said: string, described: string): string {
+  if (described === "") return said;
+  const voice = `${HANDOFF_LABEL.VOICE} ${described}`;
+
+  return said === "" ? voice : `${HANDOFF_LABEL.DEVELOPER} ${said}\n\n${voice}`;
+}
+
 function delegated(state: VoiceState, delegationId: string): Step {
   if (state.handedOn.has(delegationId)) return stood(state);
-  const closed = { ...state, open: { ...state.open, [VOICE_SPEAKER.CALLER]: false } };
+
+  const closed = {
+    ...state,
+    open: NO_SPEAKER,
+    sealed: { ...state.sealed, [VOICE_SPEAKER.VOICE]: true },
+  };
 
   const lines = closed.heard.filter((line) => line.recorded !== "");
-  const text = lines.map((line) => line.recorded).join(" ");
+  const said = lines.map((line) => line.recorded).join(" ");
+  const described = closed.described.map((line) => line.recorded).join(" ");
+  const text = handoffText(said, described.trim());
 
   if (text === "") {
     return [
@@ -395,7 +422,7 @@ function delegated(state: VoiceState, delegationId: string): Step {
   }
 
   const message = { text, delegationId, lines: lines.map((line) => line.id) };
-  const taken = { ...closed, heard: [] };
+  const taken = { ...closed, heard: [], described: [] };
 
   if (state.working) {
     return [
@@ -500,6 +527,7 @@ function startedVoiceLoop(start: VoiceCallStart): VoiceState {
         start.lines.some((stored) => stored.id === line.id && !stored.delegated),
     ),
     voiced,
+    described: [],
     open:
       newest === undefined || newest.delegated
         ? NO_SPEAKER

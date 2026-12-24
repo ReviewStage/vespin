@@ -2,8 +2,14 @@ import { Schema } from "effect";
 import type { AgentAttachment } from "./agent-wire.js";
 import { type ComposerDraftClear, composerDraftClearSchema } from "./composer-draft-clear.js";
 import { failureFactsSchema } from "./failure-facts.js";
-import { answeredDraft, EMPTY_INBOX_DRAFT, type InboxDraft } from "./inbox-draft.js";
-import { knownAsk } from "./inbox-list-model.js";
+import { inboxRowOf } from "./inbox-digest.js";
+import {
+  answeredDraft,
+  draftHoldsPicks,
+  EMPTY_INBOX_DRAFT,
+  type InboxDraft,
+} from "./inbox-draft.js";
+import { awaitsNod, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -16,6 +22,7 @@ import {
 } from "./inbox-wire.js";
 import { type InboxReader, inboxSendingFiles } from "./inbox-writes.js";
 import { FAILURE_CONDITION } from "./shown-failure.js";
+import { wordsAhead } from "./unsent-words.js";
 
 export const UNHEARD_UNDELIVERED = "";
 
@@ -256,23 +263,35 @@ export function withUndelivered(
   return { ...item, thread: [...(item.thread ?? []), ...shown] };
 }
 
-function holdsPicks(draft: InboxDraft): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
-    draft.press !== undefined
-  );
-}
-
 export function undeliveredTakenBack(now: InboxDraft, went: InboxDraft): InboxDraft {
-  const empty = now.note.trim() === "" && now.attachments.length === 0 && !holdsPicks(now);
+  const empty = now.note.trim() === "" && now.attachments.length === 0 && !draftHoldsPicks(now);
 
   if (empty) return went;
 
   return {
-    ...(holdsPicks(now) ? now : went),
-    note: [went.note, now.note].filter((words) => words.trim() !== "").join("\n"),
+    ...(draftHoldsPicks(now) ? now : went),
+    note: wordsAhead(went.note, now.note),
     attachments: [...went.attachments, ...now.attachments],
   };
+}
+
+export function sentReplyWords({
+  text,
+  attachments,
+  answers,
+  revision,
+}: Pick<UndeliveredReply, "text" | "attachments" | "answers" | "revision">): string {
+  return JSON.stringify([
+    text,
+    attachments.map(({ name, mediaType, data }) => [name, mediaType, data]),
+    answers,
+    revision,
+  ]);
+}
+
+export function undeliveredRetryRevision(
+  item: InboxItem,
+  reply: Pick<UndeliveredReply, "revision">,
+): number | undefined {
+  return reply.revision ?? (awaitsNod(inboxRowOf(item)) ? item.revision : undefined);
 }

@@ -1,18 +1,8 @@
-import {
-  editSendAsk,
-  RESTORE_FILES_SHORT_WORDS,
-  RESTORE_FILES_WORDS,
-} from "@repo/features/agent-rewind-model";
+import { editSendAsk } from "@repo/features/agent-rewind-model";
 import type { AgentTranscriptMessage, MessageAttachment } from "@repo/features/agent-wire";
 import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  Checkbox,
-  CONFIRM_LOSS,
-  ConfirmDialog,
-  type DialogQuestion,
-  useConfirmDialog,
-} from "@repo/ui";
+import { CONFIRM_LOSS, ConfirmDialog, type DialogQuestion, useConfirmDialog } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { Equal } from "effect";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -33,15 +23,10 @@ import type { HeldUpdate } from "./refused-send.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { AgentComposerControl, ComposerNote } from "./use-agent-composer.js";
 
-function sendQuestion(
-  takes: string | undefined,
-  restoring: boolean,
-  cuts: boolean,
-): DialogQuestion {
+function sendQuestion(takes: string | undefined, cuts: boolean): DialogQuestion {
   return {
-    ...editSendAsk(takes, restoring, cuts),
+    ...editSendAsk(takes, cuts),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: takes !== undefined,
   };
 }
@@ -52,13 +37,8 @@ export interface EditComposerDoors {
   readonly skills: SkillSource | undefined;
   readonly cuts: boolean;
   readonly takes?: string | undefined;
-  readonly restorable: boolean;
   readonly onCancel: () => void;
-  readonly onSend: (
-    words: string,
-    attachments: readonly MessageAttachment[],
-    restoreFiles: boolean,
-  ) => void;
+  readonly onSend: (words: string, attachments: readonly MessageAttachment[]) => void;
 }
 
 function unheld(
@@ -166,9 +146,7 @@ export function EditComposer({
       attachments: joined(now.attachments, landed, held.current.dropped),
     }));
   });
-  const [restoreFiles, setRestoreFiles] = useState(false);
-  const restoring = edit.restorable && restoreFiles;
-  const asks = edit.cuts || restoring;
+  const asks = edit.cuts;
   const [fitting, setFitting] = useState(false);
   const [note, setNote] = useState<ComposerNote | undefined>();
   const mounted = useRef(true);
@@ -198,14 +176,14 @@ export function EditComposer({
       }
 
       writer.update(place, () => EMPTY_DRAFT);
-      edit.onSend(draft, fitted.attachments, restoring);
+      edit.onSend(draft, fitted.attachments);
     });
   };
 
   const confirm = useConfirmDialog(
-    { subject: asks, surfaceOpen: true },
     neverBusyAct(send),
     confirmFailure(FAILURE_SURFACE.MESSAGE_EDIT),
+    { subject: asks },
   );
 
   const submit = () => {
@@ -235,20 +213,9 @@ export function EditComposer({
         skills={edit.skills}
         takesFiles
         sendable={!line.reading && !fitting}
-        tools={(narrow) =>
-          edit.restorable ? (
-            <Checkbox checked={restoreFiles} onChange={setRestoreFiles}>
-              {narrow ? RESTORE_FILES_SHORT_WORDS : RESTORE_FILES_WORDS}
-            </Checkbox>
-          ) : undefined
-        }
         onCancel={edit.onCancel}
       />
-      <ConfirmDialog
-        open
-        confirm={confirm}
-        question={sendQuestion(edit.takes, restoring, edit.cuts)}
-      />
+      <ConfirmDialog open confirm={confirm} question={sendQuestion(edit.takes, edit.cuts)} />
     </>
   );
 }

@@ -3,19 +3,18 @@ import {
   type AppSettingField,
   GITHUB_WAKE,
   GITHUB_WAKE_LIST,
+  GITHUB_WAKES_LABEL,
   type GitHubWake,
   githubWakesOffFrom,
   githubWakesOffWith,
   isGitHubWakesOffJson,
   type SettingsRowsInput,
 } from "@repo/settings";
+import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_ROW_INDENT, SettingsRow, SettingsRowsFold } from "@repo/ui";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { UnparsedWireValue } from "@repo/wire";
 import { useSettingRowWrite, useSettledWrite } from "./row-write.js";
 import { SwitchRow } from "./switch-row.js";
-
-const ROW_LABEL = "Wake agents on GitHub activity";
 
 const WAKE_LABEL = {
   [GITHUB_WAKE.REVIEW]: "Reviews",
@@ -50,19 +49,20 @@ export function GitHubWakesRow({ view }: { view: SettingsRowsInput }): React.JSX
 
   return (
     <SettingsRowsFold
-      label={ROW_LABEL}
+      label={GITHUB_WAKES_LABEL}
       head={(chevron) => (
-        <SettingsRow
-          label={<ReplayWords unmasked>{ROW_LABEL}</ReplayWords>}
-          description={offWords(off.length)}
-          end={() => chevron}
-        />
+        <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.GITHUB_WAKES)}>
+          <SettingsRow
+            label={GITHUB_WAKES_LABEL}
+            description={offWords(off.length)}
+            end={() => chevron}
+          />
+        </div>
       )}
       rows={GITHUB_WAKE_LIST.map((wake) => (
         <SwitchRow
           key={wake}
           label={WAKE_LABEL[wake]}
-          labelReplayUnmasked
           indent={SETTINGS_ROW_INDENT.MARK}
           checked={!off.includes(wake)}
           onChange={(on) => write.run(githubWakesOffWith(latest, wake, on))}

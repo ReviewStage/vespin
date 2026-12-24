@@ -13,6 +13,7 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, actorName } from "@repo/ui/actor-model";
 import { GLYPH, ListFilterIcon } from "@repo/ui/icons";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
@@ -99,7 +100,7 @@ export function PeopleFilter({
   return (
     <>
       <CornerDot shown={kept.size > 0}>
-        <Tooltip label={FILTER}>
+        <Tooltip label={FILTER} fixedCopy>
           <IconButton icon={<ListFilterIcon />} label={FILTER} {...menu.trigger()} />
         </Tooltip>
       </CornerDot>
@@ -109,7 +110,6 @@ export function PeopleFilter({
           menu={menu.drawn}
           heading={field}
           groups={[rows]}
-          replayUnmasked
           onClose={menu.close}
         />
       )}
@@ -140,7 +140,9 @@ export function PeopleFilterChips({
             onRemove={() => onKept(toggled(kept, person.key))}
           >
             {person.face}
-            <ChipName>{name}</ChipName>
+            <ChipName>
+              <ReplayWords masked={person.named}>{name}</ReplayWords>
+            </ChipName>
           </Chip>
         );
       })}

@@ -13,6 +13,7 @@ import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
+import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
@@ -38,6 +39,7 @@ import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
+import { runListSlackChannels, runReadSlack } from "./slack-agent-tools.js";
 import {
   SlackBot,
   SlackBotFailure,
@@ -46,7 +48,9 @@ import {
   type SlackWebApi,
   slackBotOver,
 } from "./slack-bot.js";
+import { listWorkspaceSlackChannels } from "./slack-bot-operations.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
+import { SLACK_REACH_REFUSAL } from "./slack-reach.js";
 
 const TEAM = "T0001";
 
@@ -129,8 +133,8 @@ const openAgent = (kind: AgentKind) =>
     const db = yield* Database;
     const member = `user-${randomUUID()}`;
     yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
-    yield* connectAgentApiKeys(member);
     const organizationId = yield* openWorkspace(member);
+    yield* connectAgentApiKeys(member);
     yield* linkSlackInstallation({
       organizationId,
       teamId: TEAM,
@@ -450,42 +454,45 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
       const beforePath = "before.webm";
       const afterPath = "after.webm";
+
+      const recordings = new Map([
+        [posix.resolve(CODER.CHECKOUT_PATH, beforePath), beforeWebm],
+        [posix.resolve(CODER.CHECKOUT_PATH, afterPath), afterWebm],
+      ]);
+
       let receivedBeforeLabel: string | undefined;
       let receivedAfterLabel: string | undefined;
 
       const sandbox: InboxSandboxDoor = () =>
         Promise.resolve({
           checkout: CODER.CHECKOUT_PATH,
-          readFile: ({ path }) => {
-            if (path === posix.resolve(CODER.CHECKOUT_PATH, beforePath)) {
+          readFile: () => Promise.reject(new Error("read whole")),
+          selfUpload: {
+            probe: (path, headBytes) => {
+              const bytes = recordings.get(path);
+
               return Promise.resolve(
-                new ReadableStream({
-                  start(c) {
-                    c.enqueue(beforeWebm);
-                    c.close();
-                  },
-                }),
+                bytes === undefined
+                  ? null
+                  : { size: bytes.byteLength, head: bytes.subarray(0, headBytes) },
               );
-            }
+            },
+            upload: (path, upload) =>
+              Promise.resolve(
+                store.acceptUpload(
+                  upload.url,
+                  upload.headers["x-content-type"] ?? "",
+                  recordings.get(path) ?? new Uint8Array(),
+                ),
+              ),
+            uploadPhoneCopy: () => Promise.resolve(false),
+            uploadBurnedComparisonVideo: (options, upload) => {
+              receivedBeforeLabel = options.beforeLabel;
+              receivedAfterLabel = options.afterLabel;
+              store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", burnedPairMp4);
 
-            if (path === posix.resolve(CODER.CHECKOUT_PATH, afterPath)) {
-              return Promise.resolve(
-                new ReadableStream({
-                  start(c) {
-                    c.enqueue(afterWebm);
-                    c.close();
-                  },
-                }),
-              );
-            }
-
-            return Promise.resolve(null);
-          },
-          burnedComparisonVideo: (options) => {
-            receivedBeforeLabel = options.beforeLabel;
-            receivedAfterLabel = options.afterLabel;
-
-            return Promise.resolve(burnedPairMp4);
+              return Promise.resolve(true);
+            },
           },
         });
 
@@ -519,6 +526,36 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 });
 
 it.layer(getTestDB())("send_slack_message's chat line", (it) => {
+  it.effect("DMs a member who once turned Slack notifications off", () =>
+    Effect.gen(function* () {
+      const manager = yield* openAgent(AGENT_KIND.MANAGER);
+      yield* Effect.flatMap(Database, (db) =>
+        db.insert(accountPreference).values({ userId: manager.userId, slackNotifications: false }),
+      );
+
+      const slack: SlackWebApi = (method, args) => {
+        switch (method) {
+          case "users.lookupByEmail":
+            return Effect.succeed({ ok: true, user: { id: "U0OWNER" } });
+          case "conversations.open":
+            return Effect.succeed({ ok: true, channel: { id: "D0001" } });
+          case "chat.postMessage":
+            return Effect.succeed({ ok: true, channel: "D0001", ts: "1700000000.000100" });
+          default:
+            return slackWithChannel(method, args);
+        }
+      };
+
+      const answer = yield* runSendSlackMessage(
+        { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
+        unparsedWire({ member: manager.userId, text: "Pricing ships Friday." }),
+        () => Promise.reject(new Error("the sandbox was opened")),
+      ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+      expect(answer.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+    }),
+  );
+
   it.effect("a Manager's post moves its saidAt, so its chat reads as newly said", () =>
     Effect.gen(function* () {
       const manager = yield* openAgent(AGENT_KIND.MANAGER);
@@ -694,8 +731,12 @@ interface KeptBurn {
 
 const BURNED = mp4Bytes(20, 14);
 
-const keptBurnSandbox = (seen: KeptBurn): InboxSandboxDoor => {
-  const read = (path: string) => seen.written.get(path);
+const keptBurnSandbox = (store: MemoryBlobStore, seen: KeptBurn): InboxSandboxDoor => {
+  const land = (upload: { readonly url: string }) => {
+    store.acceptUpload(upload.url, CONVERSATION_MEDIA_TYPE.MP4, BURNED);
+
+    return Promise.resolve(true);
+  };
 
   return () =>
     Promise.resolve({
@@ -707,15 +748,20 @@ const keptBurnSandbox = (seen: KeptBurn): InboxSandboxDoor => {
 
         return Promise.resolve(path);
       },
-      burnedVideo: ({ path, marks }) => {
-        seen.single.push({ path, marks });
+      selfUpload: {
+        probe: () => Promise.reject(new Error("a sandbox path was read")),
+        upload: () => Promise.reject(new Error("a sandbox path was read")),
+        uploadPhoneCopy: () => Promise.resolve(false),
+        uploadBurnedVideo: (path, marks, upload) => {
+          seen.single.push({ path, marks });
 
-        return Promise.resolve(read(path) === undefined ? null : BURNED);
-      },
-      burnedComparisonVideo: (options) => {
-        seen.pairs.push({ ...options });
+          return seen.written.has(path) ? land(upload) : Promise.resolve(false);
+        },
+        uploadBurnedComparisonVideo: (options, upload) => {
+          seen.pairs.push({ ...options });
 
-        return Promise.resolve(BURNED);
+          return land(upload);
+        },
       },
     });
 };
@@ -751,7 +797,7 @@ const sentKept = (caller: Agent, store: MemoryBlobStore, input: KeptInput) =>
     const answer = yield* runSendSlackMessage(
       { caller: { kind: AGENT_CALLER.AGENT, agent: caller }, clientKey: randomUUID() },
       unparsedWire({ text: "The invite flow.", channel: CHANNEL, ...input }),
-      keptBurnSandbox(seen),
+      keptBurnSandbox(store, seen),
     ).pipe(
       Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
       Effect.provide(store.layer),
@@ -848,5 +894,82 @@ it.layer(getTestDB())("send_slack_message's show_media ids", (it) => {
         expect(sent).toEqual([]);
       }
     }),
+  );
+});
+
+const PRIVATE_CHANNEL = "G0001";
+
+const UNJOINED_CHANNEL = "C0002";
+
+const slackWithPrivateChannel: SlackWebApi = (method, args) => {
+  switch (method) {
+    case "conversations.list":
+      return Effect.succeed(
+        args.cursor === undefined
+          ? {
+              ok: true,
+              channels: [
+                { id: CHANNEL, name: "release", is_member: true },
+                { id: PRIVATE_CHANNEL, name: "founders", is_member: true, is_private: true },
+              ],
+              response_metadata: { next_cursor: "page-2" },
+            }
+          : {
+              ok: true,
+              channels: [{ id: UNJOINED_CHANNEL, name: "feedback", is_member: false }],
+              response_metadata: { next_cursor: "" },
+            },
+      );
+    case "conversations.history":
+      return Effect.succeed({
+        ok: true,
+        messages: [{ ts: "1700000000.000003", user: "U0002", text: `Said in ${args.channel}.` }],
+      });
+    default:
+      return slackWithChannel(method, args);
+  }
+};
+
+it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
+  it.effect(
+    "an agent lists every public channel, joined or not, and no private one, and a private one is not read",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent(AGENT_KIND.CODER);
+        const call = { caller: { kind: AGENT_CALLER.AGENT, agent } } as const;
+        const bot = Effect.provideService(SlackBot, slackBotOver(slackWithPrivateChannel));
+
+        const listed = yield* runListSlackChannels(call, unparsedWire({})).pipe(bot);
+
+        const read = (channel: string) => runReadSlack(call, unparsedWire({ channel })).pipe(bot);
+
+        expect(listed).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          channels: [
+            { id: CHANNEL, name: "release", private: false, joined: true },
+            { id: UNJOINED_CHANNEL, name: "feedback", private: false, joined: false },
+          ],
+        });
+        expect(
+          yield* listWorkspaceSlackChannels(agent.userId, agent.organizationId).pipe(bot),
+        ).toEqual({
+          channels: [
+            { id: CHANNEL, name: "release", private: false, joined: true },
+            { id: UNJOINED_CHANNEL, name: "feedback", private: false, joined: false },
+          ],
+        });
+        expect(yield* read(CHANNEL)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          channelId: CHANNEL,
+        });
+        expect(yield* read(PRIVATE_CHANNEL)).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
+        });
+        expect(yield* read("founders")).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
+        });
+      }),
   );
 });

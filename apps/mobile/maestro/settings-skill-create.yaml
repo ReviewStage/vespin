@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings]
 ---
 - launchApp:
     clearState: true
@@ -24,7 +25,7 @@ appId: dev.vespin.ios
 - assertVisible: "or fill it in yourself"
 - tapOn:
     id: "skill-source"
-- inputText: "npx skills add acme/agent-skills"
+- inputText: "npx skills add ReviewStage/agent-skills"
 - tapOn: "Fill"
 - extendedWaitUntil:
     visible: "frontend-design.*"

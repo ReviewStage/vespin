@@ -8,6 +8,7 @@ import { BRAND_MARK_ASSET } from "./brand-mark.js";
 import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
 import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { HarnessPhoto } from "./harness-photo.js";
 import { InlineHost } from "./inline-host.js";
 import {
   INTEGRATION_MARK_ASSET,
@@ -24,7 +25,7 @@ import {
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
-import { HARNESS_MARK_ASSET, TILE_ROUNDING } from "./mark-look.js";
+import { TILE_ROUNDING } from "./mark-look.js";
 import { useFacesShowWork, WorkingMark } from "./marks.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
@@ -257,14 +258,7 @@ export function ChipMarkView({
         />
       );
     case CHIP_MARK.HARNESS:
-      return (
-        <Photo
-          source={{ uri: HARNESS_MARK_ASSET[mark.harness] }}
-          style={{ width: size, height: size }}
-          resizeMode="contain"
-          accessibilityElementsHidden
-        />
-      );
+      return <HarnessPhoto harness={mark.harness} size={size} ink={colors.TEXT_MUTED} />;
     case CHIP_MARK.MANAGER: {
       const glyph = managerFaceGlyph(mark.face);
 

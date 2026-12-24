@@ -3,8 +3,6 @@ import { Schema } from "effect";
 import { type Baseline, readBaseline } from "./baseline.ts";
 import { readPluginFile } from "./repository-path.ts";
 
-export const KEPT_GUARD_RULE = "vespin/no-direct-view-storage";
-
 const DOOR_FILES: ReadonlySet<string> = new Set([
   "packages/panel/src/use-kept.ts",
   "packages/panel/src/kept-storage.ts",

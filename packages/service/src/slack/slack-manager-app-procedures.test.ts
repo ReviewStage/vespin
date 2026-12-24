@@ -7,6 +7,7 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import {
+  createSlackManagerApp,
   installSlackManagerApp,
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
@@ -30,6 +31,7 @@ import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import {
@@ -46,16 +48,8 @@ const SIGNING_SECRET = "signing-secret-fixture";
 const TEAM_ID = "T0001";
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));
@@ -169,7 +163,10 @@ const teamChannels: SlackWebApi = (method) =>
       : { ok: false, error: "unknown_method" },
   );
 
-const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>, title = "Test") =>
+const openManagerWithToken = (
+  slack: Layer.Layer<HttpClient.HttpClient>,
+  title: string | null = "Test",
+) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = yield* openAccount;
@@ -274,10 +271,13 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>, title =
 
     const renamed = (title: string, byUserId = userId) =>
       Effect.gen(function* () {
+        const before = Option.getOrThrow(yield* readAgent(byUserId, agent.id));
         yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
         const stored = Option.getOrThrow(yield* readAgent(byUserId, agent.id));
 
-        yield* pushedManagerSlackApp(byUserId, stored, ORIGIN).pipe(Effect.provide(services));
+        yield* pushedManagerSlackApp(byUserId, stored, before.title, ORIGIN).pipe(
+          Effect.provide(services),
+        );
       });
 
     const teammate = Effect.gen(function* () {
@@ -485,6 +485,69 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
           manifest.features.bot_user.display_name,
         ]),
         [["Releases", "release-bot"]],
+      );
+    }),
+  );
+
+  it.effect("moves a handle that matches the title along with a rename", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer, "Product");
+
+      yield* manager.create();
+      yield* manager.renamed("Releases");
+      const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+
+      assert.deepEqual(
+        [
+          slack.updated.map((manifest) => manifest.features.bot_user.display_name),
+          Option.map(stored, ({ handle }) => handle),
+        ],
+        [["Releases"], Option.some("Releases")],
+      );
+    }),
+  );
+
+  it.effect("leaves an unset handle unset when an untitled Manager is named", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer, null);
+
+      yield* createSlackManagerApp(ring, {
+        organizationId: manager.workspaceId,
+        agentId: manager.agentId,
+        appId: slack.appId,
+        teamId: TEAM_ID,
+        clientId: "1.2",
+        clientSecret: Redacted.make(CLIENT_SECRET),
+        signingSecret: Redacted.make(SIGNING_SECRET),
+        createdByUserId: yield* openAccount,
+      });
+      yield* manager.renamed("Releases");
+      const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+
+      assert.deepEqual(
+        [
+          slack.updated.map((manifest) => manifest.features.bot_user.display_name),
+          Option.map(stored, ({ handle }) => handle),
+        ],
+        [["Releases"], Option.some(null)],
+      );
+    }),
+  );
+
+  it.effect("keeps the rename and the old handle when Slack refuses the push", () =>
+    Effect.gen(function* () {
+      const slack = slackApi({ updateRefusal: "invalid_manifest" });
+      const manager = yield* openManagerWithToken(slack.layer, "Product");
+
+      yield* manager.create();
+      yield* manager.renamed("Releases");
+      const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+
+      assert.deepEqual(
+        Option.map(stored, ({ handle }) => handle),
+        Option.some("Product"),
       );
     }),
   );

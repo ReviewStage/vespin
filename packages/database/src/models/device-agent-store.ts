@@ -34,6 +34,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
@@ -78,11 +79,6 @@ const WaitingRequestSchema = Schema.Struct({
 });
 
 export type DeviceAgentWaitingRequest = typeof WaitingRequestSchema.Type;
-
-const AnswerRowSchema = Schema.Struct({
-  kind: RequestKindSchema,
-  bytes: Schema.NullOr(Schema.Uint8Array),
-});
 
 const decodeAnswer = Schema.decodeUnknownEffect(deviceAgentAnswerSchema);
 
@@ -150,9 +146,9 @@ function probeOf(kept: Uint8Array): ProbeAnswerRead {
 }
 
 function answerOf(
-  row: typeof AnswerRowSchema.Type,
+  row: RowOf<typeof findAnswer>,
 ):
-  | typeof AnswerRowSchema.Type
+  | RowOf<typeof findAnswer>
   | DiffAnswerRead
   | ProbeAnswerRead
   | UploadAnswerRead
@@ -749,9 +745,8 @@ const writeAnswer = SqlSchema.findAll({
     ),
 });
 
-const findAnswer = SqlSchema.findOneOption({
+const findAnswer = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
-  Result: AnswerRowSchema,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
@@ -790,6 +785,26 @@ const deleteUnclaimedLine = SqlSchema.void({
           and(
             eq(deviceAgentLine.id, id),
             eq(deviceAgentLine.userId, userId),
+            isNull(deviceAgentLine.claimedAt),
+          ),
+        ),
+    ),
+});
+
+const deleteUnclaimedInput = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .delete(deviceAgentLine)
+        .where(
+          and(
+            eq(deviceAgentLine.userId, userId),
+            eq(deviceAgentLine.agentId, agentId),
+            inArray(deviceAgentLine.kind, [
+              DEVICE_AGENT_LINE_KIND.LAUNCH,
+              DEVICE_AGENT_LINE_KIND.MESSAGE,
+            ]),
             isNull(deviceAgentLine.claimedAt),
           ),
         ),
@@ -1184,6 +1199,13 @@ export function withdrawUnclaimedDeviceAgentLine(
   id: string,
 ): DeviceAgentEffect<void> {
   return deleteUnclaimedLine({ userId, id });
+}
+
+export function withdrawUnclaimedDeviceAgentInput(
+  userId: string,
+  agentId: string,
+): DeviceAgentEffect<void> {
+  return deleteUnclaimedInput({ userId, agentId });
 }
 
 export function withdrawExpiredDeviceAgentRows(

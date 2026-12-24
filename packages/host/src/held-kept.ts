@@ -22,6 +22,10 @@ export interface HeldKept<Key, Rows> {
   readonly shared?: boolean | undefined;
 }
 
+export interface HeldKeptNested<Key, Rows> extends HeldKept<Key, Rows> {
+  readonly forgetOuter: (outer: string) => Effect.Effect<void>;
+}
+
 export type HeldKeeping<Key, Rows> = HeldKept<Key, Rows> | Ephemeral;
 
 export const NOT_STORED: Ephemeral = ephemeral(NOT_KEPT.NO_STORE);
@@ -149,19 +153,31 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
   };
 }
 
+interface HeldKeptOptions<Key, Rows, Kept> {
+  readonly read: string;
+  readonly version: number;
+  readonly entries: number;
+  readonly characters?: number | undefined;
+  readonly keyOf: (key: Key) => string;
+  readonly schema: Schema.Codec<Kept, unknown>;
+  readonly keptOf: (rows: Rows) => Kept;
+  readonly rowsOf: (kept: Kept) => Rows;
+}
+
 export function keptHeld<Key, Rows, Kept>(
   store: HeldKeptStore,
-  options: {
-    readonly read: string;
-    readonly version: number;
-    readonly entries: number;
-    readonly characters?: number | undefined;
-    readonly keyOf: (key: Key) => string;
-    readonly schema: Schema.Codec<Kept, unknown>;
-    readonly keptOf: (rows: Rows) => Kept;
-    readonly rowsOf: (kept: Kept) => Rows;
-  },
-): HeldKept<Key, Rows> {
+  options: HeldKeptOptions<Key, Rows, Kept>,
+): HeldKept<Key, Rows>;
+export function keptHeld<Key, Rows, Kept>(
+  store: HeldKeptStore | undefined,
+  options: HeldKeptOptions<Key, Rows, Kept>,
+): HeldKeeping<Key, Rows>;
+export function keptHeld<Key, Rows, Kept>(
+  store: HeldKeptStore | undefined,
+  options: HeldKeptOptions<Key, Rows, Kept>,
+): HeldKeeping<Key, Rows> {
+  if (store === undefined) return NOT_STORED;
+
   const codec = Schema.fromJsonString(options.schema);
   const decode = Schema.decodeOption(codec);
   const encode = Schema.encodeOption(codec);
@@ -194,19 +210,31 @@ export function keptHeld<Key, Rows, Kept>(
   };
 }
 
+interface HeldKeptNestedOptions<Key, Rows> {
+  readonly read: string;
+  readonly version: number;
+  readonly entries: number;
+  readonly each: number;
+  readonly characters?: number | undefined;
+  readonly outerOf: (key: Key) => string;
+  readonly innerOf: (key: Key) => string;
+  readonly schema: Schema.Codec<Rows, unknown>;
+}
+
 export function keptNested<Key, Rows>(
   store: HeldKeptStore,
-  options: {
-    readonly read: string;
-    readonly version: number;
-    readonly entries: number;
-    readonly each: number;
-    readonly characters?: number | undefined;
-    readonly outerOf: (key: Key) => string;
-    readonly innerOf: (key: Key) => string;
-    readonly schema: Schema.Codec<Rows, unknown>;
-  },
-): HeldKept<Key, Rows> {
+  options: HeldKeptNestedOptions<Key, Rows>,
+): HeldKeptNested<Key, Rows>;
+export function keptNested<Key, Rows>(
+  store: HeldKeptStore | undefined,
+  options: HeldKeptNestedOptions<Key, Rows>,
+): HeldKeptNested<Key, Rows> | Ephemeral;
+export function keptNested<Key, Rows>(
+  store: HeldKeptStore | undefined,
+  options: HeldKeptNestedOptions<Key, Rows>,
+): HeldKeptNested<Key, Rows> | Ephemeral {
+  if (store === undefined) return NOT_STORED;
+
   const { characters } = options;
   const encode = Schema.encodeOption(Schema.fromJsonString(options.schema));
 
@@ -270,5 +298,6 @@ export function keptNested<Key, Rows>(
           : Object.fromEntries(without(answers, inner)),
       ),
     forget: (key) => changed(key, (answers, inner) => Object.fromEntries(without(answers, inner))),
+    forgetOuter: (outer) => lock.withPermits(1)(byOuter.forget(outer)),
   };
 }

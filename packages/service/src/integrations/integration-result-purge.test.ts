@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/testing";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
@@ -16,6 +16,7 @@ import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
   integrationConnectOf,
+  openIntegrationOwner,
 } from "../testing/integration-connect.js";
 import { integrationAccountSeams } from "./integration-account-seams.js";
 import { INTEGRATION_CONNECT_FAILURE, IntegrationConnectFailure } from "./integration-connect.js";
@@ -71,11 +72,25 @@ const PARTS = [
   remotePart("linear_remote", "STAG-1: fix the build"),
 ];
 
+const resultsIn = (userId: string, conversationId: string) =>
+  Effect.flatMap(Database, (db) =>
+    db.insert(messages).values({
+      userId,
+      conversationId,
+      seq: 1,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: PARTS,
+      placedAt: new Date(),
+    }),
+  );
+
 const connectedGmailWithResults = Effect.gen(function* () {
   const db = yield* Database;
-  const userId = yield* openGithubUser();
-  yield* beginIntegrationSignIn(userId, firstIntegrationAccount(userId, GMAIL), "state");
-  yield* completeIntegrationSignIn(userId, GMAIL, "state");
+  const owner = yield* openIntegrationOwner(yield* openGithubUser());
+  const { userId } = owner;
+  yield* beginIntegrationSignIn(owner, firstIntegrationAccount(userId, GMAIL), "state");
+  yield* completeIntegrationSignIn(owner, GMAIL, "state");
 
   const [conversation] = yield* db
     .insert(conversations)
@@ -93,7 +108,7 @@ const connectedGmailWithResults = Effect.gen(function* () {
     placedAt: new Date(),
   });
 
-  return { userId, conversationId };
+  return { owner, userId, conversationId };
 });
 
 const outputsOf = (conversationId: string) =>
@@ -125,9 +140,9 @@ it.layer(
     "a disconnect deletes what that Gmail account answered and leaves another account's and another integration's",
     () =>
       Effect.gen(function* () {
-        const { userId, conversationId } = yield* connectedGmailWithResults;
+        const { owner, conversationId } = yield* connectedGmailWithResults;
 
-        yield* disconnectAccount(integrationAccountSeams(), userId, {
+        yield* disconnectAccount(integrationAccountSeams(), owner, {
           provider: GMAIL,
           connectionName: GMAIL,
         });
@@ -140,14 +155,44 @@ it.layer(
       }),
   );
 
+  it.effect(
+    "a disconnect deletes what its workspace's agents read and leaves another workspace's agents' results",
+    () =>
+      Effect.gen(function* () {
+        const { owner } = yield* connectedGmailWithResults;
+        const elsewhere = yield* openWorkspace(owner.userId);
+        const here = yield* openAgentConversation(owner.userId, owner.organizationId);
+        const there = yield* openAgentConversation(owner.userId, elsewhere);
+        yield* resultsIn(owner.userId, here);
+        yield* resultsIn(owner.userId, there);
+
+        yield* disconnectAccount(integrationAccountSeams(), owner, {
+          provider: GMAIL,
+          connectionName: GMAIL,
+        });
+
+        assert.deepEqual(yield* outputsOf(here), [
+          "Deleted when this Gmail account was disconnected.",
+          "Deleted when this Gmail account was disconnected.",
+          ...UNTOUCHED_OUTPUTS,
+        ]);
+        assert.deepEqual(yield* outputsOf(there), [
+          "Subject: offer letter",
+          "No thread matches from:alice@example.com",
+          ...UNTOUCHED_OUTPUTS,
+        ]);
+      }),
+  );
+
   it.effect("a grant Google refuses deletes what that Gmail account answered", () =>
     Effect.gen(function* () {
-      const { userId, conversationId } = yield* connectedGmailWithResults;
+      const { owner, userId, conversationId } = yield* connectedGmailWithResults;
 
       const answer = yield* grantAccessToken(
         {
           holder: INTEGRATION_GRANT_HOLDER.ACCOUNT,
           provider: GMAIL,
+          organizationId: owner.organizationId,
           userId,
           connectionName: GMAIL,
           connectSubject: userId,
@@ -168,9 +213,9 @@ it.layer(
     "a grant Google refuses while listing its tools deletes what that Gmail account answered",
     () =>
       Effect.gen(function* () {
-        const { userId, conversationId } = yield* connectedGmailWithResults;
+        const { owner, conversationId } = yield* connectedGmailWithResults;
 
-        yield* toolsAnswer(integrationAccountSeams(), new Map(), userId, {
+        yield* toolsAnswer(integrationAccountSeams(), new Map(), owner, {
           provider: GMAIL,
           connectionName: GMAIL,
         });
@@ -226,12 +271,13 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the backfill of lapsed Google 
       Effect.gen(function* () {
         const lapsed = yield* openGithubUser();
         const connected = yield* openGithubUser();
+        const owner = yield* openIntegrationOwner(connected);
         yield* beginIntegrationSignIn(
-          connected,
+          owner,
           firstIntegrationAccount(connected, GMAIL),
           `state-${connected}`,
         );
-        yield* completeIntegrationSignIn(connected, GMAIL, `state-${connected}`);
+        yield* completeIntegrationSignIn(owner, GMAIL, `state-${connected}`);
         const lapsedMail = yield* mailIn(lapsed);
         const connectedMail = yield* mailIn(connected);
 

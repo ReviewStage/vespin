@@ -1,13 +1,14 @@
 import { RUN_EVENT, RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { TURN_OPEN, TURN_STATUS } from "@repo/wire";
+import { TURN_UNFINISHED } from "@repo/wire";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Result, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
 import { dropNativeProjectionTurns } from "./native-projection-store.js";
+import { turnStarted } from "./turn-standing.js";
 import { STORE_WRITE_EFFECT, type StoreWriter } from "./writer.js";
 
 const LostTurnSchema = Schema.Struct({
@@ -17,19 +18,16 @@ const LostTurnSchema = Schema.Struct({
   attempt: Schema.Number,
 });
 
-const AbandonedTurnRowSchema = Schema.Struct({
-  ...LostTurnSchema.fields,
-  status: Schema.String,
-  cancelRequestedAt: Schema.NullOr(Schema.Date),
-});
-
 const ABANDONED_TURN_COLUMNS = {
   id: turns.id,
   userId: turns.userId,
   conversationId: turns.conversationId,
   attempt: turns.attempt,
   status: turns.status,
+  startedAt: turns.startedAt,
   cancelRequestedAt: turns.cancelRequestedAt,
+  waitsOnDevice: turns.waitsOnDevice,
+  leaseUntil: turns.leaseUntil,
 };
 
 const TURN_CONVERSATION = eq(conversations.id, turns.conversationId);
@@ -61,9 +59,10 @@ export type LostRunnerFailure =
 
 export const RUNNER_LOST_DETAIL = "the agent's runner stopped before its turn ended";
 
-const agentRunningTurns = SqlSchema.findAll({
+export const RUNNER_REPLACED_DETAIL = "a newer launch replaced the runner the turn ran on";
+
+const agentRunningTurns = findRows({
   Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: AbandonedTurnRowSchema,
   execute: ({ conversationId }) =>
     Database.use((db) =>
       db
@@ -74,7 +73,7 @@ const agentRunningTurns = SqlSchema.findAll({
           and(
             eq(turns.conversationId, conversationId),
             eq(conversations.kind, CONVERSATION_KIND.AGENT),
-            inArray(turns.status, [...TURN_OPEN]),
+            inArray(turns.status, [...TURN_UNFINISHED]),
           ),
         )
         .orderBy(asc(turns.queuedAt), asc(turns.id)),
@@ -149,7 +148,9 @@ export const settleRunnerLostTurns = /* @__PURE__ */ Effect.fn("web/settleRunner
     const lost = only === undefined ? running : running.filter((turn) => only.has(turn.id));
     const failed: string[] = [];
 
-    for (const { cancelRequestedAt, status: _status, ...turn } of lost) {
+    for (const { id, userId, attempt, cancelRequestedAt } of lost) {
+      const turn = { id, userId, conversationId, attempt };
+
       const written = yield* settledLost(
         writer,
         turn,
@@ -197,13 +198,22 @@ export const settleLapsedTurns = /* @__PURE__ */ Effect.fn("web/settleLapsedTurn
 export function turnRunningIn(
   conversationId: string,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(agentRunningTurns({ conversationId }), (rows) =>
-    rows.some((row) => row.status === TURN_STATUS.RUNNING),
-  );
+  return Effect.map(agentRunningTurns({ conversationId }), (rows) => rows.some(turnStarted));
 }
 
 export function runningTurnIds(
   conversationId: string,
 ): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
   return Effect.map(agentRunningTurns({ conversationId }), (rows) => rows.map((row) => row.id));
+}
+
+export function turnIdsLostWithDevice(
+  conversationId: string,
+  at: Date,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
+  return Effect.map(agentRunningTurns({ conversationId }), (rows) =>
+    rows
+      .filter((row) => !row.waitsOnDevice || (row.leaseUntil !== null && row.leaseUntil < at))
+      .map((row) => row.id),
+  );
 }

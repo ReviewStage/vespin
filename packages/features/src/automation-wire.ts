@@ -41,6 +41,7 @@ export const AUTOMATION_BOUNDS = {
   MAX_RUNS_READ: 100,
   RUNS_PAGE: 50,
   WORKSPACE_RUNS_PAGE: 100,
+  MAX_RUNS_RANGE_DAYS: 90,
   MAX_SUBJECT_COOLDOWN_HOURS: 168,
 } as const;
 
@@ -303,6 +304,18 @@ const agentActionSchema = EffectSchema.Struct({
 
 export const automationActionSchema = agentActionSchema;
 
+export const AUTOMATION_ACTION_UNREAD = "unread";
+
+export const automationActionReadSchema = readingUnknownAs(
+  EffectSchema.Struct({
+    ...agentActionSchema.fields,
+    kind: itemKind(EffectSchema.Literals([AUTOMATION_ACTION.AGENT, AUTOMATION_ACTION_UNREAD])),
+    prompt: EffectSchema.String,
+    choice: itemKind(agentActionSchema.fields.choice),
+  }),
+  { kind: AUTOMATION_ACTION_UNREAD, prompt: "" },
+);
+
 export type AutomationAction = typeof automationActionSchema.Type;
 
 export type AutomationActionJson = typeof automationActionSchema.Encoded;
@@ -462,6 +475,7 @@ export const AUTOMATION_RUN_REASON = {
   DAILY_CAP: "daily-cap",
   TASK_UNREACHABLE: "plan-unreachable",
   CREATOR_LEFT: "creator-left",
+  MANAGER_UNREACHABLE: "manager-unreachable",
   NO_REPOSITORY: "no-repository",
   REPOSITORY_UNREACHABLE: "repository-unreachable",
   GITHUB_SIGN_IN: "github-sign-in",
@@ -486,10 +500,6 @@ export const AUTOMATION_PAUSED_REASON = {
 
 export type AutomationPausedReason =
   (typeof AUTOMATION_PAUSED_REASON)[keyof typeof AUTOMATION_PAUSED_REASON];
-
-export const automationPausedReasonSchema = EffectSchema.Literals(
-  Object.values(AUTOMATION_PAUSED_REASON),
-);
 
 export const automationPausedForReadSchema = literalsOrNullReadingUnknown(
   Object.values(AUTOMATION_PAUSED_REASON),
@@ -545,7 +555,7 @@ const automationSummarySchema = EffectSchema.Struct({
   pausedReason: EffectSchema.optionalKey(EffectSchema.Null),
   pausedFor: EffectSchema.optionalKey(automationPausedForReadSchema),
   trigger: automationTriggerReadSchema,
-  action: automationActionSchema,
+  action: automationActionReadSchema,
   guards: EffectSchema.optionalKey(automationGuardsSchema),
   nextRunAt: EffectSchema.NullOr(countedNumber),
   lastRun: EffectSchema.NullOr(automationRunSummarySchema),
@@ -662,3 +672,28 @@ export type AutomationWorkspaceRun = typeof automationWorkspaceRunSchema.Type;
 export const automationWorkspaceRunsAnswerSchema = EffectSchema.Struct({
   runs: EffectSchema.Array(automationWorkspaceRunSchema),
 });
+
+const AUTOMATION_DAY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+export const automationDaySchema = EffectSchema.String.check(
+  EffectSchema.isPattern(AUTOMATION_DAY_PATTERN),
+);
+
+const automationRunDailyDaySchema = EffectSchema.Struct({
+  day: EffectSchema.String,
+  succeeded: countedNumber,
+  failed: countedNumber,
+  skipped: countedNumber,
+  inProgress: countedNumber,
+});
+
+export type AutomationRunDailyDay = typeof automationRunDailyDaySchema.Type;
+
+export const automationRunDailyAnswerSchema = EffectSchema.Struct({
+  from: EffectSchema.String,
+  to: EffectSchema.String,
+  generatedAt: countedNumber,
+  days: EffectSchema.Array(automationRunDailyDaySchema),
+});
+
+export type AutomationRunDailyAnswer = typeof automationRunDailyAnswerSchema.Type;

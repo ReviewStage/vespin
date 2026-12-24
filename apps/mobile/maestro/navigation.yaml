@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [smoke, navigation, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
@@ -65,13 +66,13 @@ onFlowComplete:
       - assertNotVisible: "No task selected"
       - takeScreenshot: ipad-tabs-tasks
       - tapOn: "Weekly digest email"
-      - assertVisible: "Created by .*"
+      - assertVisible: "Created"
       - waitForAnimationToEnd
       - takeScreenshot: ipad-tabs-task
       - assertNotVisible: "Message Chief of Staff"
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd
-      - assertVisible: "Created by .*"
+      - assertVisible: "Created"
       - takeScreenshot: ipad-tabs-task-portrait
       - assertNotVisible:
           id: "place-row"
@@ -79,14 +80,14 @@ onFlowComplete:
       - tapOn:
           id: "BackButton"
       - waitForAnimationToEnd
-      - assertNotVisible: "Created by .*"
+      - assertNotVisible: "Created"
       - assertVisible: "Search tasks"
       - tapOn: "Weekly digest email"
       - waitForAnimationToEnd
-      - assertVisible: "Created by .*"
+      - assertVisible: "Created"
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
-      - assertVisible: "Created by .*"
+      - assertVisible: "Created"
       - takeScreenshot: ipad-tabs-task-turned
       - runFlow:
           file: subflows/tab.yaml

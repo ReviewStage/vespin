@@ -82,6 +82,7 @@ import {
   deviceSandboxRequestsFor,
   settledDeviceAgentLine,
 } from "./device-agent.js";
+import { macSeedWarmed } from "./host-workspace-seed.js";
 import { removeAccountHost } from "./hosts-procedures.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
 
@@ -220,13 +221,19 @@ const WANTED_OF_ROW = {
 const keptOrNotFound = (kept: boolean) =>
   kept ? Effect.succeed(DONE) : Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-const hostWrite = <A, E, R>(userId: string, deviceId: string, write: Effect.Effect<A, E, R>) =>
+const hostWrite = <A, E, R, S = never>(
+  userId: string,
+  deviceId: string,
+  write: Effect.Effect<A, E, R>,
+  returned?: Effect.Effect<void, never, S>,
+) =>
   hostWriteCarriedOn(
     routedSessions,
     userId,
     deviceId,
     (agent) => queueAtTouch(routedSessions, agent),
     write,
+    returned,
   );
 
 function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
@@ -344,6 +351,8 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       if (Option.isNone(registered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       yield* settleLostHostTurns(registered.value);
 
+      yield* macSeedWarmed(userId, deviceId);
+
       return DONE;
     }),
     beat: deviceAgents.beat.effect(function* ({ context, input }) {
@@ -352,7 +361,12 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       const { userId } = context;
       yield* keptOrNotFound(
         yield* hostedStoreOrUnavailable(
-          hostWrite(userId, deviceId, beatDevice(userId, deviceId, { update, updateFailure })),
+          hostWrite(
+            userId,
+            deviceId,
+            beatDevice(userId, deviceId, { update, updateFailure }),
+            macSeedWarmed(userId, deviceId),
+          ),
         ),
       );
 

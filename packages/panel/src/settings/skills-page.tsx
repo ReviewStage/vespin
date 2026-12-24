@@ -20,6 +20,7 @@ import {
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
@@ -28,6 +29,7 @@ import {
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
+  SettingsPageAction,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
@@ -40,18 +42,14 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import {
-  installedSkillsQuery,
-  installedSkillsRetryMutation,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { installedSkillsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { useRefusalToast } from "./instant-writes.js";
@@ -89,7 +87,6 @@ function rejected(reason: string): ActionResult {
 }
 
 const SKILL_NAMED_IN_REPLAY = {
-  replayUnmasked: true,
   titleReplayMasked: true,
   bodyReplayMasked: true,
 } as const;
@@ -152,11 +149,7 @@ function SkillRowView({
     },
   );
 
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.SKILL_REMOVE),
-  );
+  const removal = useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.SKILL_REMOVE));
 
   const press = {
     [SKILL_ACTION.VIEW]: () => setViewing(true),
@@ -190,13 +183,13 @@ function SkillRowView({
                   <SkillMark />
                 </SettingsRowMark>
               ),
-              label: <ReplayMask>{skill.name}</ReplayMask>,
+              label: <ReplayPrivate>{skill.name}</ReplayPrivate>,
               description: (
                 <>
-                  <ReplayMask>{skill.description}</ReplayMask>
+                  <ReplayPrivate>{skill.description}</ReplayPrivate>
                   {row.line === undefined ? null : (
                     <SettingsRowStateLine block>
-                      <ReplayMask>{row.line}</ReplayMask>
+                      <ReplayPrivate>{row.line}</ReplayPrivate>
                     </SettingsRowStateLine>
                   )}
                 </>
@@ -247,10 +240,10 @@ function PendingSkillRowView({ row }: { row: SkillRow }): React.JSX.Element {
             <SkillMark />
           </SettingsRowMark>
         ),
-        label: <ReplayMask>{skill.name}</ReplayMask>,
+        label: <ReplayPrivate>{skill.name}</ReplayPrivate>,
         description: (
           <>
-            <ReplayMask>{skill.description}</ReplayMask>
+            <ReplayPrivate>{skill.description}</ReplayPrivate>
             <SettingsRowStateLine block>{PENDING_SKILL_LINE}</SettingsRowStateLine>
           </>
         ),
@@ -266,8 +259,7 @@ function ShownSkills({
   workspace: Workspace;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const held = useQuery(installedSkillsQuery(workspace.id));
-  const retry = useMutation(installedSkillsRetryMutation());
+  const { held, retry } = useLiveRead(installedSkillsQuery(workspace.id));
   const [adding, setAdding] = useState(false);
   const [opening, setOpening] = useState(0);
 
@@ -279,7 +271,7 @@ function ShownSkills({
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
   const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
 
-  const skills = useWithPendingSkills(readerId, workspace.id, held.data);
+  const skills = useWithPendingSkills(readerId, workspace.id, heldValue(held));
 
   const created = useCallback((made: InstalledSkillSummary) => {
     setLanded(new Set([made.id]));
@@ -317,35 +309,31 @@ function ShownSkills({
       )
     );
 
-  const addTo = (scope: InstalledSkillScope) => (
-    <Button
-      variant={BUTTON_VARIANT.OUTLINE}
-      icon={<PlusIcon />}
-      onClick={() => {
-        setAddingFor({ scope });
-        setOpening((was) => was + 1);
-        setAdding(true);
-      }}
-    >
-      {SKILLS_LINE.NEW_SKILL}
-    </Button>
-  );
-
   const first =
     workspace.personal === true ? INSTALLED_SKILL_SCOPE.PERSONAL : INSTALLED_SKILL_SCOPE.WORKSPACE;
 
   return (
     <>
-      {skills === undefined && held.isError ? (
-        <SettingsSection
-          {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
-          action={addTo(first)}
+      <SettingsPageAction>
+        <Button
+          variant={BUTTON_VARIANT.PRIMARY}
+          icon={<PlusIcon />}
+          onClick={() => {
+            setAddingFor({ scope: first });
+            setOpening((was) => was + 1);
+            setAdding(true);
+          }}
         >
+          {SKILLS_LINE.NEW_SKILL}
+        </Button>
+      </SettingsPageAction>
+      {skills === undefined && held.standing === HELD_STANDING.NEVER_FAILED ? (
+        <SettingsSection {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}>
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
-            error={held.error}
-            onRetry={() => retry.mutate({ workspaceId: workspace.id })}
+            error={held}
+            onRetry={retry}
           />
         </SettingsSection>
       ) : (
@@ -353,7 +341,6 @@ function ShownSkills({
           {workspace.personal === true ? null : (
             <SettingsSection
               {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
-              action={addTo(INSTALLED_SKILL_SCOPE.WORKSPACE)}
               empty={emptyOf(groups?.workspace)}
             >
               {rows(groups?.workspace)}
@@ -363,7 +350,6 @@ function ShownSkills({
             {...(workspace.personal === true
               ? settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })
               : settingsSectionHead(SECTION.SKILLS_PERSONAL))}
-            action={addTo(INSTALLED_SKILL_SCOPE.PERSONAL)}
             empty={emptyOf(groups?.personal)}
           >
             {rows(groups?.personal)}

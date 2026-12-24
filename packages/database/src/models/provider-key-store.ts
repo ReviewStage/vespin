@@ -1,6 +1,7 @@
 import {
   FAST_ACCESS,
   type FastAccess,
+  PLAN_USAGE_READ_KINDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
@@ -12,12 +13,12 @@ import { and, asc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseClient, type DatabaseServices } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import {
   accountProviderKey,
   type StoredResetCredits,
   type StoredUsageWindow,
 } from "../schemas/account-provider-key.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { SealedProviderKey } from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
@@ -43,38 +44,20 @@ const ResetCreditsSchema = Schema.Struct({
   ),
 });
 
-const SealedRowSchema = Schema.Struct({
-  id: Schema.String,
-  provider: ProviderSchema,
-  kind: KindSchema,
-  keyVersion: Schema.Int,
-  sealedDataKey: Schema.String,
-  sealedKey: Schema.String,
-  hint: Schema.String,
-  status: Schema.Literals(Object.values(PROVIDER_KEY_STATUS)),
-  statusAt: InstantColumnSchema,
-  fastAccess: Schema.NullOr(FastAccessSchema),
-  accessExpiresAt: Schema.NullOr(InstantColumnSchema),
-  forAgents: Schema.Boolean,
-  limitResetsAt: Schema.NullOr(InstantColumnSchema),
+const SEALED_ROW_DECODERS = {
   usageWindows: Schema.NullOr(Schema.Array(UsageWindowSchema)),
-  usageHeardAt: Schema.NullOr(InstantColumnSchema),
-  usageAskedAt: Schema.NullOr(InstantColumnSchema),
   resetCredits: Schema.NullOr(ResetCreditsSchema),
-  position: Schema.Int,
-  label: Schema.NullOr(Schema.String),
-  accountEmail: Schema.NullOr(Schema.String),
-  baseUrl: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
+};
+
+export type ProviderKeyRow = RowOf<typeof findKeyRows>;
+
+export type OwnedProviderKeyRow = RowOf<typeof findEveryRow>;
+
+const KeySchema = Schema.Struct({
+  userId: Schema.String,
+  workspaceId: Schema.String,
+  provider: ProviderSchema,
 });
-
-export type ProviderKeyRow = typeof SealedRowSchema.Type;
-
-const OwnedRowSchema = Schema.Struct({ userId: Schema.String, ...SealedRowSchema.fields });
-
-export type OwnedProviderKeyRow = typeof OwnedRowSchema.Type;
-
-const KeySchema = Schema.Struct({ userId: Schema.String, provider: ProviderSchema });
 
 const KindKeySchema = Schema.Struct({ ...KeySchema.fields, kind: KindSchema });
 
@@ -85,6 +68,7 @@ const TargetSchema = Schema.Struct({
 
 const ROW_COLUMNS = {
   id: accountProviderKey.id,
+  organizationId: accountProviderKey.organizationId,
   provider: accountProviderKey.provider,
   kind: accountProviderKey.kind,
   keyVersion: accountProviderKey.keyVersion,
@@ -101,6 +85,7 @@ const ROW_COLUMNS = {
   usageHeardAt: accountProviderKey.usageHeardAt,
   usageAskedAt: accountProviderKey.usageAskedAt,
   resetCredits: accountProviderKey.resetCredits,
+  stopAtPercent: accountProviderKey.stopAtPercent,
   position: accountProviderKey.position,
   label: accountProviderKey.label,
   accountEmail: accountProviderKey.accountEmail,
@@ -117,11 +102,25 @@ const known = () =>
 const ofKind = (key: typeof KindKeySchema.Type) =>
   and(
     eq(accountProviderKey.userId, key.userId),
+    eq(accountProviderKey.organizationId, key.workspaceId),
     eq(accountProviderKey.provider, key.provider),
     eq(accountProviderKey.kind, key.kind),
   );
 
-const PlanTargetSchema = Schema.Struct({ ...KindKeySchema.fields, subscriptionId: Schema.String });
+const PlanTargetSchema = Schema.Struct({
+  userId: Schema.String,
+  provider: ProviderSchema,
+  kind: KindSchema,
+  subscriptionId: Schema.String,
+});
+
+const planRow = (target: typeof PlanTargetSchema.Type) =>
+  and(
+    eq(accountProviderKey.userId, target.userId),
+    eq(accountProviderKey.provider, target.provider),
+    eq(accountProviderKey.kind, target.kind),
+    eq(accountProviderKey.id, target.subscriptionId),
+  );
 
 const targetRow = (db: DatabaseClient, target: typeof TargetSchema.Type) =>
   and(
@@ -139,9 +138,9 @@ const targetRow = (db: DatabaseClient, target: typeof TargetSchema.Type) =>
       : eq(accountProviderKey.id, target.subscriptionId),
   );
 
-const findRows = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, kind: KindSchema }),
-  Result: SealedRowSchema,
+const findKeyRows = findRows({
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String, kind: KindSchema }),
+  decode: SEALED_ROW_DECODERS,
   execute: (read) =>
     Database.use((db) =>
       db
@@ -150,6 +149,7 @@ const findRows = SqlSchema.findAll({
         .where(
           and(
             eq(accountProviderKey.userId, read.userId),
+            eq(accountProviderKey.organizationId, read.workspaceId),
             eq(accountProviderKey.kind, read.kind),
             known(),
           ),
@@ -162,15 +162,21 @@ const findRows = SqlSchema.findAll({
     ),
 });
 
-const findAccountRows = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
-  Result: SealedRowSchema,
+const findAccountRows = findRows({
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
+  decode: SEALED_ROW_DECODERS,
   execute: (read) =>
     Database.use((db) =>
       db
         .select(ROW_COLUMNS)
         .from(accountProviderKey)
-        .where(and(eq(accountProviderKey.userId, read.userId), known()))
+        .where(
+          and(
+            eq(accountProviderKey.userId, read.userId),
+            eq(accountProviderKey.organizationId, read.workspaceId),
+            known(),
+          ),
+        )
         .orderBy(
           asc(accountProviderKey.provider),
           asc(accountProviderKey.kind),
@@ -180,9 +186,9 @@ const findAccountRows = SqlSchema.findAll({
     ),
 });
 
-const findEveryRow = SqlSchema.findAll({
+const findEveryRow = findRows({
   Request: Schema.Void,
-  Result: OwnedRowSchema,
+  decode: SEALED_ROW_DECODERS,
   execute: () =>
     Database.use((db) =>
       db
@@ -204,6 +210,7 @@ const SavedSchema = Schema.Struct({
   sealedDataKey: Schema.String,
   sealedKey: Schema.String,
   hint: Schema.String,
+  status: Schema.Literals(Object.values(PROVIDER_KEY_STATUS)),
   fastAccess: Schema.NullOr(FastAccessSchema),
   accessExpiresAt: Schema.NullOr(Schema.Date),
   baseUrl: Schema.NullOr(Schema.String),
@@ -216,7 +223,7 @@ const savedColumns = (write: typeof SavedSchema.Type) => ({
   sealedKey: write.sealedKey,
   hint: write.hint,
   baseUrl: write.baseUrl,
-  status: PROVIDER_KEY_STATUS.UNVERIFIED,
+  status: write.status,
   statusAt: write.now,
   fastAccess: write.fastAccess,
   accessExpiresAt: write.accessExpiresAt,
@@ -251,6 +258,7 @@ const lockProviderRows = SqlSchema.findAll({
         .where(
           and(
             eq(accountProviderKey.userId, key.userId),
+            eq(accountProviderKey.organizationId, key.workspaceId),
             eq(accountProviderKey.provider, key.provider),
           ),
         )
@@ -276,6 +284,7 @@ const insertSubscription = SqlSchema.findOne({
       db
         .insert(accountProviderKey)
         .values({
+          organizationId: write.workspaceId,
           userId: write.userId,
           provider: write.provider,
           kind: write.kind,
@@ -305,9 +314,9 @@ const overwriteSubscription = SqlSchema.void({
     ),
 });
 
-const lockRow = SqlSchema.findAll({
+const lockRow = findRows({
   Request: TargetSchema,
-  Result: SealedRowSchema,
+  decode: SEALED_ROW_DECODERS,
   execute: (target) =>
     Database.use((db) =>
       db.select(ROW_COLUMNS).from(accountProviderKey).where(targetRow(db, target)).for("update"),
@@ -346,28 +355,6 @@ const resealRow = SqlSchema.findAll({
     ),
 });
 
-const updateFastAccess = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    id: Schema.String,
-    sealedKey: Schema.String,
-    fastAccess: FastAccessSchema,
-  }),
-  execute: (write) =>
-    Database.use((db) =>
-      db
-        .update(accountProviderKey)
-        .set({ fastAccess: write.fastAccess })
-        .where(
-          and(
-            eq(accountProviderKey.userId, write.userId),
-            eq(accountProviderKey.id, write.id),
-            eq(accountProviderKey.sealedKey, write.sealedKey),
-          ),
-        ),
-    ),
-});
-
 const deleteRow = SqlSchema.void({
   Request: TargetSchema,
   execute: (target) =>
@@ -389,6 +376,7 @@ const updateStatus = SqlSchema.void({
         .where(
           and(
             eq(accountProviderKey.userId, write.userId),
+            eq(accountProviderKey.organizationId, write.workspaceId),
             eq(accountProviderKey.provider, write.provider),
             eq(accountProviderKey.sealedKey, write.sealedKey),
           ),
@@ -419,7 +407,7 @@ const updatePlanStatus = SqlSchema.void({
         .set({ status: write.status, statusAt: write.now, limitResetsAt: write.limitResetsAt })
         .where(
           and(
-            targetRow(db, write),
+            planRow(write),
             isNull(accountProviderKey.baseUrl),
             ne(accountProviderKey.status, PROVIDER_KEY_STATUS.UNREADABLE),
             lte(accountProviderKey.createdAt, write.savedBy),
@@ -459,7 +447,7 @@ const mergePlanUsage = SqlSchema.void({
           usageWindows: sql`${others} || jsonb_build_array(${JSON.stringify(write.window)}::jsonb)`,
           usageHeardAt: write.heardAt,
         })
-        .where(and(targetRow(db, write), lte(accountProviderKey.createdAt, write.savedBy)));
+        .where(and(planRow(write), lte(accountProviderKey.createdAt, write.savedBy)));
     }),
 });
 
@@ -539,13 +527,41 @@ const updateForAgents = SqlSchema.findAll({
 
 const updateLabel = SqlSchema.void({
   Request: Schema.Struct({
-    ...TargetSchema.fields,
-    subscriptionId: Schema.String,
+    ...PlanTargetSchema.fields,
+    workspaceId: Schema.String,
     label: Schema.NullOr(Schema.String),
   }),
   execute: (write) =>
     Database.use((db) =>
-      db.update(accountProviderKey).set({ label: write.label }).where(targetRow(db, write)),
+      db
+        .update(accountProviderKey)
+        .set({ label: write.label })
+        .where(and(planRow(write), eq(accountProviderKey.organizationId, write.workspaceId))),
+    ),
+});
+
+const updateStopAt = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.String,
+    subscriptionId: Schema.String,
+    stopAtPercent: Schema.NullOr(Schema.Int),
+  }),
+  Result: IdSchema,
+  execute: (write) =>
+    Database.use((db) =>
+      db
+        .update(accountProviderKey)
+        .set({ stopAtPercent: write.stopAtPercent })
+        .where(
+          and(
+            eq(accountProviderKey.userId, write.userId),
+            eq(accountProviderKey.organizationId, write.workspaceId),
+            eq(accountProviderKey.id, write.subscriptionId),
+            inArray(accountProviderKey.kind, PLAN_USAGE_READ_KINDS),
+          ),
+        )
+        .returning({ id: accountProviderKey.id }),
     ),
 });
 
@@ -591,15 +607,17 @@ const rewrapRow = SqlSchema.findAll({
 
 export function listProviderKeyRows(
   userId: string,
+  workspaceId: string,
   kind: ProviderKeyKind,
 ): TaskStoreEffect<readonly ProviderKeyRow[]> {
-  return findRows({ userId, kind });
+  return findKeyRows({ userId, workspaceId, kind });
 }
 
 export function listAccountProviderKeyRows(
   userId: string,
+  workspaceId: string,
 ): TaskStoreEffect<readonly ProviderKeyRow[]> {
-  return findAccountRows({ userId });
+  return findAccountRows({ userId, workspaceId });
 }
 
 export interface SubscriptionPlacement {
@@ -608,6 +626,7 @@ export interface SubscriptionPlacement {
   readonly accountEmail?: string;
   readonly label?: string;
   readonly baseUrl?: string | null;
+  readonly status?: ProviderKeyStatus | undefined;
 }
 
 function landingOf(
@@ -629,6 +648,7 @@ function landingOf(
 
 export function saveProviderKey(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
   sealed: SealedProviderKey,
@@ -642,10 +662,12 @@ export function saveProviderKey(
 
   const write = {
     userId,
+    workspaceId,
     provider,
     kind,
     ...sealed,
     hint,
+    status: placement.status ?? PROVIDER_KEY_STATUS.UNVERIFIED,
     fastAccess,
     accessExpiresAt,
     baseUrl,
@@ -661,7 +683,7 @@ export function saveProviderKey(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const rows = yield* lockProviderRows({ userId, provider });
+        const rows = yield* lockProviderRows({ userId, workspaceId, provider });
 
         const id = landingOf(
           rows.filter((row) => row.kind === kind),
@@ -684,6 +706,7 @@ export function saveProviderKey(
 
 export function withProviderKeyLocked<A, E, R>(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
   subscriptionId: string | undefined,
@@ -691,6 +714,7 @@ export function withProviderKeyLocked<A, E, R>(
 ): Effect.Effect<A, E | TaskStoreFailure, R | DatabaseServices> {
   const target = {
     userId,
+    workspaceId,
     provider,
     kind,
     ...(subscriptionId !== undefined && { subscriptionId }),
@@ -718,12 +742,14 @@ export function resealProviderKey(
 
 export function removeProviderKey(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
   subscriptionId?: string,
 ): TaskStoreEffect<void> {
   return deleteRow({
     userId,
+    workspaceId,
     provider,
     kind,
     ...(subscriptionId !== undefined && { subscriptionId }),
@@ -732,6 +758,7 @@ export function removeProviderKey(
 
 export function setProviderKeyForAgents(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
   forAgents: boolean,
@@ -740,6 +767,7 @@ export function setProviderKeyForAgents(
   return Effect.map(
     updateForAgents({
       userId,
+      workspaceId,
       provider,
       kind,
       forAgents,
@@ -751,23 +779,37 @@ export function setProviderKeyForAgents(
 
 export function setSubscriptionLabel(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
   subscriptionId: string,
   label: string | null,
 ): TaskStoreEffect<void> {
-  return updateLabel({ userId, provider, kind, subscriptionId, label });
+  return updateLabel({ userId, workspaceId, provider, kind, subscriptionId, label });
+}
+
+export function setSubscriptionStopAt(
+  userId: string,
+  workspaceId: string,
+  subscriptionId: string,
+  stopAtPercent: number | null,
+): TaskStoreEffect<boolean> {
+  return Effect.map(
+    updateStopAt({ userId, workspaceId, subscriptionId, stopAtPercent }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function reorderSubscriptions(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   ids: readonly string[],
 ): TaskStoreEffect<void> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const rows = yield* lockProviderRows({ userId, provider });
+        const rows = yield* lockProviderRows({ userId, workspaceId, provider });
         const held = new Set(rows.map((row) => row.id));
         const named = ids.filter((id) => held.has(id));
         const left = rows.map((row) => row.id).filter((id) => !named.includes(id));
@@ -782,23 +824,15 @@ export function reorderSubscriptions(
   );
 }
 
-export function setProviderKeyFastAccess(
-  userId: string,
-  subscriptionId: string,
-  sealedKey: string,
-  fastAccess: FastAccess,
-): TaskStoreEffect<void> {
-  return updateFastAccess({ userId, id: subscriptionId, sealedKey, fastAccess });
-}
-
 export function setProviderKeyStatus(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   sealedKey: string,
   status: ProviderKeyStatus,
   now: Date,
 ): TaskStoreEffect<void> {
-  return updateStatus({ userId, provider, sealedKey, status, now });
+  return updateStatus({ userId, workspaceId, provider, sealedKey, status, now });
 }
 
 export type PlanStatus = typeof PlanStatusSchema.Type;

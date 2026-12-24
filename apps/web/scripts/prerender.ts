@@ -37,6 +37,8 @@ async function builtSource(file: string): Promise<string> {
   return source;
 }
 
+const isExternalUrl = (src: string) => /^https?:\/\//iu.test(src);
+
 for (const { file, template, markup, head } of renderPrerenderedPages()) {
   const path = join(DIST, file);
   const source = await builtSource(template ?? file);
@@ -46,7 +48,9 @@ for (const { file, template, markup, head } of renderPrerenderedPages()) {
   }
 
   const imageSize =
-    head?.image === undefined ? undefined : await pngSize(join(DIST, head.image.src));
+    head?.image === undefined || isExternalUrl(head.image.src)
+      ? undefined
+      : await pngSize(join(DIST, head.image.src));
 
   const html = head === undefined ? source : withPageHead(source, head, imageSize);
   await mkdir(dirname(path), { recursive: true });

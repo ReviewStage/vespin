@@ -29,6 +29,10 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/workspace-environment/data-key",
     SECRET: "luke/workspace-environment/value",
   },
+  AGENT_ENVIRONMENT: {
+    DATA_KEY: "luke/agent-environment/data-key",
+    SECRET: "luke/agent-environment/value",
+  },
   SLACK_BOT_TOKEN: {
     DATA_KEY: "luke/slack-bot-token/data-key",
     SECRET: "luke/slack-bot-token/token",
@@ -56,6 +60,10 @@ const SEAL_PURPOSE = {
   SLACK_CONFIG_REFRESH_TOKEN: {
     DATA_KEY: "luke/slack-config-refresh-token/data-key",
     SECRET: "luke/slack-config-refresh-token/token",
+  },
+  SLACK_MEMBER_TOKEN: {
+    DATA_KEY: "luke/slack-member-token/data-key",
+    SECRET: "luke/slack-member-token/token",
   },
   SANDBOX_REQUEST_ARGS: {
     DATA_KEY: "luke/sandbox-request/args-data-key",
@@ -118,6 +126,12 @@ export interface WorkspaceVariableOwner {
   readonly name: string;
 }
 
+export interface AgentVariableOwner {
+  readonly organizationId: string;
+  readonly agentId: string;
+  readonly name: string;
+}
+
 export interface SealedSlackBotToken {
   readonly keyVersion: number;
   readonly sealedDataKey: string;
@@ -144,6 +158,12 @@ export const SLACK_MANAGER_SECRET = {
 export type SlackManagerSecret = (typeof SLACK_MANAGER_SECRET)[keyof typeof SLACK_MANAGER_SECRET];
 
 export interface SlackConfigTokenOwner {
+  readonly organizationId: string;
+  readonly userId: string;
+  readonly teamId: string;
+}
+
+export interface SlackMemberTokenOwner {
   readonly organizationId: string;
   readonly userId: string;
   readonly teamId: string;
@@ -601,6 +621,37 @@ export function openWorkspaceVariable(
   return value === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(value);
 }
 
+function agentVariableNames(owner: AgentVariableOwner): SealNames {
+  return [owner.organizationId, owner.agentId, owner.name];
+}
+
+export function sealAgentVariable(
+  ring: KeyRing,
+  owner: AgentVariableOwner,
+  value: Redacted.Redacted<string>,
+): SealedWorkspaceVariable {
+  const names = agentVariableNames(owner);
+  const { sealed, ...wrapped } = sealSecret(ring, SEAL_PURPOSE.AGENT_ENVIRONMENT, names, value);
+
+  return { ...wrapped, sealedValue: sealed };
+}
+
+export function openAgentVariable(
+  ring: KeyRing,
+  owner: AgentVariableOwner,
+  sealed: SealedWorkspaceVariable,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const value = openSecret(
+    ring,
+    SEAL_PURPOSE.AGENT_ENVIRONMENT,
+    agentVariableNames(owner),
+    sealed,
+    sealed.sealedValue,
+  );
+
+  return value === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(value);
+}
+
 export function sealCustomMcpCredential(
   ring: KeyRing,
   owner: CustomMcpCredentialOwner,
@@ -733,4 +784,26 @@ export function openSlackConfigToken(
   );
 
   return token === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(token);
+}
+
+function slackMemberNames(owner: SlackMemberTokenOwner): SealNames {
+  return [owner.organizationId, owner.userId, owner.teamId];
+}
+
+export function sealSlackMemberToken(
+  ring: KeyRing,
+  owner: SlackMemberTokenOwner,
+  token: Redacted.Redacted<string>,
+): string {
+  return encodeSealedColumn(
+    sealSecret(ring, SEAL_PURPOSE.SLACK_MEMBER_TOKEN, slackMemberNames(owner), token),
+  );
+}
+
+export function openSlackMemberToken(
+  ring: KeyRing,
+  owner: SlackMemberTokenOwner,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(ring, SEAL_PURPOSE.SLACK_MEMBER_TOKEN, slackMemberNames(owner), column);
 }

@@ -19,6 +19,7 @@ import {
   OutsideLink,
   ProviderMark,
   SecretField,
+  SettingsInfoMark,
   SettingsRow,
   SettingsRowMark,
   SettingsSection,
@@ -30,7 +31,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { askAct } from "../act.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
@@ -44,8 +45,8 @@ const SLACK_CONFIG_TOKEN_WORDS = {
 } as const;
 
 const WORDS = {
-  LABEL: "Your tokens",
-  SAVED: "Saved for your Managers' Slack apps.",
+  LABEL: "App configuration tokens",
+  NEEDED: "Needed for adding your Managers to Slack.",
   ACCESS: "Access token",
   REFRESH: "Refresh token",
   SAVE: "Save tokens",
@@ -61,6 +62,8 @@ export const SLACK_MARK = (
     <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
   </SettingsRowMark>
 );
+
+const NEEDED_MARK = <SettingsInfoMark note={WORDS.NEEDED} />;
 
 type TokenAnswer = SlackConfigTokenAnswer | { readonly failure: string };
 
@@ -210,14 +213,9 @@ function useTokenRemoval(workspaceId: string, onRemoved: () => void) {
 
   const removalAct = useConfirmAct(removing, {
     send: () => removing.mutateAsync(),
-    answered: sameAnswer,
   });
 
-  return useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN),
-  );
+  return useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN));
 }
 
 function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
@@ -234,7 +232,7 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
   return (
     <>
       {saved ? (
-        <SettingsRow leading={SLACK_MARK} label={WORDS.LABEL} description={WORDS.SAVED}>
+        <SettingsRow leading={SLACK_MARK} label={WORDS.LABEL} adornment={NEEDED_MARK}>
           {() => (
             <Button
               variant={BUTTON_VARIANT.DANGER_OUTLINE}
@@ -250,6 +248,7 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
         <SettingsRow
           leading={SLACK_MARK}
           label={WORDS.LABEL}
+          adornment={NEEDED_MARK}
           description={form.description}
           error={form.error}
           below={form.below}
@@ -264,7 +263,6 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
           verb: "Remove tokens",
           running: WORDS.REMOVING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
         }}
       />
     </>

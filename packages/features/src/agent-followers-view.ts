@@ -38,6 +38,7 @@ export const MANAGER_PEOPLE_WORDS = {
   OWNER_MACHINES: "Always on for the Manager's owner",
   READING: "Loading followers",
   UNREAD: "Couldn't load followers.",
+  MACHINES_UNREAD: "Couldn't load whether agents here may use your machines.",
 } as const;
 
 export function managerFollowerRole(follower: AgentFollowerWire): string {
@@ -60,6 +61,6 @@ export function managerFollowerRefusedNote(failure: AgentFollowerFailure): strin
     case AGENT_FOLLOWER_FAILURE.NOT_FOUND:
       return "This Manager can't be followed. It may be gone.";
     default:
-      return "Followers could not be changed. Try again.";
+      return "Couldn't change the followers.";
   }
 }

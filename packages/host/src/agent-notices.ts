@@ -8,10 +8,12 @@ import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentAccountInboxAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_FAILURE,
+  AGENT_KIND,
   AGENT_STATUS,
   type AgentFailure,
   type AgentStatus,
   type AgentSummary,
+  type ManagerNotice,
 } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
@@ -29,11 +31,14 @@ import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_FILTER, laterFilterOf, nextDueAt } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { type ManagedAgent, managerOfAgent } from "@repo/features/manager-of-agent";
+import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, TERM } from "@repo/features/words";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
 import { Clock, Context, Duration, Effect, FiberHandle, type Scope, Stream } from "effect";
 import type { AppInboxSlice, AppInboxWaitingItem } from "./app-state.js";
+import { defectReported } from "./defect-reported.js";
 import type { ListMove } from "./list-moves.js";
 
 const UNNAMED_PUSHES_KEPT = 2;
@@ -45,6 +50,8 @@ const UNNAMED_AGENT = "Your agent";
 export const NOTICE_KIND = {
   MACHINE_COMMAND_ASK: "mac-command-ask",
   AGENT_FINISHED: "agent-finished",
+  MANAGER_UPDATE: "manager-update",
+  MANAGER_ALERT: "manager-alert",
   ITEM_ASKED: "item-asked",
   LATER_DUE: "later-due",
 } as const;
@@ -52,8 +59,17 @@ export const NOTICE_KIND = {
 export type NoticeSubject =
   | { readonly kind: typeof NOTICE_KIND.MACHINE_COMMAND_ASK; readonly askId: string }
   | { readonly kind: typeof NOTICE_KIND.AGENT_FINISHED; readonly agentId: string }
+  | {
+      readonly kind: typeof NOTICE_KIND.MANAGER_UPDATE | typeof NOTICE_KIND.MANAGER_ALERT;
+      readonly messageId: string;
+    }
   | { readonly kind: typeof NOTICE_KIND.ITEM_ASKED; readonly itemId: string }
   | { readonly kind: typeof NOTICE_KIND.LATER_DUE; readonly laterId: string };
+
+const UPDATE_KINDS: ReadonlySet<NoticeSubject["kind"]> = new Set([
+  NOTICE_KIND.AGENT_FINISHED,
+  NOTICE_KIND.MANAGER_UPDATE,
+]);
 
 interface SoundChoice {
   readonly when: SoundWhen;
@@ -62,7 +78,10 @@ interface SoundChoice {
 }
 
 interface Told {
-  readonly kind: typeof NOTICE_KIND.AGENT_FINISHED | typeof NOTICE_KIND.ITEM_ASKED;
+  readonly kind: Exclude<
+    NoticeSubject["kind"],
+    typeof NOTICE_KIND.MACHINE_COMMAND_ASK | typeof NOTICE_KIND.LATER_DUE
+  >;
   readonly title: string;
   readonly body: string;
   readonly place: LinkDestination;
@@ -78,6 +97,7 @@ export interface AgentNotice {
 export interface AgentNoticeDoorsSurface {
   post(notice: AgentNotice): void;
   badge(badge: FeedBadge): void;
+  waitingCount(count: number): void;
   chime(sound: CompletionSound): void;
 }
 
@@ -104,6 +124,7 @@ function guardedDoors(
   return {
     post: guarded("post", (notice: AgentNotice) => doors.post(notice)),
     badge: guarded("badge", (badge: FeedBadge) => doors.badge(badge)),
+    waitingCount: guarded("waiting count", (count: number) => doors.waitingCount(count)),
     chime: guarded("chime", (sound: CompletionSound) => doors.chime(sound)),
   };
 }
@@ -122,7 +143,7 @@ export interface AgentNoticesDependencies {
   remindsLater: boolean;
   sound: () => SoundChoice;
   notify: () => boolean;
-  taskName: (taskId: string) => string | undefined;
+  tasks: ReadonlyMap<string, Pick<TaskSummary, "name" | "manager">>;
   open: (place: LinkDestination) => void;
   report: (line: string) => void;
 }
@@ -149,8 +170,9 @@ export interface AgentNotices {
   heard(subject: NoticeSubject): void;
 }
 
-interface HeldAgent {
-  taskId: string | null;
+interface HeldAgent extends ManagedAgent {
+  kind: AgentSummary["kind"];
+  notice: ManagerNotice | undefined;
   status: AgentStatus;
   failure: AgentFailure | undefined;
   turnId: string | null;
@@ -195,7 +217,12 @@ function laterPlace(subject: LaterLiveRow["subject"]): LinkDestination | undefin
 
   if (subject.itemId === null) return undefined;
 
-  return { kind: LINK_DESTINATION.INBOX_ITEM, ...task, itemId: subject.itemId };
+  return {
+    kind: LINK_DESTINATION.INBOX_ITEM,
+    ...task,
+    itemId: subject.itemId,
+    messageId: subject.messageId,
+  };
 }
 
 function earliest(one: number | undefined, other: number | undefined): number | undefined {
@@ -236,6 +263,10 @@ function dueBy(now: number): (item: { readonly remindAt?: number | null }) => bo
 
 type InboxAnswered = Pick<AccountInboxAnswer, "items" | "tasks" | "failedRuns">;
 
+function waitingCountAt(answer: InboxAnswered, now: number): number {
+  return answer.items.filter(dueBy(now)).length;
+}
+
 const NOTHING_WAITING: InboxAnswered = { items: [], tasks: [] };
 
 function sameTasks(one: readonly AccountInboxTask[], other: readonly AccountInboxTask[]): boolean {
@@ -266,19 +297,25 @@ function noticeOf(burst: readonly Told[]): Omit<AgentNotice, "subject" | "onClic
 
   if (only !== undefined && rest.length === 0) return only;
   const finished = burst.filter((told) => told.kind === NOTICE_KIND.AGENT_FINISHED);
-  const asked = burst.length - finished.length;
+  const updates = burst.filter((told) => told.kind === NOTICE_KIND.MANAGER_UPDATE);
+  const asks = burst.filter((told) => !UPDATE_KINDS.has(told.kind));
+  const settled = burst.length - asks.length;
 
   const said = [
     ...(finished.length > 0 ? [`${agentsCounted(finished.length)} finished`] : []),
-    ...(asked > 0 ? [`${finished.length > 0 ? asked : agentsCounted(asked)} need you`] : []),
+    ...(updates.length > 0 ? [countWords(updates.length, TERM.UPDATE)] : []),
+    ...(asks.length > 0
+      ? [`${settled > 0 ? asks.length : agentsCounted(asks.length)} need you`]
+      : []),
   ];
 
-  const newest = burst.at(-1);
+  const inInbox = asks.some((told) => told.kind === NOTICE_KIND.ITEM_ASKED);
+  const newest = asks.at(-1) ?? burst.at(-1);
 
   return {
     title: said.join(", "),
     body: [...new Set(burst.map((told) => told.title))].join(", "),
-    place: asked > 0 || newest === undefined ? { kind: LINK_DESTINATION.INBOX } : newest.place,
+    place: inInbox || newest === undefined ? { kind: LINK_DESTINATION.INBOX } : newest.place,
   };
 }
 
@@ -298,6 +335,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     let focused = false;
     let holder: string | undefined;
     let waiting: AccountInboxAnswer | undefined;
+    let waitingReader: string | undefined;
     let asking: ReadonlySet<string> | undefined;
     let chimedAt: number | undefined;
     let chimedAsking = false;
@@ -334,7 +372,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       const { when, sound, askSound } = dependencies.sound();
 
       if (when === SOUND_WHEN.OFF || (when === SOUND_WHEN.BACKGROUND && focused)) return;
-      const asking = subject.kind !== NOTICE_KIND.AGENT_FINISHED;
+      const asking = !UPDATE_KINDS.has(subject.kind);
       const now = clock.currentTimeMillisUnsafe();
       const inBurst = chimedAt !== undefined && now - chimedAt < Duration.toMillis(BURST);
 
@@ -344,26 +382,60 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       doors.chime(asking ? askSound : sound);
     }
 
+    function underManager(agent: HeldAgent): boolean {
+      const managerIds = new Set(
+        [...ledger].flatMap(([id, held]) => (held.kind === AGENT_KIND.MANAGER ? [id] : [])),
+      );
+
+      return managerOfAgent(agent, dependencies.tasks, managerIds) !== undefined;
+    }
+
+    function noticed(agentId: string, agent: HeldAgent, notice: ManagerNotice): void {
+      if (notice.to !== dependencies.accountId()) return;
+      const kind = notice.needsYou ? NOTICE_KIND.MANAGER_ALERT : NOTICE_KIND.MANAGER_UPDATE;
+      heard(
+        { kind, messageId: notice.messageId },
+        {
+          kind,
+          title: agent.title ?? UNNAMED_AGENT,
+          body: notice.text,
+          place: {
+            kind: LINK_DESTINATION.MESSAGE,
+            ...(agent.taskId === null ? undefined : { taskId: agent.taskId }),
+            agentId,
+            messageId: notice.messageId,
+          },
+        },
+      );
+    }
+
     function ended(agentId: string, agent: HeldAgent): void {
-      if (agent.status !== AGENT_STATUS.COMPLETED && agent.status !== AGENT_STATUS.FAILED) {
-        return;
-      }
+      const failed = agent.status === AGENT_STATUS.FAILED;
+
+      if (agent.status !== AGENT_STATUS.COMPLETED && !failed) return;
+
+      if (agent.kind === AGENT_KIND.MANAGER && !failed) return;
 
       const accountId = dependencies.accountId();
 
-      if (accountId !== undefined && agent.startedBy === accountId) {
-        const taskName = agent.taskId === null ? undefined : dependencies.taskName(agent.taskId);
+      if (
+        accountId !== undefined &&
+        agent.startedBy === accountId &&
+        (failed || !underManager(agent))
+      ) {
+        const taskName =
+          agent.taskId === null ? undefined : dependencies.tasks.get(agent.taskId)?.name;
+
         heard(
           { kind: NOTICE_KIND.AGENT_FINISHED, agentId },
           {
             kind: NOTICE_KIND.AGENT_FINISHED,
             title: agent.title ?? taskName ?? UNNAMED_AGENT,
-            body:
-              agent.status !== AGENT_STATUS.FAILED
-                ? "Your agent finished."
-                : agent.failure === AGENT_FAILURE.PLAN_LIMIT
-                  ? LIMIT_REACHED_WORDS
-                  : "Your agent failed.",
+            body: !failed
+              ? "Your agent finished."
+              : agent.failure === AGENT_FAILURE.PLAN_LIMIT
+                ? LIMIT_REACHED_WORDS
+                : "Your agent failed.",
             place: {
               kind: LINK_DESTINATION.AGENT,
               ...(agent.taskId === null ? undefined : { taskId: agent.taskId }),
@@ -401,13 +473,17 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
         const place = laterPlace(row.subject);
 
         if (place === undefined || row.subject.kind !== LATER_SUBJECT.MESSAGE) return;
+        const subject = { kind: NOTICE_KIND.LATER_DUE, laterId: row.id };
+        heard(subject);
+
+        if (focused || !dependencies.notify()) return;
 
         const { markdownPlainText } = yield* Effect.promise(
           () => import("@repo/features/markdown-plain-text"),
         );
 
         doors.post({
-          subject: { kind: NOTICE_KIND.LATER_DUE, laterId: row.id },
+          subject,
           title: FEED_NEED_WORDS[FEED_NEED.REMINDER],
           body: markdownPlainText(row.subject.preview),
           onClick: () => dependencies.open(place),
@@ -439,8 +515,6 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
 
       laterUpcoming = new Map(upcoming);
 
-      if (focused || !dependencies.notify()) return [];
-
       return held.rows.filter(
         (row) =>
           was.get(row.id) === row.remindAt && laterFilterOf(row, now) === LATER_FILTER.OVERDUE,
@@ -448,7 +522,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     }
 
     function waitingBadgeAt(answer: InboxAnswered, now: number): FeedBadgeAt {
-      const count = answer.items.filter(dueBy(now)).length;
+      const count = waitingCountAt(answer, now);
       const changesAt = nextDueOf(answer, now);
 
       const badge: FeedBadge =
@@ -505,12 +579,32 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       return rebadge;
     }
 
+    const counting = yield* FiberHandle.make<void>();
+
+    const countAsDue = (answer: InboxAnswered): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        for (;;) {
+          const now = yield* Clock.currentTimeMillis;
+          doors.waitingCount(waitingCountAt(answer, now));
+          const changesAt = nextDueOf(answer, now);
+
+          if (changesAt === undefined) return;
+          yield* Effect.sleep(Duration.millis(changesAt - now));
+        }
+      });
+
     function observeWaiting(
       read: AccountInboxAnswer & { readonly kept?: true },
     ): Effect.Effect<void> {
       const answer = waitingOnAccount(read, dependencies.accountId());
 
-      if (read.kept !== true) observeAsking(answer);
+      if (read.kept === true) return observeAnswer(answer);
+      observeAsking(answer);
+
+      return Effect.andThen(FiberHandle.run(counting, countAsDue(answer)), observeAnswer(answer));
+    }
+
+    function observeAnswer(answer: AccountInboxAnswer): Effect.Effect<void> {
       const was = waiting;
 
       if (was?.cursor === answer.cursor && was.items.length === answer.items.length) {
@@ -536,7 +630,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
         now.set(item.id, {
           kind: NOTICE_KIND.ITEM_ASKED,
           title:
-            (item.taskId === null ? undefined : dependencies.taskName(item.taskId)) ??
+            (item.taskId === null ? undefined : dependencies.tasks.get(item.taskId)?.name) ??
             item.agentTitle ??
             UNNAMED_AGENT,
           body: item.title,
@@ -561,30 +655,44 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       Effect.suspend(() => {
         waiting = undefined;
         asking = undefined;
-        const letGo = publishWaiting(NOTHING_WAITING);
+
+        if (waitingReader !== undefined) doors.waitingCount(0);
+        waitingReader = reader;
+
+        const letGo = Effect.andThen(FiberHandle.clear(counting), publishWaiting(NOTHING_WAITING));
 
         if (reader === undefined) return letGo;
 
         const look = (answer: AgentAccountInboxAnswerView) =>
-          Effect.catchDefect(
+          defectReported(
             Effect.suspend(() => {
               if (dependencies.signedInAs() !== reader || "failure" in answer) return Effect.void;
 
               return observeWaiting(answer);
             }),
-            (defect) =>
-              Effect.sync(() =>
-                report(
-                  `the inbox answer could not be noted: ${defect instanceof Error ? defect.message : String(defect)}`,
-                ),
-              ),
+            "the inbox answer could not be noted",
+            report,
           );
 
         return Effect.andThen(letGo, Stream.runForEach(dependencies.followAccountInbox(), look));
       });
 
-    function observe(agentId: string, next: HeldAgent): void {
-      const was = ledger.get(agentId);
+    function observe(agentId: string, read: HeldAgent): void {
+      const before = ledger.get(agentId);
+
+      const newer =
+        read.notice !== undefined &&
+        read.notice.messageId !== before?.notice?.messageId &&
+        read.notice.at >= (before?.notice?.at ?? 0);
+
+      const notice = newer ? read.notice : before?.notice;
+      const next = { ...read, notice };
+      const was = before === undefined ? undefined : { ...before, notice };
+
+      if (was !== undefined && notice !== undefined && newer) {
+        ledger.set(agentId, was);
+        noticed(agentId, next, notice);
+      }
 
       if (was === undefined) {
         if (ledger.size === 0) holder = dependencies.signedInAs();
@@ -649,10 +757,24 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     }
 
     function heldOf(
-      agent: Pick<AgentSummary, "taskId" | "status" | "turn" | "turnId" | "startedBy" | "title">,
+      agent: Pick<
+        AgentSummary,
+        | "taskId"
+        | "status"
+        | "turn"
+        | "turnId"
+        | "startedBy"
+        | "startedByAgentId"
+        | "title"
+        | "kind"
+        | "notice"
+      >,
     ): HeldAgent {
       return {
         taskId: agent.taskId,
+        startedByAgentId: agent.startedByAgentId,
+        kind: agent.kind,
+        notice: agent.notice,
         status: agent.status,
         failure: agent.turn?.failure,
         turnId: agent.turnId,
@@ -734,35 +856,27 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
 
     yield* Effect.forkScoped(
       Stream.runForEach(dependencies.inboxFeed, (next) =>
-        Effect.catchDefect(
+        defectReported(
           Effect.suspend(() => {
             feed = next;
 
             return rebadge;
           }),
-          (defect) =>
-            Effect.sync(() =>
-              report(
-                `the Inbox feed could not be counted: ${defect instanceof Error ? defect.message : String(defect)}`,
-              ),
-            ),
+          "the Inbox feed could not be counted",
+          report,
         ),
       ),
     );
     yield* Effect.forkScoped(
       Stream.runForEach(dependencies.remindsLater ? dependencies.later : Stream.never, (next) =>
-        Effect.catchDefect(
+        defectReported(
           Effect.suspend(() => {
             later = next;
 
             return rebadge;
           }),
-          (defect) =>
-            Effect.sync(() =>
-              report(
-                `the Later items could not be watched: ${defect instanceof Error ? defect.message : String(defect)}`,
-              ),
-            ),
+          "the Later items could not be watched",
+          report,
         ),
       ),
     );

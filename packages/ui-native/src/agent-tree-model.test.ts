@@ -1,34 +1,50 @@
 import { describe, expect, it } from "vitest";
 import { type AgentTreeTop, agentTreeLines } from "./agent-tree-model.js";
 
-function top(agent: string, nested: readonly string[], open: boolean): AgentTreeTop<string> {
+function top(
+  agent: string,
+  nested: readonly AgentTreeTop<string>[] = [],
+  open = false,
+): AgentTreeTop<string> {
   return { agent, nested, open, onOpenChange: () => undefined };
 }
 
 describe("agentTreeLines", () => {
-  it("stands every agent as its own line, nesting a Manager's agents one deep only while it is open", () => {
+  it("nests each open agent's own under it, with a rail past every ancestor that has more to come", () => {
     const lines = agentTreeLines([
-      top("Docs manager", [], false),
-      top("Release manager", ["Fix the flaky test", "Drop the invite table"], true),
-      top("Triage manager", ["Read the crash log"], false),
+      top(
+        "Chief of Staff",
+        [
+          top("Docs manager"),
+          top("Release manager", [top("Fix the flaky test"), top("Drop the invite table")], true),
+          top("Triage manager", [top("Read the crash log")]),
+          top("Launch manager", [top("Write the launch post")], true),
+        ],
+        true,
+      ),
+      top("Sort the backlog"),
     ]);
 
-    expect(lines.map(({ agent, depth }) => [agent, depth])).toEqual([
-      ["Docs manager", 0],
-      ["Release manager", 0],
-      ["Fix the flaky test", 1],
-      ["Drop the invite table", 1],
-      ["Triage manager", 0],
+    expect(lines.map(({ agent, depth, lineage }) => [agent, depth, lineage])).toEqual([
+      ["Chief of Staff", 0, undefined],
+      ["Docs manager", 1, { rails: [], last: false }],
+      ["Release manager", 1, { rails: [], last: false }],
+      ["Fix the flaky test", 2, { rails: [true], last: false }],
+      ["Drop the invite table", 2, { rails: [true], last: true }],
+      ["Triage manager", 1, { rails: [], last: false }],
+      ["Launch manager", 1, { rails: [], last: true }],
+      ["Write the launch post", 2, { rails: [false], last: true }],
+      ["Sort the backlog", 0, undefined],
     ]);
   });
 
-  it("gives a fold only to a Manager with agents, which asks to turn its open state over", () => {
+  it("gives a fold only to an agent with others under it, which asks to turn its open state over", () => {
     const asked: boolean[] = [];
 
     const lines = agentTreeLines([
-      top("Docs manager", [], false),
+      top("Docs manager"),
       {
-        ...top("Triage manager", ["Read the crash log"], false),
+        ...top("Triage manager", [top("Read the crash log")]),
         onOpenChange: (open) => asked.push(open),
       },
     ]);

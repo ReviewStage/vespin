@@ -26,7 +26,9 @@ export const LIVE_USER_QUERY = "userId";
 
 export const LIVE_SIGNED_OUT = { failure: "signed-out" } as const;
 
-export const LIVE_READ_HOLD = Duration.seconds(25);
+export const LIVE_READ_HOLD = Duration.seconds(55);
+
+export const LIVE_READ_HOLD_API_VERSION = 35;
 
 const LIVE_SOCKET_PATH = "/api/live/socket";
 
@@ -129,8 +131,8 @@ export const LIVE_READ = {
   COMPOSER_DRAFTS: "composerDrafts",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
-  AGENT_TURN_CHANGES: "agentTurnChanges",
   AGENT_FOLLOWERS: "agentFollowers",
+  AGENT_SUGGESTION: "agentSuggestion",
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
   TASK_PAGE: "taskPage",
@@ -188,7 +190,6 @@ export const LIVE_READ = {
   WORKSPACE_SANDBOX_SETUP: "workspaceSandboxSetup",
   WORKSPACE_SANDBOX_SIZE: "workspaceSandboxSize",
   WORKSPACE_ENVIRONMENT: "workspaceEnvironment",
-  SLACK_CHANNELS: "slackChannels",
   TOKEN_REPOSITORIES: "tokenRepositories",
   WORKSPACE_PHOTOS: "workspacePhotos",
   WORKSPACE_TOOLS: "workspaceTools",

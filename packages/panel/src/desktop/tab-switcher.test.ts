@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act } from "react";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
-import { testQueryClientNow } from "../testing/copy-feedback.js";
+import { readAppState, testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
 declare global {
@@ -99,4 +100,69 @@ test("leaving the window while ⌃Tab is held stays on the task the reader was o
   await settleWindow();
 
   assert.deepEqual(selected.slice(before), []);
+});
+
+test("⌃Tab shows each screen's picture as it was left, never Settings or Admin, and none after sign-out", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 900, 700),
+  );
+  let shown = "";
+  const captureScreen = () => Promise.resolve({ jpeg: shown, capturedAt: 0 });
+
+  const pictures = () =>
+    [...document.querySelectorAll('[role="option"]')].map(
+      (card) =>
+        card.querySelector("img[src^='data:image/jpeg']")?.getAttribute("src")?.split(",")[1],
+    );
+
+  const hold = async () => {
+    for (let press = 0; press < 2; press += 1) {
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", code: "Tab", ctrlKey: true }),
+        );
+      });
+    }
+
+    await settleWindow();
+  };
+
+  const letGo = async () => {
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    await settleWindow();
+  };
+
+  handState({}, { tasks: LISTED, access: { admin: true } });
+  const visit = await drawAppWindow({ captureScreen });
+
+  const press = async (address: string) => {
+    act(() => {
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    await settleWindow();
+    await visit(address);
+    shown = address;
+  };
+
+  const [first, second] = TASKS.map(({ id }) => `/${ACME.slug}/task/${id}`);
+  assert(first !== undefined && second !== undefined);
+
+  for (const address of [first, second, `/${ACME.slug}/settings`, `/${ACME.slug}/admin`, first]) {
+    await press(address);
+  }
+
+  await hold();
+
+  expect(pictures().slice(0, 4)).toEqual([first, undefined, undefined, second]);
+
+  await letGo();
+  const { account } = await readAppState();
+  await layAppState(() => ({ account: { status: ACCOUNT_STATUS.SIGNED_OUT } }));
+  await settleWindow();
+  await layAppState(() => ({ account }));
+  await settleWindow();
+  await hold();
+  expect(pictures().slice(1, 4)).toEqual([undefined, undefined, undefined]);
 });

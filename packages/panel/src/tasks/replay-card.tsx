@@ -30,7 +30,8 @@ import {
   stepView,
   summaryLine,
 } from "@repo/features/replay-card-model";
-import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
+import { TOOL_TARGET, type ToolCallView, type ToolTarget } from "@repo/features/tool-call-model";
+import { CALL_KIND } from "@repo/features/turn-rows";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   BUTTON_VARIANT,
@@ -74,7 +75,7 @@ import {
   ComputerAppsProvider,
   useAgentPictureDoor,
 } from "./agent-pictures.js";
-import { ConnectionNames, useServerName } from "./connection-names.js";
+import { ConnectionNames, useNamedServer } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { ForkProvider } from "./fork-action.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, ORIGIN_CHIP } from "./mention-chip.js";
@@ -222,6 +223,19 @@ function LineStep({
   );
 }
 
+function replayedCall(view: ToolCallView): ToolCallView {
+  const unplaced = { machine: undefined, namedMachine: undefined, notRun: undefined };
+
+  switch (view.kind) {
+    case CALL_KIND.MACHINE_COMMAND:
+      return { ...view, ...unplaced };
+    case CALL_KIND.COMPUTER:
+      return { ...view, ...unplaced, appIcon: undefined };
+    default:
+      return view;
+  }
+}
+
 function CallStep({
   view,
   place,
@@ -229,8 +243,7 @@ function CallStep({
   view: Extract<StepView, { kind: typeof STEP_VIEW.CALL }>;
   place: ReplayPlace;
 }): React.JSX.Element {
-  const call = view.view;
-  const server = useServerName(call);
+  const call = replayedCall(useNamedServer(view.view));
   const agentId = view.agent?.id;
   const listed = agentId === undefined ? undefined : place.tile(agentId);
   const title = view.agent?.title;
@@ -251,21 +264,10 @@ function CallStep({
     <TranscriptTool
       data-replay-step={REPLAY_STEP_KIND.TOOL}
       state={view.state}
-      kind={call.kind}
-      provider={call.provider}
-      server={server}
-      connection={call.connection}
-      account={call.account}
-      subject={call.subject}
-      description={call.description}
-      files={call.files}
-      page={call.page}
+      view={call}
       agent={agent}
       agentCard={agentId === undefined ? undefined : place.card(agentId)}
-      input={call.input}
-      output={call.output}
       errorText={view.errorText}
-      refused={call.refused}
     />
   );
 }

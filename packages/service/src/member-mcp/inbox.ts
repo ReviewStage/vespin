@@ -19,7 +19,7 @@ import {
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { Clock, Effect, Option } from "effect";
 import { agentToolRejected, orStoreRefusal } from "../agents/agent-tools.js";
-import { settledMessages, threadLineOf, UNNAMED_WRITER } from "../agents/coder-host/inbox.js";
+import { memberWriterOf, settledMessages, threadLineOf } from "../agents/coder-host/inbox.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type WireRecord } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
@@ -68,7 +68,7 @@ const MEMBER_INBOX_REFUSAL = {
     "Not done: it could not be handed to the thread's agent just now, so nothing was kept; try again in a moment.",
   ARCHIVED: (agentId: string) =>
     `Not done: the thread's agent ${agentId} is archived, and a tool never brings an agent back. ` +
-    `Bring it back first with ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} (agentId ${agentId}), then call again.`,
+    `Bring it back first with ${MEMBER_MCP_TOOL.UPDATE_AGENT} (agentId ${agentId}, archived: false), then call again.`,
   NO_AGENT: `Not started: the member reaches no such agent, or it no longer stands to hear them; ${MEMBER_MCP_TOOL.LIST_AGENTS} names their agents.`,
   UNMARKED: "Not done: it could not be written just now; try again in a moment.",
   PAST: "Not set: that time is not after now; name a time to come, or null to end the reminder.",
@@ -88,9 +88,9 @@ type ThreadOrder = (typeof THREAD_ORDER)[keyof typeof THREAD_ORDER];
 function writerOf(message: InboxMessage, userId: string): string {
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) return "agent";
 
-  if (message.member === undefined) return UNNAMED_WRITER;
+  const writer = memberWriterOf(message);
 
-  return message.member.userId === userId ? "you" : message.member.name;
+  return writer.userId === userId ? "you" : writer.name;
 }
 
 function orderOf(item: InboxItem, userId: string): ThreadOrder {

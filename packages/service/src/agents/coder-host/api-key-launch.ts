@@ -1,45 +1,67 @@
 import type { Agent } from "@repo/database/models/agent-store";
-import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
+import {
+  PROVIDER_KEY_UNREADABLE,
+  type ProviderKeyUnreadable,
+} from "@repo/database/models/provider-key-seal";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { Effect, type Redacted } from "effect";
-import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
+import { GATEWAY_UNREACHED, keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { LaunchRefused, type RunnerCredential } from "../machine/agent-machine.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { KEY_REFUSAL } from "../sessions/agent-sessions.js";
 import { launchPayerOf, type TurnPayer } from "./agent-runtime-choice.js";
-import type { HarnessLaunch } from "./runner-sessions.js";
+import type { PaidLaunch } from "./runner-sessions.js";
+
+export const usableApiKey = <Key>(
+  key: Key | ProviderKeyUnreadable | typeof GATEWAY_UNREACHED | undefined,
+): Effect.Effect<Key, LaunchRefused> => {
+  if (key === undefined) {
+    return Effect.fail(
+      new LaunchRefused({ reason: "no API key", keyRefusal: KEY_REFUSAL.MISSING }),
+    );
+  }
+
+  if (key === PROVIDER_KEY_UNREADABLE) {
+    return Effect.fail(
+      new LaunchRefused({ reason: "API key unreadable", keyRefusal: KEY_REFUSAL.UNREADABLE }),
+    );
+  }
+
+  if (key === GATEWAY_UNREACHED) {
+    return Effect.fail(
+      new LaunchRefused({
+        reason: "API key's gateway unreached",
+        keyRefusal: KEY_REFUSAL.GATEWAY_UNREACHED,
+      }),
+    );
+  }
+
+  return Effect.succeed(key);
+};
 
 export const apiKeyLaunchOn = (
   userId: string,
   turn: TurnPayer,
   provider: ModelProvider,
   wire: (key: Redacted.Redacted<string>) => RunnerCredential,
-  agent: SandboxedAgent,
+  agent: Pick<Agent, "organizationId"> & SandboxedAgent,
 ) =>
   Effect.gen(function* () {
     if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) {
-      const onMachineLogin: HarnessLaunch = { env: {} };
+      const onMachineLogin: PaidLaunch = { env: {}, paidBy: turn };
 
       return onMachineLogin;
     }
 
     const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
-    const key = yield* ownApiKeyOf(userId, provider, environment, turn.subscriptionId);
 
-    if (key === undefined) {
-      return yield* new LaunchRefused({ reason: "no API key", keyRefusal: KEY_REFUSAL.MISSING });
-    }
+    const key = yield* usableApiKey(
+      yield* ownApiKeyOf(userId, agent.organizationId, provider, environment, turn.subscriptionId),
+    );
 
-    if (key === PROVIDER_KEY_UNREADABLE) {
-      return yield* new LaunchRefused({
-        reason: "API key unreadable",
-        keyRefusal: KEY_REFUSAL.UNREADABLE,
-      });
-    }
-
-    const launched: HarnessLaunch = { env: {}, credentials: [wire(key)] };
+    const launched: PaidLaunch = { env: {}, credentials: [wire(key)], paidBy: turn };
 
     return launched;
   });

@@ -1,4 +1,7 @@
 import {
+  type CommentHolder,
+  type CommentSubject,
+  commentPlace,
   decodedStep,
   fragmentAnchor,
   isLinkDestination,
@@ -12,6 +15,7 @@ import {
 import type { WireBoundaryInput } from "@repo/wire";
 import type { HistoryLocation, RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import { Predicate } from "effect";
+import { FIRST_ENTRY_STATE } from "./history-entry.js";
 import { type PlaceParams, placeParamsOf } from "./place-params.js";
 
 export type PanelRouteId = RouteIds<RegisteredRouter["routeTree"]>;
@@ -45,6 +49,18 @@ function commentOf(search: LinkAddress["search"]): string | undefined {
   return Predicate.isString(comment) ? comment : undefined;
 }
 
+function commentHolderOf({ taskId, agentId }: PlaceParams): CommentHolder | undefined {
+  if (taskId !== undefined) return { taskId: taskId };
+
+  return agentId === undefined ? undefined : { agentId };
+}
+
+function commentSubjectOf({ pageId, mediaId }: PlaceParams): CommentSubject | undefined {
+  if (pageId !== undefined) return { pageId };
+
+  return mediaId === undefined ? undefined : { mediaId };
+}
+
 function agentPlaceOf(params: PlaceParams, fields: Readonly<Record<string, WireBoundaryInput>>) {
   const { workspace, taskId, agentId } = params;
 
@@ -66,15 +82,21 @@ function taskPlaceOf({ params, search, hash }: LinkAddress): LinkDestination | u
   return placeOf({ kind: LINK_DESTINATION.TASK, taskId: params.taskId });
 }
 
-function inboxItemOf({ taskId, agentId, itemId }: PlaceParams): LinkDestination | undefined {
-  if (taskId !== undefined)
-    return placeOf({ kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId });
+function inboxItemOf({
+  taskId,
+  agentId,
+  itemId,
+  messageId,
+}: PlaceParams): LinkDestination | undefined {
+  const item = {
+    kind: LINK_DESTINATION.INBOX_ITEM,
+    itemId,
+    ...(messageId !== undefined && { messageId }),
+  };
 
-  if (agentId !== undefined) {
-    return placeOf({ kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId });
-  }
+  if (taskId !== undefined) return placeOf({ ...item, taskId: taskId });
 
-  return placeOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId });
+  return placeOf(agentId === undefined ? item : { ...item, agentId });
 }
 
 function adminOf({ userId, workspaceId, day, section }: PlaceParams): LinkDestination | undefined {
@@ -96,13 +118,20 @@ export const LINK_ROUTED_PLACE = {
   COMMENT: {
     kind: LINK_DESTINATION.COMMENT,
     onStandingTask: ON_STANDING_TASK.OVERVIEW,
-    routes: ["/places/$workspace/task/$taskId/"],
+    routes: [
+      "/places/$workspace/task/$taskId/",
+      "/places/$workspace/task/$taskId/page/$pageId",
+      "/places/$workspace/task/$taskId/files/$mediaId",
+      "/places/$workspace/agent/$agentId/page/$pageId",
+      "/places/$workspace/agent/$agentId/files/$mediaId",
+    ],
     read: ({ params, search }) => {
       const threadId = commentOf(search);
+      const holder = commentHolderOf(params);
 
-      return params.taskId === undefined || threadId === undefined
+      return threadId === undefined || holder === undefined
         ? undefined
-        : { kind: LINK_DESTINATION.COMMENT, taskId: params.taskId, threadId };
+        : commentPlace(holder, threadId, commentSubjectOf(params));
     },
   },
   SECTION: {
@@ -250,7 +279,11 @@ export const LINK_ROUTED_PLACE = {
   INBOX_ITEM: {
     kind: LINK_DESTINATION.INBOX_ITEM,
     onStandingTask: ON_STANDING_TASK.GO,
-    routes: [],
+    routes: [
+      "/places/$workspace/inbox/$itemId/message/$messageId",
+      "/places/$workspace/task/$taskId/inbox/$itemId/message/$messageId",
+      "/places/$workspace/agent/$agentId/inbox/$itemId/message/$messageId",
+    ],
     ownPlaceRoutes: [
       "/places/$workspace/inbox/$itemId",
       "/places/$workspace/task/$taskId/inbox/$itemId",
@@ -351,7 +384,7 @@ function isPlaceName(name: string): name is LinkDestinationName {
 function locationOf(url: URL): HistoryLocation {
   const { pathname, search, hash } = url;
 
-  return { href: `${pathname}${search}${hash}`, pathname, search, hash, state: { __TSR_index: 0 } };
+  return { href: `${pathname}${search}${hash}`, pathname, search, hash, state: FIRST_ENTRY_STATE };
 }
 
 function standingWorkspace(router: LinkRouter): string | undefined {

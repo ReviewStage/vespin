@@ -1,3 +1,11 @@
+import {
+  GITHUB_PAGE,
+  gitHubPageLink,
+  LINK_DESTINATION,
+  linkOf,
+  pageOnAgentTask,
+} from "./link-grammar.js";
+
 export const MENU_COMMAND = {
   SETTINGS: "settings",
   SWITCH_WORKSPACE: "switchWorkspace",
@@ -15,10 +23,12 @@ export const MENU_COMMAND = {
   STOP_AGENT: "stopAgent",
   TOGGLE_READ: "toggleRead",
   PIN: "pin",
-  REMIND_HOUR: "remindHour",
-  REMIND_TOMORROW: "remindTomorrow",
-  REMIND_NEXT_WEEK: "remindNextWeek",
-  REMIND_CLEAR: "remindClear",
+  LATER_SET_ASIDE: "laterSetAside",
+  LATER_HOUR: "laterHour",
+  LATER_TOMORROW: "laterTomorrow",
+  LATER_NEXT_WEEK: "laterNextWeek",
+  LATER_PICK: "laterPick",
+  LATER_REMOVE: "laterRemove",
   OPEN_IN_BROWSER: "openInBrowser",
   HELP: "help",
   FEEDBACK: "feedback",
@@ -80,7 +90,11 @@ export type MenuOwnPage =
       readonly pageId: string;
       readonly workspaceId: string | undefined;
     }
-  | { readonly kind: typeof MENU_OWN_PAGE.AGENT_PAGE; readonly pageId: string };
+  | {
+      readonly kind: typeof MENU_OWN_PAGE.AGENT_PAGE;
+      readonly agentId: string;
+      readonly pageId: string;
+    };
 
 function segmentsOf(pathname: string): readonly string[] {
   return pathname.split("/").filter((segment) => segment !== "");
@@ -125,8 +139,8 @@ export function menuOwnPageOf(pathname: string, params: MenuRouteParams): MenuOw
   const pageId = given(params.page);
 
   if (tab === MENU_ROUTE.AGENTS) {
-    return second === MENU_ROUTE.PAGE && pageId !== undefined
-      ? { kind: MENU_OWN_PAGE.AGENT_PAGE, pageId }
+    return first !== undefined && second === MENU_ROUTE.PAGE && pageId !== undefined
+      ? { kind: MENU_OWN_PAGE.AGENT_PAGE, agentId: first, pageId }
       : undefined;
   }
 
@@ -150,4 +164,41 @@ export function menuOwnPageOf(pathname: string, params: MenuRouteParams): MenuOw
         workspaceId: given(params.workspace),
       }
     : undefined;
+}
+
+export function menuOwnPageLink(
+  page: MenuOwnPage,
+  at: { readonly workspaceId: string | undefined; readonly agentTaskId: string | undefined },
+  stepOf: (workspaceId: string | undefined) => string | undefined,
+): string | undefined {
+  switch (page.kind) {
+    case MENU_OWN_PAGE.PULL_REQUEST:
+      return gitHubPageLink({
+        kind: GITHUB_PAGE.PULL_REQUEST,
+        repository: page.repository,
+        number: page.number,
+      });
+    case MENU_OWN_PAGE.TASK_PAGE: {
+      const step = stepOf(page.workspaceId ?? at.workspaceId);
+
+      const place = {
+        kind: LINK_DESTINATION.PAGE,
+        taskId: page.taskId,
+        pageId: page.pageId,
+      } as const;
+
+      return step === undefined ? undefined : linkOf(place, step);
+    }
+
+    case MENU_OWN_PAGE.AGENT_PAGE: {
+      const step = stepOf(at.workspaceId);
+
+      const place = pageOnAgentTask(
+        { kind: LINK_DESTINATION.PAGE, agentId: page.agentId, pageId: page.pageId },
+        () => at.agentTaskId,
+      );
+
+      return step === undefined ? undefined : linkOf(place, step);
+    }
+  }
 }

@@ -52,7 +52,7 @@ body,
   top: calc(
     var(--ui-viewport-top) +
     env(safe-area-inset-top, 0px) +
-    var(--viewing-as-height, 0px) +
+    var(--top-strip-height, 0px) +
     var(--ios-app-bar-height, 0px)
   );
   right: env(safe-area-inset-right, 0px);
@@ -64,7 +64,7 @@ body,
   font-size: var(--ui-type-body-size);
 }
 
-.viewing-as {
+.top-strip {
   position: fixed;
   top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px));
   right: env(safe-area-inset-right, 0px);
@@ -74,7 +74,7 @@ body,
 
 .ios-app-bar {
   position: fixed;
-  top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px) + var(--viewing-as-height, 0px));
+  top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px) + var(--top-strip-height, 0px));
   right: env(safe-area-inset-right, 0px);
   left: env(safe-area-inset-left, 0px);
   background: var(--ui-color-ground);
@@ -224,7 +224,16 @@ body,
   position: relative;
 }
 
-.sidebar-tasks > li[data-dragging="true"],
+.sidebar-tasks:not([data-dragging="true"]) > li {
+  transition:
+    --ui-list-row-hover var(--ui-duration-hover) var(--ui-motion-exit),
+    --ui-task-row-hover var(--ui-duration-hover) var(--ui-motion-exit);
+}
+
+.sidebar-tasks > li[data-dragging="true"] {
+  filter: opacity(0.4);
+}
+
 .sidebar-sections > .sidebar-sections-item[data-dragging="true"] {
   opacity: 0.4;
 }
@@ -266,6 +275,9 @@ body,
 
 .sidebar-sections > .sidebar-sections-item {
   position: relative;
+}
+
+.sidebar-sections[data-dragging="true"] > .sidebar-sections-item {
   transition:
     transform var(--ui-duration-fast) var(--ui-spring-fast),
     opacity var(--ui-duration-quick) var(--ui-motion-exit);
@@ -647,23 +659,35 @@ body,
   --conversation-column-inset: var(--content-inset);
 }
 
+:is(.desktop-agent, .side-panel-content, .manager-thread-pane) {
+  --conversation-content-outset: 0px;
+  --conversation-box-inset: var(--conversation-column-inset);
+  --conversation-content-inset: calc(
+    var(--conversation-box-inset) +
+    var(--conversation-content-outset)
+  );
+}
+
+:is(.desktop-agent, .side-panel-content, .manager-thread-pane)
+  :is(.conversation-log, .agent-log-skeleton) {
+  padding-inline: var(--conversation-content-inset);
+}
+
 :is(.desktop-agent, .side-panel-content, .manager-thread-pane)
   :is(
-    .conversation-log,
-    .agent-log-skeleton,
     .agent-todos-dock,
     .agent-published-dock,
     .agent-threads-dock,
     .agent-follow-offer-dock,
-    .agent-archived-dock,
     .agent-computer-dock,
     .agent-queue-dock,
+    .device-hold-dock,
+    .usage-hold-dock,
     .agent-goal-dock,
     .draft-fork-dock,
-    .agent-tab-foot .agent-composer,
-    .manager-thread-ask .agent-composer
+    .agent-tab-foot .agent-composer
   ) {
-  padding-inline: var(--conversation-column-inset);
+  padding-inline: var(--conversation-box-inset);
 }
 
 .desktop-agent .agent-composer .agent-composer-input {
@@ -814,12 +838,34 @@ body,
   margin-top: 1.6em;
 }
 
-.desktop-shell .ui-call-card[data-surface="floating"] {
+.agent-tab-foot {
+  anchor-name: --agent-tab-foot;
+}
+
+:is(.ui-side-split-pane[data-at="end"]:not([data-alone]), .side-panel[data-full-screen="false"])
+  .agent-tab-foot {
+  anchor-name: none;
+}
+
+:where(:root):not([data-ui-room="narrow"]) .desktop-shell .ui-call-card[data-surface="floating"] {
   position: fixed;
   z-index: var(--ui-z-toast);
   bottom: calc(var(--ui-space-16) + var(--ui-keyboard-inset));
   left: var(--ui-space-16);
   width: calc(var(--sidebar-width) - 2 * var(--row-inset));
+}
+
+@supports (bottom: anchor(--agent-tab-foot top, 0px)) {
+  :where(:root):not([data-ui-room="narrow"]) .desktop-shell .ui-call-card[data-surface="floating"] {
+    bottom: calc(
+      anchor(--agent-tab-foot top, calc(var(--ui-space-8) + var(--ui-keyboard-inset))) +
+      var(--ui-space-8)
+    );
+  }
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-shell .ui-call-card[data-surface="floating"] {
+  margin: var(--ui-space-4) var(--content-inset) var(--ui-space-8);
 }
 
 :root {
@@ -1110,17 +1156,18 @@ body,
 }
 
 .inbox-feed-cards .agent-composer,
+.manager-thread-ask .agent-composer,
 .page-ask-tray .agent-composer {
   padding-inline: 0;
 }
 .desktop-agent .agent-computer-float,
 .side-panel-content .agent-computer-float {
-  inset-inline-end: var(--conversation-column-inset);
+  inset-inline-end: var(--conversation-box-inset);
 }
 @container agent-tab-foot (width < 480px) {
   .desktop-agent .agent-computer-float,
   .side-panel-content .agent-computer-float {
-    inset-inline-start: var(--conversation-column-inset);
+    inset-inline-start: var(--conversation-box-inset);
   }
 }
 
@@ -1659,29 +1706,9 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  :is(.desktop-agent, .manager-thread-pane)
-  :is(
-    .agent-todos-dock,
-    .agent-published-dock,
-    .agent-threads-dock,
-    .agent-follow-offer-dock,
-    .agent-archived-dock,
-    .agent-computer-dock,
-    .agent-queue-dock,
-    .agent-goal-dock,
-    .draft-fork-dock,
-    .agent-tab-foot .agent-composer,
-    .manager-thread-ask .agent-composer
-  ) {
-  padding-inline: calc(var(--conversation-column-inset) - var(--row-inset));
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  .desktop-agent
-  .chief-setup {
-  margin-inline: calc(-1 * var(--row-inset));
+  :is(.desktop-agent, .manager-thread-pane) {
+  --conversation-content-outset: calc(var(--ui-space-16) + 1px);
+  --conversation-box-inset: calc(var(--conversation-column-inset) - var(--row-inset));
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -1689,13 +1716,7 @@ body,
   > .desktop-main
   :is(.desktop-agent, .manager-thread-pane)
   .agent-tab-foot
-  > *,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  :is(.desktop-agent, .manager-thread-pane)
-  .agent-tab-foot
-  .agent-archived-dock {
+  > * {
   padding-bottom: var(--ui-block-gap);
 }
 
@@ -1768,7 +1789,7 @@ body,
   + .ui-side-split
   > .ui-side-split-pane
   > .manager-thread-pane
-  > .ui-pane-bar:first-child {
+  > .ui-pane-bar {
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }
 
@@ -2094,14 +2115,14 @@ body,
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
-  .side-panel[data-holder="inbox"]
+  .side-panel:not([data-host="task"])
   > .side-panel-bar {
   padding-inline: var(--column-inset);
 }
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
-  .side-panel[data-holder="inbox"][data-full-screen="false"]
+  .side-panel:not([data-host="task"])[data-full-screen="false"]
   > .side-panel-bar {
   --ui-tabs-underline-drop: var(--ui-row-inset);
 }

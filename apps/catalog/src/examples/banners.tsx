@@ -7,6 +7,8 @@ import {
   BUTTON_VARIANT,
   Button,
   ConnectionLostNotice,
+  DemoBanner,
+  DemoInviteDialog,
   GAP,
   NoticeCard,
   PauseIcon,
@@ -16,8 +18,10 @@ import {
   Text,
   UsageLimitNotice,
   ViewingAsBanner,
+  WorkerUsageLimit,
 } from "@repo/ui";
 import { CONNECTION_LOST_PROVIDER, USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
+import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -134,6 +138,9 @@ function Banners(): React.JSX.Element {
           />
         </Stack>
       </CatalogSection>
+      <CatalogSection id="banner-worker-usage-limit" title="A worker's usage limit">
+        <WorkerUsageLimit notice={{ agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null }} />
+      </CatalogSection>
       <CatalogSection id="banner-connection-lost" title="Connection lost">
         <Stack gap={GAP.FIELD}>
           <ConnectionLostNotice
@@ -164,6 +171,21 @@ function Banners(): React.JSX.Element {
           />
         </Stack>
       </CatalogSection>
+      <CatalogSection id="banner-demo" title="Demo workspace">
+        <DemoBanner webHref="/app" />
+        <DemoInviteExample />
+      </CatalogSection>
+    </>
+  );
+}
+
+function DemoInviteExample(): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Show the demo invite</Button>
+      <DemoInviteDialog open={open} webHref="/app" onDismiss={() => setOpen(false)} />
     </>
   );
 }

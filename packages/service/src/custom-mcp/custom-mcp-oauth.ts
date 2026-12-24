@@ -171,7 +171,9 @@ export function beginSignIn(
     Result.flatMap(
       Result.mapError(answered, ({ failure }) => failure),
       ({ answer, held }) =>
-        answer === REDIRECT && held.authorizationUrl !== undefined
+        answer === REDIRECT &&
+        held.authorizationUrl !== undefined &&
+        held.authorizationUrl.protocol === "https:"
           ? Result.succeed({
               credential: { ...held.credential, authorizationUrl: held.authorizationUrl.href },
             })

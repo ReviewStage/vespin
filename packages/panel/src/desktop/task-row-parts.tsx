@@ -28,7 +28,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { actorName, creatorActor } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard } from "../actor-ref.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
@@ -47,7 +47,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
 import { ActionMenu } from "./action-menu.js";
 
-const UNCHANGED_LINE = "The task could not be changed. Try again.";
+const UNCHANGED_LINE = "Couldn't change the task.";
 
 export function taskSubject(
   task: Pick<TaskSummary, "name" | "status">,
@@ -108,7 +108,6 @@ export function useStandingDoor(tasks: Pick<TasksControl, "typedNamesNow">): Sta
       if (kept.cause === STANDING_WITHDRAWN) return;
       toast({
         words: UNCHANGED_LINE,
-        replayUnmasked: true,
         tone: STATUS_TONE.DANGER,
         failure: {
           surface: FAILURE_SURFACE.TASK_STANDING,
@@ -157,9 +156,9 @@ function StandingChip<T extends string>({
           aria-label={name}
           {...trigger(dropBelowStart)}
         >
-          {hidden(value) ? <ReplayMask>{mark(value)}</ReplayMask> : mark(value)}
+          {hidden(value) ? <ReplayPrivate>{mark(value)}</ReplayPrivate> : mark(value)}
           <ChipName>
-            {hidden(value) ? <ReplayMask>{words[value]}</ReplayMask> : words[value]}
+            {hidden(value) ? <ReplayPrivate>{words[value]}</ReplayPrivate> : words[value]}
           </ChipName>
         </Chip>
       </Tooltip>
@@ -167,11 +166,10 @@ function StandingChip<T extends string>({
         <ActionMenu
           label={label}
           menu={drawn}
-          replayUnmasked
           groups={[
             order.map((each) => ({
               label: words[each],
-              icon: hidden(each) ? <ReplayMask>{mark(each)}</ReplayMask> : mark(each),
+              icon: hidden(each) ? <ReplayPrivate>{mark(each)}</ReplayPrivate> : mark(each),
               replayMasked: hidden(each),
               checked: each === value,
               onSelect: () => {
@@ -319,14 +317,14 @@ export function CreatorFace({
         data-task-creator=""
         onClick={door ?? onOpen}
       >
-        <ReplayMask>
+        <ReplayPrivate>
           <ActorMark
             actor={shown}
             size={ACTOR_SIZE.MARK}
             forWhom={maker === undefined ? undefined : creator}
           />
           <ChipName>{actorName(shown)}</ChipName>
-        </ReplayMask>
+        </ReplayPrivate>
       </Chip>
     </Tooltip>
   );

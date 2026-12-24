@@ -14,7 +14,7 @@ import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
 import { GLYPH } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { HARNESS_MARK_ASSET } from "./mark-look.js";
-import { nativePillLook } from "./pill-look.js";
+import { nativePillLook, pillGithubPages } from "./pill-look.js";
 import {
   agentPreview,
   managerPreview,
@@ -23,6 +23,7 @@ import {
   previewTree,
   pullRequestChipPreview,
   suggestionMark,
+  syncedPullRequestAt,
   taskPreview,
   threadPreview,
 } from "./row-preview-model.js";
@@ -69,6 +70,17 @@ const SYNCED = {
   deletions: 4,
   changedFiles: 3,
 };
+
+describe("syncedPullRequestAt", () => {
+  it("finds the pull request a comment's link is on, whatever the case of its repository", () => {
+    const other = { url: "https://github.com/ada/relay/pull/132" };
+    const held = { url: "https://github.com/Ada/Relay/pull/131" };
+    const rows = [{ url: undefined }, other, held];
+
+    expect(syncedPullRequestAt(rows, `${PAGE}#issuecomment-5`)).toBe(held);
+    expect(syncedPullRequestAt(rows, "https://github.com/ada/relay/issues/131")).toBeUndefined();
+  });
+});
 
 describe("pullRequestChipPreview", () => {
   it("lifts its key and the title its link was written with where the app holds nothing", () => {
@@ -200,6 +212,7 @@ describe("suggestionMark and nativePillLook", () => {
         toneOf,
         false,
         personMark,
+        () => undefined,
       ),
     ).toMatchObject({
       faceLetter: "A",
@@ -218,6 +231,7 @@ describe("suggestionMark and nativePillLook", () => {
         toneOf,
         false,
         harnessMark,
+        () => undefined,
       ),
     ).toMatchObject({
       glyph: HARNESS_MARK_ASSET[MODEL_PROVIDER.ANTHROPIC],
@@ -236,6 +250,7 @@ describe("suggestionMark and nativePillLook", () => {
         toneOf,
         false,
         taskMark,
+        () => undefined,
       ),
     ).toMatchObject({
       glyph: GLYPH.STATUS_IN_PROGRESS,
@@ -461,5 +476,23 @@ describe("previewTree hover card layout", () => {
         "Opened by octo-dev",
       ]);
     }
+  });
+
+  it("colors a pull request pill in a draft from the standing its page reads", () => {
+    const page = "https://github.com/ada/relay/pull/131";
+    const pill = mentionPill("relay#131", page);
+    const reading = { repository: null, now: 1_000, zone: "UTC" };
+    const toneOf = (tone: string) => `tone-${tone}`;
+
+    expect(pillGithubPages([pill, pill], reading)).toEqual([page]);
+
+    const shouted = mentionPill("relay#131", page.replace("github.com", "GITHUB.COM"));
+
+    expect(pillGithubPages([shouted], reading)).toHaveLength(1);
+    expect(
+      nativePillLook(pill, reading, toneOf, false, undefined, (asked) =>
+        asked === page ? STANDING : undefined,
+      ),
+    ).toMatchObject({ words: "#131", tint: toneOf(STATUS_TONE.COMPLETE) });
   });
 });

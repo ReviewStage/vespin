@@ -8,7 +8,7 @@ import {
   managerChatIntentSchema,
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
-import { MESSAGE_CHANNEL } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { wellFormedSoFar, wellFormedText } from "@repo/wire/well-formed";
 import {
   and,
@@ -26,6 +26,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, inTransaction, queryBuilder } from "../core/query.js";
@@ -34,7 +35,7 @@ import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
-import { messages } from "../schemas/storage.js";
+import { messages, turns } from "../schemas/storage.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
@@ -42,6 +43,7 @@ import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
 import { deleteChatThreadsQuotes } from "./message-quotes.js";
+import { startedTurn } from "./turn-standing.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export const MANAGER_SAID_EDIT = {
@@ -125,6 +127,7 @@ export type ManagerChatOutcome =
 
 export interface ManagerChatLineWrite {
   readonly conversationId: string;
+  readonly callId: string;
   readonly clientKey: string;
   readonly callerId: string | null;
   readonly text: string;
@@ -425,6 +428,77 @@ const findCallOn = SqlSchema.findAll({
     ),
 });
 
+const findRunningTurnOpener = SqlSchema.findAll({
+  Request: ChatKeySchema,
+  Result: Schema.Struct({ callId: Schema.NullOr(Schema.String) }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) => {
+      const running = db
+        .select({ id: turns.id })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            agentReachableBy(userId),
+            startedTurn(),
+          ),
+        )
+        .orderBy(desc(turns.startedAt))
+        .limit(1);
+
+      return db
+        .select({
+          callId: sql<
+            string | null
+          >`case when ${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE} then ${messages.metadata}->>'voice_session_id' end`,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.role, MESSAGE_ROLE.USER),
+            or(inArray(messages.turnId, running), inArray(messages.awaitsTurnId, running)),
+          ),
+        )
+        .orderBy(asc(messages.seq))
+        .limit(1);
+    }),
+});
+
+const findCallRoot = SqlSchema.findAll({
+  Request: Schema.Struct({ ...ChatKeySchema.fields, callId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId, callId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: sql<string>`${chatColumns.id}` })
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
+        .innerJoin(
+          messages,
+          and(
+            eq(messages.conversationId, agentTable.conversationId),
+            sql`${messages.metadata}->>'line_key' = ${chatColumns.clientKey}`,
+          ),
+        )
+        .where(
+          ofReachedChat(
+            userId,
+            agentId,
+            isNull(chatColumns.threadRoot),
+            sql`${messages.metadata}->>'voice_session_id' = ${callId}`,
+            sql`${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE}`,
+          ),
+        )
+        .orderBy(asc(chatColumns.seq))
+        .limit(1),
+    ),
+});
+
+const callRootOf = (userId: string, agentId: string, callId: string) =>
+  Effect.map(findCallRoot({ userId, agentId, callId }), ([root]) => root?.id ?? null);
+
 const saidSpokenSql = exists(
   queryBuilder
     .select({ one: messages.id })
@@ -439,11 +513,33 @@ const saidSpokenSql = exists(
     ),
 );
 
+function suggestionsOfThreadDropped(edited: SQL) {
+  const threads = queryBuilder
+    .select({
+      agentId: inboxMessage.agentId,
+      root: sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`,
+    })
+    .from(inboxMessage)
+    .where(edited);
+
+  return Database.use((db) =>
+    db
+      .update(inboxMessage)
+      .set({ suggestion: null })
+      .where(
+        and(
+          isNotNull(inboxMessage.suggestion),
+          sql`(${inboxMessage.agentId}, coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})) in (${threads})`,
+        ),
+      ),
+  );
+}
+
 function keptThenEdited(where: SQL | undefined, text: string, now: Date) {
   const edited = where ?? sql`false`;
 
   return Effect.andThen(
-    keepInboxMessageVersions(edited, text, now),
+    Effect.andThen(suggestionsOfThreadDropped(edited), keepInboxMessageVersions(edited, text, now)),
     Database.use((db) =>
       db
         .update(inboxMessage)
@@ -790,10 +886,12 @@ function repeatOf(standing: string, given: string): boolean {
 }
 
 const insertedLine = Effect.fnUntraced(function* (
+  userId: string,
   manager: typeof ChatOfConversationSchema.Type,
   line: ManagerChatLineWrite,
 ) {
   const { clientKey, callerId, text, now } = line;
+  const threadRoot = yield* callRootOf(userId, manager.id, line.callId);
 
   const authorName =
     callerId === null
@@ -813,7 +911,7 @@ const insertedLine = Effect.fnUntraced(function* (
       authorName,
       text,
       attachments: [],
-      threadRoot: null,
+      threadRoot,
       broadcast: false,
       intent: null,
       turnId: null,
@@ -949,7 +1047,7 @@ const lineWritten = Effect.fnUntraced(function* (
 
   yield* settleGrowing(manager.id);
 
-  return yield* insertedLine(manager, line);
+  return yield* insertedLine(userId, manager, line);
 });
 
 export function growManagerChatLine(
@@ -1062,6 +1160,19 @@ export function readManagerChatMessageByKey(
   return Effect.map(findMessages({ userId, agentId, clientKey }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
+}
+
+export function readRunningTurnCallThread(
+  userId: string,
+  agentId: string,
+): AgentStoreEffect<Option.Option<string>> {
+  return Effect.gen(function* () {
+    const [opener] = yield* findRunningTurnOpener({ userId, agentId });
+
+    if (opener === undefined || opener.callId === null) return Option.none();
+
+    return Option.fromNullishOr(yield* callRootOf(userId, agentId, opener.callId));
+  });
 }
 
 export function readManagerChatMessageOfLine(
@@ -1292,4 +1403,137 @@ export function deleteOwnManagerChatThread(
       }),
     ),
   );
+}
+
+const LATER_IN_THREAD = alias(inboxMessage, "later_in_thread");
+
+const NEWEST_IN_THREAD = alias(inboxMessage, "newest_in_thread");
+
+const SUGGESTION_CLAIMED = "";
+
+const threadRootOf = sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
+
+const claimThreadSuggestion = SqlSchema.findAll({
+  Request: Schema.Struct({ agentId: Schema.String, root: Schema.String }),
+  Result: Schema.Struct({ messageId: Schema.String, text: Schema.String }),
+  execute: ({ agentId, root }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ suggestion: SUGGESTION_CLAIMED })
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            eq(
+              inboxMessage.id,
+              db
+                .select({ id: NEWEST_IN_THREAD.id })
+                .from(NEWEST_IN_THREAD)
+                .where(
+                  and(
+                    eq(NEWEST_IN_THREAD.agentId, agentId),
+                    sql`coalesce(${NEWEST_IN_THREAD.threadRoot}, ${NEWEST_IN_THREAD.chatId}) = ${root}`,
+                  ),
+                )
+                .orderBy(desc(NEWEST_IN_THREAD.seq))
+                .limit(1),
+            ),
+            eq(inboxMessage.growing, false),
+            isNull(inboxMessage.suggestion),
+          ),
+        )
+        .returning({ messageId: sql<string>`${inboxMessage.chatId}`, text: inboxMessage.text }),
+    ),
+});
+
+function claimedRow(agentId: string, root: string, messageId: string) {
+  return and(
+    eq(inboxMessage.agentId, agentId),
+    eq(inboxMessage.chatId, messageId),
+    sql`${threadRootOf} = ${root}`,
+    eq(inboxMessage.suggestion, SUGGESTION_CLAIMED),
+  );
+}
+
+const writeThreadSuggestion = SqlSchema.void({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    root: Schema.String,
+    messageId: Schema.String,
+    readAt: Schema.Date,
+    readText: Schema.String,
+    suggestion: Schema.String,
+  }),
+  execute: ({ agentId, root, messageId, readAt, readText, suggestion }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ suggestion })
+        .where(
+          and(
+            claimedRow(agentId, root, messageId),
+            eq(inboxMessage.growing, false),
+            eq(inboxMessage.text, readText),
+            notExists(
+              db
+                .select({ id: LATER_IN_THREAD.id })
+                .from(LATER_IN_THREAD)
+                .where(
+                  and(
+                    eq(LATER_IN_THREAD.agentId, agentId),
+                    or(eq(LATER_IN_THREAD.threadRoot, root), eq(LATER_IN_THREAD.chatId, root)),
+                    or(
+                      sql`${LATER_IN_THREAD.seq} > ${inboxMessage.seq}`,
+                      sql`${LATER_IN_THREAD.editedAt} >= ${readAt.toISOString()}::timestamptz`,
+                    ),
+                  ),
+                ),
+            ),
+          ),
+        ),
+    ),
+});
+
+const releaseThreadSuggestion = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, root: Schema.String, messageId: Schema.String }),
+  execute: ({ agentId, root, messageId }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ suggestion: null })
+        .where(claimedRow(agentId, root, messageId)),
+    ),
+});
+
+export interface ClaimedThreadReply {
+  readonly messageId: string;
+  readonly text: string;
+}
+
+export function claimThreadReplySuggestion(
+  agentId: string,
+  root: string,
+): AgentStoreEffect<Option.Option<ClaimedThreadReply>> {
+  return Effect.map(claimThreadSuggestion({ agentId, root }), (rows) =>
+    Option.fromNullishOr(rows[0]),
+  );
+}
+
+export function keepThreadReplySuggestion(write: {
+  readonly agentId: string;
+  readonly root: string;
+  readonly messageId: string;
+  readonly readAt: Date;
+  readonly readText: string;
+  readonly suggestion: string;
+}): AgentStoreEffect<void> {
+  return writeThreadSuggestion(write);
+}
+
+export function releaseThreadReplySuggestion(release: {
+  readonly agentId: string;
+  readonly root: string;
+  readonly messageId: string;
+}): AgentStoreEffect<void> {
+  return releaseThreadSuggestion(release);
 }

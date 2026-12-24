@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -21,22 +21,23 @@ import {
   recordSessionSnapshot,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
-import { readAgent } from "@repo/database/models/agent-store";
+import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
-import { SandboxRegistry } from "@repo/sandbox";
+import { type CommandRun, SandboxRegistry } from "@repo/sandbox";
 import {
+  MEMORY_CALL,
   MEMORY_PROVIDER,
   type MemorySandboxHooks,
   memorySandbox,
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
-import { eq } from "drizzle-orm";
-import { Brand, Context, Effect, Layer, Option, Redacted, Result } from "effect";
+import { eq, sql } from "drizzle-orm";
+import { Brand, Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { expect, vi } from "vitest";
 import {
   BLOB_STORE_FAILURE,
@@ -46,8 +47,15 @@ import {
 } from "../../storage/blob-store.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
-import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import {
+  connectWorkspaceGitHub,
+  githubReaching,
+  type InstallationFixture,
+  NO_GITHUB,
+  openGithubUser,
+} from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
+import { agentRepositoryRead } from "../coder-host/checkout.js";
 import {
   boxGitCredentialClaims,
   boxGitCredentialKey,
@@ -856,4 +864,446 @@ it.effect(
         last: ran.at(-1)?.ask.command,
       }).toEqual({ listed: false, installed: true, uploaded: ["runner two"], last: "node" });
     }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+);
+
+const RUNNER_UPLOAD_PATH = `/tmp/agent-runner/${RUNNER_FILE}`;
+
+const SKILL_FILE = {
+  path: "/tmp/agent-installed-skills/skills/notes/SKILL.md",
+  contents: new TextEncoder().encode("# Notes"),
+  mode: 0o644,
+};
+
+const digestsOf = (words: string) =>
+  new Map([[RUNNER_FILE, createHash("sha256").update(words).digest("hex")]]);
+
+it.effect.each([
+  {
+    name: "a new box holding an older runner gets the runner and the skills in one write, its digests never read again",
+    digests: digestsOf("runner zero"),
+    expected: { written: [RUNNER_UPLOAD_PATH, SKILL_FILE.path], writes: 1, listed: 0 },
+  },
+  {
+    name: "a new box holding no runner gets the runner and the skills in one write, its digests never read again",
+    digests: new Map<string, string>(),
+    expected: { written: [RUNNER_UPLOAD_PATH, SKILL_FILE.path], writes: 1, listed: 0 },
+  },
+  {
+    name: "a new box holding this deploy's runner gets the skills alone",
+    digests: digestsOf("runner one"),
+    expected: { written: [SKILL_FILE.path], writes: 1, listed: 0 },
+  },
+  {
+    name: "a box whose runner nothing listed has it listed once before the write",
+    digests: undefined,
+    expected: { written: [RUNNER_UPLOAD_PATH, SKILL_FILE.path], writes: 1, listed: 1 },
+  },
+])("$name", ({ digests, expected }) =>
+  Effect.gen(function* () {
+    const calls = { writes: 0 };
+
+    const { sandboxes, userId, agentId, session, standing, context } = yield* forkStanding(
+      undefined,
+      {
+        refuse: (call) => {
+          if (call === MEMORY_CALL.WRITE) calls.writes += 1;
+
+          return undefined;
+        },
+      },
+    );
+
+    yield* sandboxMachine((effect) => Effect.runPromise(effect), context)
+      .launchRunner(
+        {
+          machine: AGENT_MACHINE.VERCEL,
+          session,
+          name: nameOf(standing.name),
+          running: runningOf(standing.running),
+        },
+        {
+          env: {},
+          userId,
+          agentId,
+          name: nameOf(standing.name),
+          runnerDigests: digests,
+          skills: Effect.succeed([SKILL_FILE]),
+          ready: Effect.succeed("ready"),
+          mark: { firstSequence: 0 },
+          firstLines: () => Effect.succeed(undefined),
+          abandon: () => Effect.void,
+        },
+      )
+      .pipe(Effect.provideService(AgentImage, fixtureAgentImage(runnerOf("runner one"))));
+
+    expect({
+      written: sandboxes.state.files.map((each) => each.file.path),
+      writes: calls.writes,
+      listed: sandboxes.state.commands.filter((each) => each.ask.args.includes("sha256sum")).length,
+    }).toEqual(expected);
+  }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+);
+
+const CHECKOUT_CONFIG = "/workspace/repository/.git/config";
+
+const checkoutProbed = (
+  commands: readonly { readonly ask: { readonly args: readonly string[] } }[],
+) => commands.some((each) => each.ask.args.includes(CHECKOUT_CONFIG));
+
+const CHECKOUT_GIT = "/workspace/repository/.git";
+
+const checkoutStanding = (cloned: boolean) =>
+  Effect.gen(function* () {
+    const id = randomInt(100_000, 1_000_000_000);
+
+    const installation: InstallationFixture = {
+      id,
+      login: "Acme",
+      accountId: id + 1,
+      repositories: [{ owner: "Acme", name: "Api" }],
+    };
+
+    const box = { identified: false, cloned, setUps: 0 };
+
+    const sandboxes = memorySandbox({
+      run: ({ ask }) => {
+        if (ask.args.includes(CHECKOUT_CONFIG) && ask.command === "git") {
+          return { exitCode: box.identified ? 0 : 1, stdout: "", stderr: "" };
+        }
+
+        if (ask.command === "test" && ask.args.includes(CHECKOUT_GIT)) {
+          return { exitCode: box.cloned ? 0 : 1, stdout: "", stderr: "" };
+        }
+
+        if (ask.args.includes("clone")) box.cloned = true;
+
+        if (ask.args.some((arg) => arg.includes("user.email"))) box.identified = true;
+
+        return undefined;
+      },
+    });
+
+    const userId = yield* openGithubUser();
+    const workspaceId = yield* openWorkspace(userId);
+    yield* connectWorkspaceGitHub(workspaceId, installation);
+    const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+    const session = `wrun_${randomUUID()}`;
+    const standing = sandboxes.stand({ name: `box_${randomUUID()}` });
+
+    yield* Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ sandboxProvider: MEMORY_PROVIDER })
+        .where(eq(agentTable.id, agentId)),
+    );
+    yield* settledSessionSandbox(
+      { sessionId: session, agentId, recordedAt: RECORDED_AT },
+      SANDBOX_HOME,
+      Effect.succeed({ ...SANDBOX_HOME, instanceId: standing.name }),
+    );
+
+    const context = Context.add(
+      yield* Effect.context<DatabaseServices>(),
+      SandboxRegistry,
+      sandboxes.registry,
+    );
+
+    const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+    const github = githubReaching([installation]).layer;
+
+    const relaunched = Effect.gen(function* () {
+      const found = Option.getOrThrow(yield* machine.findPlace(userId, session));
+      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+      const resumed = yield* machine.resume(found, agent);
+      const since = sandboxes.state.commands.length;
+
+      yield* machine
+        .checkOutMissing(
+          resumed.place,
+          { userId, conversationId: agent.conversationId },
+          agent,
+          Effect.sync(() => {
+            box.setUps += 1;
+
+            return undefined;
+          }),
+          false,
+        )
+        .pipe(Effect.provide(github));
+
+      return {
+        created: resumed.created,
+        probed: checkoutProbed(sandboxes.state.commands.slice(since)),
+        cloned: sandboxes.state.commands
+          .slice(since)
+          .some((each) => each.ask.args.includes("clone")),
+        identified: box.identified,
+      };
+    });
+
+    const readied = machine
+      .launchRunner(
+        {
+          machine: AGENT_MACHINE.VERCEL,
+          session,
+          name: nameOf(standing.name),
+          running: runningOf(standing.running),
+        },
+        {
+          env: {},
+          userId,
+          agentId,
+          name: nameOf(standing.name),
+          ready: Effect.succeed("ready"),
+          mark: { firstSequence: 0 },
+          firstLines: () => Effect.succeed(undefined),
+          abandon: () => Effect.void,
+        },
+      )
+      .pipe(Effect.provideService(AgentImage, fixtureAgentImage(runnerOf("runner one"))));
+
+    return { relaunched, readied, setUps: () => box.setUps };
+  });
+
+const unfinishedCheckout = checkoutStanding(true);
+
+it.effect(
+  "a resumed box whose checkout an earlier launch finished launches without probing it again",
+  () =>
+    Effect.gen(function* () {
+      const { relaunched } = yield* unfinishedCheckout;
+      const first = yield* relaunched;
+      const second = yield* relaunched;
+
+      expect({ first, second }).toEqual({
+        first: { created: false, probed: true, cloned: false, identified: true },
+        second: { created: false, probed: false, cloned: false, identified: true },
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      ),
+    ),
+);
+
+it.effect(
+  "a resumed box its runner was readied in, with no finished checkout on record, still probes and finishes it",
+  () =>
+    Effect.gen(function* () {
+      const { relaunched, readied } = yield* unfinishedCheckout;
+      yield* readied;
+
+      expect(yield* relaunched).toEqual({
+        created: false,
+        probed: true,
+        cloned: false,
+        identified: true,
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      ),
+    ),
+);
+
+it.effect(
+  "a missing checkout whose relaunch could not forget its readied runner is still set up by the next relaunch",
+  () =>
+    Effect.gen(function* () {
+      const { relaunched, setUps } = yield* checkoutStanding(false);
+
+      yield* Database.use((db) =>
+        db.execute(
+          sql.raw(`
+            CREATE FUNCTION readied_unforgotten() RETURNS trigger AS $$
+            BEGIN RAISE EXCEPTION 'the store is away'; END;
+            $$ LANGUAGE plpgsql`),
+        ),
+      );
+      yield* Database.use((db) =>
+        db.execute(
+          sql.raw(
+            "CREATE TRIGGER readied_unforgotten BEFORE UPDATE OF readied_runner ON agent_session_sandbox FOR EACH ROW WHEN (NEW.readied_runner IS NULL) EXECUTE FUNCTION readied_unforgotten()",
+          ),
+        ),
+      );
+
+      const failed = yield* Effect.exit(relaunched);
+      yield* Database.use((db) =>
+        db.execute(sql.raw("DROP TRIGGER readied_unforgotten ON agent_session_sandbox")),
+      );
+      yield* relaunched;
+
+      expect(failed._tag).toBe("Failure");
+      expect(setUps()).toBe(1);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      ),
+    ),
+);
+
+const BOOT_SECRET = "runner-secret-fixture";
+
+const SETUP_SCRIPTS = { install: "echo installed", repository: "echo set up", environment: {} };
+
+const freshBoot = (bootstrap: CommandRun) =>
+  Effect.gen(function* () {
+    const id = randomInt(100_000, 1_000_000_000);
+
+    const installation: InstallationFixture = {
+      id,
+      login: "Acme",
+      accountId: id + 1,
+      repositories: [{ owner: "Acme", name: "Api" }],
+    };
+
+    const calls = { writes: 0 };
+
+    const sandboxes = memorySandbox({
+      refuse: (call) => {
+        if (call === MEMORY_CALL.WRITE) calls.writes += 1;
+
+        return undefined;
+      },
+      run: ({ ask }) =>
+        ask.args.some((arg) => arg.endsWith("/bootstrap.sh")) ? bootstrap : undefined,
+    });
+
+    const userId = yield* openGithubUser();
+    const workspaceId = yield* openWorkspace(userId);
+    yield* connectWorkspaceGitHub(workspaceId, installation);
+    const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+    const session = `wrun_${randomUUID()}`;
+
+    yield* Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ sandboxProvider: MEMORY_PROVIDER })
+        .where(eq(agentTable.id, agentId)),
+    );
+
+    const context = Context.add(
+      yield* Effect.context<DatabaseServices>(),
+      SandboxRegistry,
+      sandboxes.registry,
+    );
+
+    const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+    const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+    assert.ok(hasRepository(agent));
+    const target = { userId, conversationId: agent.conversationId };
+    const logged: string[] = [];
+
+    const opened = yield* Effect.gen(function* () {
+      const read = yield* agentRepositoryRead(target, agent);
+
+      return yield* Effect.result(
+        machine.open(
+          {
+            session,
+            target,
+            agent,
+            harness: "Claude Code",
+            beside: Effect.void,
+            repositoryToken: Effect.succeed(read),
+            setup: Effect.succeed(SETUP_SCRIPTS),
+            skills: Effect.succeed([SKILL_FILE]),
+          },
+          (place) =>
+            machine.launchRunner(place.place, {
+              env: { SECRET: BOOT_SECRET },
+              userId,
+              agentId,
+              name: place.name,
+              ready: Effect.succeed("ready"),
+              mark: { firstSequence: 0 },
+              firstLines: () => Effect.succeed(undefined),
+              abandon: () => Effect.void,
+            }),
+        ),
+      );
+    }).pipe(
+      Effect.provide(githubReaching([installation]).layer),
+      Effect.provide(
+        Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]),
+      ),
+      Effect.provideService(AgentImage, fixtureAgentImage(runnerOf("runner one"))),
+    );
+
+    return { opened, sandboxes, calls, logged };
+  });
+
+it.effect(
+  "a new repository box boots in one write and one command, then starts its setup and its runner with the runner's secrets in no file and no other command",
+  () =>
+    Effect.gen(function* () {
+      const { opened, sandboxes, calls, logged } = yield* freshBoot({
+        exitCode: 0,
+        stdout: "\nVESPIN_BOOT_MS handover=40 checkout=2100 ready=90\n",
+        stderr: "",
+      });
+
+      const { commands, files } = sandboxes.state;
+      const paths = files.map((each) => each.file.path);
+      const runner = commands.find((each) => each.ask.command === "node");
+
+      const elsewhere = JSON.stringify([
+        commands.filter((each) => each !== runner).map((each) => each.ask),
+        files.map((each) => new TextDecoder().decode(each.file.contents)),
+      ]);
+
+      expect(Result.isSuccess(opened)).toBe(true);
+      expect({
+        writes: calls.writes,
+        ran: commands.filter((each) => !each.detached).length,
+        started: commands
+          .filter((each) => each.detached)
+          .map((each) => each.ask.command)
+          .toSorted(),
+        standing: sandboxes.state.sandboxes.size,
+      }).toEqual({ writes: 1, ran: 1, started: ["bash", "node"], standing: 1 });
+      expect(paths).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^\/tmp\/\.vespin-boot-[^/]+\/bootstrap\.sh$/u),
+          RUNNER_UPLOAD_PATH,
+          SKILL_FILE.path,
+          "/tmp/vespin-setup/install.sh",
+          "/tmp/vespin-setup/setup.sh",
+        ]),
+      );
+      expect(runner?.ask.env?.SECRET).toBe(BOOT_SECRET);
+      expect(elsewhere).not.toContain(BOOT_SECRET);
+      expect(logged).toEqual(
+        expect.arrayContaining([
+          "launch step workspace handover: 40 ms, done",
+          "launch step checkout: 2100 ms, done",
+          "launch step ready script: 90 ms, done",
+        ]),
+      );
+    }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect.each([
+  { stage: "handover", failure: "SandboxUnavailable" },
+  { stage: "checkout", failure: "CheckoutRefused" },
+  { stage: "ready", failure: "SandboxUnavailable" },
+])(
+  "a new box whose bootstrap fails at $stage is deleted as $failure, its runner never started",
+  (row) =>
+    Effect.gen(function* () {
+      const { opened, sandboxes } = yield* freshBoot({
+        exitCode: 1,
+        stdout: `\nVESPIN_BOOT_MS ${row.stage}=5\nVESPIN_BOOT_FAIL ${row.stage} 128\n`,
+        stderr: "fatal: refused",
+      });
+
+      expect(Result.isFailure(opened) && opened.failure._tag).toBe(row.failure);
+      expect(sandboxes.state.sandboxes.size).toBe(0);
+      expect(sandboxes.state.commands.filter((each) => each.detached)).toEqual([]);
+    }).pipe(Effect.provide(getTestDB())),
 );

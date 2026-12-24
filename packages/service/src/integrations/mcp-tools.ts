@@ -16,9 +16,9 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import { type Context, Data, Duration, Effect, Option, Schema, Stream } from "effect";
+import { fetchThrough } from "@repo/wire/effect";
+import { Data, Duration, Effect, Option, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 const STATELESS_PROTOCOL_VERSION = "2026-07-28";
 
@@ -45,8 +45,6 @@ const CALL_TIMEOUT = Duration.minutes(5);
 const END_TIMEOUT = Duration.seconds(2);
 
 const DESCRIPTION_MAX_CHARS = 8000;
-
-const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([101, 204, 205, 304]);
 
 const UNREADABLE_SDK_CODES: ReadonlySet<SdkErrorCode> = new Set([
   SdkErrorCode.InvalidResult,
@@ -284,39 +282,6 @@ interface McpSession {
 
 function signedIn(credential: McpCredential): Readonly<Record<string, string>> {
   return credential === undefined ? {} : { [credential.header]: credential.value };
-}
-
-function fetchThrough(
-  client: HttpClient.HttpClient,
-  context: Context.Context<never>,
-): typeof globalThis.fetch {
-  return (input, init) => {
-    const sent = new Request(input, init);
-
-    const answered = Effect.gen(function* () {
-      const text = yield* Effect.promise(() => sent.text());
-
-      const bare = HttpClientRequest.fromWeb(
-        new Request(sent.url, { method: sent.method, headers: sent.headers }),
-      );
-
-      const request =
-        text === ""
-          ? bare
-          : HttpClientRequest.bodyText(bare, text, sent.headers.get("content-type") ?? undefined);
-
-      const response = yield* client.execute(request);
-
-      return new Response(
-        NULL_BODY_STATUSES.has(response.status)
-          ? null
-          : Stream.toReadableStreamWith(response.stream, context, { signal: sent.signal }),
-        { status: response.status, headers: response.headers },
-      );
-    });
-
-    return Effect.runPromiseWith(context)(answered, { signal: sent.signal });
-  };
 }
 
 function httpFailure(error: SdkHttpError, credential: McpCredential): McpToolsFailure {

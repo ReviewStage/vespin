@@ -4,13 +4,15 @@ import { Effect } from "effect";
 import { isWebAddress } from "../acts.js";
 import { TASKS_ACT_KIND, TASKS_ACTS } from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";
+import type { OpenExternal } from "../host-kernel.js";
+import { openAddress } from "../open-address.js";
 import { actPort, refuseUnlessPanel } from "./base.js";
 import { declaredAnswer } from "./declared-acts.js";
 
 export interface TasksProceduresDependencies {
   acts: Pick<HostActTable<typeof TASKS_ACTS>, "GITHUB_CONNECT">;
   colorCode: (language: string, code: string) => Effect.Effect<CodeLines>;
-  openExternal: (url: string) => Promise<void>;
+  openExternal: OpenExternal;
   serviceBaseUrl: string;
 }
 
@@ -35,10 +37,7 @@ export function tasksProcedures(dependencies: TasksProceduresDependencies) {
       errors,
     }) {
       yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
-      yield* Effect.tryPromise({
-        try: () => openExternal(input.url),
-        catch: () => errors.REFUSED(),
-      });
+      yield* Effect.mapError(openAddress(openExternal, input.url), () => errors.REFUSED());
     }),
     [TASKS_ACT_KIND.WEB_OPEN]: actPort[TASKS_ACT_KIND.WEB_OPEN].effect(function* ({
       input,
@@ -46,10 +45,7 @@ export function tasksProcedures(dependencies: TasksProceduresDependencies) {
       errors,
     }) {
       yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
-      yield* Effect.tryPromise({
-        try: () => openExternal(input.url),
-        catch: () => errors.REFUSED(),
-      });
+      yield* Effect.mapError(openAddress(openExternal, input.url), () => errors.REFUSED());
     }),
     [TASKS_ACT_KIND.GITHUB_CONNECT]: actPort[TASKS_ACT_KIND.GITHUB_CONNECT].effect(function* ({
       errors,
@@ -61,7 +57,7 @@ export function tasksProcedures(dependencies: TasksProceduresDependencies) {
       }
 
       const { url } = page;
-      yield* Effect.tryPromise({ try: () => openExternal(url), catch: () => errors.REFUSED() });
+      yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
     }),
     [TASKS_ACT_KIND.ADMIN_OPEN]: actPort[TASKS_ACT_KIND.ADMIN_OPEN].effect(function* ({
       context,
@@ -71,7 +67,7 @@ export function tasksProcedures(dependencies: TasksProceduresDependencies) {
       const url = adminPage(dependencies.serviceBaseUrl);
 
       if (url === undefined) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.tryPromise({ try: () => openExternal(url), catch: () => errors.REFUSED() });
+      yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
     }),
     [TASKS_ACT_KIND.TASKS_COLOR_CODE]: actPort[TASKS_ACT_KIND.TASKS_COLOR_CODE].effect(function* ({
       input,

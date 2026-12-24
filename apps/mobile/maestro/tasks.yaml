@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [tasks, task-list]
 onFlowComplete:
   - setOrientation: PORTRAIT
 env:
@@ -15,38 +16,21 @@ env:
       TAB: Tasks
 - assertVisible: "Pinned"
 - assertVisible: "Weekly digest email"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            text: "Add task"
-            below: "Ideas"
-          direction: DOWN
+- scrollUntilVisible:
+    element:
+      text: "Add task"
+      below: "Ideas"
+    direction: DOWN
 - assertVisible: "Experiments"
 - assertVisible: "Ideas"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible:
-          text: "Add task"
-          below: "Ideas"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertVisible: "New task in Ideas"
+- assertVisible:
+    text: "Add task"
+    below: "Ideas"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Pinned"
-          direction: UP
+- scrollUntilVisible:
+    element: "Pinned"
+    direction: UP
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -149,7 +133,7 @@ env:
                 times: 20
                 while:
                   notVisible:
-                    id: "home-tile-automations"
+                    text: "Unread"
                 commands:
                   - swipe:
                       start: "50%, 40%"
@@ -161,8 +145,8 @@ env:
                 duration: 1500
             - waitForAnimationToEnd
             - swipe:
-                start: "12%, 65%"
-                end: "28%, 65%"
+                start: "12%, 52%"
+                end: "28%, 52%"
                 duration: 600
       - runFlow:
           when:
@@ -262,6 +246,7 @@ env:
       ITEM: Mark as unread
 - tapOn: "Mark as unread"
 - waitForAnimationToEnd
+- assertVisible: "Unread"
 - takeScreenshot: tasks-row-unread
 - runFlow:
     file: subflows/row-menu.yaml
@@ -294,7 +279,7 @@ env:
           timeout: 5000
           optional: true
 - tapOn: "Weekly digest email"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -304,8 +289,8 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
-- assertVisible: "Origin"
+- assertVisible: "Created"
+- assertVisible: "Chat with"
 - waitForAnimationToEnd
 - takeScreenshot: task-overview
 - runFlow:
@@ -354,7 +339,7 @@ env:
           file: subflows/scroll-to.yaml
           env:
             ELEMENT: "Invite funnel"
-            BELOW: ".*/relay › AL-42|Teammate invitations"
+            BELOW: ".*/vespin › AL-42|Teammate invitations"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -414,7 +399,7 @@ env:
 - tapOn: "Assignee, .*"
 - assertVisible: "No assignee"
 - takeScreenshot: task-assignee-menu
-- tapOn: "Ada Lovelace, You"
+- tapOn: "Dean Stratakos, You"
 - waitForAnimationToEnd
 - assertNotVisible: "No assignee"
 - assertVisible: "Assignee, .*"
@@ -542,7 +527,7 @@ env:
 - takeScreenshot: tasks-search
 - tapOn: "Ledger rounding"
 - extendedWaitUntil:
-    visible: "Created by .*"
+    visible: "Created"
     timeout: 20000
 - runFlow:
     file: subflows/scroll-to.yaml

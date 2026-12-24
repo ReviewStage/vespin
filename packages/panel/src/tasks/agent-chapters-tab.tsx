@@ -97,6 +97,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { useAccountPreferences } from "../account-choices.js";
@@ -376,7 +377,6 @@ function NoChaptersYet({
       </EmptyState>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={CHAPTERS_WORDS.PICK_MODEL}
           menu={menu.drawn}
           groups={[
@@ -555,7 +555,7 @@ function ChapterRail({
             title={
               <>
                 <VisuallyHidden>{CHAPTERS_WORDS.place(index + 1)}</VisuallyHidden>
-                {title}
+                <ReplayPrivate>{title}</ReplayPrivate>
                 {risk === null ? null : (
                   <VisuallyHidden>{`, ${CHAPTER_RISK_WORDS[risk]}`}</VisuallyHidden>
                 )}
@@ -849,6 +849,7 @@ function ChaptersReading({
               />
             }
             title={chapter.title}
+            titleReplayMasked
             detail={
               chapter.risk === null ? undefined : (
                 <span className="chapter-risk flex">
@@ -862,6 +863,7 @@ function ChaptersReading({
                   <Tooltip
                     label={done ? CHAPTERS_WORDS.UNMARK_VIEWED : CHAPTERS_WORDS.MARK_VIEWED}
                     chord={CHAPTERS_SHORTCUTS[CHAPTERS_KEY.MARK_CHAPTER_VIEWED].chord}
+                    fixedCopy
                   >
                     <span className="chapter-viewed me-control-gap flex items-center whitespace-nowrap text-caption-inline text-muted-foreground tabular-nums">
                       <Checkbox checked={done} mixed={seen > 0 && !done} onChange={markChapter}>

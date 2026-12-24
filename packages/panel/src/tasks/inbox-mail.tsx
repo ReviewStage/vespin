@@ -1,28 +1,15 @@
 import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
-import { isPlayedType } from "@repo/features/conversation-picture-wire";
+import { isVideoType } from "@repo/features/conversation-picture-wire";
 import { filesMarked } from "@repo/features/file-marker";
-import {
-  cardPutOff,
-  DECK_START,
-  type DeckCard,
-  deckCards,
-  deckView,
-  EMPTY_INBOX_DECK,
-  type InboxDeck,
-} from "@repo/features/inbox-deck-model";
+import { cardPutOff, DECK_START, deckView } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import {
-  FEED_ENTRY,
-  type FeedManagerThread,
-  inboxFeedEntries,
-} from "@repo/features/inbox-feed-model";
+import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
 import {
   holderName,
   INBOX_RUN_LABEL,
   INBOX_RUNS,
   type InboxAnyHolder,
-  type InboxGroup,
   type InboxRun,
   inboxLatestMarkdown,
   inboxPreviewMarkdown,
@@ -69,14 +56,13 @@ import {
   Time,
   UnreadMark,
   useDropTarget,
-  useMinute,
   useNearView,
   useRovingKeys,
   useSideSplit,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
-import { ReplayMask, ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQueries } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
@@ -85,7 +71,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -103,15 +88,7 @@ import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
 import { DROPPED_KINDS, handDrop, handedOf } from "./handed-drops.js";
-import { useInboxResolver } from "./inbox-close.js";
-import { finishDeckCard } from "./inbox-deck-done.js";
-import {
-  type CardDoors,
-  InboxFocusCard,
-  useFeedActs,
-  useReadWhileShown,
-  type ViewedThread,
-} from "./inbox-feed.js";
+import { InboxFocusCard, useReadWhileShown } from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_LATEST,
@@ -130,14 +107,17 @@ import {
   mailRuns,
   mailStep,
 } from "./inbox-mail-model.js";
-import { cardsHeld, INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
+import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import { AgentPlaceMentions, HolderPlaceMentions } from "./task-mentions.js";
 import type { AgentsControl } from "./use-agents.js";
-import { useFeedThreads } from "./use-feed-threads.js";
-import type { InboxReadMarks } from "./use-inbox-read-marks.js";
-import type { TasksControl } from "./use-tasks-tab.js";
+import {
+  type InboxDeckCard,
+  type InboxDeckHostProps,
+  recentFirst,
+  useInboxDeckHost,
+} from "./use-inbox-deck-host.js";
 
 const MAIL_WORDS = {
   LIST: "Inbox threads",
@@ -154,8 +134,6 @@ const MAIL_WORDS = {
 const LIST_BOUNDS = { MIN: 240, MAX: 520, DEFAULT: 340 } as const;
 
 const DETAIL_MIN = 360;
-
-const NO_FAILED_AGENTS: readonly never[] = [];
 
 const ROW_SELECTOR = "[data-place-key]";
 
@@ -181,19 +159,6 @@ function useRunFolds(): RunFolds {
   return { folded: folds.value, onFold };
 }
 
-type MailCard = DeckCard<InboxAnyHolder, InboxRow>;
-
-function recentFirst(cards: readonly MailCard[]): readonly MailCard[] {
-  return cards.toSorted((one, other) => other.activityAt - one.activityAt);
-}
-
-function listHolds(frame: HTMLElement | null): boolean {
-  if (frame === null || frame.closest("[hidden]") !== null) return false;
-  const focused = document.activeElement;
-
-  return focused === null || focused === document.body || frame.contains(focused);
-}
-
 function rowOf(list: HTMLElement | null, key: string): HTMLElement | undefined {
   if (list === null) return undefined;
 
@@ -204,12 +169,12 @@ function rowOf(list: HTMLElement | null, key: string): HTMLElement | undefined {
   );
 }
 
-function cardAgentId(card: MailCard): string {
+function cardAgentId(card: InboxDeckCard): string {
   return card.kind === FEED_ENTRY.MANAGER_THREAD ? card.thread.agentId : card.item.agentId;
 }
 
 function senderName(
-  card: MailCard,
+  card: InboxDeckCard,
   listed: ListedAgent | undefined,
   agents: readonly AgentSummary[] | undefined,
   models: AgentsControl["models"],
@@ -230,7 +195,7 @@ function SenderFace({
   models,
   readerId,
 }: {
-  card: MailCard;
+  card: InboxDeckCard;
   listed: ListedAgent | undefined;
   name: string;
   models: AgentsControl["models"];
@@ -245,8 +210,8 @@ function SenderFace({
 
 const PREVIEW_CHARS = 160;
 
-function isStill(mediaType: string): boolean {
-  return mediaType.startsWith("image/") && !isPlayedType(mediaType);
+function hasThumbnail(mediaType: string): boolean {
+  return mediaType.startsWith("image/") || isVideoType(mediaType);
 }
 
 function previewChips(
@@ -254,7 +219,7 @@ function previewChips(
   near: boolean,
 ): readonly MessageFileChip[] {
   return files.map(({ name, mediaType, url, pictureId }) =>
-    near && isStill(mediaType)
+    near && hasThumbnail(mediaType)
       ? { name, mediaType, url, ...(pictureId === undefined ? undefined : { pictureId }) }
       : { name, mediaType, url: "" },
   );
@@ -285,7 +250,7 @@ function TaskPreview({
   const urls = useQueries({
     queries: files.map((file) => ({
       ...pictureQuery(item.id, file.attachmentId, readImage),
-      enabled: near && isStill(file.mediaType) && onLine.has(file.attachmentId),
+      enabled: near && hasThumbnail(file.mediaType) && onLine.has(file.attachmentId),
     })),
     combine: (results) =>
       results.map((result) => {
@@ -360,7 +325,7 @@ function Preview({
   readerId,
   readImage,
 }: {
-  card: MailCard;
+  card: InboxDeckCard;
   readerId: string | undefined;
   readImage: PictureReader;
 }): React.JSX.Element {
@@ -401,7 +366,7 @@ function CardMentions({
   manager,
   children,
 }: {
-  card: MailCard;
+  card: InboxDeckCard;
   manager: ListedAgent | undefined;
   children: ReactNode;
 }): React.JSX.Element {
@@ -423,7 +388,7 @@ function ThreadRow({
   readImage,
   onPick,
 }: {
-  card: MailCard;
+  card: InboxDeckCard;
   current: boolean;
   agents: readonly AgentSummary[] | undefined;
   models: AgentsControl["models"];
@@ -491,20 +456,13 @@ function ThreadRow({
   );
 }
 
-interface MailProps {
-  readonly groups: readonly InboxGroup<InboxAnyHolder>[];
+interface MailProps extends InboxDeckHostProps {
   readonly whole: ReadonlyMap<string, InboxItem>;
-  readonly tasks: TasksControl;
-  readonly agents: AgentsControl;
-  readonly marks: InboxReadMarks;
   readonly reading: boolean;
   readonly failed: boolean;
   readonly onRetry: () => void;
-  readonly shown: boolean;
   readonly head: ReactNode;
-  readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly toFeed: (() => void) | undefined;
-  readonly managerId?: string | undefined;
   readonly thread: InboxMailThread;
 }
 
@@ -532,13 +490,11 @@ function MailPanes({
   managerId,
   thread: routed,
 }: MailProps): React.JSX.Element {
-  const frame = useRef<HTMLDivElement | null>(null);
+  const { frame, now, pending, cards, hadCards, doors, deck, setDeck, finishCard, holds, keyed } =
+    useInboxDeckHost({ groups, tasks, agents, marks, shown, onViewThread, managerId });
+
   const list = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
-  const now = useMinute();
-  const { threads, pending } = useFeedThreads(readerId, tasks.workspace?.id);
-  const acts = useFeedActs(marks);
-  const resolve = useInboxResolver();
   const [width, setWidth] = useState<number | undefined>(undefined);
   const [opened, setOpened] = useState(routed.thread !== undefined);
 
@@ -559,22 +515,6 @@ function MailPanes({
     [readInboxImage],
   );
 
-  const doors: CardDoors = useMemo(
-    () => ({ tasks, agents, acts, resolve, onViewThread }),
-    [tasks, agents, acts, resolve, onViewThread],
-  );
-
-  const cards = useMemo(
-    () =>
-      deckCards(
-        inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now, managerId }),
-      ),
-    [groups, threads, readerId, now, managerId],
-  );
-
-  const heldCards = cardsHeld(cards.length, tasks.workspace?.id, readerId);
-
-  const [deck, setDeck] = useState<InboxDeck>(EMPTY_INBOX_DECK);
   const view = deckView(deck, cards, DECK_START, now);
 
   if (view.deck !== deck) setDeck(view.deck);
@@ -622,7 +562,7 @@ function MailPanes({
     routed.onThread(undefined, true);
   }, [currentKey, routed]);
   const listShown = !(split.alone && opened && current !== undefined);
-  useReadWhileShown(current, shown && (!split.alone || opened), acts);
+  useReadWhileShown(current, shown && (!split.alone || opened), doors.acts);
 
   useLayoutEffect(() => {
     if (currentKey === undefined || !listShown) return;
@@ -639,8 +579,6 @@ function MailPanes({
 
     if (lost || astray) row.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
   }, [currentKey, listShown]);
-
-  const holds = () => listHolds(frame.current);
 
   const show = (next: MailPick | undefined, replace: boolean) => {
     if (next !== undefined) routed.onThread(next.key, replace);
@@ -665,11 +603,8 @@ function MailPanes({
               MAIL_START,
             true,
           );
-          finishDeckCard(current, { resolve, marks, acts, onDeck: setDeck });
+          finishCard(current);
         };
-
-  const keyed = (run: (() => void) | undefined) =>
-    shown && run !== undefined ? () => (holds() ? run() : undefined) : undefined;
 
   const canStep = (by: MailStep) => mailStep(remaining, pick, by) !== undefined;
 
@@ -695,19 +630,18 @@ function MailPanes({
           <EmptyState
             icon={<GLYPH.FAILED />}
             title={MAIL_WORDS.FAILED_TITLE}
-            replayUnmasked
             alert
             action={{ label: MAIL_WORDS.RETRY, icon: <GLYPH.RETRY />, onClick: onRetry }}
           />
         ) : null}
         {reading || pending || failed ? null : (
-          <InboxZero view={INBOX_ZERO_VIEW.MAIL} hadCards={heldCards} toFeed={toFeed} />
+          <InboxZero view={INBOX_ZERO_VIEW.MAIL} hadCards={hadCards} toFeed={toFeed} />
         )}
       </div>
     );
   }
 
-  const threadList = (shownCards: readonly MailCard[], joinsWalk: boolean) => (
+  const threadList = (shownCards: readonly InboxDeckCard[], joinsWalk: boolean) => (
     <List
       label={MAIL_WORDS.LIST}
       inset={LIST_INSET.ROW}
@@ -737,7 +671,7 @@ function MailPanes({
     >
       <ScrollArea ref={list}>
         <div className="p-row-inset">
-          <ReplayMask>
+          <ReplayPrivate>
             {runs === undefined ? (
               threadList(remaining, false)
             ) : (
@@ -757,7 +691,7 @@ function MailPanes({
                 ))}
               </div>
             )}
-          </ReplayMask>
+          </ReplayPrivate>
         </div>
       </ScrollArea>
     </NewAboveFrame>
@@ -765,37 +699,36 @@ function MailPanes({
 
   const detailPane =
     current === undefined ? (
-      <EmptyState icon={<GLYPH.INBOX />} title={MAIL_WORDS.NONE_OPEN} replayUnmasked />
+      <EmptyState icon={<GLYPH.INBOX />} title={MAIL_WORDS.NONE_OPEN} />
     ) : (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <ReplayUnmask>
-          <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
-            <span className="inline-flex min-w-0 items-center gap-tight-gap">
-              {split.alone ? (
-                <BackButton
-                  look={BACK_BUTTON_LOOK.GLYPH}
-                  label={MAIL_WORDS.BACK}
-                  place={MAIL_WORDS.BACK_PLACE}
-                  onBack={() => setOpened(false)}
-                />
-              ) : null}
-              <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
-            </span>
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<GLYPH.DONE />}
-              onClick={finish}
-            >
-              {MAIL_WORDS.DONE}
-            </Button>
-          </div>
-        </ReplayUnmask>
+        <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
+          <span className="inline-flex min-w-0 items-center gap-tight-gap">
+            {split.alone ? (
+              <BackButton
+                look={BACK_BUTTON_LOOK.GLYPH}
+                label={MAIL_WORDS.BACK}
+                place={MAIL_WORDS.BACK_PLACE}
+                onBack={() => setOpened(false)}
+              />
+            ) : null}
+            <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
+          </span>
+          <Button
+            size={BUTTON_SIZE.COMPACT}
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={<GLYPH.DONE />}
+            onClick={finish}
+          >
+            {MAIL_WORDS.DONE}
+          </Button>
+        </div>
+
         <ScrollArea key={current.key}>
           <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
-            <ReplayMask>
+            <ReplayPrivate>
               <InboxFocusCard card={current} whole={whole} doors={doors} />
-            </ReplayMask>
+            </ReplayPrivate>
           </div>
         </ScrollArea>
       </div>

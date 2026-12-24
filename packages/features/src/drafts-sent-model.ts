@@ -5,13 +5,13 @@ import {
   type ComposerDraftRow,
   composerDraftPlaceKey,
 } from "./composer-draft-wire.js";
+import { type DraftPicks, draftHoldsPicks } from "./inbox-draft.js";
 import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
 import {
   INBOX_STATUS,
   type InboxAnswers,
-  type InboxFormValue,
   type InboxItem,
-  type InboxReplyKind,
+  type InboxItemHome,
 } from "./inbox-wire.js";
 import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
@@ -67,14 +67,7 @@ export const DRAFTS_SENT_WORDS = {
 
 const FILE_NOUN = { one: "file", many: "files" } as const;
 
-export interface DraftPicksInput {
-  readonly choices: readonly string[];
-  readonly values: readonly InboxFormValue[];
-  readonly steps?: readonly number[] | undefined;
-  readonly press?: InboxReplyKind | undefined;
-}
-
-export interface ListedComposerDraft extends DraftPicksInput {
+export interface ListedComposerDraft extends DraftPicks {
   readonly placeKey: string;
   readonly place: ComposerDraftPlace;
   readonly text: string;
@@ -101,7 +94,7 @@ function itemPlace(agentId: string, taskId: string | null, itemId: string): Link
     : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
 }
 
-export function sentDestination(sent: SentRow, inboxOn: boolean, manager = false): LinkDestination {
+export function sentDestination(sent: SentRow, manager = false): LinkDestination {
   if (sent.place === SENT_PLACE.ITEM && sent.itemId !== null) {
     if (sent.threadRoot !== null) {
       return messagePlace(sent.agentId, sent.taskId, sent.threadRoot);
@@ -109,9 +102,7 @@ export function sentDestination(sent: SentRow, inboxOn: boolean, manager = false
 
     if (manager) return agentPlace(sent.agentId, sent.taskId);
 
-    return inboxOn
-      ? itemPlace(sent.agentId, sent.taskId, sent.itemId)
-      : agentPlace(sent.agentId, sent.taskId);
+    return itemPlace(sent.agentId, sent.taskId, sent.itemId);
   }
 
   const messageId =
@@ -123,6 +114,7 @@ export function sentDestination(sent: SentRow, inboxOn: boolean, manager = false
 }
 
 export const INBOX_OPENING = {
+  AGENT: "agent",
   CHAT: "chat",
   HOME: "home",
   THREAD: "thread",
@@ -134,19 +126,29 @@ export type InboxOpening =
       readonly agentId: string;
       readonly message: string;
     }
+  | { readonly kind: typeof INBOX_OPENING.AGENT; readonly agentId: string }
   | { readonly kind: typeof INBOX_OPENING.HOME }
   | { readonly kind: typeof INBOX_OPENING.THREAD };
 
 export function inboxOpening(
   item: Pick<InboxItem, "agentId" | "key"> | undefined,
   agent: Pick<AgentSummary, "kind" | "taskId"> | undefined,
+  home?: Pick<InboxItemHome, "agentId" | "taskId" | "messageId">,
 ): InboxOpening {
   if (agent !== undefined && !isManager(agent)) return { kind: INBOX_OPENING.THREAD };
   const message = item === undefined ? undefined : chatAskMessage(item);
 
-  return item !== undefined && message !== undefined
-    ? { kind: INBOX_OPENING.CHAT, agentId: item.agentId, message }
-    : { kind: INBOX_OPENING.HOME };
+  if (item !== undefined && message !== undefined) {
+    return { kind: INBOX_OPENING.CHAT, agentId: item.agentId, message };
+  }
+
+  if (home === undefined) return { kind: INBOX_OPENING.HOME };
+
+  if (agent === undefined && home.taskId !== null) return { kind: INBOX_OPENING.THREAD };
+
+  return home.messageId === undefined
+    ? { kind: INBOX_OPENING.AGENT, agentId: home.agentId }
+    : { kind: INBOX_OPENING.CHAT, agentId: home.agentId, message: home.messageId };
 }
 
 export function sentPlaceTitle(sent: SentRow): string | undefined {
@@ -264,16 +266,7 @@ export function draftPlaceTitle(
     : undefined;
 }
 
-function draftHasPicks(draft: DraftPicksInput): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.some(({ value }) => String(value).trim() !== "") ||
-    (draft.steps?.length ?? 0) > 0 ||
-    draft.press !== undefined
-  );
-}
-
-export function draftPickSummary(draft: DraftPicksInput): readonly string[] {
+export function draftPickSummary(draft: DraftPicks): readonly string[] {
   return [
     ...draft.choices,
     ...draft.values
@@ -290,7 +283,7 @@ export function draftHasContent(
     "text" | "attachmentCount" | "choices" | "values" | "steps" | "press"
   >,
 ): boolean {
-  return draft.text.trim() !== "" || draft.attachmentCount > 0 || draftHasPicks(draft);
+  return draft.text.trim() !== "" || draft.attachmentCount > 0 || draftHoldsPicks(draft);
 }
 
 export function sortComposerDrafts<
@@ -330,19 +323,21 @@ type InboxDraftPlace = Extract<
   { readonly kind: typeof COMPOSER_DRAFT_PLACE.INBOX }
 >;
 
+type AgentDraftPlace = Extract<
+  ComposerDraftPlace,
+  { readonly kind: typeof COMPOSER_DRAFT_PLACE.AGENT }
+>;
+
+type AskStanding = Pick<InboxItem, "revision" | "status">;
+
 function draftWithoutLapsedPicks(
   draft: ListedComposerDraft,
-  item: Pick<InboxItem, "revision" | "status"> | undefined,
+  item: AskStanding | undefined,
 ): ListedComposerDraft {
-  if (
-    draft.place.kind !== COMPOSER_DRAFT_PLACE.INBOX ||
-    item === undefined ||
-    !draftHasPicks(draft)
-  ) {
-    return draft;
-  }
+  if (!draftHoldsPicks(draft)) return draft;
 
-  const standing = item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
+  const standing =
+    item !== undefined && item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
 
   if (standing) return draft;
 
@@ -363,10 +358,8 @@ export function mergeWorkspaceDrafts(input: {
   readonly local: readonly ListedComposerDraft[];
   readonly clearedLocal?: ReadonlyMap<string, number> | undefined;
   readonly agentIds: ReadonlySet<string>;
-  readonly inboxOn: boolean;
-  readonly inboxItemOf?:
-    | ((place: InboxDraftPlace) => Pick<InboxItem, "revision" | "status"> | undefined)
-    | undefined;
+  readonly inboxItemOf?: ((place: InboxDraftPlace) => AskStanding | undefined) | undefined;
+  readonly threadAskOf?: ((place: AgentDraftPlace) => AskStanding | undefined) | undefined;
 }): readonly ListedComposerDraft[] {
   const byKey = new Map<string, ListedComposerDraft>();
 
@@ -395,15 +388,13 @@ export function mergeWorkspaceDrafts(input: {
 
   for (const raw of byKey.values()) {
     const draft =
-      input.inboxItemOf !== undefined && raw.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-        ? draftWithoutLapsedPicks(raw, input.inboxItemOf(raw.place))
-        : raw;
+      raw.place.kind === COMPOSER_DRAFT_PLACE.INBOX
+        ? input.inboxItemOf === undefined
+          ? raw
+          : draftWithoutLapsedPicks(raw, input.inboxItemOf(raw.place))
+        : draftWithoutLapsedPicks(raw, input.threadAskOf?.(raw.place));
 
-    if (
-      draftHasContent(draft) &&
-      input.agentIds.has(draft.place.agentId) &&
-      (input.inboxOn || draft.place.kind !== COMPOSER_DRAFT_PLACE.INBOX)
-    ) {
+    if (draftHasContent(draft) && input.agentIds.has(draft.place.agentId)) {
       kept.push(draft);
     }
   }

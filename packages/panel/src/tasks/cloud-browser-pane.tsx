@@ -844,7 +844,7 @@ export function CloudBrowserPane({
           onChange: selectPreset,
         }}
       >
-        <Tooltip label={COMMENT_PRESS}>
+        <Tooltip label={COMMENT_PRESS} fixedCopy>
           <IconButton
             icon={<MessageSquarePlusIcon aria-hidden="true" />}
             label={COMMENT_PRESS}

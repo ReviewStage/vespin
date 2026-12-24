@@ -14,8 +14,11 @@ import {
   PULL_REQUEST_STATE_ACTION_WORDS,
   PULL_REQUEST_STATE_LABEL,
   PULL_REQUEST_TITLE_WORDS,
+  PULL_REQUEST_TONE,
   PULL_REQUEST_WRITE_WORDS,
+  type PullRequestMarked,
   type PullRequestStateAction,
+  pullRequestMarkState,
   pullRequestStateActions,
   queuedLabel,
 } from "@repo/features/pull-request-model";
@@ -75,13 +78,16 @@ import {
   useRef,
   useState,
 } from "react";
+import { isDemoRefusal } from "../act.js";
+import { inviteFromDemo } from "../demo-invite.js";
+import { DEMO_ACT_WORDS } from "../demo-run.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure, failureShown } from "../failure-report.js";
 import { useGitHubConnection } from "../github-connect.js";
 import { OPEN_SETTINGS_LABEL, useOpenSettings } from "../open-settings.js";
 import { useToast, useWithdrawToast } from "../toast.js";
 import { pullRequestChip } from "../toast-chip.js";
-import { PULL_REQUEST_TONE, PullRequestMark } from "./pull-request-mark.js";
+import { PullRequestMark } from "./pull-request-mark.js";
 import { usePullRequestSource, writeScopeOf } from "./pull-request-source.js";
 import { useOpenWorkspaceGitHub } from "./repository-remedy.js";
 
@@ -234,6 +240,8 @@ export function noteOf(
   }
 }
 
+const DEMO_REFUSED_NOTE: WriteNote = { kind: WRITE_NOTE.WORDS, words: DEMO_ACT_WORDS };
+
 const NO_SOURCE_WRITE = (): Promise<AgentPullRequestWriteAnswerView> =>
   Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED });
 
@@ -252,9 +260,21 @@ export function usePullRequestWrites(onWritten: ReadAgain): PullRequestWrites {
     mutationKey,
     ...(scope === undefined ? undefined : { scope: { id: scope } }),
     mutationFn: async (request: PullRequestActionRequest) => {
+      let refusedInDemo = false;
+
       const answer = await send(request).catch(
-        (): AgentPullRequestWriteAnswerView => ({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+        (cause: unknown): AgentPullRequestWriteAnswerView => {
+          refusedInDemo = isDemoRefusal(cause);
+
+          return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+        },
       );
+
+      if (refusedInDemo) {
+        inviteFromDemo();
+
+        return { answer, note: DEMO_REFUSED_NOTE };
+      }
 
       if (!("failure" in answer)) await Promise.resolve(onWritten()).catch(() => undefined);
 
@@ -328,7 +348,6 @@ const CLOSE_QUEUED_QUESTION: DialogQuestion = {
   verb: ACTION_WORDS[PULL_REQUEST_ACTION.CLOSE],
   running: CLOSE_WORDS.RUNNING,
   loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-  replayUnmasked: true,
 };
 
 const CLOSE_UNKNOWN_QUESTION: DialogQuestion = {
@@ -362,12 +381,14 @@ export function PullRequestStateMenu({
   const mayBeQueued = inQueue || unread;
 
   const confirm = useConfirmDialog(
-    { subject: asked && mayBeQueued, surfaceOpen: shown },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.CLOSE }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_DEQUEUE),
+    { subject: asked && mayBeQueued, surfaceOpen: shown },
   );
 
   if ((!shown || !mayBeQueued) && asked && !confirm.busy) setAsked(false);
+
+  const marked: PullRequestMarked = inQueue ? { ...pullRequest, queued: true } : pullRequest;
 
   const words = inQueue
     ? queuedLabel(queued.position)
@@ -375,18 +396,9 @@ export function PullRequestStateMenu({
 
   const shownWords = writes.pending === undefined ? words : `${ACTION_WORDS[writes.pending]}…`;
   const label = `Pull request ${shownWords}`;
-  const tone = inQueue ? STATUS_TONE.ATTENTION : PULL_REQUEST_TONE[pullRequest.state];
+  const tone = PULL_REQUEST_TONE[pullRequestMarkState(marked)];
 
-  const mark = (
-    <PullRequestMark
-      pullRequest={{
-        number: pullRequest.number,
-        state: pullRequest.state,
-        checks: pullRequest.checks,
-        ...(inQueue ? { queued: true } : undefined),
-      }}
-    />
-  );
+  const mark = <PullRequestMark pullRequest={marked} />;
 
   if (actions.length === 0) {
     return (
@@ -412,14 +424,12 @@ export function PullRequestStateMenu({
       action === PULL_REQUEST_ACTION.CLOSE
         ? () =>
             toast({
-              replayUnmasked: true,
               words: CLOSE_WORDS.CLOSED_NAMED,
               tone: STATUS_TONE.COMPLETE,
               chip: pullRequestChip(pullRequest.number),
               subject: toastSubject,
               action: {
                 label: CLOSE_WORDS.REOPEN,
-                replayUnmasked: true,
                 onPress: () =>
                   void newestWrites.current.write({ action: PULL_REQUEST_ACTION.REOPEN }),
               },
@@ -451,13 +461,7 @@ export function PullRequestStateMenu({
         <ChipName>{shownWords}</ChipName>
       </Chip>
       {menu.drawn === undefined ? null : (
-        <ActionMenu
-          replayUnmasked
-          label={label}
-          menu={menu.drawn}
-          groups={[changes]}
-          onClose={menu.close}
-        />
+        <ActionMenu label={label} menu={menu.drawn} groups={[changes]} onClose={menu.close} />
       )}
       <ConfirmDialog
         open
@@ -630,11 +634,9 @@ export function PullRequestTitle({
           words: NOT_SENT_WORDS,
           tone: STATUS_TONE.ATTENTION,
           subject: toastSubject,
-          replayUnmasked: true,
           persists: true,
           action: {
             label: TITLE_WORDS.SEND_AGAIN,
-            replayUnmasked: true,
             onPress: () => send(typed),
           },
           onDismiss: () => move(TITLE_VIEWING),

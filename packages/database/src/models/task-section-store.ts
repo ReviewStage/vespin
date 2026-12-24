@@ -14,6 +14,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
@@ -29,16 +30,11 @@ import {
 } from "./workspace-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
 
-const SectionRowSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  title: Schema.String,
+const SECTION_ROW_DECODERS = {
   icon: Schema.NullOr(taskSectionIconSchema),
-  position: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
-});
+};
 
-type SectionRow = typeof SectionRowSchema.Type;
+type SectionRow = RowOf<typeof findSections>;
 
 export const SECTION_ENTRY_KIND = { TASK: "task", AGENT: "agent" } as const;
 
@@ -87,14 +83,14 @@ const ENTRY_KIND_SPEC: Record<SectionEntryKind, EntryKindSpec> = {
   },
 };
 
-const EntryRowSchema = Schema.Struct({
+const ENTRY_ROW_DECODERS = {
   subjectId: Schema.String,
   sectionId: Schema.String,
   position: Schema.NullOr(Schema.String),
   addedAt: InstantColumnSchema,
-});
+};
 
-type EntryRow = typeof EntryRowSchema.Type;
+type EntryRow = RowOf<typeof findEntries>;
 
 const ENTRY_COLUMNS = (spec: EntryKindSpec) => ({
   subjectId: spec.subjectId,
@@ -139,9 +135,9 @@ export function entryReadableBy(kind: SectionEntryKind, userId: string): SQL | u
   );
 }
 
-const findSections = SqlSchema.findAll({
+const findSections = findRows({
   Request: Schema.String,
-  Result: SectionRowSchema,
+  decode: SECTION_ROW_DECODERS,
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -152,9 +148,9 @@ const findSections = SqlSchema.findAll({
     ),
 });
 
-const findEntries = SqlSchema.findAll({
+const findEntries = findRows({
   Request: Schema.Struct({ kind: EntryKindSchema, userId: Schema.String }),
-  Result: EntryRowSchema,
+  decode: ENTRY_ROW_DECODERS,
   execute: ({ kind, userId }) => {
     const spec = ENTRY_KIND_SPEC[kind];
 
@@ -170,9 +166,9 @@ const findEntries = SqlSchema.findAll({
   },
 });
 
-const findSection = SqlSchema.findOneOption({
+const findSection = findRowOption({
   Request: SectionKeySchema,
-  Result: SectionRowSchema,
+  decode: SECTION_ROW_DECODERS,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
@@ -232,9 +228,9 @@ const findSubjectIn = SqlSchema.findOneOption({
   },
 });
 
-const findEntry = SqlSchema.findOneOption({
+const findEntry = findRowOption({
   Request: EntryKeySchema,
-  Result: EntryRowSchema,
+  decode: ENTRY_ROW_DECODERS,
   execute: ({ kind, userId, subjectId }) => {
     const spec = ENTRY_KIND_SPEC[kind];
 
@@ -279,7 +275,7 @@ const editSection = SqlSchema.findAll({
   Request: Schema.Struct({
     ...SectionKeySchema.fields,
     title: Schema.String,
-    icon: Schema.NullOr(taskSectionIconSchema),
+    icon: Schema.UndefinedOr(Schema.NullOr(taskSectionIconSchema)),
   }),
   Result: TxidRowSchema,
   execute: ({ userId, id, title, icon }) =>
@@ -293,7 +289,9 @@ const editSection = SqlSchema.findAll({
             eq(taskSection.userId, userId),
             or(
               sql`${taskSection.title} is distinct from ${title}`,
-              sql`${taskSection.icon} is distinct from ${icon === null ? null : JSON.stringify(icon)}::jsonb`,
+              icon === undefined
+                ? undefined
+                : sql`${taskSection.icon} is distinct from ${icon === null ? null : JSON.stringify(icon)}::jsonb`,
             ),
           ),
         )

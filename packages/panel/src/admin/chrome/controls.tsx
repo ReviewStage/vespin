@@ -145,7 +145,7 @@ export function AdminViewOptions({
 
   return (
     <>
-      <Tooltip label={VIEW_OPTIONS}>
+      <Tooltip label={VIEW_OPTIONS} fixedCopy>
         <IconButton icon={<SlidersHorizontalIcon />} label={VIEW_OPTIONS} {...menu.trigger()} />
       </Tooltip>
       {menu.drawn === undefined ? null : (

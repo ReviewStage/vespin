@@ -11,6 +11,8 @@ export const MESSAGE_PREVIEW_BOUNDS = {
   MAX_PICTURES: AGENT_BOUNDS.MAX_ATTACHMENTS,
 } as const;
 
+export const AGENT_LINE_PREVIEW_API_VERSION = 31;
+
 export const QUOTE_PLACE = {
   CHAT: "chat",
   THREAD: "thread",
@@ -141,6 +143,7 @@ export function previewPicturesOf(
 export const messagePreviewSchema = EffectSchema.Struct({
   authorKind: literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.AGENT),
   authorUserId: EffectSchema.optionalKey(EffectSchema.String),
+  authorAgentId: EffectSchema.optionalKey(EffectSchema.String),
   authorName: EffectSchema.String,
   authorPicture: EffectSchema.optionalKey(EffectSchema.String),
   at: EffectSchema.Number,

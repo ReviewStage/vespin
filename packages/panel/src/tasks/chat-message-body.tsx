@@ -1,5 +1,5 @@
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
-import { CHAT_PIECE, chatPieces } from "@repo/features/chat-picture-places";
+import { type MarkedPicture, wordsWithPictures } from "@repo/features/chat-picture-places";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -14,7 +14,7 @@ import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 function managerWords(text: string, pictureRows: boolean): ReactNode {
-  const words = <TranscriptWords text={text} pictureRows={pictureRows} />;
+  const words = <TranscriptWords text={text} typed pictureRows={pictureRows} />;
   const link = readMarkdownLink(text);
 
   if (link === undefined || loneLinkOf(link.target)?.kind !== LONE_LINK.PAGE) return words;
@@ -24,10 +24,7 @@ function managerWords(text: string, pictureRows: boolean): ReactNode {
 
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
-interface PlacedShown extends ShownPicture {
-  readonly key: string;
-  readonly at: number | undefined;
-}
+interface PlacedShown extends ShownPicture, MarkedPicture {}
 
 function shownOf(message: ManagerChatLiveMessage): readonly PlacedShown[] {
   const kept = message.attachments.flatMap((file): PlacedShown[] => {
@@ -51,33 +48,6 @@ function shownOf(message: ManagerChatLiveMessage): readonly PlacedShown[] {
   });
 
   return kept.map((each, index) => ({ ...each, key: String(index) }));
-}
-
-function markdownMarker(shown: PlacedShown): string {
-  const alt = (shown.caption === "" ? shown.name : shown.caption).replaceAll(/[\\[\]]/gu, "\\$&");
-  const title = shown.caption.replaceAll(/["\\]/gu, "\\$&");
-
-  return title === "" ? `![${alt}](<${shown.key}>)` : `![${alt}](<${shown.key}> "${title}")`;
-}
-
-interface PlacedWords {
-  readonly markdown: string;
-  readonly ordered: readonly PlacedShown[];
-}
-
-function wordsWithPictures(text: string, shown: readonly PlacedShown[]): PlacedWords {
-  const pieces = chatPieces(text, shown, (each) => each.at);
-
-  return {
-    markdown: pieces
-      .map((piece) =>
-        piece.kind === CHAT_PIECE.WORDS
-          ? piece.text
-          : piece.pictures.map(markdownMarker).join("\n"),
-      )
-      .join("\n\n"),
-    ordered: pieces.flatMap((piece) => (piece.kind === CHAT_PIECE.PICTURES ? piece.pictures : [])),
-  };
 }
 
 function lonePageLink(text: string): boolean {

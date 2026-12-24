@@ -14,7 +14,6 @@ import { cutLine } from "@repo/features/plain-words";
 import { Effect, Option } from "effect";
 import { steerMemberWords } from "../agents/coder-host/steer.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
-import { logStoreFailure } from "../http/store-failure.js";
 import {
   handOffInboxItem,
   type InboxItemWritten,
@@ -23,7 +22,7 @@ import {
   type StoredInboxItem,
   withdrawInboxHandOff,
 } from "./inbox-store.js";
-import { settledForAgent, waiterRefreshedAround } from "./member-answer.js";
+import { settledForAgent, undeliveredUndone, waiterRefreshedAround } from "./member-answer.js";
 
 const HAND_OFF_ASK_CHARS = 600;
 
@@ -112,10 +111,7 @@ export const handOffAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.onError(() =>
       retried
         ? Effect.void
-        : waiterRefreshedAround(itemId, withdrawInboxHandOff(userId, itemId, clientKey)).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.ignore,
-          ),
+        : undeliveredUndone(itemId, withdrawInboxHandOff(userId, itemId, clientKey)),
     ),
   );
 

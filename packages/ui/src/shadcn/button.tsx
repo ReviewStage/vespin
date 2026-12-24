@@ -9,7 +9,12 @@ const buttonVariants = cva(
       size: {
         control: "inline-flex h-control rounded-control text-label font-label",
         compact: "inline-flex h-6 px-2 rounded-control text-tag font-tag",
+        prominent:
+          "inline-flex h-button-prominent px-button-prominent-inset rounded-ui-8 text-label font-label",
+        gate: "flex w-full h-provider-gate pointer-coarse:h-provider-gate-touch px-ui-16 rounded-control text-label font-label",
         icon: "inline-flex size-control p-0 rounded-control text-label font-label",
+        "icon-prominent":
+          "inline-flex size-button-prominent p-0 rounded-ui-8 text-label font-label",
         "icon-compact": "inline-flex size-6 p-0 rounded-ui-6 text-label font-label",
         "icon-large": "inline-flex size-control-large p-0 rounded-control text-label font-label",
         "icon-picker":
@@ -28,8 +33,10 @@ const buttonVariants = cva(
         class: "rounded-ui-full px-[calc(var(--ui-control-height)/2)]",
       },
       { corners: "round", size: "compact", class: "rounded-ui-full" },
+      { corners: "round", size: "prominent", class: "rounded-ui-full" },
       { corners: "round", size: "icon", class: "rounded-ui-full" },
       { corners: "round", size: "icon-large", class: "rounded-ui-full" },
+      { corners: "round", size: "icon-prominent", class: "rounded-ui-full" },
     ],
     defaultVariants: {
       size: "control",

@@ -20,15 +20,17 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { RUN_ACTION_PLACE } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
-import { POPOVER_WIDTH, STATUS_TONE } from "@repo/ui";
+import { POPOVER_WIDTH } from "@repo/ui";
 import { GLYPH, SmileIcon } from "@repo/ui/icons";
 import { type InlineRename, useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { toastFailure } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { agentPlace, useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { selectDemoRun } from "../demo-run.js";
 import { useThisMac } from "../machine-name.js";
 import { renameWrite } from "../rename-write.js";
 import {
@@ -43,7 +45,6 @@ import type { TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
-import { useToast } from "../toast.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
@@ -53,7 +54,7 @@ import {
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
-import { MOVE_TO } from "./sidebar-sections.js";
+import { MOVE_TO } from "./section-dialogs.js";
 import { type TranscriptRead, useTranscriptCopier } from "./transcript-copier.js";
 
 const CHANGE_FACE = "Change face";
@@ -195,9 +196,10 @@ export function agentRowMenuGroups(
     readonly subject: ShortcutSubject;
     readonly pin: readonly MenuEntry[];
     readonly section: MenuEntry | undefined;
+    readonly work?: readonly MenuEntry[] | undefined;
   },
 ): MenuEntry[][] {
-  const { subject, pin, section } = row;
+  const { subject, pin, section, work = [] } = row;
   const { links, onRename, changeFace, onSettings, onOpenInSlack } = doors;
   const { archive, deletion } = doors;
 
@@ -219,7 +221,7 @@ export function agentRowMenuGroups(
         ? []
         : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)],
     keeping: [...pin, ...sections],
-    work: [],
+    work,
     removal: deletion === undefined ? [] : [{ ...deletion, subject }],
   });
 }
@@ -237,7 +239,7 @@ export interface ShownShell {
   readonly kind?: TerminalKind | undefined;
 }
 
-export interface AgentFaceEdit {
+interface AgentFaceEdit {
   readonly picking: boolean;
   readonly onPicking: (open: boolean) => void;
   readonly onPick: (face: ManagerFace) => void;
@@ -352,10 +354,10 @@ export function useAgentActions(
     shown,
   );
 
-  const toast = useToast();
   const { onOpenLocal } = terminals;
 
   const macTerminal = useAppStateSlice(selectCapability(HOST_CAPABILITY.MAC_TERMINAL)) === true;
+  const demo = useAppStateSlice(selectDemoRun) === true;
 
   const { mutate: openMacTerminal } = useMutation(pressMutation(ACT_KIND.MAC_TERMINAL_LOCAL_AGENT));
   const thisMac = useThisMac();
@@ -371,15 +373,11 @@ export function useAgentActions(
     void agents.onFace(agent.id, face).then((answer) => {
       if (!("failure" in answer)) return;
 
-      toast({
-        replayUnmasked: true,
+      toastFailure({
         words: MANAGER_FACE_FAILED,
-        tone: STATUS_TONE.DANGER,
-        failure: {
-          surface: FAILURE_SURFACE.MANAGER_FACE,
-          cause: answer,
-          about: { agentId: agent.id },
-        },
+        surface: FAILURE_SURFACE.MANAGER_FACE,
+        cause: answer,
+        about: { agentId: agent.id },
       });
     });
   };
@@ -441,7 +439,7 @@ export function useAgentActions(
                 />
               ),
             },
-      onSettings: manager ? settings.ask : undefined,
+      onSettings: manager && !demo ? settings.ask : undefined,
       onOpenTerminal: agent.archivedAt !== undefined ? undefined : terminal,
       onOpenLocal:
         agent.archivedAt !== undefined || local || onOpenLocal === undefined

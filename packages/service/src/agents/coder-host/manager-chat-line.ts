@@ -4,6 +4,7 @@ import type { Agent } from "@repo/database/models/agent-store";
 import {
   type ManagerChatMessage,
   readManagerChatMessage,
+  readManagerChatMessageByKey,
 } from "@repo/database/models/manager-chat-messages";
 import {
   claimSlackThreadChatRoot,
@@ -102,8 +103,14 @@ function editPlace(edit: InboxMessageEditShown): string {
 }
 
 function inboxEditWords(edit: InboxMessageEditShown): string {
-  const what = edit.before.answers === null ? "reply on" : "answer to";
-  const was = snapshotWords(edit.ask, edit.before);
+  const answersResolve = edit.before.answers === null && edit.after.answers !== null;
+  const what = edit.after.answers === null ? "reply on" : "answer to";
+  const said = snapshotWords(edit.ask, edit.before);
+
+  const was = answersResolve
+    ? ["Resolved without an answer.", said].filter((part) => part !== "").join("\n\n")
+    : said;
+
   const now = snapshotWords(edit.ask, edit.after);
 
   return `${edit.name} edited their ${what} "${edit.title}" (${editPlace(edit)}).\n\nBefore:\n${was}\n\nAfter:\n${now}`;
@@ -213,6 +220,28 @@ export function inboxReplyChat(
           threadRoot: asked.threadRoot ?? asked.id,
           text: reply.text,
           inboxMessageId: reply.inboxMessageId,
+        }),
+      }),
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+}
+
+export function spokenLineChat(
+  userId: string,
+  agent: Agent,
+  lineKey: string | undefined,
+): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
+  if (agent.kind !== AGENT_KIND.MANAGER || lineKey === undefined) return Effect.succeed(undefined);
+
+  return readManagerChatMessageByKey(userId, agent.id, lineKey).pipe(
+    Effect.map(
+      Option.match({
+        onNone: () => undefined,
+        onSome: (spoken): SteerChat => ({
+          id: spoken.id,
+          threadRoot: spoken.threadRoot ?? spoken.id,
         }),
       }),
     ),

@@ -41,7 +41,7 @@ import {
   type OAuthClient,
   oauthClientRecord,
 } from "../auth/oauth-clients.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { pullRequestLinksLayer } from "../github/pull-request-links.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -57,9 +57,11 @@ import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import { SlackApp, slackAppService } from "../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
+import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { FAKE_IMAGE } from "./agent-browser-fake.js";
 import { NO_GITHUB } from "./github-app-fake.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "./integration-connect.js";
 import { recordingHarness } from "./native-harness-fake.js";
 
@@ -89,19 +91,6 @@ export const MCP_CLIENT: OAuthClient = {
   grantTypes: ["authorization_code", "refresh_token"],
   responseTypes: ["code"],
   type: "web",
-};
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 export const REVISION = { MODERN: "2026-07-28", LEGACY: "2025-11-25" } as const;
@@ -220,10 +209,11 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
       options.github ?? NO_GITHUB,
       modelCatalogOf(options.catalog ?? []),
       Layer.succeed(HostedEnvironment, {
-        ...NO_ENVIRONMENT,
+        ...noHostedEnvironment,
         providerKeyEncryptionKeys: options.keyRing,
       }),
       harness.layer,
+      Layer.succeed(LinearApp, linearAppService(undefined, [])),
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
       Layer.succeed(PageLinks, { sandbox: options.pageSandbox }),
       pullRequestLinksLayer,

@@ -13,6 +13,7 @@ import {
   type InstalledSkillsDependencies,
 } from "./compose-installed-skills.js";
 import { polledLive } from "./testing/polled-live.js";
+import { recordingEmit } from "./testing/recording-emit.js";
 import { tellingsOf } from "./testing/told-live.js";
 import { windowFocus } from "./window-focus.js";
 
@@ -43,7 +44,6 @@ const IN_OTHER = skillIn(OTHER, "6e2f3a4b-5c6d-4e7f-9a81-92b3c4d5e6f7", "release
 const RENAMED: SkillForm = {
   name: "changelog",
   description: "Writes the changelog.",
-  modelInvocable: true,
   instructions: "Read the merged pull requests.",
 };
 
@@ -96,7 +96,7 @@ const subject = Effect.gen(function* () {
   const skills = yield* composeInstalledSkills({
     kernel: {
       runMode: { sendsNetwork: true },
-      emit: (kind, payload) => void events.push({ kind, payload }),
+      emit: recordingEmit((kind, payload) => events.push({ kind, payload })),
     },
     account: { capabilitiesActive: () => true },
     accountId: () => "user-dana",

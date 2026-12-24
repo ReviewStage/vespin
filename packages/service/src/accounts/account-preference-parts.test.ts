@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  readAccountAccess,
-  readAccountCreatedAt,
-  readAccountPreferences,
-  writeAccountPreferences,
-} from "@repo/database/models/account-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { LIVE_VOICE } from "@repo/features/voices";
+import {
+  AGENT_ENTER,
+  COMMIT_AUTHOR,
+  EXPERIMENT,
+  PULL_REQUEST_OPEN,
+  SOUND_WHEN,
+  WORKING_STYLE,
+} from "@repo/settings";
 import {
   HTTP_METHOD,
   isRecord,
@@ -19,17 +23,20 @@ import {
   unparsedWire,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { COMPLETION_SOUND } from "@repo/wire/app-settings";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { accountFastOffer } from "../agents/coder-host/agent-runtime-choice.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import { recordingProductAnalytics } from "../events/server-events.js";
+import { TestClock } from "effect/testing";
+import { HostedEnvironment } from "../environment.js";
+import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
+import { accountProcedureSeams } from "./account-seams.js";
 
 const ORIGIN = "https://app.test";
 const PREFERENCES_PATH = "/api/account/preferences";
@@ -48,19 +55,6 @@ const SOL: CatalogModel = {
   name: "GPT-6.1 Sol",
   provider: MODEL_PROVIDER.OPENAI,
   efforts: ["low", "high"],
-};
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -84,15 +78,11 @@ const openAccounts = Effect.gen(function* () {
   ]);
 
   const procedures = accountProcedures({
+    ...accountProcedureSeams(),
     resolveUserId: (incoming) =>
       Effect.succeed(
         Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
       ),
-    readPreferences: readAccountPreferences,
-    readCreatedAt: readAccountCreatedAt,
-    readAccess: readAccountAccess,
-    accountFastOffer,
-    writePreferences: writeAccountPreferences,
   });
 
   return { owner, other, ask: (request: Request) => answer(procedures, request) };
@@ -106,7 +96,7 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
-      Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
+      Layer.succeed(HostedEnvironment, noHostedEnvironment),
       noNetwork,
       modelCatalogOf([OPUS, OPUS_FAST, SOL]),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
@@ -121,8 +111,12 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
     return { status: response.status, body } satisfies Answer;
   });
 
-function request(userId: string, body?: WireBoundaryInput) {
-  return new Request(new URL(PREFERENCES_PATH, ORIGIN), {
+function request(userId: string, body?: WireBoundaryInput, workspaceId?: string) {
+  const url = new URL(PREFERENCES_PATH, ORIGIN);
+
+  if (workspaceId !== undefined) url.searchParams.set("workspaceId", workspaceId);
+
+  return new Request(url, {
     method: body === undefined ? HTTP_METHOD.GET : HTTP_METHOD.PUT,
     headers: {
       authorization: `Bearer ${userId}`,
@@ -141,15 +135,57 @@ function partOf(answered: Answer, part: string): UnparsedWireValue {
   return body[part];
 }
 
-const RELEASED_GRADUATED = { cursor: true, "inbox-feed": true, skills: true } as const;
+const RELEASED_GRADUATED = {
+  cursor: true,
+  "inbox-feed": true,
+  skills: true,
+  tips: true,
+} as const;
 
 it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
-      yield* ask(request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }));
+      yield* ask(request(owner, { experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true } }));
       assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_GRADUATED);
     }),
+  );
+});
+
+it.layer(getTestDB())("a member's working style in each of their workspaces", (it) => {
+  it.effect(
+    "is kept in the workspace a write names, in the most recently active one where it names none, and never in another's",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, ask } = yield* openAccounts;
+        const home = yield* openWorkspace(owner);
+        yield* TestClock.adjust("1 second");
+        const second = yield* openWorkspace(owner);
+        const elsewhere = yield* openWorkspace(other);
+
+        yield* ask(request(owner, { workingStyle: WORKING_STYLE.BALANCED }));
+        yield* ask(request(owner, { workspaceId: second, workingStyle: WORKING_STYLE.AUTONOMOUS }));
+
+        assert.equal(partOf(yield* ask(request(owner)), "workingStyle"), WORKING_STYLE.BALANCED);
+        assert.equal(
+          partOf(yield* ask(request(owner, undefined, home)), "workingStyle"),
+          WORKING_STYLE.BALANCED,
+        );
+        assert.equal(
+          partOf(yield* ask(request(owner, undefined, second)), "workingStyle"),
+          WORKING_STYLE.AUTONOMOUS,
+        );
+
+        const refused = yield* ask(
+          request(owner, { workspaceId: elsewhere, workingStyle: WORKING_STYLE.CHECK_WITH_ME }),
+        );
+
+        assert.equal(refused.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+        assert.equal(
+          (yield* ask(request(owner, undefined, elsewhere))).status,
+          HOSTED_HTTP_STATUS.NOT_FOUND,
+        );
+      }),
   );
 });
 
@@ -189,10 +225,79 @@ it.layer(getTestDB())("a write from a build that still sends Show tips", (it) =>
 
       assert.equal(
         partOf(yield* ask(request(owner, { inbox: false, showTips: false })), "inbox"),
-        false,
+        true,
       );
       assert.equal(partOf(yield* ask(request(owner, { showTips: true })), "showTips"), undefined);
-      assert.equal(partOf(yield* ask(request(owner)), "inbox"), false);
+      assert.equal(partOf(yield* ask(request(owner)), "inbox"), true);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
+  it.effect("is answered with the Inbox on, so a released build shows it", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+
+      assert.equal(partOf(yield* ask(request(owner, { inbox: false })), "inbox"), true);
+      assert.equal(partOf(yield* ask(request(owner)), "inbox"), true);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a member who finishes setup", (it) => {
+  it.effect("is counted once, however many clients send the finish", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      yield* ask(request(owner, { setupFinished: false }));
+      yield* ask(request(owner, { setupFinished: true }));
+      yield* ask(request(owner, { setupFinished: true }));
+
+      expect(
+        ANALYTICS.recorded.filter(
+          (event) => event.userId === owner && event.name === SERVER_EVENT.ONBOARDING_COMPLETE,
+        ),
+      ).toHaveLength(1);
+    }),
+  );
+});
+
+it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
+  const chosen = {
+    linkOpen: LINK_OPEN.MAC_APP,
+    pullRequestOpen: PULL_REQUEST_OPEN.GITHUB,
+    agentEnter: AGENT_ENTER.QUEUE,
+    commitAuthor: COMMIT_AUTHOR.DEVELOPER,
+    agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
+    workingStyle: WORKING_STYLE.BALANCED,
+    setupFinished: false,
+    setupPlace: JSON.stringify({ audience: "me", at: 1 }),
+    soundWhen: SOUND_WHEN.ALWAYS,
+    completionSound: COMPLETION_SOUND.PING,
+    askSound: COMPLETION_SOUND.PING,
+    voice: LIVE_VOICE.ASH,
+    turnNotifications: false,
+    githubWakesOff: JSON.stringify(["review"]),
+    newAgentServersOff: JSON.stringify(["linear"]),
+    workspaceOrder: JSON.stringify(["workspace-a"]),
+    inbox: true,
+    lineNumbers: false,
+  };
+
+  it.effect("answers each one back, and refuses a write holding a value it cannot read", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      yield* openWorkspace(owner);
+
+      const written = yield* ask(request(owner, chosen));
+      expect(written.status).toBe(HOSTED_HTTP_STATUS.OK);
+      expect((yield* ask(request(owner))).body).toMatchObject(chosen);
+
+      for (const field of Object.keys(chosen)) {
+        const refused = yield* ask(request(owner, { [field]: 7 }));
+        expect(refused.status, field).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+      }
+
+      expect((yield* ask(request(owner))).body).toMatchObject(chosen);
     }),
   );
 });

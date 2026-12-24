@@ -40,7 +40,7 @@ const CLAUDE_HAIKU_EFFORTS = ["none", ...CLAUDE_EFFORTS];
 const GPT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const GPT_NONE_EFFORTS = ["none", ...GPT_EFFORTS];
 const GPT_PERSISTENT_EFFORTS = ["low", "medium", "high", "xhigh", PERSISTENT_EFFORT.EFFORT, "max"];
-const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"];
+export const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"];
 const GEMINI_THREE_EFFORTS = GEMINI_EFFORTS.slice(0, 3);
 
 const CLAUDE_WINDOW = 1_000_000;
@@ -62,8 +62,8 @@ const GPT_WINDOWS: ContextWindows = {
 
 export const SUPPORTED_MODELS: readonly SupportedModel[] = [
   {
-    id: "anthropic/claude-opus-5.5",
-    name: "Claude Opus 5.5",
+    id: "anthropic/claude-opus-5.6",
+    name: "Claude Opus 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
@@ -76,17 +76,17 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     },
   },
   {
-    id: "anthropic/claude-opus-5.5-fast",
-    name: "Claude Opus 5.5 (Fast)",
+    id: "anthropic/claude-opus-5.5",
+    name: "Claude Opus 5.5",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
     contextWindow: CLAUDE_WINDOW,
     pricing: {
-      inputUsd: 0.000008,
-      outputUsd: 0.00004,
-      cachedInputUsd: 0.0000004,
-      cacheWriteUsd: 0.00001,
+      inputUsd: 0.000004,
+      outputUsd: 0.00002,
+      cachedInputUsd: 0.0000002,
+      cacheWriteUsd: 0.000005,
     },
   },
   {
@@ -118,8 +118,8 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     },
   },
   {
-    id: "anthropic/claude-sonnet-5.5",
-    name: "Claude Sonnet 5.5",
+    id: "anthropic/claude-sonnet-5.6",
+    name: "Claude Sonnet 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
@@ -461,6 +461,15 @@ export const RETIRED_MODEL_PRICES: readonly RetiredModelPrice[] = [
     },
   },
   {
+    id: "anthropic/claude-opus-5.5-fast",
+    pricing: {
+      inputUsd: 0.000008,
+      outputUsd: 0.00004,
+      cachedInputUsd: 0.0000004,
+      cacheWriteUsd: 0.00001,
+    },
+  },
+  {
     id: "anthropic/claude-sonnet-4.5",
     pricing: {
       inputUsd: 0.000003,
@@ -484,6 +493,15 @@ export const RETIRED_MODEL_PRICES: readonly RetiredModelPrice[] = [
       inputUsd: 0.000002,
       outputUsd: 0.00001,
       cachedInputUsd: 0.0000002,
+      cacheWriteUsd: 0.0000025,
+    },
+  },
+  {
+    id: "anthropic/claude-sonnet-5.5",
+    pricing: {
+      inputUsd: 0.000002,
+      outputUsd: 0.00001,
+      cachedInputUsd: 0.0000001,
       cacheWriteUsd: 0.0000025,
     },
   },

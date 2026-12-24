@@ -33,11 +33,9 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminWorkspaceQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminWorkspaceQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../charts/stat-card.js";
 import { ExternalLink } from "../chrome/external-links.js";
@@ -240,6 +238,7 @@ function Masthead({ detail }: { detail: AdminWorkspaceDetail }): React.JSX.Eleme
                   place={{
                     provider: MARK_PROVIDER.GITHUB,
                     label: installation.login,
+                    labelReplayMasked: true,
                     href: githubAccountPageUrl(installation.login),
                   }}
                 />
@@ -360,9 +359,8 @@ export function WorkspaceScreen({
   onBack: () => void;
   onOpenAccount: (id: string) => void;
 }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
   const query = workspaceReadQuery(id);
-  const read = useQuery({ ...adminWorkspaceQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminWorkspaceQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.WORKSPACES, onBack };
@@ -382,7 +380,7 @@ export function WorkspaceScreen({
     missing: () =>
       frame(
         <AdminPage title={WORKSPACE_TITLE} back={back} subject={id} controls={null}>
-          <NotFound replayUnmasked thing={NOT_FOUND_THING.WORKSPACE} />
+          <NotFound thing={NOT_FOUND_THING.WORKSPACE} />
         </AdminPage>,
       ),
     failed: (error) =>
@@ -393,7 +391,13 @@ export function WorkspaceScreen({
       ),
     ready: (detail, refreshed) =>
       frame(
-        <AdminPage title={detail.workspace.name} back={back} subject={id} controls={null}>
+        <AdminPage
+          title={detail.workspace.name}
+          titleReplayMasked
+          back={back}
+          subject={id}
+          controls={null}
+        >
           {refreshed(<WorkspaceSections detail={detail} onOpenAccount={onOpenAccount} />)}
         </AdminPage>,
       ),

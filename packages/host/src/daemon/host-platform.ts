@@ -63,13 +63,13 @@ export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSe
     deviceCapabilities: [
       DEVICE_CAPABILITY.DISCARD,
       DEVICE_CAPABILITY.PERMISSION_MODES,
-      DEVICE_CAPABILITY.RESTORE_CHECKOUT,
       DEVICE_CAPABILITY.DIFF_CHECKOUT,
       DEVICE_CAPABILITY.GITHUB_SIGN_IN,
       DEVICE_CAPABILITY.KEEPS_IDENTITY,
       DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS,
       DEVICE_CAPABILITY.UPLOAD_FILE,
       DEVICE_CAPABILITY.FETCH_FILE,
+      DEVICE_CAPABILITY.FILE_IMAGES,
     ],
     deviceArch: options.arch,
     worktreeScript: ({ home, repository, worktree, agentId, branch }) =>

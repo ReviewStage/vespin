@@ -79,11 +79,7 @@ export const browserLiveMessageEventSchema = EffectSchema.Struct({
   text: EffectSchema.String,
 });
 
-export type BrowserLiveMessageEvent = typeof browserLiveMessageEventSchema.Type;
-
 export const browserLiveClosedEventSchema = EffectSchema.Struct({
   ...browserLiveConnectionParamsSchema.fields,
   code: EffectSchema.Int,
 });
-
-export type BrowserLiveClosedEvent = typeof browserLiveClosedEventSchema.Type;

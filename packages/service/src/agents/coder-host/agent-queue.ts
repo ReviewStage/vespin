@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   agentBootHandedOff,
   agentBootOf,
+  agentBootReady,
   endAgentBoot,
 } from "@repo/database/models/agent-boot-store";
 import {
@@ -13,14 +14,16 @@ import {
   type QueuedMessageRow,
   refuseQueuedMessage,
 } from "@repo/database/models/agent-queue-store";
-import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
-import { latestTurnsOfReached } from "@repo/database/models/message-reads";
+import { latestTurnOfReached } from "@repo/database/models/message-reads";
+import type { WaitedTurn } from "@repo/database/models/turn-state";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
 import { agentAtWorkPastBoot } from "@repo/features/agent-status";
 import { AGENT_FAILURE, AGENT_MACHINE } from "@repo/features/agent-wire";
+import type { SandboxRegistry } from "@repo/sandbox";
 import {
   DEFAULT_SANDBOX_PROVIDER,
   MESSAGE_CHANNEL,
@@ -28,6 +31,7 @@ import {
   TURN_STATUS,
 } from "@repo/wire";
 import { Cause, Clock, Data, DateTime, Effect, ErrorReporter, Option } from "effect";
+import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { handedForOf } from "../agent-reach.js";
@@ -42,7 +46,7 @@ import {
 } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentFailureOf, statusOfStanding } from "./status.js";
-import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
+import { STEER_DELIVERY, steerAgentWritten, waitedTurnsResumed } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 class CloudSandboxDiskFull extends Data.TaggedError("CloudSandboxDiskFull")<{
@@ -82,7 +86,7 @@ function handedOfQueued(file: QueuedMessageRow["attachments"][number]): HandedFi
 }
 
 const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
-  const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
+  const turn = yield* latestTurnOfReached(agent.conversationId);
   const boot = Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase;
 
   const status = statusOfStanding(agent, { turn, boot }, yield* Clock.currentTimeMillis);
@@ -126,12 +130,12 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
     STEER_DELIVERY.NOW,
   );
 
-  const handedOff = yield* agentBootHandedOff(agent.id, yield* DateTime.nowAsDate).pipe(
-    Effect.as(true),
+  const handedOff = yield* agentBootHandedOff(agent.id, yield* DateTime.nowAsDate, message.id).pipe(
+    Effect.map(Option.some),
     Effect.catchCause((cause) =>
       Effect.as(
         Effect.logWarning("agent-queue: a first launch's hand-off did not end", cause),
-        false,
+        Option.none<boolean>(),
       ),
     ),
   );
@@ -155,15 +159,41 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
     );
   }
 
-  if (!handedOff) return outcome;
+  if (Option.isNone(handedOff)) return outcome;
   yield* dropQueuedMessage(agent.id, message).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("agent-queue: a sent message's drop failed", cause),
     ),
   );
 
+  if (handedOff.value) yield* handOnBootHeld(sessionsFor, agent);
+
   return outcome;
 });
+
+const handOnBootHeld = (
+  sessionsFor: QueueSessions,
+  agent: Agent,
+): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | SandboxRegistry> =>
+  Effect.gen(function* () {
+    const claimed = yield* hostedStoreOrUnavailable(claimQueueHead(agent.id)).pipe(
+      Effect.catchCause((cause) =>
+        Effect.as(
+          Effect.logWarning("agent-queue: a line held while booting was not claimed", cause),
+          Option.none<QueuedMessageRow>(),
+        ),
+      ),
+    );
+
+    const sent = Option.isSome(claimed) && (yield* sendClaimed(sessionsFor, agent, claimed.value));
+
+    if (sent) return;
+    yield* agentBootReady(agent.id, yield* DateTime.nowAsDate).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("agent-queue: a first launch's hand-off did not end", cause),
+      ),
+    );
+  });
 
 export const claimNext = Effect.fn("web/claimNextQueued")(function* (agent: Agent) {
   const step = Effect.gen(function* () {
@@ -187,11 +217,17 @@ export const sendClaimed = Effect.fn("web/sendClaimedQueued")(function* (
   agent: Agent,
   message: QueuedMessageRow,
 ) {
-  yield* sendQueued(sessionsFor, agent, message).pipe(
+  return yield* sendQueued(sessionsFor, agent, message).pipe(
+    Effect.as(true),
     Effect.catch((refusal: HostedRefusal) =>
-      hostedStoreOrUnavailable(refuseQueuedMessage(agent.id, message, refusal.error)),
+      Effect.as(
+        hostedStoreOrUnavailable(refuseQueuedMessage(agent.id, message, refusal.error)),
+        false,
+      ),
     ),
-    Effect.catchCause((cause) => Effect.logWarning("agent-queue: a hand-off failed", cause)),
+    Effect.catchCause((cause) =>
+      Effect.as(Effect.logWarning("agent-queue: a hand-off failed", cause), false),
+    ),
   );
 });
 
@@ -203,6 +239,17 @@ const handOnQueue = Effect.fn("web/handOnQueue")(function* (
 
   if (Option.isSome(claimed)) yield* sendClaimed(sessionsFor, agent, claimed.value);
 });
+
+export const resumedWithQueue = (agent: Agent) =>
+  Effect.fnUntraced(function* (released: readonly WaitedTurn[]) {
+    yield* waitedTurnsResumed(released);
+    const now = yield* readAgent(agent.userId, agent.id);
+
+    if (Option.isNone(now)) return;
+    const claimed = yield* claimQueueHead(agent.id);
+
+    if (Option.isSome(claimed)) yield* sendClaimed(routedSessions, now.value, claimed.value);
+  });
 
 export const queueAtTouch = Effect.fn("web/queueAtTouch")(function* (
   sessionsFor: QueueSessions,
@@ -237,13 +284,12 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
 
   const agent = pendingSwitch === undefined ? ended : yield* pendingSwitch(ended);
 
-  const turns = yield* latestTurnsOfReached([agent.conversationId]).pipe(
+  const turn = yield* latestTurnOfReached(agent.conversationId).pipe(
     Effect.catchCause((cause) =>
       Effect.as(Effect.logWarning("agent-queue: a turn read failed", cause), undefined),
     ),
   );
 
-  const turn = turns?.get(agent.conversationId);
   const because = PAUSE_OF_TURN.get(turn?.status ?? "");
 
   if (because !== undefined) {

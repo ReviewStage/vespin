@@ -33,11 +33,7 @@ import {
 } from "./agent-default-setting.js";
 import { experimentRead, experimentWrite } from "./experiment-setting.js";
 import { answeredWorkspace } from "./workspace-access.js";
-import {
-  workspacePullRequestFooterSet,
-  workspaceRename,
-  workspaceSlugSet,
-} from "./workspace-operations.js";
+import { workspaceRename, workspaceSlugSet } from "./workspace-operations.js";
 
 export interface SettingReach {
   readonly userId: string;
@@ -59,11 +55,15 @@ function preferenceField(setting: TieredSetting): AppSettingField | undefined {
 }
 
 function preferenceRead(reach: SettingReach, field: AppSettingField) {
-  return Effect.map(readOwnPreferences(accountProcedureSeams(), reach.userId), (snapshot) => {
-    const shown = new Map(Object.entries(snapshot)).get(field) ?? APP_SETTING_SCHEMA[field].default;
+  return Effect.map(
+    readOwnPreferences(accountProcedureSeams(), reach.userId, reach.workspaceId),
+    (snapshot) => {
+      const shown =
+        new Map(Object.entries(snapshot)).get(field) ?? APP_SETTING_SCHEMA[field].default;
 
-    return isSettingValue(shown) ? shown : undefined;
-  });
+      return isSettingValue(shown) ? shown : undefined;
+    },
+  );
 }
 
 function workspaceRead(reach: SettingReach, read: (workspace: Workspace) => SettingValue) {
@@ -77,15 +77,13 @@ export function settingRead(reach: SettingReach, setting: TieredSetting) {
 
   if (setting.experiment !== undefined) return experimentRead(reach, setting.experiment);
 
-  if (isAgentDefaultKey(setting.key)) return agentDefaultRead(reach.userId, setting.key);
+  if (isAgentDefaultKey(setting.key)) return agentDefaultRead(reach, setting.key);
 
   switch (setting.key) {
     case SETTINGS_SEARCH_ROW.WORKSPACE_RENAME:
       return workspaceRead(reach, (workspace) => workspace.name);
     case SETTINGS_SEARCH_ROW.WORKSPACE_SLUG:
       return workspaceRead(reach, (workspace) => workspace.slug ?? "");
-    case SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS:
-      return workspaceRead(reach, (workspace) => workspace.pullRequestFooter === true);
     case SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX:
       return Effect.map(readSandboxSize(reach.userId, reach.workspaceId), (size) => size.vcpus);
     default:
@@ -100,7 +98,6 @@ export function settingWritable(setting: TieredSetting): boolean {
     isAgentDefaultKey(setting.key) ||
     setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_RENAME ||
     setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_SLUG ||
-    setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS ||
     setting.key === SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX
   );
 }
@@ -110,7 +107,7 @@ type SettingChoices =
   | undefined;
 
 export function settingChoices(reach: SettingReach, setting: TieredSetting) {
-  if (isAgentDefaultKey(setting.key)) return agentDefaultChoices(reach.userId, setting.key);
+  if (isAgentDefaultKey(setting.key)) return agentDefaultChoices(reach, setting.key);
 
   if (setting.key === SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX) {
     return Effect.succeed<SettingChoices>(
@@ -124,7 +121,7 @@ export function settingChoices(reach: SettingReach, setting: TieredSetting) {
 }
 
 export function settingAccepts(reach: SettingReach, setting: TieredSetting, value: SettingValue) {
-  if (isAgentDefaultKey(setting.key)) return agentDefaultAccepts(reach.userId, setting.key, value);
+  if (isAgentDefaultKey(setting.key)) return agentDefaultAccepts(reach, setting.key, value);
 
   return Effect.succeed(settingTakes(setting, value));
 }
@@ -149,14 +146,16 @@ export function settingWrite(reach: SettingReach, setting: TieredSetting, value:
   const field = preferenceField(setting);
 
   if (field !== undefined) {
-    return Effect.asVoid(writeOwnPreferences(accountProcedureSeams(), userId, { [field]: value }));
+    return Effect.asVoid(
+      writeOwnPreferences(accountProcedureSeams(), userId, { workspaceId, [field]: value }),
+    );
   }
 
   if (setting.experiment !== undefined) {
     return experimentWrite(reach, setting.experiment, value === true);
   }
 
-  if (isAgentDefaultKey(setting.key)) return agentDefaultWrite(userId, setting.key, value);
+  if (isAgentDefaultKey(setting.key)) return agentDefaultWrite(reach, setting.key, value);
 
   const vcpus = sandboxVcpusOf(String(value));
 
@@ -165,8 +164,6 @@ export function settingWrite(reach: SettingReach, setting: TieredSetting, value:
       return Effect.asVoid(workspaceRename(userId, workspaceId, String(value)));
     case SETTINGS_SEARCH_ROW.WORKSPACE_SLUG:
       return Effect.asVoid(workspaceSlugSet(userId, workspaceId, String(value)));
-    case SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS:
-      return Effect.asVoid(workspacePullRequestFooterSet(userId, workspaceId, value === true));
     case SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX:
       return vcpus === undefined
         ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
@@ -200,9 +197,10 @@ export const confirmedSettingWrite = /* @__PURE__ */ Effect.fnUntraced(function*
   reach: SettingReach,
   ask: InboxSetupAsk,
 ) {
+  if (ask.change === undefined) return Effect.void;
   const setting = tieredSettingOf(ask.key);
 
-  if (setting === undefined || ask.change === undefined) return Effect.void;
+  if (setting === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const to = ask.change.to;
 
   if (!(yield* settingAccepts(reach, setting, to))) {

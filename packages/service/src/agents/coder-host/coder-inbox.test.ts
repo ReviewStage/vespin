@@ -24,7 +24,12 @@ import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wir
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
-import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK,
+  INBOX_OPTION_MEDIA,
+  INBOX_REPLY,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
@@ -32,8 +37,14 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
-import { type InboxAgent, readInboxAttachment, taskInboxItems } from "../../inbox/inbox-store.js";
+import {
+  answerInboxAsk,
+  type InboxAgent,
+  readInboxAttachment,
+  taskInboxItems,
+} from "../../inbox/inbox-store.js";
 import { keepDescriptionFileBytes, keepPictureBytesOne } from "../../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
@@ -272,7 +283,7 @@ const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it) => {
   it.effect(
-    "a post copies onto its thread a picture an agent of its workspace showed, by the id show_media answered, and a description's, by its address; any other picture beside a transcript, and another workspace's, are refused alike",
+    "a post copies onto its thread a picture an agent of its workspace showed, by the id show_media answered, and a description's, by its address; any other picture beside a transcript, another workspace's, and a thread's file address are refused alike",
     () =>
       Effect.gen(function* () {
         const agent = yield* openAgent;
@@ -327,6 +338,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         }
 
         assert.deepEqual(copies, [shot, plan]);
+
+        const [, threadAddress = ""] = addresses[0] ?? [];
+        const again = { ...QUEUE, key: "invite-queue-again", body: `![Form](${threadAddress})` };
+
+        expect(refusalOf(yield* post(agent, again))).toBe(
+          `Not posted: a picture ${KEPT_PICTURE_REFUSAL.NOT_A_PICTURE} ${threadAddress}`,
+        );
       }),
   );
 
@@ -377,6 +395,39 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           })),
         ).toEqual([{ marks: AFTER_MARKS, before: BEFORE_MARKS }]);
       }),
+  );
+
+  it.effect("a thread a Slack teammate answered reads back under their name, not the owner's", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent;
+      yield* post(agent, QUEUE);
+      const item = yield* onlyItem(agent);
+      yield* TestClock.adjust("1 minute");
+
+      yield* answerInboxAsk(agent.userId, item.id, {
+        answers: {
+          ask: item.thread?.[0]?.id ?? "",
+          reply: INBOX_REPLY.CHOSE,
+          choices: ["Redis"],
+        },
+        text: "Redis is already up.",
+        clientKey: randomUUID(),
+        files: [],
+        slackAuthor: { name: "Maya" },
+      });
+
+      const read = acceptedRead(yield* readThread(agent, input({ threadId: item.id })));
+
+      const [row] = acceptedList(
+        yield* listThreads(agent, input({ of: { agentId: agent.agentId } })),
+      );
+
+      expect(read.messages.map(({ from, fromUserId }) => ({ from, fromUserId }))).toEqual([
+        { from: "you", fromUserId: undefined },
+        { from: "Maya", fromUserId: undefined },
+      ]);
+      expect(row?.lastFrom).toBe("Maya");
+    }),
   );
 
   it.effect("a post keeps on its thread a sound clip of tens of MB from the sandbox", () =>

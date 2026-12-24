@@ -51,16 +51,7 @@ const PLACEHOLDER_AGENT = {
 
 const PLACEHOLDER_STANDING: AgentStanding = {
   agent: Option.none(),
-  open: new Set([
-    TOOL_GATE.TASK,
-    TOOL_GATE.REPOSITORY,
-    TOOL_GATE.SANDBOX,
-    TOOL_GATE.INBOX,
-    TOOL_GATE.UNMANAGED,
-  ]),
-  experiments: {
-    inboxOn: true,
-  },
+  open: new Set([TOOL_GATE.TASK, TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX, TOOL_GATE.UNMANAGED]),
 };
 
 const HEADING_MARK = "## ";
@@ -243,10 +234,7 @@ function prompts(): AdminCatalogPrompt[] {
     prompt(
       "Manager",
       "managerInstructions",
-      managerInstructions(
-        { name: PLACEHOLDER_MANAGER, repositories: [PLACEHOLDER_REPOSITORY] },
-        true,
-      ),
+      managerInstructions({ name: PLACEHOLDER_MANAGER }, true),
     ),
     prompt("Pull request chapters", "CHAPTERS_INSTRUCTIONS", CHAPTERS_INSTRUCTIONS),
     prompt("Chapters repair", "REPAIR_INSTRUCTIONS", REPAIR_INSTRUCTIONS),

@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { beginAgentBoot, failAgentBoot } from "@repo/database/models/agent-boot-store";
+import { stampManagerNotice } from "@repo/database/models/agent-chat-reads";
 import {
   archiveAgent,
   createAgent,
@@ -15,6 +16,7 @@ import {
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { devicesNamed, registerDevice } from "@repo/database/models/device-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import { readSyncWindow, syncStanding } from "@repo/database/models/sync-log";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
 import { listTasksFollowersNamed } from "@repo/database/models/task-follower-store";
 import { listTasks, updateTask } from "@repo/database/models/task-store";
@@ -35,6 +37,7 @@ import {
   openChiefOfStaff,
   openedPullRequest,
   openManagerAgent,
+  openPrivateManager,
   openWorkspace,
   startTask,
   takeChatLine,
@@ -45,6 +48,7 @@ import {
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_MILESTONE,
   AGENT_OWNER,
   AGENT_STATUS,
   type AgentSummary,
@@ -106,15 +110,13 @@ import {
 } from "../../agents/coder-host/stop.js";
 import { withTaskAgents } from "../../agents/task-agents.js";
 import { TURN_FAILURE } from "../../core.js";
-import type { SyncMoved } from "../../sync/live-query.js";
-import {
-  personPageRead,
-  taskPageRead,
-  taskRelationsRead,
-  taskRowsRead,
-  taskSearchRead,
-  tasksRead,
-} from "./tasks.js";
+import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
+import { personPageRead } from "./person-page.js";
+import { TASK_LIST_TABLES } from "./task-list-statements.js";
+import { taskPageRead } from "./task-page.js";
+import { taskRelationsRead, taskRowsRead } from "./task-rows.js";
+import { taskSearchRead } from "./task-search.js";
+import { tasksRead } from "./tasks.js";
 
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
@@ -170,6 +172,7 @@ const turnOf = (
     readonly canceled?: boolean;
     readonly settled?: boolean;
     readonly failure?: string;
+    readonly deviceWaitsUntil?: number;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -186,6 +189,9 @@ const turnOf = (
         startedAt: new Date(NOW - ago + 1000),
         settledAt: options.settled === true ? new Date(NOW - ago + 60_000) : null,
         cancelRequestedAt: options.canceled === true ? new Date(NOW - ago + 2000) : null,
+        ...(options.deviceWaitsUntil === undefined
+          ? undefined
+          : { waitsOnDevice: true, waitsUntil: new Date(options.deviceWaitsUntil) }),
         ...(options.failure === undefined ? undefined : { failure: options.failure }),
       })
       .returning({ id: turns.id });
@@ -343,6 +349,7 @@ const summaryOf = ({
   workspaceId: _workspaceId,
   repository: _repository,
   settledAt: _settledAt,
+  milestones: _milestones,
   worksFor: _worksFor,
   ...agent
 }: ListedAgent) => {
@@ -489,6 +496,35 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
       }),
   );
 
+  it.effect(
+    "carry an agent's steps oldest first, a failed turn and the one after it among them, to a member and to no one else",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const outsider = yield* openUser;
+        yield* openWorkspace(outsider);
+        const plan = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* joinWorkspace(plan.workspaceId, teammate);
+        const agent = yield* openAgent(owner, { taskId: plan.id }, 600_000);
+        yield* turnOf(agent, TURN_STATUS.SETTLED, 500_000, { settled: true });
+        yield* turnOf(agent, TURN_STATUS.FAILED, 400_000, { settled: true });
+        yield* turnOf(agent, TURN_STATUS.RUNNING, 300_000);
+
+        const milestonesOf = (reader: string) =>
+          Effect.map(liveRowsOf(reader), ({ agents }) => agents.map((row) => row.milestones));
+
+        expect(yield* milestonesOf(teammate)).toEqual([
+          [
+            { kind: AGENT_MILESTONE.STARTED, at: NOW - 600_000 },
+            { kind: AGENT_MILESTONE.FAILED, at: NOW - 340_000 },
+            { kind: AGENT_MILESTONE.CONTINUED, at: NOW - 300_000 },
+          ],
+        ]);
+        expect(yield* milestonesOf(outsider)).toEqual([]);
+      }),
+  );
+
   it.effect.each([
     { name: "open, touched before the window", status: TASK_STATUS.TODO, ago: 1, stands: true },
     { name: "Done, touched at the window's edge", status: TASK_STATUS.DONE, ago: 0, stands: true },
@@ -630,6 +666,10 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           deviceId,
         });
 
+        const heldTurn = yield* turnOf(local, TURN_STATUS.PAUSED, 18 * 60_000, {
+          deviceWaitsUntil: NOW + 60 * 60_000,
+        });
+
         yield* openAgent(owner, { taskId: runs.id }, 15 * 60_000, {
           startedFrom: { agentId: local.id, steps: 2, totalSteps: 2 },
         });
@@ -686,6 +726,25 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         );
 
         assert.equal(helperRow?.startedByAgentId, local.id);
+
+        const localRow = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW).find(
+          (agent) => agent.id === local.id,
+        );
+
+        assert.deepEqual(
+          [localRow?.turn, localRow?.mac],
+          [
+            {
+              id: heldTurn,
+              queuedAt: NOW - 18 * 60_000,
+              status: TURN_STATUS.PAUSED,
+              waitsUntil: NOW + 60 * 60_000,
+              waitsOnDevice: true,
+            },
+            { name: "Studio", deviceId },
+          ],
+          "a turn held for an offline Mac says so, beside that Mac's name",
+        );
         const read = yield* liveListOf(owner, NOW);
         const originOf = (taskId: string) => read.tasks.find((each) => each.id === taskId)?.origin;
         assert.deepEqual(
@@ -992,6 +1051,48 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           "the child and both its parents are sent, each counted anew",
         );
       }),
+  );
+
+  it.effect("carry a Manager's notice only to the member it is for", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const teammate = yield* openUser;
+      const { workspaceId } = yield* startTask(owner, { name: "Release notes" });
+      yield* joinWorkspace(workspaceId, teammate);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+
+      const notice = { messageId: "m1", to: teammate, text: "Shipped.", at: 1, needsYou: false };
+      yield* stampManagerNotice(manager.id, notice);
+
+      const noticeFor = (userId: string) =>
+        Effect.map(
+          liveRowsOf(userId),
+          (rows) => taskAgentsOfLiveRows(rows, NOW).find(({ id }) => id === manager.id)?.notice,
+        );
+
+      expect(yield* noticeFor(teammate)).toEqual(notice);
+      expect(yield* noticeFor(owner)).toBeUndefined();
+    }),
+  );
+
+  it.effect("mark a private Manager as private, and no other Manager", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { workspaceId } = yield* startTask(owner, { name: "Release notes" });
+      const open = yield* openManagerAgent(owner, workspaceId);
+      const closed = yield* openPrivateManager(owner, workspaceId);
+      const chief = yield* openChiefOfStaff(owner, workspaceId);
+
+      const listed = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW);
+      const live = new Map(listed.map(({ id, isPrivate }) => [id, isPrivate]));
+
+      expect(live.get(closed.id)).toBe(true);
+
+      for (const { id } of [open, chief]) {
+        expect(live.has(id)).toBe(true);
+        expect(live.get(id)).toBeUndefined();
+      }
+    }),
   );
 
   it.effect(
@@ -1399,6 +1500,69 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           agents: [0],
           worksFor: {},
         });
+      }),
+  );
+
+  it.effect(
+    "send an agent again past a sync id with its starter as whom it works for once the chat line it was asked on is deleted",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const maker = yield* openUser;
+        const asker = yield* openUser;
+        const { id: taskId, workspaceId } = yield* startTask(maker, { name: "Fix the widget" });
+        yield* joinWorkspace(workspaceId, asker);
+        const manager = yield* openManagerAgent(maker, workspaceId);
+        yield* takeChatLine(manager, { member: asker, chatId: "e6e6e6e6", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "e6e6e6e6" },
+          requesterUserId: asker,
+        });
+
+        const asked = yield* openAgent(maker, { taskId }, 60_000, {
+          startedByAgentId: manager.id,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: asked.id }, [
+          { originId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
+        assert.deepEqual((yield* worksForOf(maker, workspaceId, maker)).worksFor, {
+          [asked.id]: [asker],
+        });
+
+        const { settled: past } = yield* syncStanding();
+
+        yield* db.delete(inboxMessage).where(eq(inboxMessage.chatId, "e6e6e6e6"));
+
+        const { settled } = yield* syncStanding();
+
+        const window = yield* readSyncWindow({
+          past,
+          settled,
+          tables: TASK_LIST_TABLES.map(({ name }) => name),
+          anyTopic: [],
+          topics: [[TOPIC.WORKSPACE, workspaceId]],
+        });
+
+        const moved = syncMovedOf(window.rows);
+
+        const { delta } = tasksRead;
+        assert.ok(delta !== undefined, "the list answers deltas");
+
+        const statements = Option.getOrThrow(
+          delta.statements({ userId: maker, liveSince: EVERY_TASK }, moved),
+        );
+
+        const rows = yield* Schema.decodeUnknownEffect(
+          Schema.Array(TASK_LIST_READ.parts.agents.row),
+        )(yield* runLive(statements.agents));
+
+        assert.deepEqual(
+          rows.map(({ id, worksFor }) => ({ id, worksFor })),
+          [{ id: asked.id, worksFor: [maker] }],
+        );
       }),
   );
 

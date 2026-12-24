@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [integrations]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -35,16 +36,10 @@ env:
 - tapOn: "GitHub"
 - waitForAnimationToEnd
 - assertVisible: "Connected"
-- assertVisible: "ada/relay"
-- assertVisible: "ada/ledger"
+- assertVisible: "ReviewStage/vespin"
+- assertVisible: "ReviewStage/ledger"
 - assertVisible: "Add repositories…"
 - takeScreenshot: settings-workspace-github-page
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd
-- runFlow:
-    file: subflows/scroll-to.yaml
-    env:
-      ELEMENT: "Say where an agent.s work started.*"
-- assertVisible: "Pull requests"
-- takeScreenshot: settings-workspace-pull-requests

@@ -16,7 +16,7 @@ import { WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { and, eq, not, or, type SQL, sql } from "drizzle-orm";
 import { formerOf, MEMBER_COLUMNS } from "../../accounts/workspace-members.js";
 import type { SyncMoved } from "../../sync/live-query.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
 import { admitWorkspaceMember } from "./workspace-member.js";
 
 interface PeopleParams {
@@ -81,6 +81,7 @@ export const workspaceMembersRead = bindLiveRead(WORKSPACE_MEMBERS_READ, {
     descriptionRevisionSync,
     inboxItemSync,
   ],
+  look: QUIET_LOOK,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_PEOPLE, workspaceId]],
   statements: (params) => peopleStatements(params),
   admit: admitWorkspaceMember,

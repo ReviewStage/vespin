@@ -10,24 +10,14 @@ import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { expect } from "vitest";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { HostedEnvironment } from "../../environment.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { AGENT_KEY_RING } from "../../testing/agent-credentials.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { saveWorkspaceVariables } from "../../workspace-environment/workspace-environment.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 
-const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
-};
+const NO_KEYS = Layer.succeed(HostedEnvironment, noHostedEnvironment);
 
 const PAGE_LINKS = Layer.succeed(PageLinks, {
   sandbox: {
@@ -37,7 +27,7 @@ const PAGE_LINKS = Layer.succeed(PageLinks, {
   },
 });
 
-it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, NO_KEYS), PAGE_LINKS))(
+it.layer(Layer.mergeAll(getTestDB(), NO_KEYS, PAGE_LINKS))(
   "a cloud agent's sandbox environment",
   (it) => {
     it.effect("names the origin its shared port is previewed at", () =>
@@ -85,7 +75,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, NO_KEYS), 
 
           const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
             Effect.provideService(HostedEnvironment, {
-              ...NO_KEYS,
+              ...noHostedEnvironment,
               providerKeyEncryptionKeys: AGENT_KEY_RING,
             }),
           );
@@ -126,7 +116,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, NO_KEYS), 
 
           const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
             Effect.provideService(HostedEnvironment, {
-              ...NO_KEYS,
+              ...noHostedEnvironment,
               providerKeyEncryptionKeys: AGENT_KEY_RING,
             }),
           );

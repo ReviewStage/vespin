@@ -30,6 +30,7 @@ import {
   type RepositoryScript,
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { type ChaptersModel, chaptersModelOf } from "./chapters-generator.js";
 import { pullRequestChaptersProcedures } from "./pull-request-chapters-procedures.js";
 
@@ -60,16 +61,8 @@ const CATALOG: readonly OfferedModel[] = [
 ];
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 const FILE = {

@@ -1,5 +1,5 @@
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { machineName } from "@repo/features/machine-name";
+import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DefaultMachine, WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -18,7 +18,7 @@ import {
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type Mutation,
   mutationOptions,
@@ -47,7 +47,7 @@ const MACHINE_LIST_WORDS = {
   all: (count: number) => `All ${count} machines`,
   more: (count: number) => `${count} more`,
   NOTE: "It chooses a machine per command. Pick a machine to make it the default.",
-  REFUSED: "The default machine could not be changed.",
+  REFUSED: "Couldn't change the default machine.",
 } as const;
 
 function useAgentTools(agentId: string | undefined): WorkspaceToolsAnswer | undefined {
@@ -61,12 +61,28 @@ interface CallRouteMachine {
 
 export type CallRoute = (named: string | undefined) => CallRouteMachine | undefined;
 
+function machineNamed(
+  machines: readonly DefaultMachine[],
+  named: string,
+): DefaultMachine | undefined {
+  const byId = machines.find((listed) => listed.id === named);
+
+  if (byId !== undefined) return byId;
+  const wanted = cleanMachineName(named).toLowerCase();
+
+  const byName = machines.filter(
+    (listed) => cleanMachineName(listed.name).toLowerCase() === wanted,
+  );
+
+  return byName.length === 1 ? byName[0] : undefined;
+}
+
 function callRouteOf(tools: WorkspaceToolsAnswer | undefined): CallRoute {
   const routed = tools?.runOnMac?.machine;
   const machines = tools?.machines ?? [];
 
   return (named) => {
-    const machine = named === undefined ? routed : machines.find((listed) => listed.id === named);
+    const machine = named === undefined ? routed : machineNamed(machines, named);
 
     return machine === undefined ? undefined : { id: machine.id, name: machine.name };
   };
@@ -84,7 +100,6 @@ function defaultMachineMutation(agentId: string) {
     onSuccess: (answer) => {
       if (!("failure" in answer)) return;
       showToast({
-        replayUnmasked: true,
         words: MACHINE_LIST_WORDS.REFUSED,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.ACT, cause: answer, about: { agentId } },
@@ -140,7 +155,7 @@ export function MachineValue({
 }): React.JSX.Element {
   const words = (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-      <ReplayWords masked>{name}</ReplayWords>
+      <ReplayPrivate>{name}</ReplayPrivate>
     </Text>
   );
 

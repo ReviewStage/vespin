@@ -1,9 +1,7 @@
 import { VERB } from "@repo/features/words";
 import { createContext, type ReactNode, useContext } from "react";
-import { GLYPH } from "../../icons/glyph-registry.js";
 import { AlertIcon, CloseIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { EmptyState } from "../empty-state/empty-state.js";
 import { FailureCopy } from "../failure-copy/failure-copy.js";
@@ -91,18 +89,9 @@ const LINE = {
 >;
 
 const WORDS = {
-  OFFLINE: "Available when you're back online.",
   REMOVE: "Remove",
   DISMISS: "Dismiss",
 } as const;
-
-function OfflineState(): React.JSX.Element {
-  return (
-    <EmptyState icon={<GLYPH.OFFLINE />}>
-      <ReplayUnmask>{WORDS.OFFLINE}</ReplayUnmask>
-    </EmptyState>
-  );
-}
 
 export const ServiceReached = createContext(true);
 
@@ -119,7 +108,7 @@ export function ErrorState(
   const placement = props.placement ?? ERROR_STATE_PLACEMENT.INLINE;
 
   if (!reached && isReported(failure) && failure.saidByConnection === true) {
-    return placement === ERROR_STATE_PLACEMENT.CENTERED ? <OfflineState /> : null;
+    return null;
   }
 
   if (placement === ERROR_STATE_PLACEMENT.CENTERED) {
@@ -179,23 +168,11 @@ export function ErrorState(
           </Button>
         )}
         {onDismiss === undefined ? null : (
-          <Tooltip label={WORDS.DISMISS}>
+          <Tooltip label={WORDS.DISMISS} fixedCopy>
             <IconButton icon={<CloseIcon />} label={WORDS.DISMISS} onClick={onDismiss} />
           </Tooltip>
         )}
       </span>
     </Line>
-  );
-}
-
-export function RetryRowLabel({ failure }: { failure: string }): React.JSX.Element {
-  return (
-    <>
-      <span role="alert">{failure}</span>{" "}
-      <span className="ui-retry-row-label ml-ui-4 inline-flex items-baseline gap-icon-gap-compact font-emphasis">
-        <RetryIcon />
-        {VERB.TRY_AGAIN}
-      </span>
-    </>
   );
 }

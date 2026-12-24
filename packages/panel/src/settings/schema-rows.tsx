@@ -6,6 +6,7 @@ import {
   type SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE,
   SETTING_SECTION,
   type SettingSection,
+  type SettingSwitch,
   type SettingsRowsInput,
   settingFromOption,
   settingRowsDrawnForPage,
@@ -82,11 +83,44 @@ function SchemaToggleRow({
     <SwitchRow
       {...(isAppSettingId(id) ? { anchor: id } : undefined)}
       label={label}
-      labelReplayUnmasked
       mark={mark}
       leading={leading}
       detail={detail}
       checked={checked}
+      write={write}
+    />
+  );
+}
+
+function SchemaChoiceSwitchRow({
+  id,
+  field,
+  view,
+  label,
+  detail,
+  value,
+  turns,
+}: {
+  id: string;
+  field: AppSettingField;
+  view: SettingsRowsInput;
+  label: string;
+  detail: string | undefined;
+  value: string;
+  turns: SettingSwitch;
+}): React.JSX.Element {
+  const write = useSettingRowWrite(
+    field,
+    (enabled: boolean) => settingFromOption(field, enabled ? turns.on : turns.off, view),
+    (stored) => optionFromSetting(field, stored) !== turns.off,
+  );
+
+  return (
+    <SwitchRow
+      {...(isAppSettingId(id) ? { anchor: id } : undefined)}
+      label={label}
+      detail={detail}
+      checked={value !== turns.off}
       write={write}
     />
   );
@@ -162,7 +196,6 @@ function SchemaChoiceRow({
   return (
     <SelectRow
       label={label}
-      labelReplayUnmasked
       detail={detail}
       value={shown}
       options={listed}
@@ -230,6 +263,21 @@ export function SchemaSettingRows({
     }
 
     if (entry.kind !== APP_SETTING_KIND.CHOICE || !control) return null;
+
+    if (control.switch !== undefined) {
+      return (
+        <SchemaChoiceSwitchRow
+          key={entry.id}
+          id={entry.id}
+          field={field}
+          view={view}
+          label={entry.label}
+          detail={entry.detail}
+          value={control.value}
+          turns={control.switch}
+        />
+      );
+    }
 
     return (
       <SchemaChoiceRow

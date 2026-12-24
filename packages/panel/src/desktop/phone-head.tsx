@@ -63,8 +63,10 @@ export interface PhoneHeadSlots {
   place: string;
   start: React.ReactNode;
   title?: React.ReactNode;
+  titleStart?: React.ReactNode;
+  titleEnd?: React.ReactNode;
   titleEdit?: ToolbarTitleEdit | undefined;
-  titleReplayUnmasked?: boolean | undefined;
+  titleReplayMasked?: boolean | undefined;
   pickUp?: ToolbarPickUp | undefined;
   tag?: React.ReactNode;
   end: React.ReactNode;
@@ -75,8 +77,10 @@ export function phoneBar({
   place,
   start,
   title,
+  titleStart,
+  titleEnd,
   titleEdit,
-  titleReplayUnmasked,
+  titleReplayMasked,
   pickUp,
   tag,
   end,
@@ -90,8 +94,10 @@ export function phoneBar({
     end: TOOLBAR_INSET.COLUMN,
     lead: start,
     title,
+    titleStart,
+    titleEnd,
     titleEdit,
-    titleReplayUnmasked,
+    titleReplayMasked,
     pickUp,
     tag,
     actions: end,
@@ -132,7 +138,7 @@ export function PhoneFindButton(): React.JSX.Element {
   const { label } = APP_SHORTCUTS[APP_COMMAND.FIND];
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.FIND}>
+    <Tooltip label={label} command={APP_COMMAND.FIND} fixedCopy>
       <IconButton
         icon={<SearchIcon />}
         label={label}
@@ -147,13 +153,11 @@ export function PlaceMore({
   shown,
   groups,
   ends,
-  replayUnmasked,
 }: {
   thing: string;
   shown: boolean;
   groups: (opener: HTMLElement) => readonly (readonly MenuEntry[])[];
   ends?: (() => MenuEnds | undefined) | undefined;
-  replayUnmasked?: boolean | undefined;
 }): React.JSX.Element {
   const menu = useMenu(shown);
   const drawn = menu.drawn === undefined ? undefined : ends?.();
@@ -169,7 +173,6 @@ export function PlaceMore({
           footer={drawn?.footer}
           groups={groups(menu.drawn.opener)}
           onClose={menu.close}
-          replayUnmasked={replayUnmasked}
         />
       )}
     </>

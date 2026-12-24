@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, hasRepository, readVisibleAgent } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
-import { SANDBOX_CAPABILITY, type SandboxError } from "@repo/sandbox";
+import type { SandboxError } from "@repo/sandbox";
 import { Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -10,7 +10,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import { reachedAgentById } from "../agent-reach.js";
-import { sandboxLacks } from "../machine/in-sandbox.js";
+import { runsOnHostVm } from "../machine/in-sandbox.js";
 import type { PortProxyRefused } from "../sandbox-port-proxy.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
 
@@ -50,8 +50,8 @@ export const reachedShellSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   return reached;
 });
 
-export function hostsNoShell(agent: Agent): boolean {
-  return sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE);
+function hostsNoShell(agent: Agent): boolean {
+  return runsOnHostVm(agent);
 }
 
 export function relayReachedAgent(userId: string, agentId: string) {

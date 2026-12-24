@@ -2,9 +2,6 @@ import type { ESTree } from "@oxlint/plugins";
 
 import { repositoryPathOf } from "./repository-path.ts";
 
-export const SKIPPED_TEST_GUARD_RULE = "vespin/no-focused-or-skipped-test";
-export const SOURCE_READ_GUARD_RULE = "vespin/no-source-read-in-test";
-
 export const TEST_SOURCE = /\.test\.(?:[cm]?[jt]sx?)$/u;
 
 const TEST_TREE = /(?:^|\/)(?:tests|testing)\//u;
@@ -28,17 +25,6 @@ export function literalText(node: ESTree.Node | null | undefined): string | unde
   if (node === null || node === undefined) return undefined;
   if (node.type === "Literal") return typeof node.value === "string" ? node.value : undefined;
   if (node.type === "TemplateLiteral") return node.quasis.map((quasi) => quasi.value.raw).join("");
-  return undefined;
-}
-
-export function calleeName(callee: ESTree.Node): string | undefined {
-  if (callee.type === "Identifier") return callee.name;
-  if (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property.type === "Identifier"
-  )
-    return callee.property.name;
   return undefined;
 }
 

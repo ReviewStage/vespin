@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { it } from "@effect/vitest";
-import { Effect, Redacted } from "effect";
+import { expect, it } from "@effect/vitest";
+import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { Effect, Fiber, Redacted } from "effect";
+import { TestClock } from "effect/testing";
 import { openEventSink } from "./events.js";
 import { IMAGE_MEDIA_TYPE, RUNNER_EVENTS_MAX_BYTES } from "./protocol.js";
 import { makeFakeService } from "./testing/fake-service.js";
@@ -139,4 +141,27 @@ it.effect("posts a tool's answer whose words alone pass the route's bound, cut s
     assert.equal(applied.length, 1);
     assert.ok(posted0.includes("build log") && posted0.length < RUNNER_EVENTS_MAX_BYTES);
   }),
+);
+
+it.effect("stops draining after an hour when the service never recovers", () =>
+  Effect.gen(function* () {
+    const sink = yield* openEventSink({
+      url: EVENTS_URL,
+      bearer: Redacted.make("runner-bearer"),
+      firstSequence: FIRST_SEQUENCE,
+      secrets: [],
+    });
+
+    yield* sink.emit(toolAnswer("toolu_bash", "done", []));
+    const draining = yield* Effect.forkChild(sink.drain);
+
+    yield* TestClock.adjust("59 minutes");
+    expect(draining.pollUnsafe()).toBeUndefined();
+
+    yield* TestClock.adjust("1 minute");
+    yield* Fiber.join(draining);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(fakeHttpClientLayer(async () => new Response(null, { status: 503 }))),
+  ),
 );

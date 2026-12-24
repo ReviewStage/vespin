@@ -16,6 +16,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
@@ -34,20 +35,20 @@ import {
   TrashIcon,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { machinesQuery, machinesRetryMutation } from "../live-reads.js";
+import { machinesQuery, useLiveRead } from "../live-reads.js";
 import { useAllowedApps } from "../tasks/mac-apps.js";
 import { MachineGlyph } from "../tasks/workspace-machines.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
 import { useRefusalToast } from "./instant-writes.js";
-import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
+import { MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { MenuRow } from "./menu-row.js";
 import { rowWrite, type SettingRefusal } from "./row-write.js";
 import { SelectRow } from "./select-row.js";
@@ -85,32 +86,6 @@ function appsOnMachine(
   const platform = machine.platform ?? DEVICE_PLATFORM.DARWIN;
 
   return platform === DEVICE_PLATFORM.DARWIN ? apps : undefined;
-}
-
-export function machineAgentFacts(
-  machine: MachineLine,
-  apps: ReadonlyMap<string, AllowedApp>,
-): MachineAgentFacts | undefined {
-  const settings = machine.settings;
-
-  if (settings === undefined) return undefined;
-
-  const commands = MACHINE_SETTINGS_WORDS.commandsFact(
-    MACHINE_COMMAND_MODE_LABEL[settings.commandMode],
-  );
-
-  if (appsOnMachine(machine, apps) === undefined) return { commands };
-  const count = settings.alwaysAllowedApps.length;
-
-  return {
-    commands,
-    apps:
-      settings.computerUse === false
-        ? MACHINE_SETTINGS_WORDS.APPS_OFF
-        : count === 0
-          ? MACHINE_SETTINGS_WORDS.APPS_ON
-          : MACHINE_SETTINGS_WORDS.appsAllowed(count),
-  };
 }
 
 export function machineListedOf(machine: MachineLine): ListedMachine {
@@ -164,7 +139,6 @@ export function MachineAgentRows({
           </SettingsRowMark>
         }
         label={MACHINE_SETTINGS_WORDS.COMMANDS}
-        labelReplayUnmasked
         value={settings.commandMode}
         options={MODE_OPTIONS}
         parse={modeOf}
@@ -198,7 +172,6 @@ export function MachineAgentRows({
                 </SettingsRowMark>
               }
               label={MACHINE_SETTINGS_WORDS.APPS}
-              labelReplayUnmasked
               checked={appsOn}
               before={chevron}
               write={rowWrite(appsSwitch, {
@@ -228,7 +201,6 @@ export function MachineRunsAgentsRow({ machine }: { machine: MachineLine }): Rea
         </SettingsRowMark>
       }
       label={MACHINE_SETTINGS_WORDS.RUNS_AGENTS_SWITCH}
-      labelReplayUnmasked
       checked={runsAgents}
       write={rowWrite(switching, {
         ask: (next: boolean): MachineChangeParams => ({ id, runsAgents: next }),
@@ -261,8 +233,6 @@ export function DefaultMachineRow({
     <SettingsSection>
       <SelectRow
         label={MACHINE_SETTINGS_WORDS.DEFAULT}
-        labelReplayUnmasked
-        detail={MACHINE_SETTINGS_WORDS.DEFAULT_DETAIL}
         anchor={SETTINGS_SEARCH_ROW.MACHINE_DEFAULT}
         value={chosen.id}
         options={offered.map((machine) => ({
@@ -293,12 +263,10 @@ export function DefaultMachineRow({
 export function CommandMachineRow({
   machine,
   label,
-  facts,
   chevron,
 }: {
   machine: MachineLine;
   label: string;
-  facts: MachineAgentFacts | undefined;
   chevron: React.ReactNode;
 }): React.JSX.Element {
   const standing = machine.listening ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE;
@@ -310,8 +278,8 @@ export function CommandMachineRow({
       actions={[]}
       row={{
         leading: <MachineMark platform={platform} standing={standing} />,
-        label: <ReplayMask>{label}</ReplayMask>,
-        description: <MachineStandingLine standing={standing} platform={platform} facts={facts} />,
+        label: <ReplayPrivate>{label}</ReplayPrivate>,
+        description: <MachineStandingLine standing={standing} platform={platform} />,
         end: chevron,
       }}
     />
@@ -354,8 +322,7 @@ export interface MachineSettingsRead {
 
 export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const read = useQuery(machinesQuery(signedIn ? accountId : undefined));
-  const retry = useMutation(machinesRetryMutation());
+  const { held, retry } = useLiveRead(machinesQuery(signedIn ? accountId : undefined));
 
   const allowed = useAllowedApps(signedIn);
 
@@ -372,11 +339,11 @@ export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
   );
 
   return {
-    machines: read.data,
+    machines: heldValue(held),
     appsOf: (id) => looks.get(id) ?? new Map(),
-    failed: read.isError,
-    error: read.error,
-    retry: () => retry.mutate(),
+    failed: held.standing === HELD_STANDING.NEVER_FAILED,
+    error: held,
+    retry,
   };
 }
 
@@ -414,11 +381,9 @@ export function useMachineRemove(): MachineRemove {
     },
   );
 
-  const removing = useConfirmDialog(
-    { subject: asked !== undefined && asked.accountId === accountId, surfaceOpen: true },
-    removingAct,
-    confirmFailure(FAILURE_SURFACE.MACHINE_REMOVE),
-  );
+  const removing = useConfirmDialog(removingAct, confirmFailure(FAILURE_SURFACE.MACHINE_REMOVE), {
+    subject: asked !== undefined && asked.accountId === accountId,
+  });
 
   return {
     ask: (machine, label) => {
@@ -433,7 +398,6 @@ export function useMachineRemove(): MachineRemove {
         question={{
           ...removeCommandMachineQuestion(asked?.label ?? ""),
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       />

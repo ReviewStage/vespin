@@ -1,4 +1,10 @@
 import {
+  agentEnvironmentAnswerViewSchema,
+  agentEnvironmentParamsSchema,
+  agentVariableDeleteParamsSchema,
+  agentVariablesSaveParamsSchema,
+} from "@repo/features/agent-environment-view";
+import {
   agentFollowerMachinesParamsSchema,
   agentFollowerParamsSchema,
   agentFollowersAnswerViewSchema,
@@ -53,8 +59,6 @@ import {
   agentTranscriptKeySchema,
   agentTranscriptOlderAnswerSchema,
   agentTranscriptOlderParamsSchema,
-  agentTurnChangesAnswerViewSchema,
-  agentTurnChangesParamsSchema,
   agentUnsendParamsSchema,
   agentWarmAnswerViewSchema,
   agentWarmParamsSchema,
@@ -62,6 +66,8 @@ import {
   attachmentUploadAnswerViewSchema,
   chaptersProviderAnswerViewSchema,
   chaptersProviderWriteParamsSchema,
+  chatSentAnswerViewSchema,
+  chatSentParamsSchema,
   hostDoneAnswerViewSchema,
   hostIdParamsSchema,
   macAppIconAnswerViewSchema,
@@ -76,6 +82,7 @@ import {
   managerChatPinParamsSchema,
   managerChatReactAnswerViewSchema,
   managerChatReactParamsSchema,
+  managerChatSuggestAnswerViewSchema,
   managerChatThreadDeleteAnswerViewSchema,
   managerChatThreadDeleteParamsSchema,
   managerChatThreadOlderParamsSchema,
@@ -89,6 +96,10 @@ import {
   thisMacHostSetAnswerViewSchema,
   thisMacHostSetParamsSchema,
 } from "@repo/features/agent-view";
+import {
+  agentViewersAnswerViewSchema,
+  agentViewersParamsSchema,
+} from "@repo/features/agent-viewers-view";
 import { attachmentUploadRequestSchema } from "@repo/features/agent-wire";
 import {
   HOST_PAIRING_CALL_FAILURE,
@@ -99,6 +110,13 @@ import {
 } from "@repo/features/host-pairing-view";
 import { macAppIconRequestSchema } from "@repo/features/host-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  managerMemberParamsSchema,
+  managerMembersAnswerViewSchema,
+  managerMembersParamsSchema,
+  managerServersAnswerViewSchema,
+  managerServersParamsSchema,
+} from "@repo/features/manager-members-view";
 import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import {
   agentPortShareAnswerViewSchema,
@@ -374,6 +392,22 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
+  AGENTS_CHAT_SENT: hostAct({
+    input: chatSentParamsSchema,
+    output: chatSentAnswerViewSchema,
+    refusal: "Could not read what was sent to the agent's model on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_CHAT_SUGGEST: hostAct({
+    input: managerChatVersionsParamsSchema,
+    output: managerChatSuggestAnswerViewSchema,
+    refusal: "Could not ask for a suggested reply on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
   AGENTS_MESSAGE_PREVIEW: hostAct({
     input: messagePreviewParamsSchema,
     output: messagePreviewAnswerViewSchema,
@@ -450,6 +484,86 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not read the Manager's followers on this system.",
     panelOnly: true,
     door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_VIEWERS: hostAct({
+    input: agentViewersParamsSchema,
+    output: agentViewersAnswerViewSchema,
+    refusal: "Could not read who else is viewing this agent on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_MEMBERS: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not read that Manager's members on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ADD_MEMBER: hostAct({
+    input: managerMemberParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not add that member on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_REMOVE_MEMBER: hostAct({
+    input: managerMemberParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not remove that member on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_MAKE_PRIVATE: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not make that Manager private on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ALLOWED_SERVERS: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerServersAnswerViewSchema,
+    refusal: "Could not read that Manager's connections on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ALLOW_SERVERS: hostAct({
+    input: managerServersParamsSchema,
+    output: managerServersAnswerViewSchema,
+    refusal: "Could not change that Manager's connections on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT: hostAct({
+    input: agentEnvironmentParamsSchema,
+    output: agentEnvironmentAnswerViewSchema,
+    refusal: "Could not read that Manager's environment on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT_SAVE: hostAct({
+    input: agentVariablesSaveParamsSchema,
+    output: agentEnvironmentAnswerViewSchema,
+    refusal: "Could not save those variables on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT_DELETE: hostAct({
+    input: agentVariableDeleteParamsSchema,
+    output: agentEnvironmentAnswerViewSchema,
+    refusal: "Could not delete that variable on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
   AGENTS_FOLLOW: hostAct({
@@ -681,14 +795,6 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
-  AGENTS_TURN_CHANGES: hostAct({
-    input: agentTurnChangesParamsSchema,
-    output: agentTurnChangesAnswerViewSchema,
-    refusal: "Could not read the turn's changes on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: AGENT_UNANSWERED,
-  }),
   AGENTS_GITHUB_IMAGE: hostAct({
     input: agentGitHubImageParamsSchema,
     output: agentGitHubImageViewSchema,
@@ -750,15 +856,15 @@ export const AGENT_FOLLOWS = liveFollows({
       refusal: "Could not read the run that started the agent again on this system.",
     },
   }),
-  AGENTS_TURN_CHANGES_FOLLOW: liveFollow({
-    slice: LIVE_READ.AGENT_TURN_CHANGES,
+  AGENTS_SUGGESTION_FOLLOW: liveFollow({
+    slice: LIVE_READ.AGENT_SUGGESTION,
     hold: HOLD.WINDOW,
-    key: agentTurnChangesParamsSchema,
-    refusal: "Could not follow the turn's changes on this system.",
+    key: agentPageParamsSchema,
+    refusal: "Could not follow the agent's suggested next message on this system.",
     panelOnly: true,
     retry: {
-      name: "AGENTS_TURN_CHANGES_RETRY",
-      refusal: "Could not read the turn's changes again on this system.",
+      name: "AGENTS_SUGGESTION_RETRY",
+      refusal: "Could not read the agent's suggested next message again on this system.",
     },
   }),
   AGENTS_FOLLOWERS_FOLLOW: liveFollow({

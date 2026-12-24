@@ -3,7 +3,7 @@ import path from "node:path";
 import { appLinkInbox } from "@repo/features/app-links";
 import { APP_FLAVOR, appFlavorOf } from "@repo/host/app-flavor";
 import { SENTRY_ENVIRONMENT, type SentryEnvironment } from "@repo/host/sentry-environment";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { type BootstrapApp, bootstrapDesktop } from "./bootstrap";
 
 const recordingApp = (
@@ -98,4 +98,39 @@ test("a packaged Preview reaches its baked address and reports as preview, whate
   );
   assert.equal(preview.flavor.updates, false);
   assert.deepEqual(reported, [SENTRY_ENVIRONMENT.PREVIEW]);
+});
+
+test("a fixture named for a profile opens it and carries the demo scenario to the panel", () => {
+  const reported: string[] = [];
+
+  const launchOf = (argv: readonly string[], environment: NodeJS.ProcessEnv = {}) =>
+    bootstrapDesktop({
+      app: recordingApp([]),
+      argv,
+      environment,
+      resourceDirectory: "/tmp/resources",
+      report: (line) => {
+        reported.push(line);
+      },
+      openExternal: async () => undefined,
+      quit: () => undefined,
+      showMenuBar: () => undefined,
+      initializeCrashReporting: () => undefined,
+      appLinks: appLinkInbox(),
+      flavor: appFlavorOf(false),
+    }).launch;
+
+  expect(launchOf(["--fixture", "lived-in", "--scenario", "tip-clips"])).toMatchObject({
+    profile: "lived-in",
+    fixtureMode: true,
+    scenario: "tip-clips",
+  });
+  expect(
+    launchOf(["--fixture", "lived-in"], { APP_DEMO_SCENARIO: "launch-reorder" }),
+  ).toMatchObject({ profile: "lived-in", scenario: "launch-reorder" });
+  expect(launchOf(["--fixture", "smoke", "--profile", "tasks"]).profile).toBe("tasks");
+  expect(launchOf(["--fixture", "smoke"]).profile).toBe("idle");
+  expect(launchOf(["--scenario", "tip-clips"]).scenario).toBeUndefined();
+  expect(launchOf(["--fixture", "lived-in", "--scenario", "../x?y"]).scenario).toBeUndefined();
+  expect(reported).toEqual(['--scenario "../x?y" is not a scenario name; playing the default']);
 });

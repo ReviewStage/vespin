@@ -1,22 +1,9 @@
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
-import {
-  CHIEF_ASK_KIND,
-  CHIEF_START,
-  CHIEF_START_SHOWN,
-  type ChiefAsk,
-  type ChiefStartShown,
-  chiefAsks,
-  chiefStartShown,
-  firstTaskAsk,
-} from "@repo/features/chief-welcome";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import {
   BANNER_LOOK,
-  BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
   CircleCheckIcon,
   GLYPH_INK,
   GlyphSlot,
@@ -30,7 +17,7 @@ import {
   STATUS_TONE,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
@@ -41,7 +28,17 @@ import { useTaskListCollections, useTaskListRowAs } from "../task-list-collectio
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
-import { ConnectAgentMenu, NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
+import {
+  CHIEF_ASK_KIND,
+  CHIEF_START,
+  CHIEF_START_SHOWN,
+  type ChiefAsk,
+  type ChiefStartShown,
+  chiefAsks,
+  chiefStartShown,
+  firstTaskAsk,
+} from "./chief-welcome-model.js";
+import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
 import {
   type RepositoryMend,
   RepositoryMendDetail,
@@ -157,7 +154,7 @@ function Asks({
           leading={ASK_GLYPH[ask.kind]}
           title={<AskTitle ask={ask} />}
           titleLines={narrow ? LIST_ROW_TITLE_LINES.TWO : LIST_ROW_TITLE_LINES.ONE}
-          description={narrow ? undefined : <ReplayUnmask>{ask.what}</ReplayUnmask>}
+          description={narrow ? undefined : ask.what}
           chevron
           onPress={() => fill(ask.words)}
         />
@@ -178,9 +175,10 @@ function AgentStep({
   return (
     <ListRow
       leading={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
-      title={<ReplayUnmask>{CHIEF_START.AGENT}</ReplayUnmask>}
-      description={<ReplayUnmask>{connect.line}</ReplayUnmask>}
-      actions={<ConnectAgentMenu connect={connect} size={BUTTON_SIZE.COMPACT} />}
+      title={CHIEF_START.AGENT}
+      description={connect.line}
+      chevron
+      onPress={() => connect.connect(connect.offered.length === 1 ? connect.offered[0] : undefined)}
     />
   );
 }
@@ -193,7 +191,7 @@ function DoneStep({ title }: { title: string }): React.JSX.Element {
           <CircleCheckIcon />
         </GlyphSlot>
       }
-      title={<ReplayUnmask>{title}</ReplayUnmask>}
+      title={title}
       muted
     />
   );
@@ -221,18 +219,11 @@ function Checklist({
       ) : mend === undefined ? null : (
         <ListRow
           leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
-          title={<ReplayUnmask>{mend.state.label}</ReplayUnmask>}
+          title={mend.state.label}
           description={<RepositoryMendDetail mend={mend} />}
-          actions={
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={mend.manages ? <ProviderMark provider={MARK_PROVIDER.GITHUB} /> : undefined}
-              onClick={mend.open}
-            >
-              {mend.label}
-            </Button>
-          }
+          descriptionWraps
+          chevron
+          onPress={mend.open}
         />
       )}
       {written ? (
@@ -240,13 +231,23 @@ function Checklist({
       ) : (
         <ListRow
           leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
-          title={<ReplayUnmask>{CHIEF_START.FIRST_TASK}</ReplayUnmask>}
+          title={CHIEF_START.FIRST_TASK}
           description={<AskTitle ask={first} />}
           chevron
           onPress={() => fill(first.words)}
         />
       )}
     </List>
+  );
+}
+
+function StartCard({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
+  return (
+    <div className="ms-channel-text max-w-channel-card">
+      <NoticeCard look={BANNER_LOOK.CARD} tone={STATUS_TONE.WORKING} title={title}>
+        <div className="flex min-w-0 flex-col pt-control-gap">{children}</div>
+      </NoticeCard>
+    </div>
   );
 }
 
@@ -265,24 +266,12 @@ export function ChiefStartCard({
   const checklist = start.shown === CHIEF_START_SHOWN.CHECKLIST;
 
   return (
-    <div className="chief-setup">
-      <NoticeCard
-        look={BANNER_LOOK.CARD}
-        tone={STATUS_TONE.WORKING}
-        title={
-          <ReplayUnmask>
-            {checklist ? CHIEF_START.SETUP_TITLE : CHIEF_START.ASKS_TITLE}
-          </ReplayUnmask>
-        }
-      >
-        <div className="flex min-w-0 flex-col pt-control-gap">
-          {checklist ? (
-            <Checklist start={start} fill={fill} />
-          ) : (
-            <Asks repositories={start.repositories} fill={fill} />
-          )}
-        </div>
-      </NoticeCard>
-    </div>
+    <StartCard title={checklist ? CHIEF_START.SETUP_TITLE : CHIEF_START.ASKS_TITLE}>
+      {checklist ? (
+        <Checklist start={start} fill={fill} />
+      ) : (
+        <Asks repositories={start.repositories} fill={fill} />
+      )}
+    </StartCard>
   );
 }

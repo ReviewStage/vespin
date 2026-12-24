@@ -6,7 +6,6 @@ import { invitationMailFromEnvironment } from "./accounts/invitation-mail.js";
 import { onboardingEventsFromEnvironment } from "./accounts/onboarding-events.js";
 import { welcomeMailFromEnvironment } from "./accounts/welcome-mail.js";
 import { baseSnapshotBuildsFromEnvironment } from "./agents/base-snapshots.js";
-import { agentWakeupsFromEnvironment } from "./agents/coder-host/agent-wakeups.js";
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
@@ -23,7 +22,7 @@ import {
 import { webSqlClient } from "./db/sql-client.js";
 import { dueCheckListener, dueChecksFromEnvironment } from "./due-checks/due-checks.js";
 import { hostedEnvironment } from "./environment.js";
-import { productAnalyticsFromEnvironment } from "./events/server-events.js";
+import { pausedTurnListener, productAnalyticsFromEnvironment } from "./events/server-events.js";
 import { githubAppFromEnvironment } from "./github/github-app.js";
 import { githubHoldStoreLayer } from "./github/github-hold-store.js";
 import { githubDeliveryReadsFromEnvironment } from "./github/github-webhook-app.js";
@@ -38,7 +37,7 @@ import { apnsHttp2Transport } from "./push/apns-http2.js";
 import { slackAppFromEnvironment } from "./slack/slack-app.js";
 import { slackBotFromEnvironment } from "./slack/slack-bot.js";
 import { slackInboundFromEnvironment } from "./slack/slack-events-app.js";
-import { blobStoreFromEnvironment } from "./storage/blob-store.js";
+import { blobStoreFromEnvironment, publicBlobStoreFromEnvironment } from "./storage/blob-store.js";
 import { syncFromEnvironment } from "./sync/hub.js";
 import { lookLane } from "./sync/lane.js";
 import { syncTail } from "./sync/tail.js";
@@ -114,10 +113,10 @@ export const webServices = Layer.mergeAll(
   pageLinksFromEnvironment,
   automationCadenceFromEnvironment,
   queuedTurnListener,
+  pausedTurnListener,
   startedTurnListener.pipe(Layer.provide(apnsSender)),
   turnQueueFromEnvironment,
   sandboxReleasesFromEnvironment,
-  agentWakeupsFromEnvironment,
   dueChecksFromEnvironment,
   dueCheckListener.pipe(
     Layer.provide(
@@ -141,6 +140,7 @@ export const webServices = Layer.mergeAll(
   onboardingEventsFromEnvironment.pipe(Layer.provide(FetchHttpClient.layer)),
   apnsSender,
   blobStoreFromEnvironment,
+  publicBlobStoreFromEnvironment,
 ).pipe(Layer.provide(webConfigProvider));
 
 export type WebServices = Layer.Success<typeof webServices>;

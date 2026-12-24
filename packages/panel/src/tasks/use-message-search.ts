@@ -5,6 +5,7 @@ import {
   type MessageSearchSort,
   messageSearchAsked,
 } from "@repo/features/message-search-query";
+import { readFailed } from "@repo/features/read-failed";
 import { TASK_SEARCH_PAUSE_MILLIS } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -85,7 +86,7 @@ export function useMessageSearch(
 
   const answer = settled?.workspaceId === workspaceId ? read.data : undefined;
   const busy = waiting || read.isFetching;
-  const failed = read.isError || (answer !== undefined && "failure" in answer);
+  const failed = readFailed({ isError: read.isError, data: answer });
 
   return {
     hits: answer !== undefined && "hits" in answer ? answer.hits : NO_HITS,

@@ -27,6 +27,20 @@ export {
   messageSenderSchema,
 } from "@repo/features/agent-wire";
 
+export const VISIBILITY = {
+  PUBLIC: "public",
+  PRIVATE: "private",
+} as const;
+
+export type Visibility = (typeof VISIBILITY)[keyof typeof VISIBILITY];
+
+export const MANAGER_MEMBER_ROLE = {
+  OWNER: "owner",
+  MEMBER: "member",
+} as const;
+
+export type ManagerMemberRole = (typeof MANAGER_MEMBER_ROLE)[keyof typeof MANAGER_MEMBER_ROLE];
+
 export const SLACK_THREAD_ORIGIN = {
   START: "start",
   RUN_RESULT: "run_result",

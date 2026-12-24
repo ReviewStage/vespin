@@ -1,19 +1,26 @@
 import assert from "node:assert/strict";
-import { AGY_EAGER_TOOL, AGY_INTEGRATION_NAME_CHARS } from "@repo/agent-runner/protocol";
+import { randomUUID } from "node:crypto";
+import { it as effectIt } from "@effect/vitest";
+import { AGY_EAGER_TOOL } from "@repo/agent-runner/protocol";
+import { Database } from "@repo/database/core/query";
+import { createAgent } from "@repo/database/models/agent-store";
+import { user } from "@repo/database/schemas/auth";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { getTestDB, startTask } from "@repo/database/testing";
+import { AGENT_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { isRecord, isWireArray, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
-import { Option, Predicate, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vitest";
-import type { ExperimentsOn } from "../workspace-experiment-on.js";
 import { loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
-import { type AgentStanding, TOOL_GATE, type ToolGate } from "./gates.js";
+import { type AgentStanding, standingOfAgent, TOOL_GATE, type ToolGate } from "./gates.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
 
 const GATES: readonly ToolGate[] = Object.values(TOOL_GATE);
-
-const EXPERIMENTS: readonly ExperimentsOn[] = [false, true].map((inboxOn) => ({ inboxOn }));
 
 const OPEN: readonly ReadonlySet<ToolGate>[] = [
   new Set(GATES),
@@ -32,14 +39,16 @@ const AGY_EAGER: readonly string[] = Object.values(AGY_EAGER_TOOL);
 
 const AGY_TOOL_BUDGET_CHARS = 56_000;
 
+const GATEWAY_NAME_CHARS = [TOOL_GATEWAY.SEARCH, TOOL_GATEWAY.CALL].reduce(
+  (sum, name) => sum + `${TOOL_GATEWAY.SERVER}_${name}`.length + 1,
+  0,
+);
+
 const readWire = Schema.decodeUnknownSync(WireValueSchema);
 
-function listedToolsOf(
-  experiments: ExperimentsOn,
-  open: ReadonlySet<ToolGate>,
-): readonly ListedTool[] {
+function listedToolsOf(open: ReadonlySet<ToolGate>): readonly ListedTool[] {
   return [...TOOL_CATALOG.values()].map((tool) => {
-    const spec = tool.variant?.(experiments, open);
+    const spec = tool.variant?.(open);
     const description = spec?.description ?? tool.description;
     const emitted = spec === undefined ? tool.inputSchema : emitJsonSchema(spec.inputSchema);
 
@@ -47,9 +56,7 @@ function listedToolsOf(
   });
 }
 
-const STANDINGS: readonly (readonly ListedTool[])[] = EXPERIMENTS.flatMap((experiments) =>
-  OPEN.map((open) => listedToolsOf(experiments, open)),
-);
+const STANDINGS: readonly (readonly ListedTool[])[] = OPEN.map(listedToolsOf);
 
 function patternsOf(node: UnparsedWireValue): readonly string[] {
   if (isWireArray(node)) return node.flatMap(patternsOf);
@@ -84,7 +91,7 @@ describe("every workspace tool as Gemini's harness takes it", () => {
             .filter((listed) => AGY_EAGER.includes(listed.name))
             .reduce((sum, listed) => sum + sizeOf(listed), 0) +
           tools.reduce((sum, listed) => sum + listed.name.length + 1, 0) +
-          AGY_INTEGRATION_NAME_CHARS,
+          GATEWAY_NAME_CHARS,
       ),
     );
 
@@ -105,9 +112,6 @@ function standingWith(open: readonly ToolGate[]): AgentStanding {
   return {
     agent: Option.none(),
     open: new Set(open),
-    experiments: {
-      inboxOn: open.includes(TOOL_GATE.INBOX),
-    },
   };
 }
 
@@ -124,7 +128,6 @@ describe("loadsFirst", () => {
       TOOL_GATE.MANAGER,
       TOOL_GATE.REPOSITORY,
       TOOL_GATE.SANDBOX,
-      TOOL_GATE.INBOX,
       TOOL_GATE.UNMANAGED,
       TOOL_GATE.SLACK,
     ]);
@@ -175,7 +178,6 @@ describe("loadsFirst", () => {
       TOOL_GATE.TASK,
       TOOL_GATE.REPOSITORY,
       TOOL_GATE.SANDBOX,
-      TOOL_GATE.INBOX,
       TOOL_GATE.UNMANAGED,
       TOOL_GATE.SLACK,
     ]);
@@ -208,9 +210,9 @@ describe("loadsFirst", () => {
 
 describe("offeredTools", () => {
   it("drops inbox_post for Managers while keeping it for unmanaged coding agents", () => {
-    const manager = standingWith([TOOL_GATE.MANAGER, TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED]);
-    const unmanagedCoder = standingWith([TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED]);
-    const managedCoder = standingWith([TOOL_GATE.INBOX]);
+    const manager = standingWith([TOOL_GATE.MANAGER, TOOL_GATE.UNMANAGED]);
+    const unmanagedCoder = standingWith([TOOL_GATE.UNMANAGED]);
+    const managedCoder = standingWith([]);
 
     expect(offers(manager, INBOX_TOOL.POST)).toBe(false);
     expect(offeredTools(manager).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
@@ -222,4 +224,63 @@ describe("offeredTools", () => {
     expect(offers(managedCoder, INBOX_TOOL.POST)).toBe(false);
     expect(offeredTools(managedCoder).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
   });
+
+  it("keeps every tool that writes to Slack or the workspace's settings from a private Manager's side", () => {
+    const open = GATES.filter((gate) => gate !== TOOL_GATE.PRIVATE_MANAGER);
+    const everywhere = standingWith([TOOL_GATE.PRIVATE_MANAGER, ...open]);
+
+    const kept = [
+      AGENT_TOOL.SEND_SLACK_MESSAGE,
+      AGENT_TOOL.REACT_SLACK,
+      AGENT_TOOL.CREATE_MANAGER,
+      AGENT_TOOL.SETTINGS,
+      AGENT_TOOL.SKILLS,
+      AGENT_TOOL.WORKSPACE_SETUP,
+      AGENT_TOOL.EDIT_SANDBOX_SETUP,
+      AGENT_TOOL.EDIT_RUN_ACTION,
+      AGENT_TOOL.DRAFT_MCP_SERVER,
+      AGENT_TOOL.SEND_FEEDBACK,
+    ];
+
+    expect(kept.filter((name) => !offers(standingWith(open), name))).toEqual([]);
+    expect(kept.filter((name) => offers(everywhere, name))).toEqual([]);
+    expect(offers(everywhere, AGENT_TOOL.READ_SLACK)).toBe(true);
+  });
+});
+
+effectIt.layer(getTestDB(), { timeout: 30_000 })("standingOfAgent", (it) => {
+  it.effect(
+    "keeps UNMANAGED and SETUP_MANAGER closed when the database fails while checking standing",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const userId = `user-${randomUUID()}`;
+        yield* db.insert(user).values({ id: userId, name: "User", email: `${userId}@gate.test` });
+        const task = yield* startTask(userId, { name: "Gate standing" });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Gate standing\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+        });
+
+        const agent = { ...Option.getOrThrow(started).agent, startedByAgentId: randomUUID() };
+        const sql = yield* SqlClient.SqlClient;
+
+        const standing = yield* Effect.acquireUseRelease(
+          sql`set search_path = pg_temp`,
+          () => standingOfAgent(Option.some(agent)),
+          () => Effect.ignore(sql`reset search_path`),
+        );
+
+        expect(standing.open.has(TOOL_GATE.UNMANAGED)).toBe(false);
+        expect(standing.open.has(TOOL_GATE.SETUP_MANAGER)).toBe(false);
+      }),
+  );
 });

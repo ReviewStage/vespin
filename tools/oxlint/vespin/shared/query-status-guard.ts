@@ -1,8 +1,6 @@
 import { Schema } from "effect";
 import { readPluginFile } from "./repository-path.ts";
 
-export const QUERY_STATUS_GUARD_RULE = "vespin/no-query-status-gate";
-
 export const QUERY_HOOKS: ReadonlySet<string> = new Set([
   "useQuery",
   "useSuspenseQuery",

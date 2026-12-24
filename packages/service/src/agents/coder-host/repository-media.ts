@@ -61,10 +61,12 @@ export const repositoryReachOf = /* @__PURE__ */ Effect.fn("web/repositoryMediaR
   if (Option.isNone(found)) return Result.fail(CODER_REFUSAL.NO_AGENT);
   const agent = found.value;
 
+  if (agent.kind === AGENT_KIND.MANAGER) {
+    return yield* managerReach(agent.organizationId, named);
+  }
+
   if (!hasRepository(agent)) {
-    return agent.kind === AGENT_KIND.MANAGER
-      ? yield* managerReach(agent.organizationId, named)
-      : Result.fail(CODER_REFUSAL.NO_REPOSITORY);
+    return Result.fail(CODER_REFUSAL.NO_REPOSITORY);
   }
 
   const listed = (yield* readAgentRepositories(target.userId, agent.id)).map(

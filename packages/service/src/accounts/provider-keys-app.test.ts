@@ -5,6 +5,7 @@ import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH } from "../maintenance/maintenance-bounds.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { providerKeyRewrapApp } from "./provider-keys-app.js";
 
 const CRON_SECRET = "cron-secret-1";
@@ -15,16 +16,9 @@ const KEYS = `1:${Buffer.alloc(32, 1).toString("base64")}`;
 
 function environment(cronSecret: string | undefined): HostedEnvironmentValues {
   return {
-    posthogPersonalApiKey: undefined,
-    posthogProjectId: undefined,
-    posthogApiHost: undefined,
-    posthogProjectApiKey: undefined,
-    posthogIngestHost: undefined,
+    ...noHostedEnvironment,
     cronSecret: cronSecret === undefined ? undefined : Redacted.make(cronSecret),
-    githubWebhookSecret: undefined,
     providerKeyEncryptionKeys: Redacted.make(KEYS),
-    titleAnthropicApiKey: undefined,
-    previewApiKeys: {},
   };
 }
 

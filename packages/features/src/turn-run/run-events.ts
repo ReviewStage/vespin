@@ -22,13 +22,6 @@ import { spokenProse } from "./spoken-prose.js";
 import type { TurnTrigger } from "./turn.js";
 
 export const RUN_EVENT = {
-  SLOW_STEP: "slow_step",
-  QUESTION_QUEUED: "question_queued",
-  QUESTION_WITHDRAWN: "question_withdrawn",
-  CALL_ENDING: "call_ending",
-  ACTIONS_SETTLED: "actions_settled",
-  REPLY_SENTENCE: "reply_sentence",
-  ENDED: "ended",
   TURN_STARTED: "turn_started",
   STEP_STARTED: "step_started",
   TOOL_CALL_STARTED: "tool_call_started",
@@ -43,14 +36,6 @@ export const RUN_EVENT = {
   COMPACTED: "compacted",
   GOAL: "goal",
 } as const;
-
-const SLOW_STEP_KIND = {
-  TRANSCRIPT_READ: "transcript_read",
-  PROVIDER_WRITE: "provider_write",
-  REPOSITORY_READ: "repository_read",
-} as const;
-
-type SlowStepKind = (typeof SLOW_STEP_KIND)[keyof typeof SLOW_STEP_KIND];
 
 export const RUN_TURN_ORIGIN = {
   TYPED: "typed",
@@ -111,38 +96,6 @@ export type RunEventBody =
       readonly kind: typeof RUN_EVENT.CONNECTION_RESTORED;
       readonly lostSequence: number;
       readonly restoredAt: number;
-    }
-  | {
-      readonly kind: typeof RUN_EVENT.SLOW_STEP;
-      readonly runId: string;
-      readonly step: SlowStepKind;
-    }
-  | {
-      readonly kind: typeof RUN_EVENT.QUESTION_QUEUED;
-      readonly runId: string;
-      readonly question: string;
-      readonly recommendation: string;
-    }
-  | {
-      readonly kind: typeof RUN_EVENT.QUESTION_WITHDRAWN;
-      readonly runId: string;
-      readonly question: string;
-    }
-  | { readonly kind: typeof RUN_EVENT.CALL_ENDING; readonly runId: string }
-  | { readonly kind: typeof RUN_EVENT.ACTIONS_SETTLED; readonly runId: string }
-  | {
-      readonly kind: typeof RUN_EVENT.REPLY_SENTENCE;
-      readonly runId: string;
-      readonly sentence: string;
-    }
-  | {
-      readonly kind: typeof RUN_EVENT.ENDED;
-      readonly runId: string;
-      readonly status: RunStatus;
-      readonly text?: string;
-      readonly failure?: TurnFailure;
-      readonly usage?: RunUsage;
-      readonly responseIds?: readonly string[];
     }
   | {
       readonly kind: typeof RUN_EVENT.TURN_STARTED;

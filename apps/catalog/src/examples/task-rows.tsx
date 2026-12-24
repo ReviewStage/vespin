@@ -1,4 +1,4 @@
-import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { CHECK_STATE, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import {
   TASK_PRIORITY,
   TASK_STATUS,
@@ -12,6 +12,7 @@ import {
   BUTTON_SIZE,
   CHIP_LOOK,
   CHIP_SIZE,
+  CheckGlyph,
   Chip,
   ChipName,
   IconButton,
@@ -33,6 +34,7 @@ import {
   TaskRow,
   TaskRowDraft,
   TaskRowGlyph,
+  TaskRowLine,
   TaskRowSkeleton,
   TaskRows,
   TaskStatusMark,
@@ -473,6 +475,20 @@ function GlanceRows(): React.JSX.Element {
         }}
         onOpen={ignore}
       />
+      <TaskRowLine
+        cells={GLANCE_CELLS}
+        depth={1}
+        content={{
+          [TASK_ROW_CELL.STATUS]: (
+            <TaskRowGlyph>
+              <CheckGlyph state={CHECK_STATE.PASSED} />
+            </TaskRowGlyph>
+          ),
+          [TASK_ROW_CELL.UPDATED]: <Time at={AN_HOUR_AGO} hint={false} />,
+        }}
+      >
+        Checks passed
+      </TaskRowLine>
     </TaskRows>
   );
 }

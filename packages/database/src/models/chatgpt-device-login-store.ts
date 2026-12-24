@@ -3,8 +3,8 @@ import { and, eq, lte } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { accountChatGptDeviceLogin } from "../schemas/account-provider-key.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { DeviceLoginOwner } from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
@@ -16,14 +16,7 @@ const SettledSchema = Schema.Literals([
 
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 
-const LoginRowSchema = Schema.Struct({
-  adds: Schema.Boolean,
-  sealedCodes: Schema.NullOr(Schema.String),
-  outcome: Schema.NullOr(SettledSchema),
-  expiresAt: InstantColumnSchema,
-});
-
-export type ChatGptDeviceLoginRow = typeof LoginRowSchema.Type;
+export type ChatGptDeviceLoginRow = RowOf<typeof lockLogin>;
 
 const ownLogin = (owner: DeviceLoginOwner) =>
   and(
@@ -34,6 +27,7 @@ const ownLogin = (owner: DeviceLoginOwner) =>
 const insertLogin = SqlSchema.void({
   Request: Schema.Struct({
     ...OwnerSchema.fields,
+    workspaceId: Schema.String,
     adds: Schema.Boolean,
     sealedCodes: Schema.String,
     expiresAt: Schema.Date,
@@ -43,6 +37,7 @@ const insertLogin = SqlSchema.void({
     Database.use((db) =>
       db.insert(accountChatGptDeviceLogin).values({
         loginId: write.loginId,
+        organizationId: write.workspaceId,
         userId: write.userId,
         adds: write.adds,
         sealedCodes: write.sealedCodes,
@@ -68,13 +63,13 @@ const deleteLapsed = SqlSchema.void({
     ),
 });
 
-const lockLogin = SqlSchema.findAll({
+const lockLogin = findRows({
   Request: OwnerSchema,
-  Result: LoginRowSchema,
   execute: (owner) =>
     Database.use((db) =>
       db
         .select({
+          organizationId: accountChatGptDeviceLogin.organizationId,
           adds: accountChatGptDeviceLogin.adds,
           sealedCodes: accountChatGptDeviceLogin.sealedCodes,
           outcome: accountChatGptDeviceLogin.outcome,
@@ -105,6 +100,7 @@ const deleteLogin = SqlSchema.void({
 
 export function beginChatGptDeviceLogin(
   owner: DeviceLoginOwner,
+  workspaceId: string,
   sealedCodes: string,
   expiresAt: Date,
   now: Date,
@@ -112,7 +108,7 @@ export function beginChatGptDeviceLogin(
 ): TaskStoreEffect<void> {
   return Effect.andThen(
     deleteLapsed({ userId: owner.userId, now }),
-    insertLogin({ ...owner, adds, sealedCodes, expiresAt, now }),
+    insertLogin({ ...owner, workspaceId, adds, sealedCodes, expiresAt, now }),
   );
 }
 

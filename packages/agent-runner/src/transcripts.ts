@@ -1,6 +1,6 @@
 import type { SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import type { WireValue } from "@repo/wire";
-import { Redacted, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import {
   RUNNER_TRANSCRIPTS,
   type RunnerTranscriptCall,
@@ -8,10 +8,19 @@ import {
   RunnerTranscriptSessionsSchema,
   RunnerTranscriptSubkeysSchema,
 } from "./protocol.js";
+import { SERVICE_BACKOFF, START_READ_RETRIES, transientStatus } from "./service-retry.js";
+
+const TRANSCRIPT_TIMEOUT_MS = 90_000;
 
 const decodePage = Schema.decodeUnknownSync(RunnerTranscriptPageSchema);
 const decodeSessions = Schema.decodeUnknownSync(RunnerTranscriptSessionsSchema);
 const decodeSubkeys = Schema.decodeUnknownSync(RunnerTranscriptSubkeysSchema);
+
+class TranscriptRefused extends Error {
+  constructor(readonly status: number) {
+    super(`The transcript store answered ${status}`);
+  }
+}
 
 function keyOf(key: SessionKey): SessionKey {
   const { projectKey, sessionId, subpath } = key;
@@ -25,7 +34,10 @@ export function transcriptStore(
   traceHeaders: Readonly<Record<string, string>>,
   options: { readonly fromLatestCompaction?: boolean } = {},
 ): Required<Pick<SessionStore, "append" | "load" | "listSessions" | "delete" | "listSubkeys">> {
-  const post = async (call: RunnerTranscriptCall): Promise<WireValue> => {
+  const post = async (
+    call: RunnerTranscriptCall,
+    signal = AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS),
+  ): Promise<WireValue> => {
     const response = await fetch(url, {
       method: "POST",
       headers: {
@@ -34,11 +46,29 @@ export function transcriptStore(
         "content-type": "application/json",
       },
       body: JSON.stringify(call),
+      signal,
     });
 
-    if (!response.ok) throw new Error(`The transcript store answered ${response.status}`);
+    if (!response.ok) throw new TranscriptRefused(response.status);
 
     return response.json();
+  };
+
+  const read = (call: RunnerTranscriptCall): Promise<WireValue> => {
+    const signal = AbortSignal.timeout(TRANSCRIPT_TIMEOUT_MS);
+
+    return Effect.runPromise(
+      Effect.tryPromise({ try: () => post(call, signal), catch: (failure) => failure }).pipe(
+        Effect.retry({
+          schedule: SERVICE_BACKOFF,
+          times: START_READ_RETRIES,
+          while: (failure) =>
+            failure instanceof TranscriptRefused
+              ? transientStatus(failure.status)
+              : failure instanceof TypeError,
+        }),
+      ),
+    );
   };
 
   return {
@@ -55,7 +85,7 @@ export function transcriptStore(
 
       do {
         const page = decodePage(
-          await post({
+          await read({
             call: RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE,
             key: keyOf(key),
             after,
@@ -89,7 +119,7 @@ export function transcriptStore(
     },
     listSubkeys: async (key) => {
       const answer = decodeSubkeys(
-        await post({
+        await read({
           call: RUNNER_TRANSCRIPTS.CALL.LIST_SUBKEYS,
           key: { projectKey: key.projectKey, sessionId: key.sessionId },
         }),

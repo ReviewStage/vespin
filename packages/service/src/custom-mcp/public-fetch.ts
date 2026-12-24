@@ -1,7 +1,8 @@
 import { type LookupAddress, lookup } from "node:dns";
-import { BlockList, isIP, type LookupFunction } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { Context, Effect } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
+import ipaddr from "ipaddr.js";
 import { Agent, fetch as undiciFetch } from "undici";
 
 const MAX_REDIRECTS = 5;
@@ -10,61 +11,21 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
-const BLOCKED_V4: readonly (readonly [string, number])[] = [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.88.99.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-];
+const IPV6_GLOBAL_UNICAST = ipaddr.IPv6.parseCIDR("2000::/3");
 
-const BLOCKED_V6: readonly (readonly [string, number])[] = [
-  ["::", 128],
-  ["::1", 128],
-  ["64:ff9b::", 96],
-  ["64:ff9b:1::", 48],
-  ["100::", 64],
-  ["2001::", 23],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["ff00::", 8],
-];
-
-const BLOCKED = new BlockList();
-
-for (const [network, prefix] of BLOCKED_V4) BLOCKED.addSubnet(network, prefix, "ipv4");
-
-for (const [network, prefix] of BLOCKED_V6) BLOCKED.addSubnet(network, prefix, "ipv6");
+const IPV4_COMPATIBLE_PREFIX = /^::(?=\d+\.)/u;
 
 export class PublicAddressRefusal extends Error {
   override readonly name = "PublicAddressRefusal";
 }
 
-const FAMILY_OF_VERSION = new Map<number, "ipv4" | "ipv6">([
-  [4, "ipv4"],
-  [6, "ipv6"],
-] as const);
-
-function familyOf(address: string): "ipv4" | "ipv6" | undefined {
-  return FAMILY_OF_VERSION.get(isIP(address));
-}
-
 function isPublicAddress(address: string): boolean {
-  const family = familyOf(address);
+  if (isIP(address) === 0) return false;
+  const read = ipaddr.process(address.replace(IPV4_COMPATIBLE_PREFIX, "0:0:0:0:0:0:"));
 
-  return family !== undefined && !BLOCKED.check(address, family);
+  return (
+    read.range() === "unicast" && (read instanceof ipaddr.IPv4 || read.match(IPV6_GLOBAL_UNICAST))
+  );
 }
 
 function hostOf(url: URL): string {
@@ -75,7 +36,7 @@ function writtenRefusal(url: URL): PublicAddressRefusal | undefined {
   if (url.protocol !== "https:") return new PublicAddressRefusal("only https is reached");
   const host = hostOf(url);
 
-  return familyOf(host) !== undefined && !isPublicAddress(host)
+  return isIP(host) !== 0 && !isPublicAddress(host)
     ? new PublicAddressRefusal("the address is not public")
     : undefined;
 }
@@ -107,7 +68,7 @@ export function resolvesPublicly(url: string): Effect.Effect<boolean> {
 
     if (writtenRefusal(read) !== undefined) return resume(Effect.succeed(false));
 
-    if (familyOf(hostOf(read)) !== undefined) return resume(Effect.succeed(true));
+    if (isIP(hostOf(read)) !== 0) return resume(Effect.succeed(true));
 
     lookup(hostOf(read), { all: true }, (error, addresses) => {
       if (error !== null) return resume(Effect.succeed(true));

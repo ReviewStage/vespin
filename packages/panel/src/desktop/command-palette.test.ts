@@ -21,6 +21,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
@@ -329,10 +330,7 @@ interface MessagePalette {
   readonly counted: readonly { readonly name: string; readonly properties: unknown }[];
 }
 
-async function searchMessagesInPalette(
-  hits: readonly MessageSearchHit[],
-  inboxOn: boolean,
-): Promise<MessagePalette> {
+async function searchMessagesInPalette(hits: readonly MessageSearchHit[]): Promise<MessagePalette> {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 1280, 800),
   );
@@ -358,7 +356,7 @@ async function searchMessagesInPalette(
     },
   });
 
-  handState({}, { tasks: LISTED, settings: appSettingsWire(settingsView({ inbox: inboxOn })) });
+  handState({}, { tasks: LISTED, settings: appSettingsWire(settingsView({})) });
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}`);
 
@@ -382,7 +380,7 @@ async function searchMessagesInPalette(
 }
 
 test("message hits show three in All and every place in Messages, open their task, and count no words", async () => {
-  const { asked, selected, counted } = await searchMessagesInPalette(MESSAGE_HITS, true);
+  const { asked, selected, counted } = await searchMessagesInPalette(MESSAGE_HITS);
 
   expect(asked).toEqual([{ query: "flaky", workspaceId: ACME.id }]);
 
@@ -429,27 +427,6 @@ test("message hits show three in All and every place in Messages, open their tas
   ]);
 
   expect(selected).toEqual([TASKS[1].id]);
-});
-
-test("message hits from Inbox stay hidden while Inbox is off", async () => {
-  const inboxHit: MessageSearchHit = {
-    ...MESSAGE_HIT,
-    id: "inbox-message",
-    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
-    placeId: "inbox-thread",
-    placeName: "Rollout plan",
-    agentId: null,
-    chatId: null,
-    itemId: "inbox-thread",
-    snippet: "a flaky rollout step",
-  };
-
-  await searchMessagesInPalette([inboxHit, MESSAGE_HIT], false);
-
-  expect(groupsShown().find((group) => group.heading === "Messages")?.rows).toEqual([
-    expect.stringContaining("the flaky deploy check passed on retry"),
-    "See all results",
-  ]);
 });
 
 function pressNamed(name: string): void {
@@ -550,6 +527,19 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
   });
 
   const sorted = searchShown();
+
+  const hitWords = [
+    ...document.querySelectorAll(
+      ".ui-list-group-head .ui-text, .ui-list-row-title > *, .ui-list-row-description > *",
+    ),
+  ];
+
+  const shownWords = hitWords.filter(
+    (words) => !words.matches(`:has(.${REPLAY_PRIVATE}), .${REPLAY_PRIVATE}, .${REPLAY_PRIVATE} *`),
+  );
+
+  expect(hitWords.length).toBeGreaterThan(0);
+  expect(shownWords).toEqual([]);
 
   const taskHit = [...document.querySelectorAll(".ui-list-row")].find((row) =>
     row.textContent?.startsWith("Description"),

@@ -16,13 +16,17 @@ import {
 import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
-import { workspaceSlackBotAnswerSchema } from "@repo/features/slack-bot-wire";
 import {
-  tasksWorkspaceAppRepositorySetParamsSchema,
+  workspaceSlackBotAnswerSchema,
+  workspaceSlackBotChannelsAnswerSchema,
+} from "@repo/features/slack-bot-wire";
+import {
+  tasksWorkspaceAppRepositoriesSetParamsSchema,
   tasksWorkspaceCreateParamsSchema,
   tasksWorkspaceDeleteParamsSchema,
   tasksWorkspaceExperimentSetParamsSchema,
   tasksWorkspaceInvitationCancelParamsSchema,
+  tasksWorkspaceInviteBatchParamsSchema,
   tasksWorkspaceInviteParamsSchema,
   tasksWorkspaceLeaveParamsSchema,
   tasksWorkspaceLinearDisconnectParamsSchema,
@@ -33,12 +37,9 @@ import {
   tasksWorkspacePullRequestFooterSetParamsSchema,
   tasksWorkspaceRenameParamsSchema,
   tasksWorkspaceSentryDisconnectParamsSchema,
-  tasksWorkspaceSlackBotChannelParamsSchema,
-  tasksWorkspaceSlackBotNotificationsParamsSchema,
-  tasksWorkspaceSlackBotRepositoryParamsSchema,
   tasksWorkspaceSlugSetParamsSchema,
   tasksWorkspaceTokenRepositoriesParamsSchema,
-  tasksWorkspaceTokenRepositorySetParamsSchema,
+  tasksWorkspaceTokenRepositoriesSetParamsSchema,
   tasksWorkspaceTransferParamsSchema,
   workspacePeopleFollowSchema,
 } from "@repo/features/tasks-view";
@@ -48,7 +49,10 @@ import {
   workspaceVariablePutRequestSchema,
   workspaceVariablesSaveRequestSchema,
 } from "@repo/features/workspace-environment-wire";
-import { workspaceInvitationSchema } from "@repo/features/workspace-invitation-wire";
+import {
+  workspaceInvitationSchema,
+  workspaceInviteBatchAnswerSchema,
+} from "@repo/features/workspace-invitation-wire";
 import {
   workspaceInstallScriptPutRequestSchema,
   workspaceRepositorySetupPutRequestSchema,
@@ -60,6 +64,7 @@ import {
   workspaceSandboxSizePutRequestSchema,
 } from "@repo/features/workspace-sandbox-size-wire";
 import {
+  workspaceGithubMoveRequestSchema,
   workspaceMachinesAnswerSchema,
   workspaceMachinesRequestSchema,
   workspaceMemberSchema,
@@ -112,6 +117,13 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),
+  WORKSPACE_INVITE_BATCH: hostAct({
+    input: tasksWorkspaceInviteBatchParamsSchema,
+    output: workspaceInviteBatchAnswerSchema,
+    refusal: "Could not invite those addresses on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+  }),
   WORKSPACE_INVITATION_CANCEL: hostAct({
     input: tasksWorkspaceInvitationCancelParamsSchema,
     output: EffectSchema.Array(workspaceInvitationSchema),
@@ -153,6 +165,13 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),
+  WORKSPACE_GITHUB_MOVE: hostAct({
+    input: workspaceGithubMoveRequestSchema,
+    output: EffectSchema.Void,
+    refusal: "Could not move GitHub to that workspace on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+  }),
   WORKSPACE_LINEAR_DISCONNECT: hostAct({
     input: tasksWorkspaceLinearDisconnectParamsSchema,
     output: workspaceLinearAnswerSchema,
@@ -180,28 +199,6 @@ export const WORKSPACE_ACTS = declaredActs({
     input: tasksWorkspaceParamsSchema,
     output: workspaceSlackBotAnswerSchema,
     refusal: "Could not disconnect the Slack bot from that workspace on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_SLACK_BOT_NOTIFICATIONS: hostAct({
-    input: tasksWorkspaceSlackBotNotificationsParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not change your Slack notifications on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_SLACK_BOT_REPOSITORY: hostAct({
-    input: tasksWorkspaceSlackBotRepositoryParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not change the Slack bot's default repository on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_SLACK_BOT_CHANNEL: hostAct({
-    input: tasksWorkspaceSlackBotChannelParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal:
-      "Could not change that channel. Check that the bot is still in Slack and that GitHub still reaches its repository.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
@@ -254,15 +251,15 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
-  WORKSPACE_TOKEN_REPOSITORY_SET: hostAct({
-    input: tasksWorkspaceTokenRepositorySetParamsSchema,
+  WORKSPACE_TOKEN_REPOSITORIES_SET: hostAct({
+    input: tasksWorkspaceTokenRepositoriesSetParamsSchema,
     output: EffectSchema.Array(workspaceTokenRepositorySchema),
     refusal: "Could not change that workspace's repositories on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
-  WORKSPACE_APP_REPOSITORY_SET: hostAct({
-    input: tasksWorkspaceAppRepositorySetParamsSchema,
+  WORKSPACE_APP_REPOSITORIES_SET: hostAct({
+    input: tasksWorkspaceAppRepositoriesSetParamsSchema,
     output: githubRepositoriesAnswerSchema,
     refusal: "Could not change that workspace's repositories on this system.",
     panelOnly: true,
@@ -323,6 +320,13 @@ export const WORKSPACE_ACTS = declaredActs({
     refusal: "Could not save those run actions on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
+  }),
+  WORKSPACE_SLACK_CHANNELS_READ: hostAct({
+    input: tasksWorkspaceParamsSchema,
+    output: workspaceSlackBotChannelsAnswerSchema,
+    refusal: "Could not read that workspace's Slack channels on this system.",
+    panelOnly: true,
+    door: ACT.READ,
   }),
   WORKSPACE_SANDBOX_SIZE_READ: hostAct({
     input: tasksWorkspaceParamsSchema,
@@ -444,17 +448,6 @@ export const WORKSPACE_FOLLOWS = liveFollows({
     retry: {
       name: "WORKSPACE_ENVIRONMENT_RETRY",
       refusal: "Could not read that workspace's environment again on this system.",
-    },
-  }),
-  WORKSPACE_SLACK_CHANNELS_FOLLOW: liveFollow({
-    slice: LIVE_READ.SLACK_CHANNELS,
-    hold: HOLD.WINDOW,
-    key: tasksWorkspaceParamsSchema,
-    refusal: "Could not read that workspace's Slack channels on this system.",
-    panelOnly: true,
-    retry: {
-      name: "WORKSPACE_SLACK_CHANNELS_RETRY",
-      refusal: "Could not read that workspace's Slack channels again on this system.",
     },
   }),
   WORKSPACE_INVITATIONS_FOLLOW: liveFollow({

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { readVercelConfig } from "../server/function-rewrites";
 
 const SERVICE = { WEB: "web" } as const;
@@ -159,6 +159,12 @@ test("every path the web app is served at sends its own Content Security Policy 
   }
 });
 
+test("a workspace's Drafts & sent, Search, and Machines open the web app on a full page load, not the landing page", () => {
+  for (const path of ["/acme/drafts", "/acme/search", "/acme/machines"]) {
+    expect(servedFile(path), path).toBe("/app.html");
+  }
+});
+
 test("PostHog's path passes what the browser sends on to PostHog, without this origin's cookies or a page's headers", () => {
   for (const [path, upstream] of [
     [`${POSTHOG_PROXY.PATH}/i/v0/e/`, "https://us.i.posthog.com/i/v0/e/"],
@@ -207,4 +213,48 @@ test("an asset chunk is cached for good only once its file is found, so a 404 un
   assert.ok(found >= 0);
   assert.ok(cachedForGood.length > 0);
   assert.ok(cachedForGood.every((at) => at > found));
+});
+
+test("marketing and changelog pages allow public Vercel Blob images and media in their CSP", () => {
+  for (const path of ["/changelog", "/changelog/0.66.0", "/guides"]) {
+    const { headers } = answeredHeaders(path);
+    const directives = directivesOf(headers.get("content-security-policy") ?? "");
+    expect(directives.get("img-src"), path).toContain("https://*.public.blob.vercel-storage.com");
+    expect(directives.get("media-src"), path).toContain("https://*.public.blob.vercel-storage.com");
+  }
+});
+
+test("a changelog or email image URL redirects to the same path on the public Vercel Blob store, while changelog pages and the feed stay served", () => {
+  const BLOB_ORIGIN = "https://iaomubpshw77mzxr.public.blob.vercel-storage.com";
+
+  for (const path of [
+    "/changelog/email/2026-11-16/vespin-icon.png",
+    "/changelog/0.63.0/inbox-focus-view.png",
+    "/changelog/0.40.0/demo.gif",
+    "/changelog/0.70.0/clip.webm",
+  ]) {
+    expect(servedBy(path), path).toEqual({ status: 308, location: `${BLOB_ORIGIN}${path}` });
+  }
+
+  expect(servedFile("/changelog")).toBe("/changelog.html");
+  expect(servedFile("/changelog/0.63.0")).toBe("/changelog/0.63.0.html");
+  expect(servedFile("/changelog/page/2")).toBe("/changelog/page/2.html");
+  expect(servedFile("/changelog/rss.xml")).toBeUndefined();
+});
+
+test("a guide image URL redirects to the same path on the public Vercel Blob store, while guide pages stay served", () => {
+  const BLOB_ORIGIN = "https://iaomubpshw77mzxr.public.blob.vercel-storage.com";
+
+  for (const path of [
+    "/guides/how-the-vespin-inbox-works/decide.png",
+    "/guides/how-the-vespin-inbox-works/todo.jpeg",
+    "/guides/how-the-vespin-inbox-works/clip.webm",
+  ]) {
+    expect(servedBy(path), path).toEqual({ status: 308, location: `${BLOB_ORIGIN}${path}` });
+  }
+
+  expect(servedFile("/guides")).toBe("/guides.html");
+  expect(servedFile("/guides/how-the-vespin-inbox-works")).toBe(
+    "/guides/how-the-vespin-inbox-works.html",
+  );
 });

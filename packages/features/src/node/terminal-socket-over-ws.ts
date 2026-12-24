@@ -60,8 +60,6 @@ export const openTerminalSocketOverWs: OpenTerminalSocket = (url, headers) =>
                 if ("bytes" in frame) socket.send(frame.bytes, { binary: true });
                 else socket.send(frame.text);
               }),
-            pause: Effect.sync(() => socket.pause()),
-            resume: Effect.sync(() => socket.resume()),
           },
         }),
       );

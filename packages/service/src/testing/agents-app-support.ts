@@ -8,7 +8,7 @@ import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
-import { fakeWorkspaceSeams, startTask } from "@repo/database/testing";
+import { fakeWorkspaceSeams, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { firstMessageParts } from "@repo/features/agent-replay";
 import {
@@ -44,7 +44,6 @@ import { agentsProcedures } from "../agents/agents-procedures.js";
 import type { MessageReceivedPart } from "../agents/attached-files.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { NATIVE_SESSION_PREFIX } from "../agents/coder-host/native-runtime.js";
-import { instancePublishedCache } from "../agents/coder-host/published.js";
 import type { SummaryModelOf } from "../agents/coder-host/replay-summary.js";
 import {
   type ApprovalLine,
@@ -93,7 +92,7 @@ import { PageLinks } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import { SlackApp, slackAppService } from "../slack/slack-app.js";
-import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
+import { SlackBot, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
 import { tasksProcedures } from "../tasks/tasks-procedures.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import {
@@ -112,12 +111,13 @@ import {
   type ScriptedSessions,
   scriptedHarnessLayer,
 } from "../testing/native-harness-fake.js";
-import { refusedSession } from "../testing/recording-sessions.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
+import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { fixtureAgentImage } from "./agent-image-fake.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
@@ -154,6 +154,8 @@ const TASK_PATH =
 
 const TRANSCRIPT_PART_PATH =
   /^\/api\/agents\/[^/]+\/(?:subagents\/[^/]+\/)?messages\/[^/]+\/parts\/[^/]+$/u;
+
+const MESSAGE_PREVIEW_PATH = /^\/api\/agents\/[^/]+\/messages\/[^/]+\/preview$/u;
 
 const AGENT_APPROVAL_PATH = /^\/api\/agents\/[^/]+\/approvals\/[^/]+$/u;
 
@@ -255,6 +257,8 @@ function deploymentFor(account: string): string {
   return `deployment for ${account}`;
 }
 
+const UNREACHED = { outcome: SESSION_SEND_OUTCOME.FAILED, status: 502 } as const;
+
 export function fakeAgentSessions(
   options: {
     readonly reachable?: boolean;
@@ -284,20 +288,20 @@ export function fakeAgentSessions(
     authorization: string,
   ): ScriptedSessions & Pick<AgentSessions, "boot"> => ({
     boot: () =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         if (options.reachable === false) {
-          return Effect.fail(refusedSession());
+          return UNREACHED;
         }
 
         sessions += 1;
         const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}${String(sessions).padStart(22, "0")}`;
         booted.add(sessionId);
 
-        return Effect.succeed({
+        return {
           outcome: SESSION_SEND_OUTCOME.ACCEPTED,
           sessionId,
           up: Effect.succeed(MACHINE_UP.READY),
-        } as const);
+        } as const;
       }),
     answer: (sessionId, _conversationId, line) =>
       Effect.sync(() => {
@@ -308,16 +312,16 @@ export function fakeAgentSessions(
         return outcome;
       }),
     open: (message) =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         if (options.reachable === false) {
-          return Effect.fail(refusedSession());
+          return UNREACHED;
         }
 
         sessions += 1;
         const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}${String(sessions).padStart(22, "0")}`;
         opened.push({ authorization, message, sessionId });
 
-        return Effect.succeed({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId });
+        return { outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId } as const;
       }),
     send: (sessionId, message) =>
       Effect.sync(() => {
@@ -387,16 +391,8 @@ export function fakeAgentSessions(
 }
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -448,6 +444,7 @@ export const standing = (
   sessionSandboxes: SandboxDeleteReach["sessionSandboxes"] = sessionSandboxesLayer,
   titleModel: InboxTitleModelOf = () => Effect.succeed(undefined),
   afterResponse: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+  slack?: SlackWebApi,
 ) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
@@ -467,10 +464,11 @@ export const standing = (
       memorySandbox().layer,
       modelCatalogOf(CATALOG),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+      Layer.succeed(LinearApp, linearAppService(undefined, [])),
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
       Layer.succeed(PageLinks, { sandbox: undefined }),
       pullRequestLinksLayer,
-      Layer.succeed(SlackBot, slackBotOver(undefined)),
+      Layer.succeed(SlackBot, slackBotOver(slack)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
       ANALYTICS.layer,
     );
@@ -511,12 +509,10 @@ export const standing = (
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const shared = { ...seams, published: instancePublishedCache() };
-
     const routed = hostedFetchAsClient({
-      agentPullRequests: agentPullRequestProcedures(shared),
+      agentPullRequests: agentPullRequestProcedures(seams),
       agents: agentsProcedures({
-        ...shared,
+        ...seams,
         sandbox: agentSandboxLayer.pipe(
           Layer.provide(
             Layer.succeed(AgentImage, {
@@ -582,6 +578,7 @@ export const standing = (
           pathname === HOSTED_SERVICE_PATH.AUTOMATIONS ||
           pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
+          MESSAGE_PREVIEW_PATH.test(pathname) ||
           AGENT_APPROVAL_PATH.test(pathname) ||
           AGENT_BUTTON_PATH.test(pathname) ||
           CHAT_MESSAGE_PATH.test(pathname)
@@ -745,18 +742,21 @@ export const openTask = (
     readonly sessionSandboxes?: SandboxDeleteReach["sessionSandboxes"];
     readonly titleModel?: InboxTitleModelOf;
     readonly afterResponse?: Layer.Layer<AfterResponse>;
+    readonly slack?: SlackWebApi;
   } = {},
 ) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
     const other = yield* otherAccount(options.otherToken);
-    yield* connectAgentApiKeys(owner);
-    yield* connectAgentApiKeys(other);
 
     const task = yield* startTask(owner, {
       name: "Teammate invitations",
       repository: options.repository === undefined ? RELAY_FULL_NAME : options.repository,
     });
+
+    yield* openWorkspace(other);
+    yield* connectAgentApiKeys(owner);
+    yield* connectAgentApiKeys(other);
 
     yield* saveDescriptionText(owner, task.id, SAVED);
     const installation = freshInstallation();
@@ -781,6 +781,7 @@ export const openTask = (
       options.sessionSandboxes,
       options.titleModel,
       options.afterResponse,
+      options.slack,
     );
 
     return {
@@ -870,6 +871,7 @@ const publishedPullRequestDrafted =
 
 const publishedPullRequest = publishedPullRequestDrafted(() => false);
 
+export const AGENT_PULL_REQUEST = "/api/agents/pull-request";
 export const AGENT_PULL_REQUEST_ACTION = "/api/agents/pull-request-action";
 export const AGENT_PULL_REQUEST_VIEWED = "/api/agents/pull-request-viewed";
 

@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name           = 'VespinNativeInteractions'
   s.version        = '0.1.0'
-  s.summary        = "The focus ring, bar subtitle, drag, drop, and row menu modifiers Vespin's screens hand @expo/ui, and a chip's context menu view"
+  s.summary        = "The focus ring, bar subtitle, drag, drop, row menu, and replay mask modifiers Vespin's screens hand @expo/ui, and a chip's context menu view"
   s.license        = 'UNLICENSED'
   s.author         = 'Vespin'
   s.homepage       = 'https://vespin.dev'
@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   s.dependency 'ExpoUI'
-  s.frameworks = 'GameController'
+  s.frameworks = 'GameController', 'AVKit'
 
   s.source_files = '*.swift'
   s.pod_target_xcconfig = {

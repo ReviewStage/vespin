@@ -8,7 +8,6 @@ import {
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
-import { checkoutRestoreSnapshotSchema } from "./checkout-restore.js";
 import { HOST_TARGET } from "./host-release.js";
 import { wireUuidSchema } from "./service-wire.js";
 
@@ -19,8 +18,6 @@ export const DEVICE_AGENT_BOUNDS = {
   MAX_ANSWER_BYTES: 8 * 1024 * 1024,
   MAX_DIFF_CHARS: 8 * 1024 * 1024,
   DIFF_WAIT_MS: 60_000,
-  RESTORE_MS: 120_000,
-  RESTORE_CLAIM_MS: 20_000,
   MAX_FILES_LINE_BYTES: 3_000_000,
   MAX_LINES_READ_BYTES: 2_000_000,
   MAX_PROBE_HEAD_BYTES: 4_096,
@@ -80,6 +77,7 @@ export const DEVICE_CAPABILITY = {
   ACCOUNT_CREDENTIALS: "account-credentials-full-access",
   UPLOAD_FILE: "upload-file",
   FETCH_FILE: "fetch-file",
+  FILE_IMAGES: "file-images",
   RUNS_VMS: "runs-vms",
   VM_SEEDS: "vm-seeds",
 } as const;
@@ -308,8 +306,6 @@ const deviceAgentFileSchema = EffectSchema.Struct({
 export const deviceAgentFilesPayloadSchema = EffectSchema.Struct({
   files: EffectSchema.Array(deviceAgentFileSchema),
 });
-
-export const deviceAgentRestorePayloadSchema = checkoutRestoreSnapshotSchema;
 
 export const deviceAgentLaunchSecretsSchema = EffectSchema.Struct({
   env: EffectSchema.Record(EffectSchema.String, EffectSchema.String),

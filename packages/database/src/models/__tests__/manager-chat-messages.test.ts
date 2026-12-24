@@ -281,9 +281,17 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         const conversationId = manager.conversationId ?? assert.fail("the Manager has no chat");
         const firstKey = randomUUID();
         const secondKey = randomUUID();
+        const callId = randomUUID();
 
         const line = (clientKey: string, text: string) =>
-          growManagerChatLine(owner, { conversationId, clientKey, callerId: null, text, now: NOW });
+          growManagerChatLine(owner, {
+            conversationId,
+            callId,
+            clientKey,
+            callerId: null,
+            text,
+            now: NOW,
+          });
 
         const growing = db
           .select({ clientKey: inboxMessage.clientKey, text: inboxMessage.text })

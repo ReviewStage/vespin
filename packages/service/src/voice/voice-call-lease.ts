@@ -1,46 +1,43 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAgentRouting, readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
-import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
 import { spendVoiceMeter } from "@repo/database/models/quota";
 import {
   claimVoiceCallLease,
   endVoiceCall,
   readVoiceCall,
+  saveVoiceCallState,
   type VoiceCallRow,
 } from "@repo/database/models/voice-calls";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
-  Cause,
   Clock,
-  Config,
-  ConfigProvider,
   Context,
   Data,
   Duration,
   Effect,
   Layer,
   Option,
-  type Redacted,
   Result,
   Schema,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import type { HttpClient } from "effect/http";
-import { ownApiKeyOf } from "../accounts/own-api-key.js";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
-import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
-import { HostedEnvironment } from "../environment.js";
+import type { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_EVENT, voiceCallDurationOf } from "../events/server-events.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { deliveredInProcess } from "../queues/in-process-delivery.js";
+import { publishesToVercel } from "../queues/publishes-to-vercel.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { closedSeconds, LIVE_SIDEBAND_EVENT, LiveSidebands, sessionGone } from "./live-sideband.js";
-import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
+import { VOICE_CALL_LEASE, VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
 import { voiceCallDelegations } from "./voice-call-delegations.js";
 import type { VoiceCallHolder, VoiceCallObserver } from "./voice-call-holder.js";
+import { vespinVoiceKey } from "./voice-key.js";
 
 const MS_PER_SECOND = 1_000;
 
@@ -120,15 +117,6 @@ const endCall = Effect.fnUntraced(function* (
   });
 });
 
-const callerKey = Effect.fnUntraced(function* (callerId: string) {
-  const environment = yield* HostedEnvironment;
-  const key = yield* ownApiKeyOf(callerId, PROVIDER_KEY_PROVIDER.OPENAI, environment);
-
-  return key === undefined || key === PROVIDER_KEY_UNREADABLE
-    ? Option.none<Redacted.Redacted>()
-    : Option.some(key);
-});
-
 const claimLease = Effect.fnUntraced(function* (
   lease: VoiceCallLease,
   standing: VoiceCallRow,
@@ -143,6 +131,45 @@ const claimLease = Effect.fnUntraced(function* (
 const sleepUntil = (at: number) =>
   Effect.flatMap(Clock.currentTimeMillis, (now) =>
     Effect.sleep(Duration.millis(Math.max(0, at - now))),
+  );
+
+const AWAKE: ReadonlySet<string> = new Set([
+  LIVE_SIDEBAND_EVENT.RESUMED,
+  LIVE_SIDEBAND_EVENT.INPUT_TRANSCRIPT_DELTA,
+  LIVE_SIDEBAND_EVENT.OUTPUT_TRANSCRIPT_DELTA,
+  LIVE_SIDEBAND_EVENT.DELEGATION_CREATED,
+]);
+
+const standbyAfter = Effect.fnUntraced(function* (
+  call: VoiceCallRow,
+  standby: SubscriptionRef.SubscriptionRef<Option.Option<number>>,
+  type: string,
+) {
+  const since = yield* SubscriptionRef.get(standby);
+
+  if (AWAKE.has(type) && Option.isSome(since)) {
+    yield* SubscriptionRef.set(standby, Option.none());
+    yield* saveVoiceCallState(call.id, call.leaseEpoch, { pausedAt: null });
+
+    return;
+  }
+
+  if (type !== LIVE_SIDEBAND_EVENT.PAUSED || Option.isSome(since)) return;
+  const now = yield* Clock.currentTimeMillis;
+  yield* SubscriptionRef.set(standby, Option.some(now));
+  yield* saveVoiceCallState(call.id, call.leaseEpoch, { pausedAt: new Date(now) });
+});
+
+const idleFrom = (standby: SubscriptionRef.SubscriptionRef<Option.Option<number>>) =>
+  SubscriptionRef.changes(standby).pipe(
+    Stream.switchMap(
+      Option.match({
+        onNone: () => Stream.empty,
+        onSome: (since) =>
+          Stream.fromEffect(sleepUntil(since + Duration.toMillis(VOICE_CALL_LIMIT.IDLE))),
+      }),
+    ),
+    Stream.runHead,
   );
 
 export const VoiceCallLeases = Context.Reference<VoiceCallLeasesService>(
@@ -162,7 +189,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
   const standing = yield* readVoiceCall(lease.callerId, lease.callId);
 
   if (Option.isNone(standing)) return VOICE_CALL_HELD.GONE;
-  const key = yield* callerKey(lease.callerId);
+  const key = yield* vespinVoiceKey;
 
   if (Option.isNone(key)) {
     yield* Effect.logWarning("a voice call's key can no longer be opened; the call is let go");
@@ -195,6 +222,12 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
       }
 
       const sideband = attached.success;
+      const claimedAt = yield* Clock.currentTimeMillis;
+
+      const standby = yield* SubscriptionRef.make(
+        Option.map(Option.fromNullishOr(call.pausedAt), (since) => since.getTime()),
+      );
+
       let lost = false;
 
       const stillHolds = Effect.gen(function* () {
@@ -226,7 +259,10 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
         yield* Stream.runForEachWhile(sideband.events, (event) => {
           if (event.type !== LIVE_SIDEBAND_EVENT.CLOSED) {
-            return Effect.map(observing.observe(event), () => !lost);
+            return standbyAfter(call, standby, event.type).pipe(
+              Effect.andThen(observing.observe(event)),
+              Effect.map(() => !lost),
+            );
           }
 
           closed = true;
@@ -244,6 +280,19 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
         if (lost) return VOICE_CALL_HELD.STALE;
 
         return yield* new SidebandDropped();
+      });
+
+      const closed = Effect.gen(function* () {
+        if (!(yield* holder.send({ type: LIVE_SIDEBAND_EVENT.CLOSE }))) {
+          return VOICE_CALL_HELD.STALE;
+        }
+
+        yield* Effect.sleep(VOICE_CALL_LEASE.CLOSE_WAIT);
+
+        if (!(yield* stillHolds)) return VOICE_CALL_HELD.STALE;
+        yield* endCall(call, Option.none());
+
+        return VOICE_CALL_HELD.CLOSED;
       });
 
       const held = Effect.gen(function* () {
@@ -264,21 +313,41 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
           `a voice call's next lease was not published (${published.failure.reason}); the call is closed`,
         );
 
-        if (!(yield* holder.send({ type: LIVE_SIDEBAND_EVENT.CLOSE }))) {
-          return VOICE_CALL_HELD.STALE;
+        return yield* closed;
+      });
+
+      const endsAt = call.startedAt.getTime() + Duration.toMillis(VOICE_CALL_LIMIT.LONGEST);
+      const warnAt = endsAt - Duration.toMillis(VOICE_CALL_LIMIT.WARN_AHEAD);
+
+      const capped = Effect.gen(function* () {
+        if (claimedAt <= warnAt) {
+          yield* sleepUntil(warnAt);
+
+          const warning = {
+            type: LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
+            delegation_id: null,
+            content: VOICE_CALL_LIMIT.WARNING,
+          };
+
+          if (!(yield* holder.send(warning))) return VOICE_CALL_HELD.STALE;
         }
 
-        yield* Effect.sleep(VOICE_CALL_LEASE.CLOSE_WAIT);
+        yield* sleepUntil(endsAt);
+        yield* Effect.logInfo("a voice call reached its longest length; the call is closed");
 
-        if (!(yield* stillHolds)) return VOICE_CALL_HELD.STALE;
-        yield* endCall(call, Option.none());
+        return yield* closed;
+      });
 
-        return VOICE_CALL_HELD.CLOSED;
+      const idled = Effect.gen(function* () {
+        yield* idleFrom(standby);
+        yield* Effect.logInfo("a voice call stood idle on standby; the call is closed");
+
+        return yield* closed;
       });
 
       const beside = Effect.as(observing.beside, VOICE_CALL_HELD.STALE);
 
-      return yield* Effect.raceFirst(Effect.raceFirst(listened, held), beside);
+      return yield* Effect.raceAllFirst([listened, held, capped, idled, beside]);
     }),
   );
 });
@@ -301,63 +370,27 @@ const vercelPublish = (lease: VoiceCallLeaseMessage) =>
     ),
   );
 
-const deliveredInProcess = (message: VoiceCallLeaseMessage) =>
-  Effect.gen(function* () {
-    const until =
-      (yield* Clock.currentTimeMillis) + Duration.toMillis(VOICE_CALL_LEASE.LET_GO_AFTER);
-
-    let delivery = 1;
-
-    while (true) {
-      const failed = yield* consumeVoiceCallLease({ ...message, delivery }).pipe(
-        Effect.as(false),
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause)
-            : Effect.as(
-                Effect.logWarning(
-                  `a voice call's lease will be delivered again: ${causeKind(cause)}`,
-                ),
-                true,
-              ),
-        ),
-      );
-
-      if (!failed) return;
-      yield* Effect.sleep(VOICE_CALL_LEASE.FAILED_AGAIN);
-      delivery += 1;
-
-      if ((yield* Clock.currentTimeMillis) >= until) return;
-    }
-  });
-
 function inProcessPublish(
   message: VoiceCallLeaseMessage,
 ): Effect.Effect<void, never, VoiceCallLeaseServices> {
-  return Effect.gen(function* () {
-    const services = yield* Effect.context<VoiceCallLeaseServices>();
-    yield* Effect.forkDetach(deliveredInProcess(message).pipe(Effect.provideContext(services)));
-  });
+  return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    deliveredInProcess({
+      consume: (delivery) => consumeVoiceCallLease({ ...message, delivery }),
+      delay: Duration.zero,
+      until: now + Duration.toMillis(VOICE_CALL_LEASE.LET_GO_AFTER),
+      again: VOICE_CALL_LEASE.FAILED_AGAIN,
+      label: "a voice call's lease",
+    }),
+  );
 }
 
 export const voiceCallLeasesFromEnvironment = Layer.effect(
   VoiceCallLeases,
   Effect.map(
-    Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
-    (deployment): VoiceCallLeasesService => ({
-      publish: Option.exists(
-        deployment,
-        (named) =>
-          named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
-      )
-        ? vercelPublish
-        : inProcessPublish,
+    publishesToVercel,
+    (toVercel): VoiceCallLeasesService => ({
+      publish: toVercel ? vercelPublish : inProcessPublish,
     }),
-  ).pipe(
-    Effect.provideServiceEffect(
-      ConfigProvider.ConfigProvider,
-      Effect.sync(() => ConfigProvider.fromEnv()),
-    ),
   ),
 );
 

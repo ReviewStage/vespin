@@ -104,7 +104,7 @@ function blobMatches(
   );
 }
 
-export class StoreUnkept extends Data.TaggedError("StoreUnkept") {}
+class StoreUnkept extends Data.TaggedError("StoreUnkept") {}
 
 export interface CursorStore {
   readonly store: LocalAgentStore;

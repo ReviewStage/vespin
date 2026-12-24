@@ -1,6 +1,8 @@
-import { type ReactNode, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { said } from "../../said.js";
 import { KEPT_SCROLL, usePlaceKept } from "../../scroll-kept.js";
+import { ReplayWords } from "../../session-replay-marks.js";
 import { type PageScroll, PageScrollContext } from "../page-frame/page-scroll.js";
 import { useHeadingAway } from "../page-header/heading-away.js";
 import { PAGE_HEADER_END, PAGE_HEADER_LOOK, PageHeader } from "../page-header/page-header.js";
@@ -21,8 +23,17 @@ export const SETTINGS_PAGE_WIDTH = {
 
 export type SettingsPageWidth = (typeof SETTINGS_PAGE_WIDTH)[keyof typeof SETTINGS_PAGE_WIDTH];
 
+const SettingsPageActionSlot = createContext<HTMLElement | null>(null);
+
+export function SettingsPageAction({ children }: { children: ReactNode }): React.ReactNode {
+  const slot = use(SettingsPageActionSlot);
+
+  return slot === null ? null : createPortal(children, slot);
+}
+
 export function SettingsPageColumn({
   title,
+  titleReplayMasked,
   titleId,
   description,
   actions,
@@ -35,6 +46,7 @@ export function SettingsPageColumn({
   children,
 }: {
   title: ReactNode;
+  titleReplayMasked?: boolean | undefined;
   titleId?: string | undefined;
   description?: ReactNode;
   actions?: ReactNode;
@@ -47,6 +59,7 @@ export function SettingsPageColumn({
   children: ReactNode;
 }): React.JSX.Element {
   const own = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const page = scroller ?? own;
   const sections = useRef<HTMLDivElement>(null);
   const [scroll] = useState((): PageScroll => ({ scroller: page, shiftedBy: sections }));
@@ -68,11 +81,17 @@ export function SettingsPageColumn({
         }
       >
         {titled ? (
-          said(description) ? (
-            <div className="ui-settings-page-head mb-ui-24">
-              <Text tone={TEXT_TONE.MUTED}>{description}</Text>
-            </div>
-          ) : null
+          <>
+            {said(description) ? (
+              <div className="ui-settings-page-head mb-ui-24">
+                <Text tone={TEXT_TONE.MUTED}>{description}</Text>
+              </div>
+            ) : null}
+            <div
+              ref={setSlot}
+              className="ui-settings-page-actions mb-ui-24 flex flex-wrap items-center gap-control-gap empty:hidden"
+            />
+          </>
         ) : (
           <div
             ref={head}
@@ -83,10 +102,11 @@ export function SettingsPageColumn({
             }
           >
             <PageHeader
-              title={title}
+              title={<ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>}
               titleId={titleId}
               description={description}
               actions={actions}
+              actionsSlot={setSlot}
               end={PAGE_HEADER_END.WORDS}
               look={
                 look === SETTINGS_PAGE_LOOK.DIALOG ? PAGE_HEADER_LOOK.DIALOG : PAGE_HEADER_LOOK.PAGE
@@ -98,7 +118,9 @@ export function SettingsPageColumn({
           ref={sections}
           className="ui-settings-page-sections flex min-w-0 flex-col gap-page-section-gap"
         >
-          <PageScrollContext value={scroll}>{children}</PageScrollContext>
+          <PageScrollContext value={scroll}>
+            <SettingsPageActionSlot value={slot}>{children}</SettingsPageActionSlot>
+          </PageScrollContext>
         </div>
       </div>
     </div>
@@ -114,17 +136,17 @@ export type SettingsPageLook = (typeof SETTINGS_PAGE_LOOK)[keyof typeof SETTINGS
 
 export function SettingsPage({
   title,
+  titleReplayMasked,
   description,
   actions,
   lead,
   look = TOOLBAR_LOOK.WINDOW,
   width = SETTINGS_PAGE_WIDTH.MEASURE,
-  titleReplayUnmasked = false,
   subject,
   children,
 }: {
   title: ReactNode;
-  titleReplayUnmasked?: boolean | undefined;
+  titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
   actions?: ReactNode;
   lead?: ReactNode;
@@ -150,13 +172,14 @@ export function SettingsPage({
               start: TOOLBAR_INSET.COLUMN,
               end: TOOLBAR_INSET.COLUMN,
               title,
-              titleReplayUnmasked,
+              titleReplayMasked,
               actions,
             }
           : { pickUp: { name: named.name, shown: named.away } })}
       />
       <SettingsPageColumn
         title={title}
+        titleReplayMasked={titleReplayMasked}
         description={description}
         actions={actions}
         width={width}

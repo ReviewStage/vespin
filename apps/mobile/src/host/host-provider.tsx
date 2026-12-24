@@ -1,8 +1,9 @@
-import type { AppBridge } from "@repo/host/bridge";
+import type { RecordSurfaceEvent } from "@repo/features/analytics";
+import { TASKS_READ } from "@repo/features/tasks-view";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
-import type { TaskListCollections } from "@repo/host/task-list-following";
+import { indexWhenSettled, type TaskListCollections } from "@repo/host/task-list-following";
 import {
   listenToGroups,
   listenToRow,
@@ -38,8 +39,11 @@ import {
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
-import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
-import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
+import {
+  type FollowedAppStateInto,
+  followAppStateInto,
+  latestAppState,
+} from "./app-state-query.js";
 import {
   deviceSeams,
   hostStateRoot,
@@ -50,31 +54,9 @@ import { failedHostStart } from "./host-start-failure.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
-  launchDescriptionDiagram,
-  launchDueReminder,
-  launchEmptyTasks,
   launchFixtureProfile,
-  launchFlipMarks,
-  launchHoldsTasksRead,
-  launchInboxOff,
-  launchInboxPriority,
-  launchLandManagerChat,
-  launchLandRows,
-  launchLandThreads,
-  launchLongLists,
-  launchMachineAsk,
-  launchMediaOrigin,
-  launchNoChiefOfStaff,
-  launchPullRequestChips,
-  launchQueuedAnswers,
-  launchRefusesWrites,
-  launchResetCredits,
-  launchSetupOwed,
-  launchStreamTurn,
+  launchFixtureScenario,
   launchStubsAuthServer,
-  launchTurnChanges,
-  launchUnsentSends,
-  launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
   type HostFollow,
@@ -89,7 +71,7 @@ const UNVERSIONED = "0.0.0";
 
 export const APP_VERSION = Constants.expoConfig?.version ?? UNVERSIONED;
 
-export type HostCount = AppBridge["recordSurfaceEvent"];
+export type HostCount = RecordSurfaceEvent;
 
 type Standing =
   | {
@@ -368,48 +350,27 @@ export function useWholeListRead(): boolean {
   return begun || settled;
 }
 
-function busyAccountStub(): StubAnswer | undefined {
+async function busyAccountStub(): Promise<StubAnswer | undefined> {
   if (!launchBusyAccount()) return undefined;
+  const { busyAccountAnswer, busyAccountAt } = await import("../dev/busy-account-server.js");
   const origin = launchBusyAccountOrigin();
 
   return origin === undefined ? busyAccountAnswer : busyAccountAt(origin);
 }
 
-function launchOptions(): MobileHostStartOptions {
+async function launchOptions(): Promise<MobileHostStartOptions> {
   const device = deviceSeams();
 
   const base = {
     errorReporting: crashReportsErrorReporting,
     fixture: launchFixtureProfile(),
-    fixtureUpdateNeeded: launchUpdateNeeded(),
-    fixtureMachineAsk: launchMachineAsk(),
-    fixtureSetupOwed: launchSetupOwed(),
-    fixtureInboxOff: launchInboxOff(),
-    fixtureEmptyTasks: launchEmptyTasks(),
-    fixtureNoChiefOfStaff: launchNoChiefOfStaff(),
-    fixtureTurnChanges: launchTurnChanges(),
-    fixtureDueReminder: launchDueReminder(),
-    fixturePullRequestChips: launchPullRequestChips(),
-    fixtureLandThreads: launchLandThreads(),
-    fixtureLandManagerChat: launchLandManagerChat(),
-    fixtureLongLists: launchLongLists(),
-    fixtureLandRows: launchLandRows(),
-    fixtureFlipMarks: launchFlipMarks(),
-    fixtureInboxPriority: launchInboxPriority(),
-    fixtureQueuedAnswers: launchQueuedAnswers(),
-    fixtureUnsentSends: launchUnsentSends(),
-    fixtureHoldTasksRead: launchHoldsTasksRead(),
-    fixtureResetCredits: launchResetCredits(),
-    fixtureDescriptionDiagram: launchDescriptionDiagram(),
-    fixtureRefusesWrites: launchRefusesWrites(),
-    fixtureMediaOrigin: launchMediaOrigin(),
-    fixtureStreamTurn: launchStreamTurn(),
+    fixtureScenario: launchFixtureScenario(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
   };
 
   if (!launchStubsAuthServer()) return { ...base, device };
-  standStubAuthServer(busyAccountStub());
+  standStubAuthServer(await busyAccountStub());
 
   return {
     ...base,
@@ -421,36 +382,44 @@ function launchOptions(): MobileHostStartOptions {
   };
 }
 
+async function startHost(): Promise<StandingMobileHost> {
+  return startMobileHost(await launchOptions());
+}
+
 const INDEX_IDLE_TIMEOUT_MS = 2_000;
 
-function indexWhenListed(following: FollowedAppStateInto): () => void {
-  const { tasks } = following.taskList;
-  let idle: number | undefined;
-  let stopHearing = (): void => {};
+function taskListAnswered(): boolean {
+  const tasks = latestAppState()?.tasks;
 
-  const schedule = (): void => {
-    if (idle !== undefined || launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) === undefined) return;
+  return tasks?.listAnswered === true || tasks?.listStatus === TASKS_READ.FAILED;
+}
 
-    if (tasks.size === 0) return;
-    stopHearing();
-    idle = requestIdleCallback(following.indexTaskList, { timeout: INDEX_IDLE_TIMEOUT_MS });
-  };
+function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient): () => void {
+  const { tasks, agents } = following.taskList;
 
-  const stopPhases = hearLaunchPhases(schedule);
-  const rows = tasks.subscribeChanges(schedule, { includeInitialState: false });
+  return indexWhenSettled(following.indexTaskList, {
+    answered: taskListAnswered,
+    hearAnswer: (heard) => client.getQueryCache().subscribe(heard),
+    hearMoves: (heard) => {
+      const taskMoves = tasks.subscribeChanges(heard, { includeInitialState: false });
+      const agentMoves = agents.subscribeChanges(heard, { includeInitialState: false });
 
-  stopHearing = () => {
-    stopPhases();
-    rows.unsubscribe();
-  };
+      return () => {
+        taskMoves.unsubscribe();
+        agentMoves.unsubscribe();
+      };
+    },
+    after: (ms, then) => {
+      const timer = setTimeout(then, ms);
 
-  schedule();
+      return () => clearTimeout(timer);
+    },
+    whenIdle: (then) => {
+      const idle = requestIdleCallback(then, { timeout: INDEX_IDLE_TIMEOUT_MS });
 
-  return () => {
-    stopHearing();
-
-    if (idle !== undefined) cancelIdleCallback(idle);
-  };
+      return () => cancelIdleCallback(idle);
+    },
+  });
 }
 
 export function HostProvider({ children }: { readonly children: ReactNode }) {
@@ -482,7 +451,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    startMobileHost(launchOptions()).then(
+    startHost().then(
       async (host) => {
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
@@ -493,7 +462,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
-        const stopIndexing = indexWhenListed(following);
+        const stopIndexing = indexWhenAnswered(following, client);
 
         stopFollowing = () => {
           stopIndexing();
@@ -519,7 +488,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   taskList: following.taskList,
                   acts: host.acts,
                   follow: host.follow,
-                  count: host.bridge.recordSurfaceEvent,
+                  count: host.count,
                   inboxRows: host.inboxRows,
                 },
           );

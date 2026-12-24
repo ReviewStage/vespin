@@ -9,7 +9,7 @@ import {
   attachRunTask,
   automationRunsOn,
   claimAutomationRun,
-  creatorStillMember,
+  creatorLostReason,
   failClaimedRun,
   readAutomationToRun,
   settleAutomationRun,
@@ -326,6 +326,8 @@ function reasonOfRefusal(refusal: HostedRefusal | ModelChoiceRefused): Automatio
     case HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE:
       return AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE;
     case HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING:
+    case HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT:
+    case HOSTED_API_ERROR.AGENT_API_KEY_UNREADABLE:
       return AUTOMATION_RUN_REASON.CREDENTIAL_MISSING;
     default:
       return AUTOMATION_RUN_REASON.UNAVAILABLE;
@@ -342,6 +344,8 @@ function reasonOfSteerRefusal(refusal: HostedRefusal): AutomationRunReason {
     case HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE:
       return AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE;
     case HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING:
+    case HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT:
+    case HOSTED_API_ERROR.AGENT_API_KEY_UNREADABLE:
       return AUTOMATION_RUN_REASON.CREDENTIAL_MISSING;
     default:
       return AUTOMATION_RUN_REASON.UNAVAILABLE;
@@ -458,9 +462,9 @@ const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
       if (Option.isNone(read)) return { kind: DECISION.TAKEN } satisfies Decision;
       const automation = read.value;
 
-      if (!(yield* creatorStillMember(automationId))) {
-        const reason = AUTOMATION_RUN_REASON.CREATOR_LEFT;
+      const reason = yield* creatorLostReason(automationId);
 
+      if (reason !== undefined) {
         const settled = yield* settleAutomationRun(run.id, {
           status: AUTOMATION_RUN_STATUS.FAILED,
           reason,
@@ -567,10 +571,15 @@ const runTaskOf = Effect.fnUntraced(function* (
         githubAccess: GITHUB_ACCESS.APP,
         status: TASK_STATUS.IN_PROGRESS,
         assigneeId: userId,
+        ...(automation.privateManagerId === null
+          ? undefined
+          : { managerAgentId: automation.privateManagerId }),
         text: "",
       }).pipe(
         Effect.as(true),
-        Effect.catchTag("TaskAssigneeNotMember", () => Effect.succeed(false)),
+        Effect.catchTag(["TaskAssigneeNotMember", "TaskManagerRefused"], () =>
+          Effect.succeed(false),
+        ),
       );
 
       if (!made) return Option.none<string>();
@@ -698,6 +707,8 @@ const outcomeOf = Effect.fnUntraced(function* (
           decision.automation.userId,
           decision.automation.id,
         );
+      } else {
+        yield* automationRunFailed(run.id);
       }
 
       return {

@@ -1,12 +1,5 @@
 import { CHANGES_WORDS } from "@repo/features/changed-files";
-import {
-  APP_SETTING_DEFAULTS,
-  type AppSettingField,
-  type AppSettingValue,
-  DIFF_SETTING_GROUPS,
-  type DiffSettingSection,
-  SETTING_SECTION,
-} from "@repo/settings";
+import { APP_SETTING_DEFAULTS, type AppSettingField, type AppSettingValue } from "@repo/settings";
 import {
   DIFF_FONT,
   DIFF_FONT_LABEL,
@@ -39,7 +32,6 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { drawnDark } from "@repo/ui/appearance";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
@@ -122,7 +114,6 @@ function ThemeRow<Id extends string>({
     <PickerRow
       density={SETTINGS_ROW_DENSITY.COMPACT}
       label={label}
-      labelReplayUnmasked
       value={value}
       valueLabel={chosen?.label ?? value}
       rows={themes.map((theme) => ({ id: theme.id, label: theme.label }))}
@@ -185,14 +176,12 @@ function LinesRows({ notes }: { notes: boolean }): React.JSX.Element {
       <SwitchRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Word wrap"
-        labelReplayUnmasked
         checked={settings.wordWrap}
         write={wordWrapWrite}
       />
       <SwitchRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Line numbers"
-        labelReplayUnmasked
         checked={settings.lineNumbers}
         write={lineNumbersWrite}
       />
@@ -200,13 +189,10 @@ function LinesRows({ notes }: { notes: boolean }): React.JSX.Element {
         <SwitchRow
           density={SETTINGS_ROW_DENSITY.COMPACT}
           label="Minimize inline comments"
-          labelReplayUnmasked
           detail={
-            <>
-              <span className="finger:hidden">
-                Or press <Shortcut chord={MINIMIZE_CHORD} spoken /> over the code
-              </span>
-            </>
+            <span className="finger:hidden">
+              Or press <Shortcut chord={MINIMIZE_CHORD} spoken /> over the code
+            </span>
           }
           checked={settings.diffMinimizeComments}
           write={diffMinimizeCommentsWrite}
@@ -275,7 +261,6 @@ function TypeRows(): React.JSX.Element {
       <SelectRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Font"
-        labelReplayUnmasked
         value={settings.diffFont}
         options={FONT_OPTIONS}
         parse={(raw) => optionOf(FONT_OPTIONS, raw)}
@@ -284,7 +269,6 @@ function TypeRows(): React.JSX.Element {
       <SelectRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Font size"
-        labelReplayUnmasked
         value={settings.diffFontSize}
         options={FONT_SIZE_OPTIONS}
         parse={(raw) => optionOf(FONT_SIZE_OPTIONS, raw)}
@@ -293,7 +277,6 @@ function TypeRows(): React.JSX.Element {
       <SelectRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Line height"
-        labelReplayUnmasked
         value={settings.diffLineHeight}
         options={LINE_HEIGHT_OPTIONS}
         parse={(raw) => optionOf(LINE_HEIGHT_OPTIONS, raw)}
@@ -302,7 +285,6 @@ function TypeRows(): React.JSX.Element {
       <SwitchRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Ligatures"
-        labelReplayUnmasked
         checked={settings.diffLigatures}
         write={diffLigaturesWrite}
       />
@@ -333,7 +315,6 @@ function DiffRows({ roomy }: { roomy: boolean }): React.JSX.Element {
       <SelectRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Changed words"
-        labelReplayUnmasked
         value={settings.inlineDiff}
         options={INLINE_DIFF_OPTIONS}
         parse={(raw) => optionOf(INLINE_DIFF_OPTIONS, raw)}
@@ -348,7 +329,6 @@ function DiffRows({ roomy }: { roomy: boolean }): React.JSX.Element {
       <SwitchRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Backgrounds"
-        labelReplayUnmasked
         checked={settings.diffBackgrounds}
         write={diffBackgroundsWrite}
       />
@@ -356,43 +336,23 @@ function DiffRows({ roomy }: { roomy: boolean }): React.JSX.Element {
   );
 }
 
-function GroupRows({
-  section,
-  scope,
-}: {
-  section: DiffSettingSection;
-  scope: ViewSettingsScope;
-}): React.JSX.Element {
-  const diff = scope.kind === VIEW_SETTINGS_SCOPE.DIFF;
-
-  switch (section) {
-    case SETTING_SECTION.DIFF:
-      return <DiffRows roomy={diff && scope.roomy} />;
-    case SETTING_SECTION.LINES:
-      return <LinesRows notes={diff} />;
-    case SETTING_SECTION.TEXT:
-      return (
-        <>
-          <ThemeRows />
-          <TypeRows />
-        </>
-      );
-  }
-}
-
 function ViewSettingsRows({ scope }: { scope: ViewSettingsScope }): React.JSX.Element {
-  const groups =
-    scope.kind === VIEW_SETTINGS_SCOPE.DIFF
-      ? DIFF_SETTING_GROUPS
-      : DIFF_SETTING_GROUPS.filter(({ section }) => section !== SETTING_SECTION.DIFF);
+  const diff = scope.kind === VIEW_SETTINGS_SCOPE.DIFF;
 
   return (
     <>
-      {groups.map(({ section, title }) => (
-        <SettingsSection key={section} title={title} frame={SETTINGS_SECTION_FRAME.ROWS}>
-          <GroupRows section={section} scope={scope} />
+      {diff ? (
+        <SettingsSection title="Diff" frame={SETTINGS_SECTION_FRAME.ROWS}>
+          <DiffRows roomy={scope.roomy} />
         </SettingsSection>
-      ))}
+      ) : null}
+      <SettingsSection title="Lines" frame={SETTINGS_SECTION_FRAME.ROWS}>
+        <LinesRows notes={diff} />
+      </SettingsSection>
+      <SettingsSection title="Text" frame={SETTINGS_SECTION_FRAME.ROWS}>
+        <ThemeRows />
+        <TypeRows />
+      </SettingsSection>
     </>
   );
 }
@@ -420,9 +380,7 @@ function ViewSettingsPopover({
       onDismiss={onClose}
       onLeave={onLeave}
     >
-      <ReplayUnmask>
-        <ViewSettingsRows scope={scope} />
-      </ReplayUnmask>
+      <ViewSettingsRows scope={scope} />
     </PopoverPanel>
   );
 }
@@ -446,7 +404,6 @@ export function useViewSettingsSheet(scope: ViewSettingsScope): UseViewSettingsS
       <Dialog
         open={open}
         title={VIEW_SETTINGS_LABEL}
-        replayUnmasked
         onDismiss={close}
         actions={<DialogActions onDone={close} />}
       >
@@ -469,7 +426,7 @@ export function ViewSettingsButton({ scope }: { scope: ViewSettingsScope }): Rea
 
   return (
     <div className="view-settings relative flex" ref={root}>
-      <Tooltip label={VIEW_SETTINGS_LABEL}>
+      <Tooltip label={VIEW_SETTINGS_LABEL} fixedCopy>
         <IconButton
           ref={trigger}
           icon={<SlidersHorizontalIcon aria-hidden="true" />}

@@ -52,11 +52,28 @@ under this deployment's secret. No checkout, listing, or task's reach of a
 repository takes that token: those are an installation's, or a member's own
 personal access token's, below.
 
-A workspace's repositories are those of the installations of the App
-connected to it (`src/github/github-installations.ts`), one per GitHub
-account, and those its members added on their own GitHub personal access
-token (`github_personal_token`). No member's sign-in is asked what it
-reaches, so a member who never signed in with GitHub reads, plans, and starts
+A workspace's repositories are those an owner or admin checked among what the
+installations of the App connected to it grant
+(`src/github/github-installations.ts`), one installation per GitHub account,
+and those its members added on their own GitHub personal access token
+(`github_personal_token`). A new installation starts with none checked, and a
+repository GitHub grants later stays unchecked. A check is `app_checked_at`
+on the repository's `workspace_repository` row, held by GitHub's id, so a
+rename keeps it.
+A token minted for a whole workspace names the checked repositories, so one
+GitHub grants while it lives stays out of its reach. GitHub names at most 500
+on a token, so past that it names the 500 updated last.
+
+Moving an installation to another workspace moves its checks with it.
+
+An installation linked before repositories were chosen has a null
+`app_checks_carried_at`: it
+reached every repository but the workspace's
+`workspace_unchecked_app_repository` rows. The first time its repositories are
+listed, `carryOverUnchecked` checks every one the listing holds but those, only
+while that is still null. A listing that fails changes nothing.
+
+No member's sign-in is asked what it reaches, so a member who never signed in with GitHub reads, plans, and starts
 agents on the installations' repositories all the same. Where no
 installation reaches a repository, the acting member's own token may
 (`src/github/workspace-repository.ts`): an agent acts as its starter only
@@ -65,7 +82,13 @@ App never falls back to anyone's token, and an automation acts as no member.
 `/api/github/token-repositories` (`src/github/github-procedures.ts`) lists
 the repositories added that way, adds one only where the member's token may
 push to it, and removes one for whoever added it or a workspace owner or
-admin. A workspace with nothing connected and nothing added has none. `workspaceRepositories(organizationId)` reads
+admin. `PUT /api/github/app-repositories` checks or unchecks one of the App's
+repositories for an owner or admin, and `/api/github/app-repositories/set`
+several at once, with those to uncheck in the same write under
+`alsoUnchecked`; both answer the listing. `/api/github/token-repositories/set`
+takes `alsoRemoved` the same way. The app saves a whole selection through the
+two `/set` paths; the single paths stay for released apps, and the CLI adds
+and removes token repositories one at a time. A workspace with nothing connected and nothing added has none. `workspaceRepositories(organizationId)` reads
 every installation the workspace holds from GitHub, mending each stored
 status, skips one GitHub no longer knows or its account suspended, mints a
 token for each listing alone (`metadata: read`), and pages `GET
@@ -129,7 +152,8 @@ whether the workspace has an installation connected, `repositories` (owner,
 name, full name, default branch, private, when GitHub last saw it change,
 and `access`, `app` or `token`: the installations' listing, then the
 repositories added on a token that the member's own token also lists),
-`addable` (the repositories the member's own token may push to that the
+`unchecked` (what the installations grant that is not checked), `addable` (the
+repositories the member's own token may push to that the
 workspace lists nowhere yet, which Settings › Workspace's Add repository
 offers), and `installationUrl`. Nothing is stored. A `workspaceId` query
 names the workspace the listing is for, to a member of it; none named is the
@@ -242,9 +266,10 @@ GitHub gives the id another name than it was last seen under, every stored
 name of it (tasks, agents, automations, pins, token reads, chapters, and
 workspace token repositories) moves to the new one in the same transaction,
 so the agents and tasks the delivery is matched to are found after a rename
-or a transfer. A delivery older than the one the id was last seen in, by the
-repository's own `updated_at`, moves nothing back, since GitHub delivers
-late and redelivers. Every reach records the id under the name it reached,
+or a transfer. Each server process skips that record for an id it recorded
+under the same name within the hour, except on a `repository` delivery. A
+delivery older than the one the id was last seen in, by the repository's own
+`updated_at`, moves nothing back, since GitHub delivers late and redelivers. Every reach records the id under the name it reached,
 too, so a delivery under a new name finds what a start or a turn wrote under
 the old one. A `repository` delivery is read for that alone: its `renamed`
 and `transferred` actions name the name it had, so a repository renamed
@@ -252,9 +277,9 @@ before the service ever saw it is relabeled too. The App must subscribe to
 the Repository event for those, a setting of the App on GitHub; without it,
 the next reach of the old name, which GitHub answers with a redirect to the
 new one on whichever of the workspace's installations reaches it now
-(`github-app.ts`), does the same. GitHub's `ping` and
-`installation_repositories` are answered and ignored, as is any other event
-neither an automation nor an agent reads. An `installation` delivery, which GitHub sends every
+(`github-app.ts`), does the same. GitHub's `ping`, and any
+event `src/github/github-webhook-event.ts` does not list, are answered before
+the body is parsed. An `installation` delivery, which GitHub sends every
 App unsubscribed, moves the status of its workspace's `github_installation`
 row: `deleted` to deleted, `suspend` to suspended, `unsuspend` back to active;
 `GET /api/workspaces` then carries that workspace's `github.active` as false,

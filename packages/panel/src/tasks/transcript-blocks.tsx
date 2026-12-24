@@ -13,7 +13,11 @@ import {
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
-import { type IntegrationProvider, integrationConnectionOf } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_PROVIDER,
+  type IntegrationProvider,
+  integrationConnectionOf,
+} from "@repo/features/integration-wire";
 import {
   GITHUB_DEFAULT_BRANCH,
   GITHUB_PAGE,
@@ -35,27 +39,28 @@ import { readReplyButtonLink } from "@repo/features/reply-button-wire";
 import { blockSays, TOOL_BLOCK, type ToolBlock } from "@repo/features/tool-call-block";
 import {
   type CallMachine,
+  callDescription,
   type MachineNotRun,
   machineNotRunLabel,
   NOT_RUN_OUTCOME,
   type SentWords,
+  type SlackMessageAuthor,
+  type ToolCallView,
   todosCount,
 } from "@repo/features/tool-call-model";
 import {
   agentCallLine,
   CALL_KIND,
-  CALL_MARK,
   CALL_WORDS,
   type CallKind,
   type CallLine,
-  calledFile,
   callLine,
-  callPlace,
   isAgentCallKind,
   isCommandKind,
   type MadeCallKind,
   madeCallLine,
   moreFiles,
+  reactionLine,
   sameFieldsBy,
   sameTurnRow,
   searchToolsLine,
@@ -73,8 +78,6 @@ import {
   DisclosureBody,
   DisclosureChevron,
   DisclosureSummary,
-  ERROR_STATE_TIME,
-  ErrorState,
   GAP,
   GLYPH_ARRIVAL,
   GLYPH_INK,
@@ -104,7 +107,13 @@ import {
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  slackPersonActor,
+} from "@repo/ui/actor-model";
 import {
   githubRedress,
   INLINE_PICTURE,
@@ -166,7 +175,7 @@ import {
   type MarkdownTaskTick,
 } from "@repo/ui/markdown";
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
-import { UNREPORTED } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
@@ -183,7 +192,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { ACTOR_SIZE, ActorGlyph, ActorLine, ActorMark, ActorRef } from "../actor-ref.js";
+import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
 import {
@@ -232,6 +241,7 @@ import { isMessageLink } from "./message-preview-read.js";
 import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ServerCard } from "./server-card.js";
+import { useNamedEmoji } from "./slack-emoji-read.js";
 import { SubagentMark } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
 import {
@@ -820,7 +830,7 @@ function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
 function PictureRowElement({ children }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
   return (
     <div
-      className={`${PICTURE_ROW_ELEMENT.CLASS} my-block-gap flex max-w-picture-pair flex-wrap items-start gap-block-gap`}
+      className={`${PICTURE_ROW_ELEMENT.CLASS} my-block-gap grid max-w-picture-pair grid-cols-picture-row items-start gap-block-gap`}
     >
       {children}
     </div>
@@ -1263,6 +1273,69 @@ const CALL_ICON = {
   [CALL_KIND.OTHER]: WrenchIcon,
 } as const satisfies Record<CallKind, ComponentType<{ "aria-hidden"?: "true" }>>;
 
+interface ReactionDrawing {
+  readonly icon: ReactNode;
+  readonly iconLabel: string | undefined;
+  readonly lineOf: (line: CallLine) => CallLine;
+}
+
+function useReactionDrawing(reaction: string | undefined): ReactionDrawing | undefined {
+  const { emoji, unknown } = useNamedEmoji(reaction);
+
+  if (reaction === undefined) return undefined;
+
+  return {
+    icon:
+      emoji === undefined ? (
+        <SmilePlusIcon aria-hidden="true" />
+      ) : (
+        <span className="font-emoji text-foreground">{emoji}</span>
+      ),
+    iconLabel: unknown ? undefined : reaction,
+    lineOf: (line) => reactionLine(line, unknown ? reaction : undefined),
+  };
+}
+
+const SLACK_MESSAGE_CHIP = {
+  FROM: (author: string) => `Message from ${author}`,
+  UNNAMED: "Message",
+} as const;
+
+export function SlackMessageChip({
+  href,
+  author,
+}: {
+  href: string;
+  author: SlackMessageAuthor | undefined;
+}): ReactNode {
+  const openLink = useOpenLink();
+  const actor = author === undefined ? undefined : slackPersonActor(author);
+
+  return (
+    <InlineRef
+      look={INLINE_REF_LOOK.PILL}
+      glyph={
+        actor === undefined || !("pictureUrl" in actor) ? (
+          <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
+        ) : (
+          <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />
+        )
+      }
+      label={
+        author === undefined ? SLACK_MESSAGE_CHIP.UNNAMED : SLACK_MESSAGE_CHIP.FROM(author.name)
+      }
+      hintLabel={href}
+      onPress={(event: MouseEvent<HTMLElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openLink(href);
+      }}
+      linkHref={href}
+      leaves
+    />
+  );
+}
+
 function AgentCallChip({
   agent,
   opens,
@@ -1333,19 +1406,12 @@ function chippedLine(
   };
 }
 
-function calledChip(
-  kind: CallKind,
-  files: readonly string[] | undefined,
-  page: string | undefined,
-  doors: MentionDoors,
-): ReactNode | undefined {
-  if (kind === CALL_KIND.WEB_PAGE) {
-    return page === undefined || siteName(page) === undefined ? undefined : (
-      <SiteChip href={page} />
-    );
+function calledChip(view: ToolCallView, doors: MentionDoors): ReactNode | undefined {
+  if (view.kind === CALL_KIND.WEB_PAGE) {
+    return siteName(view.page) === undefined ? undefined : <SiteChip href={view.page} />;
   }
 
-  const first = calledFile(kind, files);
+  const first = "files" in view ? view.files[0] : undefined;
 
   return first === undefined ? undefined : fileChip(first, doors);
 }
@@ -1428,29 +1494,15 @@ function CallServerChip({
 }
 
 export type TranscriptToolProps = Omit<ComponentProps<typeof Tool>, "children"> &
-  Pick<ToolHeaderProps, "state" | "subject"> & {
-    kind: CallKind;
-    provider?: IntegrationProvider | undefined;
-    appIcon?: string | undefined;
-    server?: string | undefined;
-    connection?: string | undefined;
-    account?: string | undefined;
-    machine?: CallMachine | undefined;
-    namedMachine?: string | undefined;
-    description?: string | undefined;
+  Pick<ToolHeaderProps, "state"> & {
+    view: ToolCallView;
     agent?: Actor | undefined;
     agentCard?: ReactNode;
     made?: { readonly kind: MadeCallKind; readonly chip: ReactNode } | undefined;
-    files?: readonly string[] | undefined;
-    page?: string | undefined;
-    input: ToolBlock;
-    output: ToolBlock | undefined;
     errorText: string | undefined;
     cut?: CutBody | undefined;
     held?: HeldCall | undefined;
     answered?: ReactNode;
-    notRun?: MachineNotRun | undefined;
-    refused?: boolean | undefined;
   };
 
 export interface HeldCall {
@@ -1476,48 +1528,37 @@ function useHeldOpen(waiting: boolean): UseHeldOpenResult {
 
 export function TranscriptTool({
   state,
-  kind,
-  provider,
-  appIcon,
-  server,
-  connection,
-  account,
-  machine,
-  namedMachine,
-  subject,
-  description,
+  view,
   agent,
   agentCard,
   made,
-  files,
-  page,
-  input,
-  output,
   errorText,
   cut,
   held,
   answered,
-  notRun,
-  refused,
   ...props
 }: TranscriptToolProps): ReactNode {
+  const { kind, subject, input, output } = view;
   const Icon = CALL_ICON[kind];
-  const called = calledChip(kind, files, page, useMentionDoors());
+  const called = calledChip(view, useMentionDoors());
 
-  const search = kind === CALL_KIND.SEARCH_TOOLS;
+  const reacted = useReactionDrawing("reaction" in view ? view.reaction : undefined);
+  const search = view.kind === CALL_KIND.SEARCH_TOOLS;
 
-  const { line, chip } = search
+  const { line: calledLine, chip } = search
     ? {
         line: searchToolsLine(subject),
         chip:
-          server === undefined ? undefined : (
+          view.server === undefined ? undefined : (
             <CallServerChip
               provider={
-                connection === undefined ? undefined : integrationConnectionOf(connection)?.provider
+                view.connection === undefined
+                  ? undefined
+                  : integrationConnectionOf(view.connection)?.provider
               }
-              connection={connection}
-              account={account}
-              server={server}
+              connection={view.connection}
+              account={view.account}
+              server={view.server}
               look={INLINE_REF_LOOK.PILL}
             />
           ),
@@ -1525,35 +1566,50 @@ export function TranscriptTool({
     : made !== undefined
       ? { line: madeCallLine(made.kind), chip: made.chip }
       : called === undefined
-        ? chippedLine(kind, subject, description, agent, undefined, agentCard)
-        : { line: { ...callLine(kind, moreFiles(files), undefined), code: false }, chip: called };
+        ? chippedLine(kind, subject, callDescription(view), agent, undefined, agentCard)
+        : {
+            line: {
+              ...callLine(kind, moreFiles("files" in view ? view.files : undefined), undefined),
+              code: false,
+            },
+            chip: called,
+          };
 
+  const line = reacted?.lineOf(calledLine) ?? calledLine;
   const command = isCommandKind(kind);
-  const macOwner = useContext(MacOwnerContext);
   const route = useContext(RoutedMachineContext);
 
   const unanswered =
     state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
 
-  const onMachine = machine ?? (unanswered ? route?.(namedMachine) : undefined);
-  const machineCall = kind === CALL_KIND.MACHINE_COMMAND || kind === CALL_KIND.COMPUTER;
-  const namedBelow = machineCall && machine !== undefined && notRunNamesMachine(notRun);
+  const machineCall =
+    view.kind === CALL_KIND.MACHINE_COMMAND || view.kind === CALL_KIND.COMPUTER ? view : undefined;
+
+  const machine = machineCall?.machine;
+  const namedMachine = machineCall?.namedMachine;
+  const notRun = machineCall?.notRun;
+
+  const onMachine =
+    machine ?? (unanswered || namedMachine !== undefined ? route?.(namedMachine) : undefined);
+
+  const namedBelow = machine !== undefined && notRunNamesMachine(notRun);
 
   const onMachineChip =
-    machineCall && onMachine !== undefined && !namedBelow ? (
+    machineCall !== undefined && onMachine !== undefined && !namedBelow ? (
       <OnMachine machine={onMachine} />
     ) : undefined;
 
   const opened = useHeldOpen(held?.waiting === true);
-  const mcp = kind === CALL_KIND.MCP_TOOL;
+  const provider = "provider" in view ? view.provider : undefined;
 
   const serverChip =
-    mcp && (provider === undefined ? server !== undefined : account !== undefined) ? (
+    view.kind === CALL_KIND.MCP_TOOL &&
+    (provider === undefined ? view.server !== undefined : view.account !== undefined) ? (
       <CallServerChip
         provider={provider}
-        connection={connection}
-        account={account}
-        server={server}
+        connection={view.connection}
+        account={view.account}
+        server={view.server}
       />
     ) : undefined;
 
@@ -1564,18 +1620,15 @@ export function TranscriptTool({
         icon={
           provider !== undefined ? (
             <ProviderMark provider={provider} />
-          ) : appIcon !== undefined || kind === CALL_KIND.COMPUTER ? (
-            <KeptAppIcon
-              id={appIcon}
-              standIn={
-                kind === CALL_KIND.COMPUTER ? APP_ICON_STAND_IN.COMPUTER_USE : APP_ICON_STAND_IN.APP
-              }
-            />
+          ) : view.kind === CALL_KIND.COMPUTER ? (
+            <KeptAppIcon id={view.appIcon} standIn={APP_ICON_STAND_IN.COMPUTER_USE} />
           ) : (
-            <Icon aria-hidden="true" />
+            (reacted?.icon ?? <Icon aria-hidden="true" />)
           )
         }
+        iconLabel={reacted?.iconLabel}
         label={line.verb}
+        labelReplayMasked={line.verb === callDescription(view)}
         subject={line.subject}
         chip={chip}
         subjectIsCode={line.code}
@@ -1583,24 +1636,15 @@ export function TranscriptTool({
           (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject))
         }
         placeChip={onMachineChip ?? serverChip}
-        place={
-          namedBelow ? undefined : machineCall && macOwner !== undefined ? (
-            <ActorLine>
-              {"On "}
-              <ActorRef actor={macOwner} sentence possessive />
-              {" Mac"}
-            </ActorLine>
-          ) : mcp || search ? undefined : (
-            callPlace({ kind, server }, CALL_MARK.LEADS)
-          )
-        }
         status={held?.status ?? (notRun === undefined ? undefined : machineNotRunLabel(notRun))}
         paused={held?.waiting}
-        refused={refused}
+        refused={"refused" in view && view.refused}
       />
       <ToolContent bare>
         {held?.about === undefined ? null : (
-          <NoteLine look={NOTE_LINE_LOOK.INSET}>{held.about}</NoteLine>
+          <NoteLine look={NOTE_LINE_LOOK.INSET}>
+            <ReplayPrivate>{held.about}</ReplayPrivate>
+          </NoteLine>
         )}
         {notRun !== undefined ? (
           <>
@@ -1889,7 +1933,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
       <span
         className={`min-w-0 wrap-anywhere transition-[color] duration-(--ui-duration-quick) ease-motion-exit${done ? " text-muted-foreground" : ""}`}
       >
-        {todo.content}
+        <ReplayPrivate>{todo.content}</ReplayPrivate>
       </span>
     </li>
   );
@@ -1916,11 +1960,7 @@ export function TranscriptTodos({
       />
       <FoldBody className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
         <TodoItems todos={todos} live={live} />
-        {errorText === undefined ? null : (
-          <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
-            {errorText}
-          </ErrorState>
-        )}
+        <ToolOutput block={undefined} errorText={errorText} markdown={toolMarkdown} />
       </FoldBody>
     </Tool>
   );
@@ -1961,7 +2001,7 @@ function TodosDockFocus({ focus }: { focus: string | undefined }): ReactNode {
 
   return (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} truncate className="flex-1">
-      {focus}
+      <ReplayPrivate>{focus}</ReplayPrivate>
     </Text>
   );
 }
@@ -2004,7 +2044,9 @@ export function TranscriptSubagent({
       <GlyphSlot>
         <SubagentMark model={pair?.choice.model} />
       </GlyphSlot>
-      <OneLine className="subagent-job flex-1 text-foreground">{job}</OneLine>
+      <OneLine className="subagent-job flex-1 text-foreground">
+        <ReplayPrivate>{job}</ReplayPrivate>
+      </OneLine>
       {pair === undefined ? null : (
         <span className="subagent-pair shrink-0" data-subagent-pair="">
           <ModelLabel choice={pair.choice} models={pair.models} />
@@ -2048,9 +2090,7 @@ export function TranscriptSubagent({
       {row}
       {failure === undefined ? null : (
         <div className="subagent-failure ml-transcript-gutter">
-          <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
-            {failure}
-          </ErrorState>
+          <ToolOutput block={undefined} errorText={failure} markdown={toolMarkdown} />
         </div>
       )}
     </div>

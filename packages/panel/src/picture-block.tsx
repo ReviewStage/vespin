@@ -280,7 +280,9 @@ export function PictureBlock({
 }): React.JSX.Element {
   const read =
     caption === undefined || caption === "" ? null : (
-      <span className={PICTURE_CAPTION_CLASS}>{caption}</span>
+      <span className={PICTURE_CAPTION_CLASS}>
+        <ReplayPrivate>{caption}</ReplayPrivate>
+      </span>
     );
 
   const said =

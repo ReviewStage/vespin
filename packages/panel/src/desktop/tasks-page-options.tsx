@@ -44,6 +44,8 @@ import {
   CHIP_LOOK,
   Chip,
   ChipName,
+  COLLECTION_STATE,
+  type CollectionState,
   CornerDot,
   EmptyState,
   IconButton,
@@ -81,7 +83,7 @@ import {
   UserIcon,
   UserPenIcon,
 } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements } from "@repo/ui/virtual-rows";
 import { repositoryParts } from "@repo/wire";
 import type { Store } from "@tanstack/react-store";
@@ -92,6 +94,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { ManagerMark } from "../tasks/task-standing.js";
+import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { actionSearchPanel } from "./action-search-menu.js";
 import { type MenuAsk, useAskedMenu } from "./phone-head.js";
@@ -117,9 +120,22 @@ export interface TasksViewFrame {
 
 export const FILTER = "Filter";
 
+export function collectionState(
+  tasks: Pick<TasksControl, "listFailed" | "listRead" | "listKept">,
+  empty: boolean,
+): CollectionState {
+  if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
+
+  if (!tasks.listRead && !tasks.listFailed) {
+    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
+  }
+
+  return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
+}
+
 export function TasksEmpty({ icon }: { icon: ReactNode }): React.JSX.Element {
   return (
-    <EmptyState icon={icon} title={noneYetWords(TERM.TASK)} replayUnmasked>
+    <EmptyState icon={icon} title={noneYetWords(TERM.TASK)}>
       {CHIEF_OF_STAFF_WORDS.ASK_TO_START}
     </EmptyState>
   );
@@ -467,7 +483,11 @@ function filterEntries(
         key: value ?? undefined,
         label: label ?? words,
         icon:
-          PERSON_FIELDS.includes(field) && value !== null ? <ReplayMask>{icon}</ReplayMask> : icon,
+          PERSON_FIELDS.includes(field) && value !== null ? (
+            <ReplayPrivate>{icon}</ReplayPrivate>
+          ) : (
+            icon
+          ),
         ...(detail !== undefined && { detail, detailPlace: MENU_DETAIL.BESIDE }),
         card,
         checked: kept.includes(value),
@@ -486,7 +506,6 @@ function filterEntries(
         noMatch: noMatchWords(person ? TERM.MEMBER : TERM.REPOSITORY),
         actions: values,
         note: person ? memberReadNote(reader) : undefined,
-        replayUnmasked: true,
       });
     }
 
@@ -534,7 +553,7 @@ export function TasksFilterButton({
     <>
       {asked === undefined ? (
         <CornerDot shown={filtered}>
-          <Tooltip label={FILTER}>
+          <Tooltip label={FILTER} fixedCopy>
             <IconButton
               icon={<ListFilterIcon />}
               label={FILTER}
@@ -548,7 +567,6 @@ export function TasksFilterButton({
         <ActionMenu
           label={FILTER}
           menu={menu.drawn}
-          replayUnmasked
           groups={filterEntries(tasks, filter, onFilter, shared, reader, managers, pictures)}
           onClose={menu.close}
         />
@@ -571,7 +589,7 @@ function ChipValues({ values }: { values: readonly ChipValue[] }): React.JSX.Ele
       {values.slice(0, CHIP_VALUES).map((each, at) => (
         <Fragment key={String(each.value)}>
           {at === 0 ? null : ", "}
-          {each.masked ? <ReplayMask>{each.words}</ReplayMask> : each.words}
+          {each.masked ? <ReplayPrivate>{each.words}</ReplayPrivate> : each.words}
         </Fragment>
       ))}
       {more > 0 ? ` +${more}` : null}

@@ -1,9 +1,8 @@
 import { teammateRef } from "@repo/features/agent-starter";
-import { agentAtWork } from "@repo/features/agent-status";
+import { agentAtWork, usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_SOURCE,
-  type AgentStatus,
   type AgentSummary,
   type ListedAgent,
 } from "@repo/features/agent-wire";
@@ -20,6 +19,8 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentActor, agentActorState, agentName, archivedByReading } from "./agent-model.js";
 import {
   AgentTabCard,
+  CARD_CORNER,
+  type CardCorner,
   type CardFoot,
   type CardReading,
   cardCorner,
@@ -43,6 +44,12 @@ export interface AgentSubject {
   readonly agent?: AgentSummary | undefined;
 }
 
+function heldCorner(agent: AgentSummary): CardCorner | undefined {
+  const hold = agent.archivedAt === undefined ? usageHoldOf(agent.turn) : undefined;
+
+  return hold === undefined ? undefined : { kind: CARD_CORNER.HELD, hold };
+}
+
 export function agentCardReading(
   agent: AgentSummary,
   label: string,
@@ -58,12 +65,14 @@ export function agentCardReading(
     const movedAt = archivedAt ?? lastFinished(messages) ?? agent.runStartedAt ?? agent.createdAt;
 
     return {
-      corner: cardCorner({
-        writing,
-        startedAt: agent.runStartedAt,
-        movedAt,
-        state: archivedAt === undefined ? agentStateWords(agent.status) : ARCHIVED_WORDS,
-      }),
+      corner:
+        heldCorner(agent) ??
+        cardCorner({
+          writing,
+          startedAt: agent.runStartedAt,
+          movedAt,
+          state: archivedAt === undefined ? agentStateWords(agent.status) : ARCHIVED_WORDS,
+        }),
       choice: { model: agent.model, effort: agent.effort },
       transcript:
         messages &&
@@ -98,12 +107,14 @@ export function lineSubject(
   const at = agentMovedAt(line);
 
   const reading: CardReading = {
-    corner: cardCorner({
-      writing,
-      startedAt: writing ? at : undefined,
-      movedAt: writing ? undefined : at,
-      state: agentStateWords(line.status),
-    }),
+    corner:
+      heldCorner(line) ??
+      cardCorner({
+        writing,
+        startedAt: writing ? at : undefined,
+        movedAt: writing ? undefined : at,
+        state: agentStateWords(line.status),
+      }),
     choice: { model: line.model, effort: line.effort },
     transcript: undefined,
     startedBy: teammateRef(line.startedBy, readerId),
@@ -128,22 +139,17 @@ export function listedRowSubject(
 
   const read = (): CardReading => ({
     ...base(),
-    corner: cardCorner({
-      writing,
-      startedAt: agent.runStartedAt,
-      movedAt: writing ? undefined : at,
-      state: agentStateWords(agent.status),
-    }),
+    corner:
+      heldCorner(agent) ??
+      cardCorner({
+        writing,
+        startedAt: agent.runStartedAt,
+        movedAt: writing ? undefined : at,
+        state: agentStateWords(agent.status),
+      }),
   });
 
   return { name, tile: agentActor(agent, name), agent, read };
-}
-
-export interface AgentLine {
-  readonly title: string | null;
-  readonly model: string;
-  readonly automationName?: string | undefined;
-  readonly status?: AgentStatus | undefined;
 }
 
 export function agentSubject(
@@ -151,7 +157,6 @@ export function agentSubject(
   agentId: string,
   held: HeldTranscripts,
   chosen: boolean,
-  line?: AgentLine | undefined,
 ): AgentSubject {
   const agent =
     agents.agents?.find((each) => each.id === agentId) ??
@@ -169,18 +174,20 @@ export function agentSubject(
       writing: false,
       startedAt: undefined,
       movedAt: undefined,
-      state: agents.agents === undefined || line !== undefined ? undefined : UNLISTED_WORDS,
+      state: agents.agents === undefined ? undefined : UNLISTED_WORDS,
     }),
     choice: undefined,
     transcript: undefined,
   };
 
-  const name = line === undefined ? TAB_WORDS.AGENT : agentName(line, agents.models);
+  const name = TAB_WORDS.AGENT;
 
-  const tile: Actor =
-    line === undefined
-      ? { kind: ACTOR_KIND.AGENT, name, provider: undefined, state: ACTOR_STATE.REST }
-      : agentActor(line, name);
+  const tile: Actor = {
+    kind: ACTOR_KIND.AGENT,
+    name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+  };
 
   return { name, tile, read: () => reading };
 }

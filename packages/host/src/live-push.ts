@@ -1,12 +1,13 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Option, type Schema, Stream } from "effect";
 import {
   firstRead,
   LiveBroken,
   type LiveFailure,
   liveRows,
+  reportingDecoder,
   resealWait,
   type SealedRead,
   waitOrRegained,
@@ -27,13 +28,18 @@ export function pushedFailure(
 
 export interface LivePushDependencies<Part extends string, Value> {
   readonly seal: (poll: boolean, after?: string) => Effect.Effect<SealedRead<Part> | LiveFailure>;
-  readonly decode: (rows: Readonly<Record<Part, readonly unknown[]>>) => Option.Option<Value>;
+  readonly rows: Schema.Decoder<unknown>;
+  readonly decode: (
+    rows: Readonly<Record<Part, readonly unknown[]>>,
+    delta: boolean,
+  ) => Option.Option<Value>;
   readonly publish: (value: Value | undefined, cause?: FailureFacts) => Effect.Effect<void>;
 }
 
 export function pushLive<Part extends string, Value>(
   dependencies: LivePushDependencies<Part, Value>,
 ): Effect.Effect<void> {
+  const reportRows = reportingDecoder(dependencies.rows);
   let fruitless = 0;
 
   const attempt = Effect.gen(function* () {
@@ -54,14 +60,17 @@ export function pushLive<Part extends string, Value>(
     const rows = liveRows({ poll: (after) => dependencies.seal(true, after) }, sealed);
 
     yield* Stream.runForEach(rows, (read) =>
-      Option.match(dependencies.decode(read), {
-        onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
-        onSome: (value) => {
-          published = true;
+      Effect.andThen(
+        reportRows(read.rows),
+        Option.match(dependencies.decode(read.rows, read.delta), {
+          onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
+          onSome: (value) => {
+            published = true;
 
-          return dependencies.publish(value);
-        },
-      }),
+            return dependencies.publish(value);
+          },
+        }),
+      ),
     ).pipe(Effect.catch(() => Effect.void));
     fruitless = published ? 0 : fruitless + 1;
     yield* waitOrRegained(resealWait(fruitless));

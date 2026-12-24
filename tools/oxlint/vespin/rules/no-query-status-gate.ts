@@ -1,6 +1,7 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
+import { keyName } from "../shared/jsx.ts";
 import {
   isLiveReadsSource,
   QUERY_HOOKS,
@@ -10,12 +11,6 @@ import {
 } from "../shared/query-status-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-function keyName(key: ESTree.Node): string | undefined {
-  if (key.type === "Identifier") return key.name;
-
-  return key.type === "Literal" && typeof key.value === "string" ? key.value : undefined;
-}
-
 export const noQueryStatusGateRule = defineRule({
   meta: {
     type: "problem",
@@ -24,7 +19,7 @@ export const noQueryStatusGateRule = defineRule({
         "Disallow drawing from a live read's loading status in the panel and the app roots: a held read draws only through `useHeld`.",
     },
     messages: {
-      gate: "`{{field}}` gates a draw on a live read's loading status, so the surface waits on the read instead of drawing what the host holds. Read it through `useHeld` (`packages/panel/src/live-reads.ts`), which answers what stands, kept or live, and draws Try again only where nothing was ever read.",
+      gate: "`{{field}}` gates a draw on a live read's loading status, so the surface waits on the read instead of drawing what the host holds. Read it through `useHeld` (`packages/panel/src/live-reads.ts`), which answers what stands, kept or live, and draws Try again only where nothing was ever read; a file that must read the status goes in `tools/oxlint/vespin/query-status-exceptions.json` with its task and reason.",
       staleException:
         "This file no longer reads a live read's loading status, so `tools/oxlint/vespin/query-status-exceptions.json` lists it for nothing. Delete its row.",
     },
@@ -107,7 +102,7 @@ export const noQueryStatusGateRule = defineRule({
 
         for (const property of node.id.properties) {
           if (property.type !== "Property") continue;
-          const field = keyName(property.key);
+          const field = keyName(property);
 
           if (field !== undefined && STATUS_FIELDS.has(field)) report(property, field);
         }

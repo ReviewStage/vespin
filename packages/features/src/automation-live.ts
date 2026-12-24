@@ -1,5 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import { storedRunsOn } from "./account-preferences-live.js";
 import { BOOT_PHASE } from "./agent-boot.js";
 import {
   agentStatusAt,
@@ -7,13 +8,7 @@ import {
   type StatusTurn,
   statusClockEdge,
 } from "./agent-status.js";
-import {
-  AGENT_BRIEF,
-  AGENT_MACHINE,
-  AGENT_STATUS,
-  type AgentRunsOnRequest,
-  agentFailureSchema,
-} from "./agent-wire.js";
+import { AGENT_BRIEF, AGENT_STATUS, agentFailureSchema } from "./agent-wire.js";
 import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -21,7 +16,7 @@ import {
   type AutomationRunSummary,
   type AutomationSummary,
   type AutomationWorkspaceRun,
-  automationActionSchema,
+  automationActionReadSchema,
   automationFiringReadSchema,
   automationGuardsSchema,
   automationPausedForReadSchema,
@@ -89,7 +84,7 @@ const automationLiveRowSchema = EffectSchema.Struct({
   enabled: EffectSchema.Boolean,
   pausedFor: EffectSchema.optionalKey(automationPausedForReadSchema),
   trigger: automationTriggerReadSchema,
-  action: automationActionSchema,
+  action: automationActionReadSchema,
   guards: EffectSchema.optionalKey(automationGuardsSchema),
   nextRunAt: EffectSchema.NullOr(countedNumber),
   organizationId: EffectSchema.NullOr(EffectSchema.String),
@@ -280,23 +275,6 @@ export function withWebhookUrl(
   return { ...automation, webhookUrl: `${serviceBaseUrl}${automationWebhookPath(automation.id)}` };
 }
 
-function runsOnOfRow(row: {
-  readonly runsOnMachine?: string | null;
-  readonly runsOnDeviceId?: string | null;
-}): AgentRunsOnRequest | null {
-  if (row.runsOnMachine === AGENT_MACHINE.VERCEL) return { machine: AGENT_MACHINE.VERCEL };
-
-  if (
-    row.runsOnMachine === AGENT_MACHINE.DEVICE &&
-    row.runsOnDeviceId !== null &&
-    row.runsOnDeviceId !== undefined
-  ) {
-    return { machine: AGENT_MACHINE.DEVICE, deviceId: row.runsOnDeviceId };
-  }
-
-  return null;
-}
-
 export function automationsOfLiveRows(
   rows: AutomationsLiveRows,
   now: number,
@@ -330,11 +308,27 @@ export function automationsOfLiveRows(
           : { kind: AUTOMATION_TARGET.NEW_AGENT },
       archiveSuccessful: row.archiveSuccessful,
       preset: row.preset,
-      runsOn: runsOnOfRow(row),
+      runsOn: storedRunsOn(row) ?? null,
       mine: row.mine,
       creatorId: row.userId,
     }),
   );
+}
+
+function runSummaryOf(
+  row: typeof runLiveRowSchema.Type,
+  now: number,
+  handedOn: ReadonlySet<string>,
+): AutomationRunSummary {
+  return {
+    id: row.id,
+    firing: row.firing,
+    status: row.status,
+    reason: row.reason,
+    agent: runAgentOf(row, now, handedOn.has(row.id)),
+    firedAt: row.firedAt,
+    settledAt: row.settledAt,
+  };
 }
 
 export function automationRunsOfLiveRows(
@@ -344,15 +338,7 @@ export function automationRunsOfLiveRows(
   const runs = orderedLiveRows(AUTOMATION_RUNS_READ.parts.runs, rows.runs);
   const handedOn = handedOnRuns(runs);
 
-  return runs.map((row) => ({
-    id: row.id,
-    firing: row.firing,
-    status: row.status,
-    reason: row.reason,
-    agent: runAgentOf(row, now, handedOn.has(row.id)),
-    firedAt: row.firedAt,
-    settledAt: row.settledAt,
-  }));
+  return runs.map((row) => runSummaryOf(row, now, handedOn));
 }
 
 export function automationWorkspaceRunsOfLiveRows(
@@ -363,13 +349,7 @@ export function automationWorkspaceRunsOfLiveRows(
   const handedOn = handedOnRuns(runs);
 
   return runs.map((row) => ({
-    id: row.id,
-    firing: row.firing,
-    status: row.status,
-    reason: row.reason,
-    agent: runAgentOf(row, now, handedOn.has(row.id)),
-    firedAt: row.firedAt,
-    settledAt: row.settledAt,
+    ...runSummaryOf(row, now, handedOn),
     automation: { id: row.automationId, name: row.automationName },
   }));
 }

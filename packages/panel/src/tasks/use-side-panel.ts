@@ -1,6 +1,5 @@
 import { type PagePlace, pagePlaceId, pagePlaceSchema } from "@repo/features/page-wire";
 import type { CodeRef } from "@repo/features/task-wire";
-import { CommentsIcon, DocumentIcon } from "@repo/ui";
 import {
   type ChangesStripTab,
   type CloudBrowserStripTab,
@@ -20,18 +19,16 @@ import {
   sameTab,
   stampedViewed,
   storedStripTab,
-  TAB_WORDS,
   type TerminalStripTab,
   type ThreadStripTab,
   type TranscriptStripTab,
-  type TurnChangesStripTab,
   type ViewedAt,
   viewedLast,
   withoutViewedAt,
 } from "@repo/ui/tab-strip-model";
-import { absurd, Option, Predicate, Schema, SchemaTransformation } from "effect";
-import { InboxIcon } from "lucide-react";
+import { absurd, Option, Predicate, Schema } from "effect";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { readKeptOption, writeKept } from "../kept-storage.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useWindowStore } from "../window-store.js";
 import {
@@ -40,7 +37,9 @@ import {
   ofPullRequest,
   withPullRequest,
 } from "./by-pull-request.js";
+import { keptList, keptOne, keptRecord } from "./kept-schema.js";
 import { readSidePanelSession, writeSidePanelSession } from "./side-panel-session.js";
+import { DRAWN_KINDS, drawsSubagent, RETIRED_KINDS } from "./side-panel-tab-kinds.js";
 import {
   stripTabExpands,
   stripTabKept,
@@ -66,15 +65,12 @@ export type SidePanelTab =
   | SubagentStripTab
   | FileStripTab
   | ChangesStripTab
-  | TurnChangesStripTab
   | TerminalStripTab
   | LocalStripTab
   | PageStripTab
   | CloudBrowserStripTab
   | ThreadStripTab
   | InboxThreadStripTab;
-
-export type ChangesKindTab = ChangesStripTab | TurnChangesStripTab;
 
 export type RepositoryFilePlace =
   | { readonly taskId: string }
@@ -116,24 +112,7 @@ export const FILE_HISTORY_STEP = {
 
 export type FileHistoryStep = (typeof FILE_HISTORY_STEP)[keyof typeof FILE_HISTORY_STEP];
 
-interface SidePanelTabKind {
-  label: string;
-  icon: React.ComponentType;
-}
-
-export const SIDE_PANEL_TAB_KIND = {
-  [SIDE_PANEL_TAB.DESCRIPTION]: { label: "Description", icon: DocumentIcon },
-  [SIDE_PANEL_TAB.INBOX]: { label: TAB_WORDS.INBOX, icon: InboxIcon },
-  [SIDE_PANEL_TAB.COMMENTS]: { label: "Comments", icon: CommentsIcon },
-} as const satisfies Record<FixedSidePanelTab, SidePanelTabKind>;
-
 const FIXED_TABS: ReadonlySet<StripTab> = new Set(SIDE_PANEL_TABS);
-
-const RETIRED_KINDS: readonly FixedSidePanelTab[] = [SIDE_PANEL_TAB.INBOX, SIDE_PANEL_TAB.COMMENTS];
-
-export const DRAWN_KINDS: readonly FixedSidePanelTab[] = SIDE_PANEL_TABS.filter(
-  (kind) => kind !== SIDE_PANEL_TAB.DESCRIPTION && !RETIRED_KINDS.includes(kind),
-);
 
 function retiredKind(tab: SidePanelTab): boolean {
   return RETIRED_KINDS.some((kind) => kind === tab);
@@ -153,51 +132,12 @@ const VIEWED_KEPT = 50;
 
 const sidePanelTabSchema = Schema.Literals(SIDE_PANEL_TABS);
 
-function keptList<Item extends Schema.Codec<unknown, unknown>>(item: Item) {
-  const reads = Schema.decodeUnknownOption(item);
-
-  return Schema.Array(Schema.Unknown).pipe(
-    Schema.decodeTo(
-      Schema.Array(item),
-      SchemaTransformation.transform({
-        decode: (entries) =>
-          // SAFETY: an entry is kept only where it decoded as `item`, so it stands in `item`'s encoded form.
-          entries.filter((entry) => Option.isSome(reads(entry))) as readonly Item["Encoded"][],
-        encode: (entries) => entries,
-      }),
-    ),
-  );
-}
-
-function keptOne<Item extends Schema.Codec<unknown, unknown>>(item: Item) {
-  const reads = Schema.decodeUnknownOption(item);
-
-  return Schema.Unknown.pipe(
-    Schema.decodeTo(
-      Schema.UndefinedOr(item),
-      SchemaTransformation.transform({
-        decode: (entry) =>
-          // SAFETY: the entry is kept only where it decoded as `item`, so it stands in `item`'s encoded form.
-          (Option.isSome(reads(entry)) ? entry : undefined) as Item["Encoded"] | undefined,
-        encode: (entry) => entry,
-      }),
-    ),
-  );
-}
-
 const changesTabSchema = storedStripTab(STRIP_TAB_KIND.CHANGES, {
   changes: Schema.Struct({
     repository: Schema.String,
     number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   }),
 });
-
-const turnChangesTabSchema = storedStripTab(STRIP_TAB_KIND.TURN_CHANGES, {
-  turnChanges: Schema.String,
-  turn: Schema.String,
-});
-
-const changesKindTabSchema = Schema.Union([changesTabSchema, turnChangesTabSchema]);
 
 const fileTabSchema = storedStripTab(STRIP_TAB_KIND.FILE, { file: Schema.String });
 
@@ -252,7 +192,7 @@ const openFileSchema = Schema.Struct({
   forward: Schema.optional(Schema.Array(fileVisitSchema)),
 });
 
-const anyTabSchema = Schema.Union([sidePanelTabSchema, changesKindTabSchema]);
+const anyTabSchema = Schema.Union([sidePanelTabSchema, changesTabSchema]);
 
 const reopenedTabSchema = Schema.Union([
   anyTabSchema,
@@ -301,11 +241,11 @@ interface PinFields {
 type PinnedTab = PinFields & PinHolder;
 
 const taskTabsSchema = Schema.Struct({
-  opened: Schema.Array(sidePanelTabSchema),
-  closed: Schema.Array(sidePanelTabSchema),
+  opened: keptList(sidePanelTabSchema),
+  closed: keptList(sidePanelTabSchema),
   recent: Schema.optional(keptList(anyTabSchema)),
   order: Schema.optional(keptList(anyTabSchema)),
-  changes: Schema.optional(keptList(changesKindTabSchema)),
+  changes: Schema.optional(keptList(changesTabSchema)),
   viewedAt: Schema.optional(keptList(Schema.Struct({ tab: anyTabSchema, at: Schema.Number }))),
   panel: Schema.optional(Schema.Struct({ open: Schema.Boolean, width: Schema.Number })),
 });
@@ -315,7 +255,7 @@ interface TaskTabs {
   readonly closed: readonly FixedSidePanelTab[];
   readonly recent?: readonly SidePanelTab[] | undefined;
   readonly order?: readonly SidePanelTab[] | undefined;
-  readonly changes?: readonly ChangesKindTab[] | undefined;
+  readonly changes?: readonly ChangesStripTab[] | undefined;
   readonly viewedAt?: readonly ViewedAt<SidePanelTab>[] | undefined;
   readonly owners?: readonly TabOwner[] | undefined;
   readonly panel?: TaskPanel | undefined;
@@ -333,10 +273,10 @@ interface TabOwner {
 
 const sidePanelStateSchema = Schema.Struct({
   open: Schema.Boolean,
-  tabs: Schema.Array(sidePanelTabSchema),
+  tabs: keptList(sidePanelTabSchema),
   tab: Schema.optional(keptOne(anyTabSchema)),
   width: Schema.Number,
-  tasks: Schema.optional(Schema.Record(Schema.String, taskTabsSchema)),
+  tasks: Schema.optional(keptRecord(taskTabsSchema)),
   pins: Schema.optional(keptList(taskPinSchema)),
 });
 
@@ -353,7 +293,7 @@ const sessionTaskTabsSchema = Schema.Struct({
 const sessionSidePanelSchema = Schema.Struct({
   ...sidePanelStateSchema.fields,
   tab: Schema.optional(keptOne(reopenedTabSchema)),
-  tasks: Schema.optional(Schema.Record(Schema.String, sessionTaskTabsSchema)),
+  tasks: Schema.optional(keptRecord(sessionTaskTabsSchema)),
   subagents: Schema.optional(keptList(subagentTabSchema)),
   transcripts: Schema.optional(keptList(transcriptTabSchema)),
   threads: Schema.optional(keptList(threadTabSchema)),
@@ -368,10 +308,16 @@ export type SidePanelState = typeof sidePanelStateSchema.Type;
 type SessionSidePanel = typeof sessionSidePanelSchema.Type;
 
 export interface StagedSidePanel extends Omit<SidePanelState, "tab"> {
-  readonly tab?: SidePanelState["tab"] | FileStripTab | PageStripTab | TerminalStripTab;
+  readonly tab?:
+    | SidePanelState["tab"]
+    | FileStripTab
+    | PageStripTab
+    | TerminalStripTab
+    | CloudBrowserStripTab;
   readonly files?: readonly OpenFile[];
   readonly pages?: readonly OpenPage[];
   readonly terminals?: readonly TerminalStripTab[];
+  readonly openedCloudBrowsers?: readonly string[];
   readonly pullRequestViews?: ByPullRequest<PullRequestView>;
 }
 
@@ -395,8 +341,6 @@ interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pin
 const NO_CHOICES: TaskTabs = { opened: [], closed: [] };
 
 const storedSidePanel = Schema.fromJsonString(sidePanelStateSchema);
-const decodeStored = Schema.decodeUnknownOption(storedSidePanel);
-const encodeStored = Schema.encodeSync(storedSidePanel);
 
 const storedSession = Schema.fromJsonString(sessionSidePanelSchema);
 const decodeSession = Schema.decodeUnknownOption(storedSession);
@@ -424,7 +368,7 @@ export interface SidePanelControl {
   pins: readonly PinnedTab[];
   subagents: readonly SubagentStripTab[];
   files: readonly OpenFile[];
-  changes: readonly ChangesKindTab[];
+  changes: readonly ChangesStripTab[];
   pages: readonly OpenPage[];
   terminals: readonly TerminalStripTab[];
   locals: readonly LocalStripTab[];
@@ -490,7 +434,6 @@ export interface DrawnTabs {
   files: readonly string[];
   pages: readonly string[];
   taskAgents: readonly string[] | undefined;
-  heldAgents?: readonly string[] | undefined;
   cloudBrowsers?: readonly string[] | undefined;
   shells?: HeldShells | undefined;
   cloudBrowserAgents?: ReadonlyMap<string, string> | undefined;
@@ -511,7 +454,7 @@ export interface OpenPage extends PageStripTab {
 
 const NO_PAGES: readonly string[] = [];
 
-const NO_CHANGES: readonly ChangesKindTab[] = [];
+const NO_CHANGES: readonly ChangesStripTab[] = [];
 
 const NO_OPEN_FILES: readonly OpenFile[] = [];
 
@@ -686,7 +629,7 @@ function withViewedAt(
 function withChangesOpened(
   held: HeldState,
   taskId: string | undefined,
-  tab: ChangesKindTab,
+  tab: ChangesStripTab,
 ): HeldState {
   return withTaskTabs(held, taskId, (was) => {
     const open = was.changes ?? NO_CHANGES;
@@ -723,7 +666,6 @@ function withTabHeld(
 
   switch (tab.kind) {
     case STRIP_TAB_KIND.CHANGES:
-    case STRIP_TAB_KIND.TURN_CHANGES:
       return withChangesOpened(held, taskId, tab);
     case STRIP_TAB_KIND.SUBAGENT:
       return held.subagents.some((each) => sameTab(each, tab))
@@ -825,7 +767,6 @@ function withShownPlaced(
     case STRIP_TAB_KIND.INBOX_THREAD:
     case STRIP_TAB_KIND.SUBAGENT:
     case STRIP_TAB_KIND.CHANGES:
-    case STRIP_TAB_KIND.TURN_CHANGES:
     case STRIP_TAB_KIND.TERMINAL:
     case STRIP_TAB_KIND.LOCAL:
     case STRIP_TAB_KIND.CLOUD_BROWSER:
@@ -862,7 +803,6 @@ function withShownCarried(held: HeldState, on: string): HeldState {
     case STRIP_TAB_KIND.INBOX_THREAD:
     case STRIP_TAB_KIND.SUBAGENT:
     case STRIP_TAB_KIND.CHANGES:
-    case STRIP_TAB_KIND.TURN_CHANGES:
     case STRIP_TAB_KIND.TERMINAL:
     case STRIP_TAB_KIND.LOCAL:
     case STRIP_TAB_KIND.CLOUD_BROWSER:
@@ -1017,25 +957,6 @@ function withFileBrowsed(
   return { ...placed, files, tab: fileTab(to), open: true };
 }
 
-export function drawsSubagent(
-  tab: SubagentStripTab,
-  drawn: Pick<DrawnTabs, "agents" | "subagents">,
-): boolean {
-  if (tab.delegation === undefined) return drawn.subagents.includes(tab.subagent);
-
-  return drawn.agents === undefined || drawn.agents.includes(tab.delegation.agent);
-}
-
-export function drawsChanges(
-  tab: ChangesKindTab,
-  drawn: Pick<DrawnTabs, "taskAgents" | "heldAgents">,
-): boolean {
-  if (tab.kind === STRIP_TAB_KIND.CHANGES) return true;
-  const held = drawn.heldAgents ?? drawn.taskAgents;
-
-  return held === undefined || held.includes(tab.turnChanges);
-}
-
 function drawsTranscript(
   tab: TranscriptStripTab,
   drawn: Pick<DrawnTabs, "taskAgents" | "task">,
@@ -1080,10 +1001,8 @@ function drawnFiles(held: HeldState, drawn: DrawnTabs): readonly string[] {
   return held.files.flatMap((each) => (drawn.files.includes(each.path) ? [each.path] : []));
 }
 
-function drawnChanges(held: HeldState, drawn: DrawnTabs): readonly ChangesKindTab[] {
-  return (taskTabs(held, placeOf(drawn.task)).changes ?? NO_CHANGES).filter((each) =>
-    drawsChanges(each, drawn),
-  );
+function drawnChanges(held: HeldState, drawn: DrawnTabs): readonly ChangesStripTab[] {
+  return taskTabs(held, placeOf(drawn.task)).changes ?? NO_CHANGES;
 }
 
 const cloudBrowserTabs = new Map<string, CloudBrowserStripTab>();
@@ -1112,8 +1031,6 @@ function agentOwnerOf(tab: SidePanelTab, drawn: DrawnTabs): string | undefined {
   if (isFixedTab(tab)) return undefined;
 
   switch (tab.kind) {
-    case STRIP_TAB_KIND.TURN_CHANGES:
-      return tab.turnChanges;
     case STRIP_TAB_KIND.TERMINAL:
       return tab.terminal;
     case STRIP_TAB_KIND.LOCAL:
@@ -1211,10 +1128,7 @@ const DRAWN_OF_KIND: Readonly<
     drawsInboxThread(drawn) ? held.inboxThreads : NO_INBOX_THREADS,
   [STRIP_TAB_KIND.SUBAGENT]: drawnSubagents,
   [STRIP_TAB_KIND.FILE]: (held, drawn) => drawnFiles(held, drawn).map((file) => fileTab(file)),
-  [STRIP_TAB_KIND.CHANGES]: (held, drawn) =>
-    drawnChanges(held, drawn).filter((each) => each.kind === STRIP_TAB_KIND.CHANGES),
-  [STRIP_TAB_KIND.TURN_CHANGES]: (held, drawn) =>
-    drawnChanges(held, drawn).filter((each) => each.kind === STRIP_TAB_KIND.TURN_CHANGES),
+  [STRIP_TAB_KIND.CHANGES]: (held, drawn) => drawnChanges(held, drawn),
   [STRIP_TAB_KIND.PAGE]: (held, drawn) =>
     held.pages.filter((each) => drawn.pages.includes(each.page)),
   [STRIP_TAB_KIND.TERMINAL]: (held, drawn) =>
@@ -1278,7 +1192,6 @@ function withTabLetGo(held: HeldState, tab: SidePanelTab, drawn: DrawnTabs): Hel
         ? { ...held, subagents: held.subagents.filter((each) => !sameTab(each, tab)) }
         : undefined;
     case STRIP_TAB_KIND.CHANGES:
-    case STRIP_TAB_KIND.TURN_CHANGES:
       return withTaskTabs(held, placeOf(drawn.task), (was) => ({
         ...was,
         changes: (was.changes ?? NO_CHANGES).filter((each) => !sameTab(each, tab)),
@@ -1368,7 +1281,6 @@ function absentOn(held: HeldState, choices: TaskTabs, tab: SidePanelTab): boolea
 
   switch (tab.kind) {
     case STRIP_TAB_KIND.CHANGES:
-    case STRIP_TAB_KIND.TURN_CHANGES:
       return !(choices.changes ?? NO_CHANGES).some((each) => sameTab(each, tab));
     case STRIP_TAB_KIND.FILE:
       return !held.files.some((each) => each.path === tab.file);
@@ -1494,16 +1406,16 @@ function settled(state: SessionSidePanel): HeldState {
 
 function stagesOpened(
   tab: NonNullable<StagedSidePanel["tab"]>,
-): tab is FileStripTab | PageStripTab | TerminalStripTab {
+): tab is FileStripTab | PageStripTab | TerminalStripTab | CloudBrowserStripTab {
   if (Predicate.isString(tab)) return false;
 
   switch (tab.kind) {
     case STRIP_TAB_KIND.FILE:
     case STRIP_TAB_KIND.PAGE:
     case STRIP_TAB_KIND.TERMINAL:
+    case STRIP_TAB_KIND.CLOUD_BROWSER:
       return true;
     case STRIP_TAB_KIND.CHANGES:
-    case STRIP_TAB_KIND.TURN_CHANGES:
       return false;
     default:
       return absurd(tab);
@@ -1526,7 +1438,7 @@ function stagedHeld(staged: StagedSidePanel): HeldState {
   return { ...held, ...(opened ? { tab } : undefined), files, pages, terminals, pullRequestViews };
 }
 
-function keptChoice(tab: SidePanelTab): tab is FixedSidePanelTab | ChangesKindTab {
+function keptChoice(tab: SidePanelTab): tab is FixedSidePanelTab | ChangesStripTab {
   return stripTabKept(tab).sidePanel;
 }
 
@@ -1607,14 +1519,6 @@ function storedForSession(state: HeldState): SessionSidePanel {
   };
 }
 
-function storedText(): string | null {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
 function withSessionTabs(shared: SidePanelState, session: SessionSidePanel): SessionSidePanel {
   const tasks = Object.fromEntries([
     ...Object.entries(session.tasks ?? {}),
@@ -1653,7 +1557,7 @@ function withSessionTabs(shared: SidePanelState, session: SessionSidePanel): Ses
 }
 
 function readStored(): HeldState {
-  const shared = Option.getOrElse(decodeStored(storedText()), () => FIRST_LAUNCH);
+  const shared = Option.getOrElse(readKeptOption(STORAGE_KEY, storedSidePanel), () => FIRST_LAUNCH);
   const session = decodeSession(readSidePanelSession());
 
   return settled(
@@ -1668,7 +1572,7 @@ function shownTab(
   kept: SidePanelTab | undefined,
   tabs: readonly SidePanelTab[],
   drawn: Omit<DrawnTabs, "plan">,
-  changes: readonly ChangesKindTab[],
+  changes: readonly ChangesStripTab[],
 ): SidePanelTab | undefined {
   if (kept === undefined) return tabs[0];
 
@@ -1679,7 +1583,7 @@ function keptDrawn(
   kept: SidePanelTab,
   tabs: readonly SidePanelTab[],
   drawn: Omit<DrawnTabs, "plan">,
-  changes: readonly ChangesKindTab[],
+  changes: readonly ChangesStripTab[],
 ): boolean {
   if (isFixedTab(kept)) return tabs.includes(kept);
 
@@ -1693,7 +1597,6 @@ function keptDrawn(
     case STRIP_TAB_KIND.INBOX_THREAD:
       return drawsInboxThread(drawn);
     case STRIP_TAB_KIND.CHANGES:
-    case STRIP_TAB_KIND.TURN_CHANGES:
       return changes.some((each) => sameTab(each, kept));
     case STRIP_TAB_KIND.PAGE:
       return drawn.pages.includes(kept.page);
@@ -1895,7 +1798,6 @@ export function useSidePanel(
   taskAgents?: readonly string[] | undefined,
   room: ShellRoom = SHELL_ROOM.WIDE,
   cloudBrowsers?: readonly string[] | undefined,
-  heldAgents?: readonly string[] | undefined,
   cloudBrowserAgents?: ReadonlyMap<string, string> | undefined,
 ): SidePanelControl {
   const stage = useMemo(() => (staged === undefined ? undefined : stagedHeld(staged)), [staged]);
@@ -1940,7 +1842,6 @@ export function useSidePanel(
       files,
       pages: beside.length === 0 ? pages : [...pages, ...beside],
       taskAgents,
-      heldAgents,
       cloudBrowsers,
       shells,
       cloudBrowserAgents,
@@ -1999,7 +1900,6 @@ export function useSidePanel(
       files: taskFiles,
       pages: pagesHere,
       taskAgents,
-      heldAgents,
       cloudBrowsers,
       shells,
       cloudBrowserAgents,
@@ -2011,7 +1911,6 @@ export function useSidePanel(
       taskFiles,
       pagesHere,
       taskAgents,
-      heldAgents,
       cloudBrowsers,
       shells,
       cloudBrowserAgents,
@@ -2046,9 +1945,7 @@ export function useSidePanel(
   useEffect(() => {
     if (staged !== undefined) return;
 
-    try {
-      window.localStorage.setItem(STORAGE_KEY, encodeStored(stored(kept)));
-    } catch {}
+    writeKept(STORAGE_KEY, storedSidePanel, stored(kept));
 
     writeSidePanelSession(encodeSession(storedForSession(kept)));
   }, [staged, kept]);

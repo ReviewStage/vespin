@@ -5,11 +5,9 @@ import type { McpClient } from "@repo/features/mcp-client-wire";
 import {
   listedMcpClients,
   MCP_CLIENTS_WORDS,
-  mcpClientDestinations,
   mcpClientName,
 } from "@repo/features/mcp-clients-words";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
-import { agoText, provenanceText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
@@ -50,7 +48,7 @@ function cliFooter(signedIn: boolean): string {
   const install = `${CLI_WORDS.INSTALL_LABEL} with ${CLI_COMMAND.NPM_INSTALL}. ${CLI_WORDS.INSTALL_NPM}`;
 
   return signedIn
-    ? `${CLI_WORDS.CAPTION} ${install}`
+    ? install
     : `${CLI_WORDS.NOT_SIGNED_IN} ${install} Then run ${CLI_COMMAND.LOGIN}. ${CLI_WORDS.SIGN_IN_WORDS}`;
 }
 
@@ -63,16 +61,6 @@ function copyCommand(command: string) {
 
 function cliGrant(clients: readonly McpClient[]): McpClient | undefined {
   return clients.find((client) => client.clientId === FIRST_PARTY_OAUTH_CLIENT_ID.CLI);
-}
-
-function grantLine(grant: McpClient, now: number): string {
-  if (grant.lastRefreshedAt !== null) {
-    return `Active ${agoText(grant.lastRefreshedAt, now)}`;
-  }
-
-  return grant.allowedAt === null
-    ? CLI_WORDS.SIGNED_IN
-    : `${CLI_WORDS.SIGNED_IN} ${provenanceText(grant.allowedAt, now)}`;
 }
 
 function CliSteps({ signedIn }: { readonly signedIn: boolean }) {
@@ -92,14 +80,6 @@ function CliSteps({ signedIn }: { readonly signedIn: boolean }) {
       )}
     </>
   );
-}
-
-function clientLine(client: McpClient, now: number): string {
-  if (client.lastRefreshedAt !== null) return `Active ${agoText(client.lastRefreshedAt, now)}`;
-
-  return client.allowedAt === null
-    ? mcpClientDestinations(client)
-    : `Allowed ${provenanceText(client.allowedAt, now)}`;
 }
 
 export default function McpScreen() {
@@ -128,7 +108,6 @@ function McpPage({ accountId }: { readonly accountId: string }) {
   });
 
   const clients = held?.rows?.clients;
-  const now = Date.now();
   const live = clients === undefined ? [] : listedMcpClients(clients);
 
   const cameBack =
@@ -200,24 +179,20 @@ function McpPage({ accountId }: { readonly accountId: string }) {
     ) : (
       <ListSection
         title={MCP_CLIENTS_WORDS.TITLE}
-        footer={
-          shown.length === 0
-            ? `${MCP_CLIENTS_WORDS.NONE}\n${MCP_CLIENTS_WORDS.CAPTION}`
-            : MCP_CLIENTS_WORDS.CAPTION
-        }
+        footer={shown.length === 0 ? MCP_CLIENTS_WORDS.NONE : undefined}
       >
         {shown.map((client) =>
           standing.has(client.clientId) ? (
             <ConnectionRow
               key={client.clientId}
               name={mcpClientName(client)}
-              lines={[{ text: MCP_CLIENTS_WORDS.REVOKED }]}
+              lines={[{ text: MCP_CLIENTS_WORDS.DISCONNECTED }]}
             />
           ) : (
             <ConnectionRow
               key={client.clientId}
               name={mcpClientName(client)}
-              lines={[{ text: clientLine(client, now) }]}
+              lines={[]}
               onOpen={() =>
                 router.push({
                   pathname: SETTINGS_ROUTE.MCP_APP,
@@ -241,7 +216,7 @@ function McpPage({ accountId }: { readonly accountId: string }) {
     >
       {grant === undefined || email === undefined ? null : (
         <>
-          <ConnectionRow name={email} lines={[{ text: grantLine(grant, now) }]} />
+          <ConnectionRow name={email} lines={[]} />
           <ActionRow label={CLI_WORDS.SIGN_OUT} destructive onPress={() => setAsked(grant)} />
         </>
       )}

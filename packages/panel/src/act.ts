@@ -4,17 +4,27 @@ import type { SendTrace } from "@repo/features/sentry-tracing";
 import { FAILURE_CONDITION, FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { type Unreached, unreachedAs } from "@repo/features/unreached";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
+import { ACT_KIND } from "@repo/host/acts";
 import {
+  ACT_USE,
   type ActPortCallContext,
   actRefusalFacts,
   actRefusalSentence,
   type PortActKind,
   type PortActPayload,
   type PortActResult,
+  portActUse,
 } from "@repo/host/contract";
 import { STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { actPort } from "./app-bridge.js";
+import { inviteFromDemo } from "./demo-invite.js";
+import {
+  DEMO_ACT_WORDS,
+  DEMO_FEEDBACK_REFUSED,
+  DEMO_REFUSED_WRITES,
+  isDemoRun,
+} from "./demo-run.js";
 import type { ShownFailure } from "./failure-report.js";
 import { fixtureClient, loadedTasksFixture } from "./tasks/tasks-fixture-loader.js";
 import { showToast } from "./toast.js";
@@ -42,10 +52,18 @@ class ActRefusal extends Error {
   }
 }
 
+class DemoRefusal extends ActRefusal {
+  constructor() {
+    super(DEMO_ACT_WORDS, undefined);
+  }
+}
+
+const UNSTAGED_IN_DEMO = { unstaged: true } as const;
+
 function stagedAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
-): { readonly answer: PortActResult<PortActKind> } | undefined {
+): { readonly answer: PortActResult<PortActKind> } | typeof UNSTAGED_IN_DEMO | undefined {
   const fixture = loadedTasksFixture();
 
   if (fixture === undefined) return undefined;
@@ -54,7 +72,14 @@ function stagedAnswer(
 
   if (run?.fixtureMode !== true) return undefined;
 
-  return fixture.fixtureActAnswer(run, kind, payload);
+  if (isDemoRun(run) && kind === ACT_KIND.FEEDBACK_SEND) return { answer: DEMO_FEEDBACK_REFUSED };
+
+  if (isDemoRun(run) && DEMO_REFUSED_WRITES.has(kind)) return UNSTAGED_IN_DEMO;
+
+  return (
+    fixture.fixtureActAnswer(run, kind, payload) ??
+    (isDemoRun(run) && portActUse(kind) !== ACT_USE.READ ? UNSTAGED_IN_DEMO : undefined)
+  );
 }
 
 async function portAct(
@@ -63,6 +88,8 @@ async function portAct(
   trace?: SendTrace,
 ): Promise<PortActResult<PortActKind>> {
   const staged = stagedAnswer(kind, payload);
+
+  if (staged !== undefined && "unstaged" in staged) throw new DemoRefusal();
 
   if (staged !== undefined) return staged.answer;
 
@@ -121,12 +148,31 @@ export function actFailureFacts(cause: unknown): FailureFacts | undefined {
   return cause instanceof ActRefusal ? cause.facts : undefined;
 }
 
-export function toastActFailure(failure: ShownFailure): void {
+export function isDemoRefusal(cause: unknown): boolean {
+  return cause instanceof DemoRefusal;
+}
+
+export function toastFailure({
+  words,
+  ...failure
+}: ShownFailure & {
+  readonly words: string;
+}): void {
   showToast({
-    words: actFailureWords(failure.cause),
+    words,
     tone: STATUS_TONE.DANGER,
     failure,
   });
+}
+
+export function toastActFailure(failure: ShownFailure): void {
+  if (isDemoRefusal(failure.cause)) {
+    inviteFromDemo();
+
+    return;
+  }
+
+  toastFailure({ ...failure, words: actFailureWords(failure.cause) });
 }
 
 export function pressAct<Kind extends PortActKind>(

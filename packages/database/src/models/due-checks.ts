@@ -6,6 +6,7 @@ import type { DatabaseServices } from "../core/query.js";
 export const DUE_CHECK_KIND = {
   TURN_DEADLINE: "turn-deadline",
   AGENT_BOOT: "agent-boot",
+  AGENT_WAKEUP: "agent-wakeup",
   WAITED_TURN: "waited-turn",
   HOST_AWAY: "host-away",
   COMMANDS_AWAY: "commands-away",
@@ -15,8 +16,8 @@ export const DUE_CHECK_KIND = {
   LATER_REMINDER: "later-reminder",
   QUIET_TASK: "quiet-task",
   HOST_VM_IDLE: "host-vm-idle",
-  INBOX_RANK: "inbox-rank",
   UNQUEUED_PULL_REQUEST: "unqueued-pull-request",
+  CHIEF_OF_STAFF_ROUND: "chief-of-staff-round",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];

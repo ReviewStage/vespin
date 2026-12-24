@@ -12,6 +12,7 @@ import {
   descriptionRevisionSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   taskSync,
   userSync,
@@ -95,6 +96,7 @@ export const taskHistoryRead = bindLiveRead(TASK_HISTORY_READ, {
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],

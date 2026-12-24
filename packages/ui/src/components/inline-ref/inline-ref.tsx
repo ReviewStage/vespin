@@ -19,11 +19,6 @@ import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { MarkedWords, type WordsMark } from "../marked-words/marked-words.js";
 import { useLinkAddress } from "../menu/link-address.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
-import {
-  SELECTED_FILL_CLASS,
-  SelectedFillEdges,
-  useSelectedFill,
-} from "../selected-fill/selected-fill.js";
 import { TEXT_ELEMENT, TEXT_FONT, TEXT_TRUNCATE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import {
@@ -188,8 +183,6 @@ function rootClass({
 
   if (pill && fit === INLINE_REF_FIT.LINE && !inWords) parts.push(PILL_ROW);
 
-  if (inWords) parts.push(SELECTED_FILL_CLASS);
-
   if (!pill) parts.push(gone ? "text-muted-foreground" : "text-inherit");
 
   if (pressable) parts.push(leaving ? "cursor-link" : "cursor-press");
@@ -210,7 +203,7 @@ function rootClass({
 }
 
 const GLYPH =
-  "ui-inline-ref-glyph empty:hidden [--ui-glyph-size:1em] [&>svg]:size-[1em] [&>.ui-status-glyph>svg]:size-[1em]";
+  "ui-inline-ref-glyph empty:hidden [--ui-glyph-size:1em] [&>svg]:size-[1em]! [&>.ui-status-glyph>svg]:size-[1em]!";
 
 const LINE_GLYPH = `${GLYPH} inline-flex flex-none items-center justify-center`;
 
@@ -220,7 +213,7 @@ const WORDS_GLYPH = [
   "[&>*]:align-top! [&>*]:mt-[calc(var(--ui-inline-ref-glyph-side)/2-50%)]",
   "[&_svg]:inline-block [&_:is(.ui-status-glyph,.ui-manager-face,.ui-app-icon,.ui-avatar)]:inline-block",
   "[&_:is(.ui-status-glyph,.ui-manager-face)>*]:align-top [&_.ui-app-icon>svg]:align-top",
-  "[&_.ui-avatar]:select-auto [&_.ui-avatar]:[container-type:size]",
+  "[&_.ui-avatar]:select-auto [&_.ui-avatar]:[container-type:size] [&_img::selection]:bg-transparent",
   "[&_.ui-avatar>*]:static [&_.ui-avatar>*]:inline-block [&_.ui-avatar>*]:align-top [&_.ui-avatar>*+*]:-ms-[100%]",
   "[&_[data-slot=avatar-fallback]]:leading-[100cqh] [&_.ui-avatar-glyph]:inline-block [&_.ui-avatar-glyph]:align-top",
   "[&_[data-letter]]:invisible [&_[data-letter]]:before:visible [&_[data-letter]]:before:absolute [&_[data-letter]]:before:inset-0 [&_[data-letter]]:before:content-[attr(data-letter)]",
@@ -569,9 +562,9 @@ function InlineRefRoot({
   const stated = !(state === undefined || state === null || labelHidden);
   const asided = fit === INLINE_REF_FIT.LINE && inWords;
   const ownRef = pressable ? linkAddress : carded ? focusUnlessInControl : noFocus;
-  const rootRef = useSelectedFill(inWords, useLineAside(asided, ownRef));
+  const rootRef = useLineAside(asided, ownRef);
   const drag = useDragGuard();
-  const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
+  const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })} ${REPLAY_PRIVATE}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
 
   const words =
@@ -579,7 +572,7 @@ function InlineRefRoot({
       <MarkedWords words={label} mark={mark} />
     ) : (
       <>
-        <span className={heardOnly}>{label}</span>
+        <span className={`${heardOnly} ${REPLAY_PRIVATE}`}>{label}</span>
         <span inert aria-hidden="true">
           <InlineRefStillScope>{drawnLabel}</InlineRefStillScope>
         </span>
@@ -588,7 +581,6 @@ function InlineRefRoot({
 
   const face = (
     <>
-      {inWords ? <SelectedFillEdges /> : null}
       {kind === undefined ? null : <Heard words={`${kind} `} inWords={inWords} />}
       {glyph === undefined ? null : (
         <span className={glyphClass(look, inWords)} aria-hidden="true">
@@ -601,7 +593,7 @@ function InlineRefRoot({
         </span>
       )}
       {labelHidden ? (
-        <span className={heardOnly}>{label}</span>
+        <span className={`${heardOnly} ${REPLAY_PRIVATE}`}>{label}</span>
       ) : fit === INLINE_REF_FIT.LINE && name !== INLINE_REF_NAME.PATH ? (
         <ClippedLine
           className={labelClassName}

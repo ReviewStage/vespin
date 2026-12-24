@@ -2,6 +2,7 @@ import { VERB } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
 import { AlertIcon, CheckIcon, RemoveIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { openCommentsLabel } from "../corner-count/picture-comment-mark.js";
 import { cappedCount } from "../count-figure/count-figure.js";
 import { useFailureDetails } from "../failure-copy/failure-copy.js";
@@ -122,14 +123,14 @@ function ChipFace({
           end={ONE_LINE_END.ELLIPSIS}
           words={name}
         >
-          {name}
+          <ReplayPrivate>{name}</ReplayPrivate>
         </ClippedLine>
         {uploading ? (
           detail === undefined ? null : (
             <span className="ui-attachment-chip-detail flex-none">{detail}</span>
           )
         ) : (
-          <span className="ui-attachment-chip-retry inline-flex flex-none items-center gap-icon-gap-compact font-emphasis text-foreground [&>svg]:size-ui-12">
+          <span className="ui-attachment-chip-retry inline-flex flex-none items-center gap-icon-gap-compact font-emphasis text-foreground [&>svg]:size-caption-glyph">
             <RetryIcon />
             {VERB.TRY_AGAIN}
           </span>
@@ -150,7 +151,7 @@ function ChipFace({
           end={ONE_LINE_END.ELLIPSIS}
           words={words}
         >
-          {words}
+          <ReplayPrivate>{words}</ReplayPrivate>
         </ClippedLine>
       )}
       {detail === undefined ? null : (
@@ -181,7 +182,6 @@ export function AttachmentChip({
   onRemove,
   removeDisabled,
   state = ATTACHMENT_CHIP_STATE.READY,
-  progress,
   failure,
   onRetry,
   reported,
@@ -198,7 +198,6 @@ export function AttachmentChip({
   onRemove?: (() => void) | undefined;
   removeDisabled?: boolean | undefined;
   state?: AttachmentChipState;
-  progress?: number | undefined;
   failure?: string | undefined;
   onRetry?: (() => void) | undefined;
   reported?: ReportedFailure | Unreported | undefined;
@@ -276,9 +275,7 @@ export function AttachmentChip({
           {face}
         </button>
       )}
-      {uploading ? (
-        <UploadMeter name={name} progress={progress} place={UPLOAD_METER_PLACE.CHIP} />
-      ) : null}
+      {uploading ? <UploadMeter name={name} place={UPLOAD_METER_PLACE.CHIP} /> : null}
       {ready && openComments > 0 ? (
         <span className="ui-corner-count-mark">
           <span aria-hidden="true">{cappedCount(openComments)}</span>

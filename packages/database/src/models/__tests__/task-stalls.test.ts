@@ -12,7 +12,7 @@ import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
-import { messages, turns } from "../../schemas/storage.js";
+import { conversations, messages, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import { workspaceExperiment } from "../../schemas/workspace-experiment.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
@@ -62,13 +62,9 @@ const openSwitchedOnWorkspace = Effect.gen(function* () {
   return { owner, organizationId };
 });
 
-const openQuietTaskIn = (workspace: { readonly owner: string; readonly organizationId: string }) =>
+const conversationOf = (agentId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
-    const { owner, organizationId } = workspace;
-    const { id: taskId } = yield* createTask(owner, { organizationId, name: "Flaky tests" });
-    yield* db.update(task).set({ status: TASK_STATUS.IN_PROGRESS }).where(eq(task.id, taskId));
-    const agentId = yield* openTaskAgent(owner, organizationId, taskId);
 
     const [agent] = yield* db
       .select({ conversationId: agentTable.conversationId })
@@ -77,7 +73,19 @@ const openQuietTaskIn = (workspace: { readonly owner: string; readonly organizat
 
     if (agent === undefined) return yield* Effect.die("the agent just written is gone");
 
-    return { owner, organizationId, taskId, agentId, conversationId: agent.conversationId };
+    return agent.conversationId;
+  });
+
+const openQuietTaskIn = (workspace: { readonly owner: string; readonly organizationId: string }) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const { owner, organizationId } = workspace;
+    const { id: taskId } = yield* createTask(owner, { organizationId, name: "Flaky tests" });
+    yield* db.update(task).set({ status: TASK_STATUS.IN_PROGRESS }).where(eq(task.id, taskId));
+    const agentId = yield* openTaskAgent(owner, organizationId, taskId);
+    const conversationId = yield* conversationOf(agentId);
+
+    return { owner, organizationId, taskId, agentId, conversationId };
   });
 
 const openQuietTask = Effect.flatMap(openSwitchedOnWorkspace, openQuietTaskIn);
@@ -261,6 +269,33 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
       yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(5 * HOUR), at(5 * HOUR + MINUTE));
 
       expect(yield* nudgedAt(opened.taskId, at(7 * HOUR + 2 * MINUTE))).toBe(true);
+    }),
+  );
+
+  it.effect("nudges the coder whose turn ended last, whichever was written to last", () =>
+    Effect.gen(function* () {
+      const first = yield* openQuietTask;
+      const { owner, organizationId, taskId } = first;
+      const lastId = yield* openTaskAgent(owner, organizationId, taskId);
+      const last = { owner, conversationId: yield* conversationOf(lastId) };
+      const unstarted = yield* conversationOf(yield* openTaskAgent(owner, organizationId, taskId));
+      yield* turnFrom(last, MESSAGE_SENDER.MEMBER, at(HOUR), at(3 * HOUR));
+      yield* turnFrom(first, MESSAGE_SENDER.MEMBER, at(2 * HOUR), at(2 * HOUR + MINUTE));
+
+      const db = yield* Database;
+      yield* Effect.forEach(
+        [
+          [last.conversationId, at(HOUR)],
+          [first.conversationId, at(2 * HOUR)],
+          [unstarted, at(3 * HOUR)],
+        ] as const,
+        ([id, lastActivityAt]) =>
+          db.update(conversations).set({ lastActivityAt }).where(eq(conversations.id, id)),
+      );
+
+      const quiet = yield* quietAt(taskId, at(4 * HOUR));
+
+      expect(quiet.map((row) => row.ownerAgentId)).toEqual([lastId]);
     }),
   );
 

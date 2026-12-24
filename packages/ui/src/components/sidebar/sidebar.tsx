@@ -1,17 +1,14 @@
 import type { ReactNode } from "react";
-import { ReplayWords } from "../../session-replay-marks.js";
 
 export function SidebarIdentity({
   name,
   qualifier,
   mark,
-  replayUnmasked = false,
   end,
 }: {
   name: string;
   qualifier?: string | undefined;
   mark: ReactNode;
-  replayUnmasked?: boolean | undefined;
   end?: ReactNode;
 }): React.JSX.Element {
   return (
@@ -20,13 +17,9 @@ export function SidebarIdentity({
         <span className="grid size-ui-24">{mark}</span>
       </span>
       <span className="flex min-w-0 flex-col">
-        <span className="text-dialog-size font-dialog tracking-identity">
-          <ReplayWords unmasked={replayUnmasked}>{name}</ReplayWords>
-        </span>
+        <span className="text-dialog-size font-dialog tracking-identity">{name}</span>
         {qualifier === undefined ? null : (
-          <span className="text-caption-inline text-muted-foreground">
-            <ReplayWords unmasked={replayUnmasked}>{qualifier}</ReplayWords>
-          </span>
+          <span className="text-caption-inline text-muted-foreground">{qualifier}</span>
         )}
       </span>
       {end === undefined ? null : <span className="ms-auto flex-none">{end}</span>}

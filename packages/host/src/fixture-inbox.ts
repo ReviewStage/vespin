@@ -4,6 +4,13 @@ import {
   type AccountSnapshot,
   signedInAccountId,
 } from "@repo/credentials/snapshot";
+import { LIVED_IN_ME, LIVED_IN_MEMBERS, LIVED_IN_PEOPLE, refOf } from "@repo/demo/people";
+import {
+  LIVED_IN_ORG,
+  LIVED_IN_PERSONAL_WORKSPACE,
+  LIVED_IN_SLUG,
+  LIVED_IN_WORKSPACE,
+} from "@repo/demo/workspace";
 import {
   accountPreferencesOfLiveRows,
   accountSoundsOfLiveRows,
@@ -14,6 +21,10 @@ import {
   type AgentPermissionMode,
   APPROVAL_STATUS_OF_ANSWER,
 } from "@repo/features/agent-approval-wire";
+import {
+  AGENT_ENVIRONMENT_FAILURE,
+  type AgentEnvironmentAnswerView,
+} from "@repo/features/agent-environment-view";
 import {
   AGENT_FOLLOWER_FAILURE,
   type AgentFollowersAnswerView,
@@ -34,10 +45,10 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_FAILURE,
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
@@ -62,8 +73,7 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import { COMPOSER_DRAFT_PLACE, isKeptDraftFile } from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -74,9 +84,12 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import type {
-  GitHubRepositoriesAnswer,
-  GitHubRepositoryPullRequestAnswer,
+import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
+import {
+  type GitHubRepositoriesAnswer,
+  type GitHubRepositoryIssueAnswer,
+  type GitHubRepositoryPullRequestAnswer,
+  ISSUE_STATE,
 } from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
@@ -92,14 +105,12 @@ import {
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_OPTION_MEDIA,
-  INBOX_PRIORITY_TIER,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
   type InboxItem,
   type InboxMessage,
-  type InboxPriority,
   inboxReadAskSchema,
 } from "@repo/features/inbox-wire";
 import {
@@ -158,6 +169,12 @@ import {
   sameManagerFace,
 } from "@repo/features/manager-face";
 import {
+  MANAGER_MEMBER_FAILURE,
+  type ManagerMembersAnswerView,
+  type ManagerMemberWire,
+  type ManagerServersAnswerView,
+} from "@repo/features/manager-members-view";
+import {
   type ManagerThreadMessage,
   type ManagerThreadsPageView,
   type ManagerThreadView,
@@ -194,10 +211,18 @@ import {
   type PictureSourceParams,
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
+import {
+  SENT_BLOCK,
+  SENT_TURN_HARNESS,
+  SENT_TURN_SOURCE,
+  type SentBlock,
+  type SentTurnAnswer,
+} from "@repo/features/sent-turn-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import {
   TASK_SECTION_GLYPH,
@@ -226,6 +251,7 @@ import {
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
+import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -236,7 +262,7 @@ import {
   type WorkspaceMachine,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { TURN_STATUS } from "@repo/wire";
 import { Array as Arr, Option, Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -257,7 +283,6 @@ import {
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
 import {
   FIXTURE_DIALOG_PICTURE_ID,
-  FIXTURE_TURN_CHANGES,
   fixtureAgentOlderMessages,
   fixtureAgentPicture,
   fixtureAgentTranscript,
@@ -279,6 +304,7 @@ import {
 } from "./fixture-device-messages.js";
 import {
   FIXTURE_ENDED_AGENT_IDS,
+  fixtureAlertsTranscript,
   fixtureEndedAgent,
   fixtureEndedTranscript,
 } from "./fixture-ended-agents.js";
@@ -297,6 +323,7 @@ import {
 import {
   fixtureApartManagerThread,
   fixtureGapManagerChat,
+  fixtureHeldManagerChat,
   fixtureLongManagerChat,
   fixtureLongManagerTranscript,
 } from "./fixture-long-manager.js";
@@ -317,6 +344,11 @@ import {
 } from "./fixture-orchestrator-agent.js";
 import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
 import {
+  fixtureReleaseTranscript,
+  RELEASE_FLAKE_CHECK,
+  RELEASE_SWEEP,
+} from "./fixture-release-agents.js";
+import {
   fixtureSetupChat,
   fixtureSetupIntegrations,
   fixtureSetupItems,
@@ -327,6 +359,7 @@ import {
   FIXTURE_MANAGER_PAGE,
   FIXTURE_PAGE,
   FIXTURE_TASK_NAME,
+  type FixtureComposerDraft,
 } from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
@@ -356,6 +389,7 @@ import {
   fixtureWorkerAgent,
   fixtureWorkerTranscript,
 } from "./fixture-worker-agent.js";
+import { threadMarkChange } from "./manager-threads-follow.js";
 
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
@@ -368,6 +402,7 @@ export {
   type PullRequestMoves,
   postedCommentOf,
   pullRequestMovedBy,
+  pullRequestMovesTasksView,
   pullRequestPartsAppState,
   type ThreadResolves,
   threadResolveOf,
@@ -383,9 +418,9 @@ const DAY = 24 * HOUR;
 const LINKED = {
   X_POST: "https://x.com/relayhq/status/1867001234567890123",
   VIDEO: "https://www.youtube.com/watch?v=Rk7Inv1teQ0",
-  ISSUE: "https://linear.app/ada/issue/REL-42/invite-a-teammate-by-email",
-  PAGE: "https://www.notion.so/ada/Launch-plan-5b1e7c2a9d3f4e8a8c6b0f1e2d3c4b5a",
-  UNCONNECTED_ISSUE: "https://linear.app/grace/issue/OPS-7/rotate-the-invite-signing-key",
+  ISSUE: "https://linear.app/stage/issue/REL-42/invite-a-teammate-by-email",
+  PAGE: "https://www.notion.so/stage/Launch-plan-5b1e7c2a9d3f4e8a8c6b0f1e2d3c4b5a",
+  UNCONNECTED_ISSUE: "https://linear.app/stage/issue/OPS-7/rotate-the-invite-signing-key",
   INSIGHT: "https://us.posthog.com/project/1/insights/aBc123De",
   DOC: "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit",
   X_ACCOUNT: "https://x.com/relayhq",
@@ -395,27 +430,34 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_HELD,
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
+  RUN_PROFILE.INBOX_MANAGER_ASKED,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
-  RUN_PROFILE.INBOX_PRIORITY,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
+  RUN_PROFILE.LIVED_IN,
 ]);
 
-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
+const DEAN = refOf("DEAN");
 
-const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
+const CHARLES = refOf("CHARLES");
+
+const DEAN_LOGIN = LIVED_IN_PEOPLE.DEAN.githubLogin;
 
 const ACCOUNT: AccountSnapshot = {
   status: ACCOUNT_STATUS.SIGNED_IN,
-  id: ADA.userId,
-  email: "ada@example.com",
-  name: ADA.name,
+  id: DEAN.userId,
+  email: LIVED_IN_ME.email,
+  name: DEAN.name,
+  pictureUrl: LIVED_IN_ME.pictureUrl,
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
+
+const EXPIRED_THREAD = fixtureId(310);
 
 const TASK = {
   INVITES: FIXTURE_IDS.TASK,
@@ -445,9 +487,12 @@ const AGENT = {
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
-  CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+  CHIEF_OF_STAFF: FIXTURE_IDS.CHIEF_OF_STAFF,
   FLAKE_CHECK: "e8e9ab8c-cdaf-4a6e-b819-5e6f708192a3",
+  RELAY_CHIEF_OF_STAFF: "f9fabc9d-debf-4b7f-8c2a-6f708192a3b4",
 } as const;
+
+export const FIXTURE_AGENT_IDS = AGENT;
 
 const MANAGER_ASKED = {
   INVITES: "e0f5a612",
@@ -462,7 +507,7 @@ function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]
     agentId: AGENT.MANAGER,
     chatId,
     how: FROM_MESSAGE_HOW.NAMED,
-    requesterUserId: ADA.userId,
+    requesterUserId: DEAN.userId,
   };
 }
 
@@ -470,7 +515,7 @@ const MODEL = "anthropic/claude-opus-5.5";
 
 const CODEX_MODEL = "openai/gpt-6.1-sol";
 
-const FIXTURE_WORKSPACE_SLUG = "personal";
+const FIXTURE_WORKSPACE_SLUG = LIVED_IN_SLUG;
 
 function fixtureId(n: number): string {
   return `81e2a425-6d9f-4ab7-92df-${n.toString(16).padStart(12, "0")}`;
@@ -495,7 +540,7 @@ function adaSaid(
   return {
     id: fixtureId(n),
     author: INBOX_MESSAGE_AUTHOR.MEMBER,
-    member: ADA,
+    member: DEAN,
     text,
     ...(answers === undefined ? undefined : { answers }),
     createdAt: LANDED - ago,
@@ -523,8 +568,8 @@ function item(
     title,
     needsReply: latestPost?.ask !== undefined,
     status: INBOX_STATUS.OPEN,
-    startedBy: ADA,
-    waitsOn: ADA,
+    startedBy: DEAN,
+    waitsOn: DEAN,
     thread,
     postedAt: first,
     updatedAt: last,
@@ -561,7 +606,7 @@ const INVITE_FLOW_MARKS: readonly RecordingMark[] = [
   {
     kind: RECORDING_MARK_KIND.STEP,
     timeMs: 400,
-    text: "Enter Grace's email and send",
+    text: "Enter Charles's email and send",
     note: "Pending badge appears",
   },
   { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 900, text: "Accept invite" },
@@ -677,7 +722,7 @@ const TURN_END_OPTIONS = [
       },
     ],
   },
-  { label: "Leave it as it is", detail: "The transcript ends on Worked for." },
+  { label: "Leave it as it is" },
 ] as const;
 
 function turnEndFile(
@@ -907,7 +952,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
           114,
           25 * MINUTE,
           [
-            "[@Teammate invitations](https://vespin.dev/personal/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60): I walked the invite flow in the preview, through to the accepted page:",
+            "[@Teammate invitations](https://vespin.dev/stage/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60): I walked the invite flow in the preview, through to the accepted page:",
             "",
             `![The invite page](${RECORDED_PICTURE_ADDRESS})`,
             "",
@@ -915,13 +960,23 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             "",
             "The recording is under this. The expired page is still the placeholder.",
             "",
-            "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) reviewed the flow.",
+            "[@Charles Pan](https://vespin.dev/stage/person/user-charles) reviewed the flow.",
             "",
-            "[@Nobody Known](https://vespin.dev/personal/person/user-nobody) was asked too.",
+            "[@Nobody Known](https://vespin.dev/stage/person/user-nobody) was asked too.",
             "",
-            "[@Ada Lovelace](https://vespin.dev/personal/person/user-ada) signed off on it.",
+            "[@Dean Stratakos](https://vespin.dev/stage/person/user-ada) signed off on it.",
             "",
-            "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/personal/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
+            "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/stage/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
+            "",
+            `Charles left a question on the funnel page: ${linkOf(
+              {
+                kind: LINK_DESTINATION.COMMENT,
+                taskId: TASK.INVITES,
+                pageId: FIXTURE_PAGE.id,
+                threadId: EXPIRED_THREAD,
+              },
+              FIXTURE_WORKSPACE_SLUG,
+            )}`,
             "",
             `For the launch: [@Relay on X](${LINKED.X_POST}), [@the invites walkthrough](${LINKED.VIDEO}), [@REL-42](${LINKED.ISSUE}) and [@Launch plan](${LINKED.PAGE}). Also [@OPS-7](${LINKED.UNCONNECTED_ISSUE}), [@Invite funnel](${LINKED.INSIGHT}), [@Invite copy](${LINKED.DOC}) and [@Relay's profile](${LINKED.X_ACCOUNT}).`,
           ].join("\n"),
@@ -1050,7 +1105,7 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
     ],
     {
       status: INBOX_STATUS.ANSWERED,
-      answeredBy: ADA,
+      answeredBy: DEAN,
       settledAt: LANDED - 3 * DAY + 2 * HOUR,
     },
   ),
@@ -1158,7 +1213,7 @@ const CLOSED_WITH_NOTE = item(
   ],
   {
     status: INBOX_STATUS.CLOSED,
-    closedBy: ADA,
+    closedBy: DEAN,
     needsReply: false,
     settledAt: LANDED - 5 * DAY + HOUR,
   },
@@ -1171,18 +1226,18 @@ const DEVICE_INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
 
 const DEVICE_MARKS: DeviceMarksStaged = {
   reactions: [
-    { messageId: fixtureId(106), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
-    { messageId: fixtureId(112), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
-    { messageId: fixtureId(351), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
-    { messageId: fixtureId(621), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+    { messageId: fixtureId(106), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: CHARLES },
+    { messageId: fixtureId(112), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: CHARLES },
+    { messageId: fixtureId(351), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: CHARLES },
+    { messageId: fixtureId(621), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: CHARLES },
   ],
   pins: [
     {
       messageId: fixtureId(111),
       pinned: true,
       pinnedAt: LANDED - HOUR,
-      pinnedByName: GRACE.name,
-      pinnedById: GRACE.userId,
+      pinnedByName: CHARLES.name,
+      pinnedById: CHARLES.userId,
     },
   ],
 };
@@ -1197,28 +1252,35 @@ const MANAGER_ASK_ROOT = "a3c9e1f4";
 
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
-    item(61, AGENT.MANAGER, MANAGER_ASK_ROOT, "Ship invites without the audit log line?", [
-      agentSaid(
-        610,
-        20 * MINUTE,
-        `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
-          FIXTURE_MANAGER_PAGE.title,
-          linkOf(
-            {
-              kind: LINK_DESTINATION.PAGE,
-              agentId: AGENT.MANAGER,
-              pageId: FIXTURE_MANAGER_PAGE.id,
-            },
-            FIXTURE_WORKSPACE_SLUG,
-          ),
-        )} has both paths.`,
-        {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
-          ...OPEN,
-        },
-      ),
-    ]),
+    item(
+      61,
+      AGENT.MANAGER,
+      MANAGER_ASK_ROOT,
+      "Ship invites without the audit log line?",
+      [
+        agentSaid(
+          610,
+          20 * MINUTE,
+          `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
+            FIXTURE_MANAGER_PAGE.title,
+            linkOf(
+              {
+                kind: LINK_DESTINATION.PAGE,
+                agentId: AGENT.MANAGER,
+                pageId: FIXTURE_MANAGER_PAGE.id,
+              },
+              FIXTURE_WORKSPACE_SLUG,
+            ),
+          )} has both paths.`,
+          {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
+            ...OPEN,
+          },
+        ),
+      ],
+      { chatThread: MANAGER_ASK_ROOT },
+    ),
     item(
       62,
       AGENT.MANAGER,
@@ -1241,7 +1303,12 @@ const AGENT_INBOXES = {
           choices: ["Merge now"],
         }),
       ],
-      { status: INBOX_STATUS.ANSWERED, answeredBy: ADA, settledAt: LANDED - 112 * MINUTE },
+      {
+        status: INBOX_STATUS.ANSWERED,
+        answeredBy: DEAN,
+        settledAt: LANDED - 112 * MINUTE,
+        chatThread: MANAGER_THREAD_ROOT,
+      },
     ),
     item(
       63,
@@ -1249,13 +1316,13 @@ const AGENT_INBOXES = {
       MANAGER_THREAD_ROOT,
       "Who reviews #128?",
       [
-        agentSaid(630, 110 * MINUTE, "Grace, can you review #128 before it ships?", {
+        agentSaid(630, 110 * MINUTE, "Charles, can you review #128 before it ships?", {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "I'll review it" }, { label: "Ask someone else" }],
           ...OPEN,
         }),
       ],
-      { waitsOn: GRACE },
+      { waitsOn: CHARLES, chatThread: MANAGER_THREAD_ROOT },
     ),
     item(60, AGENT.MANAGER, "cut-the-release", "Cut the release?", [
       agentSaid(
@@ -1277,12 +1344,12 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     70,
     AGENT.MANAGER,
     "approve-screenshots",
-    "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pul…",
+    "[@Charles Pan](https://vespin.dev/stage/person/user-charles) Agents filter screenshots, [@#128](https://github.com/ReviewStage/vespin/pul…",
     [
       agentSaid(
         700,
         5 * MINUTE,
-        "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pull/128): approve the screenshots, or ask for changes?",
+        "[@Charles Pan](https://vespin.dev/stage/person/user-charles) Agents filter screenshots, [@#128](https://github.com/ReviewStage/vespin/pull/128): approve the screenshots, or ask for changes?",
         {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Approve" }, { label: "Request changes" }],
@@ -1368,7 +1435,7 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     adaSaid(
       742,
       7 * HOUR,
-      "I asked Grace. She thinks Monday, since the digest names what's still waiting on someone, and that's what a Monday needs.",
+      "I asked Charles, who thinks Monday, since the digest names what's still waiting on someone, and that's what a Monday needs.",
     ),
     adaSaid(
       743,
@@ -1383,7 +1450,7 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     adaSaid(
       745,
       4 * HOUR,
-      "Grace sent the numbers: two thirds of the team open the Monday mail before ten, and fewer than half open a Friday one at all.",
+      "Charles sent the numbers: two thirds of the team open the Monday mail before ten, and fewer than half open a Friday one at all.",
     ),
     adaSaid(
       746,
@@ -1410,7 +1477,7 @@ const SETUP_STARTED = LANDED - 3 * HOUR;
 const ASKS_AGENT_INBOXES = {
   ...AGENT_INBOXES,
   [AGENT.MANAGER]: [...AGENT_INBOXES[AGENT.MANAGER], ...ASKS_MANAGER_ITEMS],
-  [AGENT.CHIEF_OF_STAFF]: fixtureSetupItems(AGENT.CHIEF_OF_STAFF, ADA, SETUP_STARTED),
+  [AGENT.CHIEF_OF_STAFF]: fixtureSetupItems(AGENT.CHIEF_OF_STAFF, DEAN, SETUP_STARTED),
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
 const LARGE_THREADS = 600;
@@ -1591,8 +1658,14 @@ function agentOn(
     createdAt: LANDED - startedAgo,
     status,
     turnId: null,
+    ...(status === AGENT_STATUS.RUNNING
+      ? {
+          turnId: id,
+          turn: { id, queuedAt: LANDED - startedAgo, status: TURN_STATUS.RUNNING },
+        }
+      : undefined),
     runStartedAt: LANDED - startedAgo,
-    startedBy: ADA,
+    startedBy: DEAN,
     runtime: AGENT_RUNTIME.CLAUDE_CODE,
   };
 }
@@ -1712,13 +1785,18 @@ const TODOS_AGENT = fixtureTodosAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.RUNNING, TODOS_AGENT_AGO),
 );
 
-const MANAGER_REPOSITORIES = ["ada/relay", "ada/ledger"] as const;
+const MANAGER_REPOSITORIES = ["ReviewStage/vespin", "ReviewStage/ledger"] as const;
+
+const RELEASE_MANAGER_FACE = {
+  character: MANAGER_FACE_CHARACTER.PLANET,
+  color: MANAGER_FACE_COLOR.BLUE,
+} as const;
 
 const MANAGER: AgentSummary = {
   ...agentOn(AGENT.MANAGER, "", "Release manager", AGENT_STATUS.COMPLETED, 2 * HOUR),
   taskId: null,
   kind: AGENT_KIND.MANAGER,
-  face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
+  face: RELEASE_MANAGER_FACE,
   readThrough: MANAGER_STARTED,
   saidAt: MANAGER_STARTED + 4 * MINUTE,
 };
@@ -1728,6 +1806,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
+    isPrivate: true,
     fromMessage: fromManagerChat(MANAGER_ASKED.DOCS),
     face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
   },
@@ -1760,6 +1839,12 @@ const CHIEF_OF_STAFF: AgentSummary = {
   face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
 };
 
+const RELAY_CHIEF_OF_STAFF: AgentSummary = {
+  ...CHIEF_OF_STAFF,
+  id: AGENT.RELAY_CHIEF_OF_STAFF,
+  turnId: null,
+};
+
 const MANAGER_PINS = [
   { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY },
   { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
@@ -1767,54 +1852,38 @@ const MANAGER_PINS = [
 
 const ALERTS_FAILED_AGO = 70 * MINUTE;
 
+const FLAKE_CHECK_AGO = 90 * MINUTE;
+
 const FLAKE_CHECK_AGENT: AgentSummary = {
   ...agentOn(
     AGENT.FLAKE_CHECK,
     "",
-    "Find why the rounding test flakes",
-    AGENT_STATUS.RUNNING,
-    90 * MINUTE,
+    RELEASE_FLAKE_CHECK.title,
+    RELEASE_FLAKE_CHECK.status,
+    FLAKE_CHECK_AGO,
   ),
-  taskId: null,
+  taskId: sweepId(100 + RELEASE_SWEEP.length),
   startedByAgentId: AGENT.MANAGER,
   fromMessage: fromManagerChat(MANAGER_ASKED.FLAKE),
 };
-
-const SWEEP_TASK_NAMES = [
-  "Stop unattended Terminals after 5m or 1h",
-  "Audit log export",
-  "Webhook retries",
-] as const;
 
 function sweepId(n: number): string {
   return `81e2a425-6d9f-4ab7-92df-5eee${n.toString(16).padStart(8, "0")}`;
 }
 
-const SWEEP_AGENT_TITLES = [
-  "Stop unattended Terminals after 1h",
-  "Paginate the audit log export",
-  "Retry webhook deliveries on 5xx",
-  "Trim AGENTS.md and PRIVACY.md",
-  "Fix the flaky rounding test",
-  "Drop the legacy invite table",
-  "Cache workspace logos at the edge",
-] as const;
+function sweepAgo(index: number): number {
+  return 40 * MINUTE - index * MINUTE;
+}
 
-const SWEEP_AGENTS: readonly AgentSummary[] = SWEEP_AGENT_TITLES.map((title, index) => ({
-  ...agentOn(
-    sweepId(index),
-    "",
-    title,
-    index < 3 ? AGENT_STATUS.RUNNING : AGENT_STATUS.COMPLETED,
-    40 * MINUTE - index * MINUTE,
-  ),
-  taskId: index < SWEEP_TASK_NAMES.length ? sweepId(100 + index) : null,
+const SWEEP_AGENTS: readonly AgentSummary[] = RELEASE_SWEEP.map(({ title, status }, index) => ({
+  ...agentOn(sweepId(index), "", title, status, sweepAgo(index)),
+  taskId: sweepId(100 + index),
   startedByAgentId: AGENT.MANAGER,
   fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
 }));
 
 const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
-  agent.taskId === null
+  agent.taskId === null || agent.status !== AGENT_STATUS.RUNNING
     ? []
     : [
         {
@@ -1823,7 +1892,7 @@ const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
           pullRequest: {
             number: 318 + index * 2,
             title: agent.title ?? "",
-            url: `https://github.com/ada/relay/pull/${318 + index * 2}`,
+            url: `https://github.com/ReviewStage/vespin/pull/${318 + index * 2}`,
             state: PULL_REQUEST_STATE.OPEN,
             checks: CHECK_SUMMARY.PASSING,
             additions: 120 + index * 31,
@@ -1834,9 +1903,18 @@ const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
       ],
 );
 
+const ALERTS_TURN = "d637f97a-b2e3-4f0c-87ce-e3f4051627b5";
+
 const FAILED_ALERTS_AGENT: AgentSummary = {
   ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
   readThrough: LANDED - 2 * HOUR,
+  turnId: ALERTS_TURN,
+  turn: {
+    id: ALERTS_TURN,
+    queuedAt: LANDED - 2 * HOUR,
+    status: TURN_STATUS.FAILED,
+    failure: AGENT_FAILURE.SANDBOX,
+  },
 };
 
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
@@ -1855,49 +1933,82 @@ function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
   };
 }
 
+const RELEASE_MANAGER_REF = {
+  agentId: AGENT.MANAGER,
+  name: "Release manager",
+  face: RELEASE_MANAGER_FACE,
+};
+
 const DIGEST_TASK: TaskSummary = {
   id: TASK.DIGEST,
   workspaceId: FIXTURE_IDS.WORKSPACE,
   name: "Weekly digest email",
   createdAt: LANDED - 2 * DAY,
   updatedAt: LANDED - 25 * MINUTE,
-  repository: "ada/relay",
+  repository: "ReviewStage/vespin",
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.MEDIUM,
   number: 43,
-  ownerId: ADA.userId,
-  createdBy: ADA,
-  assignee: ADA,
+  ownerId: DEAN.userId,
+  createdBy: DEAN,
+  assignee: DEAN,
   fromMessage: fromManagerChat(MANAGER_ASKED.DIGEST),
+  manager: RELEASE_MANAGER_REF,
   pinnedAt: LANDED - 9 * DAY,
   blockedBy: [],
   blocks: [],
   followers: [
-    { userId: ADA.userId, assignee: true, machines: true },
-    { userId: GRACE.userId, assignee: false, machines: true },
-    { userId: "user-alan", assignee: false, machines: false },
+    { userId: DEAN.userId, assignee: true, machines: true },
+    { userId: CHARLES.userId, assignee: false, machines: true },
   ],
   ...agentsLine(TASK.DIGEST),
 };
 
-const SWEEP_TASKS: readonly TaskSummary[] = SWEEP_TASK_NAMES.map((name, index) => {
-  const { pinnedAt: _pinned, ...digest } = DIGEST_TASK;
+const RELEASE_WORK = [
+  ...RELEASE_SWEEP.map((work, index) => ({
+    work,
+    agentId: sweepId(index),
+    agoMs: sweepAgo(index),
+    asked: MANAGER_ASKED.SWEEP,
+    opened: work.status === AGENT_STATUS.RUNNING,
+  })),
+  {
+    work: RELEASE_FLAKE_CHECK,
+    agentId: AGENT.FLAKE_CHECK,
+    agoMs: FLAKE_CHECK_AGO,
+    asked: MANAGER_ASKED.FLAKE,
+    opened: false,
+  },
+];
 
-  return {
-    ...digest,
-    id: sweepId(100 + index),
-    name,
-    number: 60 + index,
-    agents: {
-      total: 1,
-      working: 1,
-      activityAt: LANDED - 30 * MINUTE,
-      pullRequestTotal: 1,
-    },
-    createdAt: LANDED - 45 * MINUTE + index * MINUTE,
-    fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
-  };
-});
+const SWEEP_TASKS: readonly TaskSummary[] = RELEASE_WORK.map(
+  ({ work, agoMs, asked, opened }, index) => {
+    const { pinnedAt: _pinned, ...digest } = DIGEST_TASK;
+    const running = work.status === AGENT_STATUS.RUNNING;
+
+    return {
+      ...digest,
+      id: sweepId(100 + index),
+      name: work.task,
+      number: 60 + index,
+      status: running ? TASK_STATUS.IN_PROGRESS : TASK_STATUS.DONE,
+      agents: {
+        total: 1,
+        working: running ? 1 : 0,
+        activityAt: LANDED - agoMs + MINUTE,
+        pullRequestTotal: opened ? 1 : 0,
+      },
+      createdAt: LANDED - agoMs - MINUTE,
+      updatedAt: LANDED - agoMs + MINUTE,
+      fromMessage: fromManagerChat(asked),
+      manager: RELEASE_MANAGER_REF,
+    };
+  },
+);
+
+const SWEEP_BRIEFS: ReadonlyMap<string, string> = new Map(
+  RELEASE_WORK.map(({ work }, index) => [sweepId(100 + index), work.brief]),
+);
 
 const OWN_TASKS: readonly TaskSummary[] = [
   DIGEST_TASK,
@@ -1908,13 +2019,13 @@ const OWN_TASKS: readonly TaskSummary[] = [
     name: "Ledger rounding",
     createdAt: LANDED - 6 * DAY,
     updatedAt: LANDED - 4 * DAY,
-    repository: "ada/ledger",
+    repository: "ReviewStage/ledger",
     status: TASK_STATUS.DONE,
     completedAt: LANDED - 4 * DAY,
     priority: TASK_PRIORITY.LOW,
     number: 41,
-    ownerId: ADA.userId,
-    createdBy: ADA,
+    ownerId: DEAN.userId,
+    createdBy: DEAN,
     blockedBy: [],
     blocks: [],
     ...agentsLine(TASK.ROUNDING),
@@ -1932,9 +2043,9 @@ function listedTask(
     name,
     createdAt: LANDED - 3 * DAY,
     priority: TASK_PRIORITY.MEDIUM,
-    ownerId: ADA.userId,
-    createdBy: ADA,
-    assignee: ADA,
+    ownerId: DEAN.userId,
+    createdBy: DEAN,
+    assignee: DEAN,
     blockedBy: [],
     blocks: [],
     ...more,
@@ -1943,7 +2054,7 @@ function listedTask(
 
 const LISTED_TASKS: readonly TaskSummary[] = [
   listedTask(LISTED.COPY, "Invite email copy", {
-    repository: "ada/relay",
+    repository: "ReviewStage/vespin",
     status: TASK_STATUS.TODO,
     number: 44,
     updatedAt: LANDED - 3 * HOUR,
@@ -1952,7 +2063,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     priority: TASK_PRIORITY.NONE,
   }),
   listedTask(LISTED.LANDING, "Invite landing page", {
-    repository: "ada/relay",
+    repository: "ReviewStage/vespin",
     status: TASK_STATUS.DONE,
     number: 50,
     updatedAt: LANDED - 1 * DAY,
@@ -1961,15 +2072,16 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     blocks: [TASK.INVITES],
   }),
   listedTask(LISTED.ALERTS, "Usage alerts", {
-    repository: "ada/ledger",
+    repository: "ReviewStage/ledger",
     status: TASK_STATUS.TODO,
     number: 45,
     updatedAt: LANDED - 5 * HOUR,
     priority: TASK_PRIORITY.LOW,
     blocks: [TASK.INVITES],
+    followers: [{ userId: DEAN.userId, assignee: true, machines: true }],
   }),
   listedTask(LISTED.LAUNCH, "Launch checklist", {
-    repository: "ada/relay",
+    repository: "ReviewStage/vespin",
     status: TASK_STATUS.IN_PROGRESS,
     number: 46,
     updatedAt: LANDED - 7 * HOUR,
@@ -1978,27 +2090,27 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     priority: TASK_PRIORITY.URGENT,
   }),
   listedTask(LISTED.BILLING, "Billing export", {
-    repository: "ada/relay",
+    repository: "ReviewStage/vespin",
     status: TASK_STATUS.IN_PROGRESS,
     number: 47,
     updatedAt: LANDED - 9 * HOUR,
-    ownerId: GRACE.userId,
-    createdBy: GRACE,
-    assignee: GRACE,
+    ownerId: CHARLES.userId,
+    createdBy: CHARLES,
+    assignee: CHARLES,
     followers: [
-      { userId: GRACE.userId, assignee: true, machines: true },
-      { userId: ADA.userId, assignee: false, machines: false },
+      { userId: CHARLES.userId, assignee: true, machines: true },
+      { userId: DEAN.userId, assignee: false, machines: false },
     ],
   }),
   listedTask(LISTED.EXPORT, "Ledger *CSV* export (v2_final)", {
-    repository: "ada/ledger",
+    repository: "ReviewStage/ledger",
     status: TASK_STATUS.BACKLOG,
     number: 48,
     updatedAt: LANDED - 2 * DAY,
     priority: TASK_PRIORITY.LOW,
   }),
   listedTask(LISTED.DIGEST_V1, "Daily digest 日報 for Zoë 📬", {
-    repository: "ada/relay",
+    repository: "ReviewStage/vespin",
     status: TASK_STATUS.CANCELED,
     number: 49,
     createdAt: LANDED - 8 * DAY,
@@ -2043,7 +2155,7 @@ const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
 const INVITES_PULL_REQUEST = {
   number: 128,
   title: "Invite a teammate by email",
-  url: "https://github.com/ada/relay/pull/128",
+  url: "https://github.com/ReviewStage/vespin/pull/128",
   state: PULL_REQUEST_STATE.OPEN,
   checks: CHECK_SUMMARY.PASSING,
   additions: 412,
@@ -2053,7 +2165,7 @@ const INVITES_PULL_REQUEST = {
 const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
   pullRequest: {
     ...INVITES_PULL_REQUEST,
-    author: "ada",
+    author: DEAN_LOGIN,
     changedFiles: 14,
     openedAt: LANDED - 3 * HOUR,
     baseRef: "main",
@@ -2061,55 +2173,76 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
   },
 };
 
-const FIXTURE_WORKSPACE: Workspace = {
-  id: FIXTURE_IDS.WORKSPACE,
-  name: ADA.name,
-  slug: FIXTURE_WORKSPACE_SLUG,
-  role: WORKSPACE_ROLE.OWNER,
-  github: { login: "ada", active: true },
-  personal: true,
-  memberCount: 1,
-  experiments: [],
-};
+const ROLES_LINK_STANDING = {
+  pullRequest: {
+    number: 126,
+    title: "Name a role when inviting",
+    url: "https://github.com/ReviewStage/vespin/pull/126",
+    state: PULL_REQUEST_STATE.MERGED,
+    additions: 96,
+    deletions: 12,
+    author: DEAN_LOGIN,
+    changedFiles: 5,
+    openedAt: LANDED - 9 * HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-roles",
+  },
+} as const satisfies GitHubRepositoryPullRequestAnswer;
 
-const MEMBERS: WorkspaceMembersAnswer = {
-  members: [
-    {
-      userId: ADA.userId,
-      name: ADA.name,
-      email: "ada@example.com",
-      role: WORKSPACE_ROLE.OWNER,
-    },
-    {
-      userId: "user-grace",
-      name: "Grace Hopper",
-      email: "grace@example.com",
-      role: WORKSPACE_ROLE.ADMIN,
-    },
-    {
-      userId: "user-alan",
-      name: "Alan Turing",
-      email: "alan@example.com",
-      role: WORKSPACE_ROLE.MEMBER,
-    },
-  ],
-};
+const RESEND_LINK_STANDING = {
+  pullRequest: {
+    number: 132,
+    title: "Let an owner resend an invite that expired from the members page, with a fresh link",
+    url: "https://github.com/ReviewStage/vespin/pull/132",
+    state: PULL_REQUEST_STATE.DRAFT,
+    additions: 208,
+    deletions: 41,
+    author: DEAN_LOGIN,
+    changedFiles: 9,
+    openedAt: LANDED - HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-resend",
+  },
+} as const satisfies GitHubRepositoryPullRequestAnswer;
+
+const WITHDRAW_LINK_STANDING = {
+  issue: {
+    number: 119,
+    title: "Withdraw an invite nobody has accepted",
+    url: "https://github.com/ReviewStage/vespin/issues/119",
+    state: ISSUE_STATE.OPEN,
+    author: DEAN_LOGIN,
+  },
+} as const satisfies GitHubRepositoryIssueAnswer;
+
+const FIXTURE_WORKSPACE = LIVED_IN_WORKSPACE;
+
+const PERSONAL_WORKSPACE = LIVED_IN_PERSONAL_WORKSPACE;
+
+const MEMBERS: WorkspaceMembersAnswer = { members: LIVED_IN_MEMBERS };
 
 export const MEMORY_SAVE_REFUSED = { failure: MEMORY_SAVE_FAILURE.MEMORY_FULL } as const;
 
 export const NEW_MEMORY_ID = "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a64";
 
-function savedMemory(text: string, corrected: MemorySummary | undefined): MemorySummary {
+function savedMemory(
+  text: string,
+  corrected: MemorySummary | undefined,
+  pinned?: boolean,
+): MemorySummary {
+  const pin = pinned ?? corrected?.pinned;
+
   return {
     id: corrected?.id ?? NEW_MEMORY_ID,
     text,
-    keptBy: { userId: ADA.userId, name: ADA.name },
+    keptBy: { userId: DEAN.userId, name: DEAN.name },
     forgettable: true,
     createdAt: corrected?.createdAt ?? LANDED,
     updatedAt: LANDED,
     source: null,
     recalls30d: corrected?.recalls30d ?? 0,
     lastRecalledAt: corrected?.lastRecalledAt ?? null,
+    ...(pin === undefined ? undefined : { pinned: pin }),
   };
 }
 
@@ -2117,7 +2250,7 @@ const MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a61",
     text: "The web server's tests run on PGlite through `test:store`.",
-    keptBy: { userId: ADA.userId, name: ADA.name },
+    keptBy: { userId: DEAN.userId, name: DEAN.name },
     forgettable: true,
     createdAt: LANDED - 20 * DAY,
     updatedAt: LANDED - 20 * DAY,
@@ -2128,7 +2261,7 @@ const MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a62",
     text: "Release dates are written in Eastern time, never UTC.",
-    keptBy: { userId: "user-grace", name: "Grace Hopper" },
+    keptBy: { userId: "user-charles", name: "Charles Pan" },
     forgettable: true,
     createdAt: LANDED - 2 * DAY,
     updatedAt: LANDED - 2 * DAY,
@@ -2139,7 +2272,7 @@ const MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a63",
     text: "The staging database is reset every Sunday night.",
-    keptBy: { userId: "user-alan", name: "Alan Turing" },
+    keptBy: CHARLES,
     forgettable: true,
     createdAt: LANDED - 60 * DAY,
     updatedAt: LANDED - 60 * DAY,
@@ -2152,8 +2285,8 @@ const MEMORIES: readonly MemorySummary[] = [
 const MANAGER_MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a71",
-    text: "Ada wants a coder's pull request left unarmed until she reads it.",
-    keptBy: { userId: ADA.userId, name: ADA.name },
+    text: "Dean wants a coder's pull request left unarmed until he has read it.",
+    keptBy: { userId: DEAN.userId, name: DEAN.name },
     forgettable: true,
     createdAt: LANDED - 3 * DAY,
     updatedAt: LANDED - 3 * DAY,
@@ -2164,7 +2297,7 @@ const MANAGER_MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a72",
     text: "Screenshots for a UI change are taken light and dark, on desktop and on a phone.",
-    keptBy: { userId: ADA.userId, name: ADA.name },
+    keptBy: { userId: DEAN.userId, name: DEAN.name },
     forgettable: true,
     createdAt: LANDED - 9 * DAY,
     updatedAt: LANDED - 9 * DAY,
@@ -2178,7 +2311,7 @@ const MANAGER_MEMORIES: readonly MemorySummary[] = [
 const PENDING_PAIRING_CODE = "BCDFGHJK";
 
 const PENDING_PAIRING: HostPairingAnswer = {
-  name: "Ada's Mac mini",
+  name: "Dean's Mac mini",
   platform: DEVICE_PLATFORM.DARWIN,
   arch: DEVICE_ARCH.ARM64,
   ip: "203.0.113.7",
@@ -2192,7 +2325,7 @@ function pairingAnswer<Answer>(code: string, answer: Answer) {
 const HOSTS: readonly HostLine[] = [
   {
     id: "7a1c9e3b-2f4d-4c6a-8b0e-5d7f9a1c3e52",
-    name: "Ada's MacBook Pro",
+    name: "Dean's MacBook Pro",
     platform: DEVICE_PLATFORM.DARWIN,
     model: "MacBook Pro (M4 Pro, 2024)",
     calledIn: true,
@@ -2226,17 +2359,19 @@ function usageOnHost(host: (typeof HOSTS)[number]): { usage: MachineUsage } | un
   return host.away === true || usage === undefined ? undefined : { usage };
 }
 
-const GRACE_MACHINE: WorkspaceMachine = {
+const CHARLES_MACHINE: WorkspaceMachine = {
   id: "5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48",
-  name: "Grace's Mac Studio",
+  name: "Charles's Mac Studio",
   platform: DEVICE_PLATFORM.DARWIN,
-  userId: GRACE.userId,
+  userId: CHARLES.userId,
   online: true,
-  running: [{ id: AGENT.FLAKE_CHECK, name: "Find why the rounding test flakes", taskId: null }],
+  running: [
+    { id: AGENT.FLAKE_CHECK, name: RELEASE_FLAKE_CHECK.title, taskId: FLAKE_CHECK_AGENT.taskId },
+  ],
   usage: { cpu: 93, memory: 58 },
 };
 
-const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
+const DEAN_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
   host.platform === undefined
     ? []
     : [
@@ -2244,7 +2379,7 @@ const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
           id: host.id,
           name: host.name,
           platform: host.platform,
-          userId: ADA.userId,
+          userId: DEAN.userId,
           online: host.away !== true,
           running: RUNNING_ON_HOST.get(host.id) ?? [],
           ...usageOnHost(host),
@@ -2252,7 +2387,7 @@ const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
       ],
 );
 
-const WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [...ADA_MACHINES, GRACE_MACHINE];
+const WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [...DEAN_MACHINES, CHARLES_MACHINE];
 
 function workspaceMachinesOf(userId: string | undefined): readonly WorkspaceMachine[] {
   return userId === undefined
@@ -2304,7 +2439,7 @@ const SOURCE_SKILLS: readonly InstalledSkillCandidate[] = [
 
 const SKILL_SOURCE_PREVIEW: InstalledSkillPreview = {
   kind: SKILL_PASTE_KIND.SOURCE,
-  owner: "acme",
+  owner: LIVED_IN_ORG,
   repo: "agent-skills",
   ref: "main",
   sha: "7a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4",
@@ -2343,7 +2478,7 @@ function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillD
   if (found === undefined) {
     return {
       kind: SKILL_DRAFT_KIND.CHOOSE,
-      owner: "acme",
+      owner: LIVED_IN_ORG,
       repo: "agent-skills",
       skills: SOURCE_SKILLS.map(({ name, description, path }) => ({
         name,
@@ -2358,7 +2493,6 @@ function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillD
     form: {
       name: found.name,
       description: found.description ?? "",
-      modelInvocable: true,
       instructions: `# ${found.name}\n\n${found.description ?? ""}`,
     },
     leftOut: found.fileCount - 1,
@@ -2374,7 +2508,7 @@ function installedSkill(name: string, description: string): InstalledSkillSummar
     userInvocable: true,
     source: { type: INSTALLED_SKILL_SOURCE.TEXT },
     enabled: true,
-    installedBy: ADA.userId,
+    installedBy: DEAN.userId,
     manageable: true,
     createdAt: LANDED,
     updatedAt: LANDED,
@@ -2408,14 +2542,14 @@ const INSTALLED_SKILLS: readonly InstalledSkillSummary[] = [
     userInvocable: true,
     source: {
       type: INSTALLED_SKILL_SOURCE.GITHUB,
-      owner: "ada",
+      owner: LIVED_IN_ORG,
       repo: "skills",
       path: "release-notes",
       ref: "main",
       sha: "3f9c2e1a7b4d6e8f0a1b2c3d4e5f6a7b8c9d0e1f",
     },
     enabled: true,
-    installedBy: ADA.userId,
+    installedBy: DEAN.userId,
     manageable: true,
     createdAt: LANDED - 9 * DAY,
     updatedAt: LANDED - 9 * DAY,
@@ -2428,7 +2562,7 @@ const INSTALLED_SKILLS: readonly InstalledSkillSummary[] = [
     userInvocable: false,
     source: { type: INSTALLED_SKILL_SOURCE.TEXT },
     enabled: true,
-    installedBy: ADA.userId,
+    installedBy: DEAN.userId,
     manageable: true,
     createdAt: LANDED - 3 * DAY,
     updatedAt: LANDED - 3 * DAY,
@@ -2441,14 +2575,14 @@ const INSTALLED_SKILLS: readonly InstalledSkillSummary[] = [
     userInvocable: true,
     source: {
       type: INSTALLED_SKILL_SOURCE.GITHUB,
-      owner: "acme",
+      owner: LIVED_IN_ORG,
       repo: "skills",
       path: name,
       ref: "main",
       sha: "4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d",
     },
     enabled: true as const,
-    installedBy: ADA.userId,
+    installedBy: DEAN.userId,
     manageable: true,
     createdAt: LANDED - 2 * HOUR,
     updatedAt: LANDED - 2 * HOUR,
@@ -2468,7 +2602,7 @@ const INSTALLED_SKILL_FILES: ReadonlyMap<string, InstalledSkillFile> = new Map<
     "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51",
     {
       skillFile:
-        "---\nname: release-notes\ndescription: Write a release's notes from the pull requests merged since the last tag.\n---\n\n# Release notes\n\nList each merged pull request under its kind.\n\n[@Teammate invitations](https://vespin.dev/personal/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60) holds this release's checklist.\n",
+        "---\nname: release-notes\ndescription: Write a release's notes from the pull requests merged since the last tag.\n---\n\n# Release notes\n\nList each merged pull request under its kind.\n\n[@Teammate invitations](https://vespin.dev/stage/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60) holds this release's checklist.\n",
       files: [
         { path: "SKILL.md", bytes: 214 },
         { path: "template.md", bytes: 1_204 },
@@ -2528,8 +2662,8 @@ const CLOUD_ENVIRONMENT = {
         secret: true,
         createdAt: LANDED - 20 * DAY,
         updatedAt: LANDED - 2 * DAY,
-        createdBy: GRACE,
-        updatedBy: ADA,
+        createdBy: CHARLES,
+        updatedBy: DEAN,
       },
       {
         name: "NODE_ENV",
@@ -2537,14 +2671,14 @@ const CLOUD_ENVIRONMENT = {
         value: "development",
         createdAt: LANDED - 20 * DAY,
         updatedAt: LANDED - 20 * DAY,
-        createdBy: GRACE,
+        createdBy: CHARLES,
       },
       {
         name: "STRIPE_SECRET_KEY",
         secret: true,
         createdAt: LANDED - 6 * HOUR,
         updatedAt: LANDED - 6 * HOUR,
-        createdBy: ADA,
+        createdBy: DEAN,
       },
     ],
   },
@@ -2560,7 +2694,7 @@ const CLOUD_ENVIRONMENT = {
     },
     setups: [
       {
-        repository: "ada/relay",
+        repository: "ReviewStage/vespin",
         script: "pnpm install\npnpm db:migrate",
         updatedAt: LANDED - 4 * DAY,
       },
@@ -2568,7 +2702,7 @@ const CLOUD_ENVIRONMENT = {
     archives: [],
     runActions: [
       {
-        repository: "ada/relay",
+        repository: "ReviewStage/vespin",
         updatedAt: LANDED - 2 * DAY,
         actions: [
           {
@@ -2642,7 +2776,7 @@ const TEAM_WORKSPACE: Workspace = {
   github: { login: "relay-dev", active: true },
   memberCount: 6,
   photoVersion: TEAM_PHOTO.version,
-  invitedBy: { name: "Grace Hopper" },
+  invitedBy: { name: "Charles Pan" },
 };
 
 const ATLAS_PHOTO = {
@@ -2675,26 +2809,34 @@ const BRAMBLE_WORKSPACE: Workspace = {
   photoVersion: BRAMBLE_PHOTO.version,
 };
 
+const FIXTURE_PREFERENCE_WORKSPACES = [
+  FIXTURE_WORKSPACE.id,
+  PERSONAL_WORKSPACE.id,
+  TEAM_WORKSPACE.id,
+  ATLAS_WORKSPACE.id,
+  BRAMBLE_WORKSPACE.id,
+] as const;
+
 const INVITES_TASK: TaskSummary = {
   id: TASK.INVITES,
   workspaceId: FIXTURE_IDS.WORKSPACE,
   name: FIXTURE_TASK_NAME,
   createdAt: LANDED - 2 * DAY,
   updatedAt: LANDED - 4 * MINUTE,
-  repository: "ada/relay",
+  repository: "ReviewStage/vespin",
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.HIGH,
   number: 42,
-  ownerId: ADA.userId,
-  createdBy: ADA,
+  ownerId: DEAN.userId,
+  createdBy: DEAN,
 };
 
 function ownInvites(task: TaskSummary): TaskSummary {
   return {
     ...task,
-    ownerId: ADA.userId,
-    createdBy: ADA,
-    assignee: ADA,
+    ownerId: DEAN.userId,
+    createdBy: DEAN,
+    assignee: DEAN,
     fromMessage: fromManagerChat(MANAGER_ASKED.INVITES),
     ...agentsLine(task.id),
   };
@@ -2755,14 +2897,14 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   const failedAgent = {
     ...FAILED_ALERTS_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: "ada/ledger",
+    repository: "ReviewStage/ledger",
     settledAt: LANDED - ALERTS_FAILED_AGO,
   };
 
   const flakeCheckAgent = {
     ...FLAKE_CHECK_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
-    repository: "ada/relay",
+    repository: "ReviewStage/vespin",
   };
 
   const invitesAgent = AGENTS.get(TASK.INVITES);
@@ -2792,7 +2934,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ...SWEEP_AGENTS.map((agent) => ({
         ...agent,
         workspaceId: FIXTURE_IDS.WORKSPACE,
-        repository: "ada/relay",
+        repository: "ReviewStage/vespin",
       })),
     ],
     taskAgentPins: [
@@ -2804,7 +2946,14 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     taskSections: LISTED_SECTIONS,
     workspaces: list.workspaces.some((workspace) => workspace.id === FIXTURE_IDS.WORKSPACE)
       ? list.workspaces
-      : [FIXTURE_WORKSPACE, TEAM_WORKSPACE, ATLAS_WORKSPACE, BRAMBLE_WORKSPACE, ...list.workspaces],
+      : [
+          FIXTURE_WORKSPACE,
+          PERSONAL_WORKSPACE,
+          TEAM_WORKSPACE,
+          ATLAS_WORKSPACE,
+          BRAMBLE_WORKSPACE,
+          ...list.workspaces,
+        ],
     taskPullRequests: [
       ...(list.taskPullRequests ?? []).filter((each) => each.taskId !== TASK.INVITES),
       { taskId: TASK.INVITES, pullRequests: [{ ...INVITES_PULL_REQUEST, agentId: AGENT.INVITES }] },
@@ -2858,13 +3007,13 @@ const INVITES_DESCRIPTION = [
   "",
   "## Links",
   "",
-  "- Task: [@Usage alerts](https://vespin.dev/personal/task/45)",
-  "- Pull request: [@#128 Invite a teammate by email](https://github.com/ada/relay/pull/128)",
-  "- Follow-up: [@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/ada/relay/pull/131)",
-  "- File: [@invite.ts](https://github.com/ada/relay/blob/HEAD/src/members/invite.ts)",
+  "- Task: [@Usage alerts](https://vespin.dev/stage/task/45)",
+  "- Pull request: [@#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128)",
+  "- Follow-up: [@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/ReviewStage/vespin/pull/131)",
+  "- File: [@invite.ts](https://github.com/ReviewStage/vespin/blob/HEAD/src/members/invite.ts)",
   "- Date: [@Nov 16, 2026](mention://date/2026-11-16)",
   "",
-  `![Invite flow spec](https://vespin.dev/personal/task/${FIXTURE_IDS.TASK}/files/${DESCRIPTION_PDF})`,
+  `![Invite flow spec](https://vespin.dev/stage/task/${FIXTURE_IDS.TASK}/files/${DESCRIPTION_PDF})`,
   "",
   "## Checks",
   "",
@@ -2892,6 +3041,15 @@ function blankDocument(listed: TaskSummary): Task {
   return { ...task, description: { body: "", assumptions: [] } };
 }
 
+function describedDocument(listed: TaskSummary): Task {
+  const blank = blankDocument(listed);
+
+  return {
+    ...blank,
+    description: { ...blank.description, body: SWEEP_BRIEFS.get(listed.id) ?? "" },
+  };
+}
+
 const INVITES_HISTORY: DescriptionRevisionsAnswer = {
   revisions: [
     {
@@ -2911,7 +3069,7 @@ const INVITES_HISTORY: DescriptionRevisionsAnswer = {
       seq: 2,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: { userId: ADA.userId, name: ADA.name },
+        by: { userId: DEAN.userId, name: DEAN.name },
         at: LANDED - DAY,
         duringCall: false,
       },
@@ -2986,7 +3144,7 @@ function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_
     [TASK.INVITES]: { rows: { task: invitesDocument(ownInvites(INVITES_TASK)) } },
     [TASK.DIGEST]: { rows: { task: blankDocument(DIGEST_TASK) } },
     ...Object.fromEntries(
-      SWEEP_TASKS.map((task) => [task.id, { rows: { task: blankDocument(task) } }]),
+      SWEEP_TASKS.map((task) => [task.id, { rows: { task: describedDocument(task) } }]),
     ),
   };
 
@@ -3036,7 +3194,7 @@ const INVITES_THREADS: readonly DescriptionCommentThread[] = [
       {
         id: fixtureId(302),
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: DEAN },
         words: "Should an owner be able to resend an expired invite from this page?",
         files: [
           {
@@ -3074,7 +3232,7 @@ const INVITES_THREADS: readonly DescriptionCommentThread[] = [
       {
         id: fixtureId(305),
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: DEAN },
         words: "Done in the email template.",
         at: LANDED - 5 * HOUR,
       },
@@ -3090,7 +3248,7 @@ const EXPIRED_STEP =
 
 const PAGE_THREADS: readonly DescriptionCommentThread[] = [
   {
-    id: fixtureId(310),
+    id: EXPIRED_THREAD,
     scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
     quote: "Expired",
     page: { id: FIXTURE_PAGE.id, version: FIXTURE_PAGE.version, element: EXPIRED_STEP },
@@ -3100,7 +3258,7 @@ const PAGE_THREADS: readonly DescriptionCommentThread[] = [
       {
         id: fixtureId(311),
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: GRACE },
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: CHARLES },
         words: "Do expired invites count once each, or again after a resend?",
         at: LANDED - HOUR,
       },
@@ -3127,7 +3285,7 @@ const MANAGER_PAGE_THREADS: readonly DescriptionCommentThread[] = [
       {
         id: fixtureId(331),
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: GRACE },
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: CHARLES },
         words: "Can the rollout say which pull request lands first?",
         at: LANDED - HOUR,
       },
@@ -3153,7 +3311,7 @@ const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
       {
         id: fixtureId(321),
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: GRACE },
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: CHARLES },
         words: "Should the email field say who already has an invite, and since when?",
         at: LANDED - HOUR,
         editedAt: LANDED - HOUR / 2,
@@ -3284,7 +3442,7 @@ function stagedComments(
 }
 
 export function inboxReader(profile: string): string | undefined {
-  return STAGED_PROFILES.has(profile) ? ADA.userId : undefined;
+  return STAGED_PROFILES.has(profile) ? DEAN.userId : undefined;
 }
 
 const STAGED_INBOX = new WeakMap<AppStateSnapshot["inbox"], AppStateSnapshot["inbox"]>();
@@ -3304,55 +3462,75 @@ function noneHeldIn(workspaceIds: readonly string[]): AppHeldById<readonly never
 }
 
 const INVITES_TRANSCRIPT = withQueued(
-  fixtureAgentTranscript(INVITES_STARTED, ADA, "Build teammate invitations"),
+  fixtureAgentTranscript(INVITES_STARTED, DEAN, "Build teammate invitations"),
 );
 
-const ROUNDING_TRANSCRIPT = fixtureLongTranscript(LANDED - 5 * DAY, ADA, "Fix ledger rounding");
+const ROUNDING_TRANSCRIPT = fixtureLongTranscript(LANDED - 5 * DAY, DEAN, "Fix ledger rounding");
 
-const DIGEST_TRANSCRIPT = fixtureDigestTranscript(DIGEST_STARTED, ADA, "Send the weekly digest");
-const DESCRIPTION_TRANSCRIPT = fixtureDescriptionTranscript(LANDED - DESCRIPTION_AGENT_AGO, ADA);
+const DIGEST_TRANSCRIPT = fixtureDigestTranscript(DIGEST_STARTED, DEAN, "Send the weekly digest");
+const DESCRIPTION_TRANSCRIPT = fixtureDescriptionTranscript(LANDED - DESCRIPTION_AGENT_AGO, DEAN);
 
-const STEERED_TRANSCRIPT = fixtureSteeredTranscript(LANDED - STEERED_AGENT_AGO, ADA);
+const STEERED_TRANSCRIPT = fixtureSteeredTranscript(LANDED - STEERED_AGENT_AGO, DEAN);
 
-const NOTICES_TRANSCRIPT = fixtureNoticesTranscript(LANDED - NOTICES_AGENT_AGO, ADA);
+const NOTICES_TRANSCRIPT = fixtureNoticesTranscript(LANDED - NOTICES_AGENT_AGO, DEAN);
 
 const USAGE_LIMIT_TRANSCRIPT = fixtureUsageLimitTranscript(
   LANDED - USAGE_LIMIT_AGENT_AGO,
   LANDED,
-  ADA,
+  DEAN,
 );
 
-const THINKING_TRANSCRIPT = fixtureThinkingTranscript(LANDED - THINKING_AGENT_AGO, ADA);
+const THINKING_TRANSCRIPT = fixtureThinkingTranscript(LANDED - THINKING_AGENT_AGO, DEAN);
 
-const TODOS_TRANSCRIPT = fixtureTodosTranscript(LANDED - TODOS_AGENT_AGO, ADA);
+const TODOS_TRANSCRIPT = fixtureTodosTranscript(LANDED - TODOS_AGENT_AGO, DEAN);
 
-const ORCHESTRATOR_TRANSCRIPT = fixtureOrchestratorTranscript(LANDED - ORCHESTRATOR_AGO, ADA);
+const ORCHESTRATOR_TRANSCRIPT = fixtureOrchestratorTranscript(LANDED - ORCHESTRATOR_AGO, DEAN);
+
+const ALERTS_TRANSCRIPT = fixtureAlertsTranscript(LANDED - 2 * HOUR, DEAN);
 
 const ENDED_TRANSCRIPTS = new Map(
   FIXTURE_ENDED_AGENT_IDS.map((agentId) => [
     agentId,
-    fixtureEndedTranscript(agentId, LANDED - ENDED_AGENTS_AGO, ADA),
+    fixtureEndedTranscript(agentId, LANDED - ENDED_AGENTS_AGO, DEAN),
   ]),
 );
 
-const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
+const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, DEAN, "Release manager");
+
+const RELEASE_TRANSCRIPTS: ReadonlyMap<string, AppTranscript> = new Map(
+  RELEASE_WORK.map(({ work, agentId, agoMs }) => {
+    const pullRequest = SWEEP_PULL_REQUESTS.find((each) => each.agentId === agentId)?.pullRequest;
+
+    return [
+      agentId,
+      fixtureReleaseTranscript(work, {
+        startedAt: LANDED - agoMs,
+        reader: DEAN,
+        ...(pullRequest === undefined ? undefined : { pullRequest }),
+      }),
+    ];
+  }),
+);
 
 const LONG_MANAGER_STARTED = LANDED - DAY - 12 * HOUR;
 
 const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
   LONG_MANAGER_STARTED,
-  ADA,
+  DEAN,
   "Release manager",
 );
 
-const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Release manager");
+const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, DEAN, "Release manager");
+
+const HELD_MANAGER_CHAT = fixtureHeldManagerChat(LONG_MANAGER_STARTED, DEAN, "Release manager");
 
 const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
 
-const APART_MANAGER = fixtureApartManagerThread(LONG_MANAGER_CHAT, ADA);
+const APART_MANAGER = fixtureApartManagerThread(LONG_MANAGER_CHAT, DEAN);
 
 const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_HELD,
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
 ]);
@@ -3363,14 +3541,14 @@ const FALLBACKS_AGENT = fixtureFallbacksAgent(
   agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, FALLBACKS_AGENT_AGO),
 );
 
-const FALLBACKS_TRANSCRIPT = fixtureFallbacksTranscript(LANDED - FALLBACKS_AGENT_AGO, ADA);
+const FALLBACKS_TRANSCRIPT = fixtureFallbacksTranscript(LANDED - FALLBACKS_AGENT_AGO, DEAN);
 
-const WORKER_AGENT_TRANSCRIPT = fixtureWorkerTranscript(LANDED - WORKER_AGENT_AGO, ADA);
+const WORKER_AGENT_TRANSCRIPT = fixtureWorkerTranscript(LANDED - WORKER_AGENT_AGO, DEAN);
 const DONE_WORKER_TRANSCRIPT = fixtureDoneWorkerTranscript(LANDED - WORKER_AGENT_AGO);
 
 const MANAGER_TURN = "fixture-manager-turn";
 
-function chiefIntroMessage(seq: number, id: string, text: string) {
+function chiefIntroMessage(seq: number, id: string, text: string, at = LANDED - 4 * DAY) {
   return {
     id,
     clientKey: `fixture-chief-of-staff-chat-${id}`,
@@ -3384,7 +3562,7 @@ function chiefIntroMessage(seq: number, id: string, text: string) {
     broadcast: false,
     turnId: CHIEF_OF_STAFF_INTRO_TURN,
     lineId: null,
-    createdAt: LANDED - 4 * DAY + MINUTE + seq * 1_000,
+    createdAt: at + MINUTE + seq * 1_000,
     editedAt: null,
   };
 }
@@ -3394,7 +3572,7 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
     chiefIntroMessage(
       3,
       "e4a1c27f",
-      "How should I get started? I can look through ada/relay and ada/ledger and suggest a few Managers for your team, hand some work to a Manager, or check in on what's in flight.",
+      "How should I get started? I can look through ReviewStage/vespin and ReviewStage/ledger and suggest a few Managers for your team, hand some work to a Manager, or check in on what's in flight.",
     ),
     chiefIntroMessage(
       2,
@@ -3416,8 +3594,8 @@ const MANAGER_CHAT: AppManagerChat = {
       clientKey: "fixture-manager-chat-6c9d4fb7",
       seq: 12,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
+      authorUserId: DEAN.userId,
+      authorName: DEAN.name,
       text: "Clear the release backlog: docs trims, the Terminal timeout, the flaky tests and the webhook work. Ask me anything you need decided.",
       attachments: [],
       threadRoot: null,
@@ -3432,9 +3610,9 @@ const MANAGER_CHAT: AppManagerChat = {
       clientKey: "fixture-manager-chat-5b8c3ea6",
       seq: 11,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
-      text: "And have an agent find out why the rounding test flakes. No task needed for that.",
+      authorUserId: DEAN.userId,
+      authorName: DEAN.name,
+      text: "And have an agent find out why the rounding test flakes.",
       attachments: [],
       threadRoot: null,
       broadcast: false,
@@ -3448,8 +3626,8 @@ const MANAGER_CHAT: AppManagerChat = {
       clientKey: "fixture-manager-chat-4a7b2d95",
       seq: 10,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
+      authorUserId: DEAN.userId,
+      authorName: DEAN.name,
       text: "Set up a Manager to look after the docs site.",
       attachments: [],
       threadRoot: null,
@@ -3464,8 +3642,8 @@ const MANAGER_CHAT: AppManagerChat = {
       clientKey: "fixture-manager-chat-3f6a1c84",
       seq: 9,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
+      authorUserId: DEAN.userId,
+      authorName: DEAN.name,
       text: "Next, someone should write the weekly digest email.",
       attachments: [],
       threadRoot: null,
@@ -3480,8 +3658,8 @@ const MANAGER_CHAT: AppManagerChat = {
       clientKey: "fixture-manager-chat-f2b8d415",
       seq: 8,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
+      authorUserId: DEAN.userId,
+      authorName: DEAN.name,
       text: "Merge it, the dialog looks right.",
       attachments: [],
       threadRoot: MANAGER_THREAD_ROOT,
@@ -3576,8 +3754,8 @@ const MANAGER_CHAT: AppManagerChat = {
       clientKey: "fixture-manager-chat-5d9e2a70",
       seq: 4,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
+      authorUserId: DEAN.userId,
+      authorName: DEAN.name,
       text: "Which pull request is it?",
       attachments: [],
       threadRoot: MANAGER_THREAD_ROOT,
@@ -3631,8 +3809,8 @@ const MANAGER_CHAT: AppManagerChat = {
           kind: MANAGER_CHAT_REACTION.THUMBS_UP,
           count: 3,
           reacted: true,
-          by: [GRACE.name, "Release manager"],
-          byUserIds: [GRACE.userId, ""],
+          by: [CHARLES.name, "Release manager"],
+          byUserIds: [CHARLES.userId, ""],
         },
         {
           kind: "tada",
@@ -3647,8 +3825,8 @@ const MANAGER_CHAT: AppManagerChat = {
           count: 1,
           reacted: false,
           emoji: "👀",
-          by: [GRACE.name],
-          byUserIds: [GRACE.userId],
+          by: [CHARLES.name],
+          byUserIds: [CHARLES.userId],
         },
       ],
     },
@@ -3657,8 +3835,8 @@ const MANAGER_CHAT: AppManagerChat = {
       clientKey: "fixture-manager-chat-e0f5a612",
       seq: 1,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
+      authorUserId: DEAN.userId,
+      authorName: DEAN.name,
       text: "Get the invitations work ready to ship this week, and tell me what's left.",
       attachments: [],
       threadRoot: null,
@@ -3682,8 +3860,8 @@ const MANAGER_CHAT: AppManagerChat = {
       clientKey: "fixture-manager-chat-9a41c6d2",
       seq: 0,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
+      authorUserId: DEAN.userId,
+      authorName: DEAN.name,
       text: "",
       attachments: [
         {
@@ -3705,14 +3883,70 @@ const MANAGER_CHAT: AppManagerChat = {
 const TOP_RELEASE_MANAGER = fixtureTopReleaseManager(
   MANAGER_CHAT,
   { answered: MANAGER_THREAD_ROOT, asked: ["c81f0b37"], long: MANAGER_ASK_ROOT },
-  { reader: ADA, teammate: GRACE },
+  { reader: DEAN, teammate: CHARLES },
 );
 
 const TOP_CHIEF_OF_STAFF_CHAT = fixtureTopChiefOfStaff(
   LANDED - 4 * DAY,
   CHIEF_OF_STAFF_INTRO_TURN,
-  GRACE,
+  CHARLES,
 );
+
+const FIXTURE_SENT_TIME = [
+  "The time as this turn opens, handed to you as data:",
+  "[task] 2026-12-14T15:02:00.000Z",
+  "[the developer's time] Monday, December 14, 2026, 10:02 AM America/New_York (UTC 15:02), offset -05:00. Today is [@Dec 14, 2026](mention://date/2026-12-14).",
+].join("\n");
+
+const FIXTURE_SENT_INSTRUCTIONS = [
+  `You are Release manager, a Manager in ${PRODUCT_NAME} for Dean Stratakos.`,
+  "Hand each piece of work to a coding agent, follow it through review, and tell Dean in this chat what is left.",
+].join("\n\n");
+
+const FIXTURE_PICTURE_BYTES =
+  (FIXTURE_PICTURE_PNG.length * 3) / 4 - (FIXTURE_PICTURE_PNG.match(/=+$/u)?.[0].length ?? 0);
+
+function fixtureSentBlocks(message: ManagerChatLiveMessage): readonly SentBlock[] {
+  const pictures = message.attachments.flatMap((file, at): SentBlock[] => {
+    const name = file.name ?? `picture-${at + 1}.png`;
+
+    return [
+      {
+        type: SENT_BLOCK.IMAGE,
+        mediaType: file.mediaType,
+        byteCount: FIXTURE_PICTURE_BYTES,
+        width: 320,
+        height: 180,
+        pictureId: FIXTURE_DIALOG_PICTURE_ID,
+      },
+      { type: SENT_BLOCK.TEXT, text: `Image ${name} is attachment ${FIXTURE_DIALOG_PICTURE_ID}` },
+    ];
+  });
+
+  return [
+    { type: SENT_BLOCK.TEXT, text: FIXTURE_SENT_TIME },
+    { type: SENT_BLOCK.TEXT, text: `${message.authorName}, message ${message.id}:` },
+    ...(message.text === "" ? [] : [{ type: SENT_BLOCK.TEXT, text: message.text }]),
+    ...pictures,
+  ];
+}
+
+function fixtureSentTurn(messageId: string): SentTurnAnswer {
+  const message = MANAGER_CHAT.messages.find((each) => each.id === messageId);
+
+  if (message === undefined || message.authorKind !== MANAGER_CHAT_AUTHOR.PERSON) {
+    return { unsent: true };
+  }
+
+  return {
+    turn: {
+      source: SENT_TURN_SOURCE.TRANSCRIPT,
+      harness: SENT_TURN_HARNESS.CLAUDE_CODE,
+      blocks: fixtureSentBlocks(message),
+      instructions: FIXTURE_SENT_INSTRUCTIONS,
+    },
+  };
+}
 
 function managerThreadMessage(id: string): ManagerThreadMessage {
   const message = MANAGER_CHAT.messages.find((each) => each.id === id);
@@ -3903,13 +4137,13 @@ let managerChatPins: readonly ManagerChatPinPress[] = [
     messageId: "e0f5a612",
     pinned: true,
     pinnedAt: MANAGER_STARTED + 20 * MINUTE,
-    pinnedByName: GRACE.name,
+    pinnedByName: CHARLES.name,
   },
   {
     messageId: "c81f0b37",
     pinned: true,
     pinnedAt: MANAGER_STARTED + 40 * MINUTE,
-    pinnedByName: ADA.name,
+    pinnedByName: DEAN.name,
   },
 ];
 
@@ -3950,8 +4184,9 @@ function pinnedThreadOf(root: ManagerChatLiveMessage): ManagerThreadView {
   };
 }
 
-function pinnedManagerChat(): AppManagerChatPins {
-  const messages = reactedManagerChat().messages;
+function pinnedManagerChat(
+  messages: readonly ManagerChatLiveMessage[] = reactedManagerChat().messages,
+): AppManagerChatPins {
   const newest = new Map<string, number>();
 
   for (const message of messages.filter(isChatPinned)) {
@@ -3978,14 +4213,34 @@ function reactedManagerChat(): AppManagerChat {
   return { messages: managerChatPins.reduce(withPinPress, reacted) };
 }
 
+function askedLastManagerChat(chat: AppManagerChat): AppManagerChat {
+  const newest = Math.max(...chat.messages.map((message) => message.seq));
+  const latest = Math.max(...chat.messages.map((message) => message.createdAt));
+
+  const messages = chat.messages
+    .map((message) =>
+      message.id === MANAGER_ASK_ROOT
+        ? { ...message, seq: newest + 1, createdAt: latest + MINUTE }
+        : message,
+    )
+    .toSorted((one, other) => other.seq - one.seq);
+
+  const shown = new Set(messages.map((message) => message.id));
+
+  return {
+    messages,
+    asks: AGENT_INBOXES[AGENT.MANAGER].filter((asked) => shown.has(asked.key)),
+  };
+}
+
 function withQueued(transcript: AppTranscript): AppTranscript {
   const queued = [
     {
       id: fixtureId(90),
       text: "Then add a Resend button beside each pending invite.",
-      queuedBy: ADA.userId,
+      queuedBy: DEAN.userId,
     },
-    { id: fixtureId(95), text: "Also log each resend to the audit trail.", queuedBy: ADA.userId },
+    { id: fixtureId(95), text: "Also log each resend to the audit trail.", queuedBy: DEAN.userId },
   ];
 
   const { word } = transcript;
@@ -3993,41 +4248,6 @@ function withQueued(transcript: AppTranscript): AppTranscript {
   if (word === undefined) return transcript;
 
   return { ...transcript, word: { ...word, queue: { messages: queued, revision: 1 } } };
-}
-
-const TURNED_ON = new WeakMap<AppStateSnapshot, AppStateSnapshot>();
-
-export function turnChangesAppState(state: AppStateSnapshot): AppStateSnapshot {
-  const kept = TURNED_ON.get(state);
-
-  if (kept !== undefined) return kept;
-  const { settings } = state;
-  const held = state[LIVE_READ.AGENT_TURN_CHANGES];
-
-  const turned = {
-    ...state,
-    ...(settings === undefined
-      ? undefined
-      : {
-          settings: {
-            ...settings,
-            experiments: { ...settings.experiments, [EXPERIMENT.TURN_CHANGES]: true },
-          },
-        }),
-    [LIVE_READ.AGENT_TURN_CHANGES]: {
-      ...held,
-      [AGENT.INVITES]: {
-        ...held[AGENT.INVITES],
-        ...Object.fromEntries(
-          [...FIXTURE_TURN_CHANGES].map(([line, rows]) => [line, { rows }] as const),
-        ),
-      },
-    },
-  };
-
-  TURNED_ON.set(state, turned);
-
-  return turned;
 }
 
 const STAGED_TRANSCRIPTS = new WeakMap<
@@ -4052,6 +4272,7 @@ function stagedTranscripts(
     },
     [AGENT.ROUNDING]: { ...held[AGENT.ROUNDING], [OWN_TRANSCRIPT]: { rows: ROUNDING_TRANSCRIPT } },
     [AGENT.DIGEST]: { ...held[AGENT.DIGEST], [OWN_TRANSCRIPT]: { rows: DIGEST_TRANSCRIPT } },
+    [AGENT.ALERTS]: { ...held[AGENT.ALERTS], [OWN_TRANSCRIPT]: { rows: ALERTS_TRANSCRIPT } },
     [AGENT.MANAGER]: {
       ...held[AGENT.MANAGER],
       [OWN_TRANSCRIPT]: {
@@ -4092,6 +4313,12 @@ function stagedTranscripts(
       [FIXTURE_DONE_WORKER_CALL]: { rows: DONE_WORKER_TRANSCRIPT },
     },
     ...Object.fromEntries(
+      [...RELEASE_TRANSCRIPTS].map(([agentId, rows]) => [
+        agentId,
+        { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
+      ]),
+    ),
+    ...Object.fromEntries(
       [...ENDED_TRANSCRIPTS].map(([agentId, rows]) => [
         agentId,
         { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
@@ -4101,7 +4328,7 @@ function stagedTranscripts(
       ? {
           [AGENT.CHIEF_OF_STAFF]: {
             ...held[AGENT.CHIEF_OF_STAFF],
-            [OWN_TRANSCRIPT]: { rows: fixtureSetupTranscript(ADA, SETUP_STARTED) },
+            [OWN_TRANSCRIPT]: { rows: fixtureSetupTranscript(DEAN, SETUP_STARTED) },
           },
         }
       : undefined),
@@ -4134,7 +4361,7 @@ export function streamedTurnAppState(state: AppStateSnapshot, changes: number): 
       : fixtureStreamedManager(
           MANAGER_TRANSCRIPT,
           MANAGER_STARTED,
-          ADA,
+          DEAN,
           "Release manager",
           changes,
         );
@@ -4165,7 +4392,7 @@ const INVITES_OLDER = {
   OFFERED: { ...INVITES_TRANSCRIPT, before: INVITES_OLDER_CURSOR },
   READ: {
     ...INVITES_TRANSCRIPT,
-    messages: [...fixtureAgentOlderMessages(INVITES_STARTED, ADA), ...INVITES_TRANSCRIPT.messages],
+    messages: [...fixtureAgentOlderMessages(INVITES_STARTED, DEAN), ...INVITES_TRANSCRIPT.messages],
   },
 } as const satisfies Record<string, AppTranscript>;
 
@@ -4358,7 +4585,7 @@ function changedMessages(queue: AgentQueue, change: AgentQueueChange): readonly 
   switch (change.change) {
     case QUEUE_CHANGE.ADD: {
       const files = (change.attachments ?? []).map(({ name, mediaType }) => ({ name, mediaType }));
-      const added = { id: change.id, text: change.text, queuedBy: ADA.userId };
+      const added = { id: change.id, text: change.text, queuedBy: DEAN.userId };
 
       return [...queue.messages, files.length === 0 ? added : { ...added, files }];
     }
@@ -4526,18 +4753,27 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
   ],
 };
 
-const INTEGRATION_TOOLS: AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] = {
+const WORKSPACE_INTEGRATION_TOOLS = {
   github: {
     rows: { tools: [{ name: "search_code", description: "Search code across repositories" }] },
   },
   linear: { rows: { tools: [{ name: "list_issues", description: "List the team's issues" }] } },
   notion: { rows: { tools: [{ name: "search", description: "Search the workspace's pages" }] } },
   "notion-2": { failed: true },
-};
+} as const;
+
+function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
+  return Object.fromEntries(
+    [FIXTURE_WORKSPACE, TEAM_WORKSPACE, ATLAS_WORKSPACE, BRAMBLE_WORKSPACE].map((workspace) => [
+      workspace.id,
+      held,
+    ]),
+  );
+}
 
 const INVITES_TREE = {
   path: "",
-  repository: "ada/relay",
+  repository: "ReviewStage/vespin",
   branch: "main",
   entries: [
     { name: "README.md", kind: TASK_TREE_ENTRY.FILE },
@@ -4550,7 +4786,7 @@ const INVITES_TREE = {
 } as const;
 
 const SKILLS = {
-  repository: "ada/relay",
+  repository: "ReviewStage/vespin",
   branch: "main",
   skills: [
     {
@@ -4576,7 +4812,7 @@ const SKILLS = {
 
 function listedRepository(fullName: string, name: string) {
   return {
-    owner: "ada",
+    owner: LIVED_IN_ORG,
     name,
     fullName,
     defaultBranch: "main",
@@ -4587,121 +4823,12 @@ function listedRepository(fullName: string, name: string) {
 
 const REPOSITORIES: GitHubRepositoriesAnswer = {
   installed: true,
-  repositories: [listedRepository("ada/relay", "relay"), listedRepository("ada/ledger", "ledger")],
+  repositories: [
+    listedRepository("ReviewStage/vespin", "relay"),
+    listedRepository("ReviewStage/ledger", "ledger"),
+  ],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
-
-const PRIORITY_RANKING = {
-  rankingId: "5f0c2b7e-9d4a-4e6b-8a31-2c7d9e1f4a60",
-  rankedAt: LANDED - 12 * MINUTE,
-} as const;
-
-type FixtureRank = Omit<InboxPriority, "rankingId" | "rankedAt" | "position">;
-
-const ROUNDING_RULES = {
-  tier: INBOX_PRIORITY_TIER.LATER,
-  reason: "One rounding rule settles both",
-  bundle: "Rounding rules",
-} as const;
-
-const RANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
-  [fixtureId(60), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Unblocks today's release" }],
-  [fixtureId(2), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Blocks the invites preview" }],
-  [fixtureId(61), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Sets what the release ships" }],
-  [fixtureId(1), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Teammate invitations waits on it" }],
-  [fixtureId(11), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "The digest can't send until then" }],
-  [fixtureId(22), ROUNDING_RULES],
-  [fixtureId(23), ROUNDING_RULES],
-  [fixtureId(12), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
-  [fixtureId(3), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Needed before the rate limit" }],
-  [fixtureId(6), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A design call, no deadline" }],
-  [fixtureId(10), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A recording to review" }],
-];
-
-const RERANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
-  ...RANKED_IN_ORDER.slice(0, 2),
-  [fixtureId(4), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Members can be added twice" }],
-  ...RANKED_IN_ORDER.slice(2, 7),
-  [fixtureId(24), ROUNDING_RULES],
-  ...RANKED_IN_ORDER.slice(7, 8),
-  [fixtureId(5), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
-  ...RANKED_IN_ORDER.slice(8),
-];
-
-function numbered(
-  ranks: readonly (readonly [string, FixtureRank])[],
-): ReadonlyMap<string, Omit<InboxPriority, "rankingId" | "rankedAt">> {
-  return new Map(ranks.map(([itemId, rank], at) => [itemId, { ...rank, position: at + 1 }]));
-}
-
-const RANKED_ASKS = numbered(RANKED_IN_ORDER);
-
-const RERANKED_ASKS = numbered(RERANKED_IN_ORDER);
-
-const RERANKING_ID = "8e3d1a4f-2b6c-4d7e-9f80-3a5b6c7d8e91";
-
-let rerankedAt: number | undefined;
-
-const rankedItems = new WeakMap<
-  readonly InboxItem[],
-  Map<number | undefined, readonly InboxItem[]>
->();
-
-function ranked(items: readonly InboxItem[]): readonly InboxItem[] {
-  const byRanking = rankedItems.get(items) ?? new Map<number | undefined, readonly InboxItem[]>();
-  rankedItems.set(items, byRanking);
-  const kept = byRanking.get(rerankedAt);
-
-  if (kept !== undefined) return kept;
-
-  const ranking =
-    rerankedAt === undefined
-      ? { ranks: RANKED_ASKS, at: PRIORITY_RANKING }
-      : { ranks: RERANKED_ASKS, at: { rankingId: RERANKING_ID, rankedAt: rerankedAt } };
-
-  const made = items.map((each) => {
-    const rank = ranking.ranks.get(each.id);
-
-    return rank === undefined ? each : { ...each, priority: { ...ranking.at, ...rank } };
-  });
-
-  byRanking.set(rerankedAt, made);
-
-  return made;
-}
-
-function priorityAppState(state: AppStateSnapshot): AppStateSnapshot {
-  const read = state[LIVE_READ.INBOX_ITEMS].rows;
-
-  if (read === undefined) return state;
-
-  const rows = {
-    ...read,
-    [INBOX_SCOPE_KIND.TASK]: Object.fromEntries(
-      Object.entries(read[INBOX_SCOPE_KIND.TASK]).map(([taskId, items]) => [taskId, ranked(items)]),
-    ),
-    agents: Object.fromEntries(
-      Object.entries(read.agents ?? {}).map(([agentId, items]) => [agentId, ranked(items)]),
-    ),
-  };
-
-  return {
-    ...state,
-    ...(state.settings === undefined
-      ? undefined
-      : {
-          settings: {
-            ...state.settings,
-            experiments: {
-              ...state.settings.experiments,
-              [EXPERIMENT.INBOX_VIEWS]: true,
-              [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
-            },
-          },
-        }),
-    [LIVE_READ.INBOX_ITEMS]: { ...state[LIVE_READ.INBOX_ITEMS], rows },
-  };
-}
 
 export function inboxAppState(
   state: AppStateSnapshot,
@@ -4710,95 +4837,46 @@ export function inboxAppState(
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   const laid = stagedInboxAppState(state, workspaceIds);
 
-  if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
-
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
     ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
     : laid;
 }
 
-const FIXTURE_DRAFT_FILE_ID = "draft-file-phone";
-
-const FIXTURE_DRAFT_FILE_SUMMARY = {
-  name: "Picture 1",
-  mediaType: AGENT_ATTACHMENT_TYPE.PNG,
-  byteCount: Math.floor((FIXTURE_PICTURE_PNG.length * 3) / 4),
-};
-
-const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
+const FIXTURE_COMPOSER_DRAFTS: readonly FixtureComposerDraft[] = [
   {
-    id: `agent:${AGENT.DOCS_MANAGER}`,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: `agent:${AGENT.DOCS_MANAGER}`,
     place: {
       kind: COMPOSER_DRAFT_PLACE.AGENT,
       taskId: null,
       agentId: AGENT.DOCS_MANAGER,
     },
     text: "Update the onboarding guide with the new workspace invite flow before Friday. [Picture 1]",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
-    files: [{ id: FIXTURE_DRAFT_FILE_ID, ...FIXTURE_DRAFT_FILE_SUMMARY }],
+    attachments: [
+      {
+        name: "Picture 1",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        data: FIXTURE_PICTURE_PNG,
+      },
+    ],
     updatedAt: LANDED - 5 * MINUTE,
   },
   {
-    id: `agent:${AGENT.TRIAGE_MANAGER}`,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: `agent:${AGENT.TRIAGE_MANAGER}`,
     place: {
       kind: COMPOSER_DRAFT_PLACE.AGENT,
       taskId: null,
       agentId: AGENT.TRIAGE_MANAGER,
     },
     text: "Group the iOS crash reports by build number and flag any regressions.",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
+    attachments: [],
     updatedAt: LANDED - 18 * MINUTE,
   },
 ];
 
-let composerDraftRows: readonly ComposerDraftLiveRow[] = FIXTURE_COMPOSER_DRAFTS;
-
-const composerDraftFiles = new Map<
-  string,
-  {
-    readonly summary: {
-      readonly name: string;
-      readonly mediaType: string;
-      readonly byteCount: number;
-    };
-    readonly file: AgentAttachment;
+export function inboxFixtureDrafts(state: AppStateSnapshot): readonly FixtureComposerDraft[] {
+  if (state.run.profile === RUN_PROFILE.LIVED_IN || !STAGED_PROFILES.has(state.run.profile)) {
+    return [];
   }
->([
-  [
-    FIXTURE_DRAFT_FILE_ID,
-    {
-      summary: FIXTURE_DRAFT_FILE_SUMMARY,
-      file: {
-        name: FIXTURE_DRAFT_FILE_SUMMARY.name,
-        mediaType: FIXTURE_DRAFT_FILE_SUMMARY.mediaType,
-        data: FIXTURE_PICTURE_PNG,
-      },
-    },
-  ],
-]);
 
-let composerDraftFilesMade = 0;
-
-function dropUnlistedDraftFiles(): void {
-  const listed = new Set(
-    composerDraftRows.flatMap((row) => (row.files ?? []).map((file) => file.id)),
-  );
-
-  for (const id of [...composerDraftFiles.keys()]) {
-    if (!listed.has(id)) composerDraftFiles.delete(id);
-  }
+  return FIXTURE_COMPOSER_DRAFTS;
 }
 
 const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
@@ -4831,6 +4909,17 @@ const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
     threadRoot: MANAGER_THREAD_ROOT,
   },
 ];
+
+const FIXTURE_SUGGESTIONS: AppStateSnapshot[typeof LIVE_READ.AGENT_SUGGESTION] = {
+  [AGENT.MANAGER]: {
+    rows: [
+      {
+        threadRoot: MANAGER_THREAD_ROOT,
+        text: "Go ahead and cut the release once the invitations pull request merges.",
+      },
+    ],
+  },
+};
 
 function stagedInboxAppState(
   state: AppStateSnapshot,
@@ -4866,6 +4955,7 @@ function stagedInboxAppState(
     [LIVE_READ.AUTOMATIONS]: noneHeldIn(workspaceIds),
     [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: noneHeldIn(workspaceIds),
     [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], state.run.profile),
+    [LIVE_READ.AGENT_SUGGESTION]: { ...state[LIVE_READ.AGENT_SUGGESTION], ...FIXTURE_SUGGESTIONS },
     [LIVE_READ.MANAGER_CHAT]: {
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.MANAGER]: {
@@ -4876,59 +4966,67 @@ function stagedInboxAppState(
               ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
               : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
                 ? LONG_MANAGER_CHAT
-                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
-                  ? TOP_RELEASE_MANAGER.chat
-                  : reactedManagerChat(),
+                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_HELD
+                  ? HELD_MANAGER_CHAT
+                  : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
+                    ? TOP_RELEASE_MANAGER.chat
+                    : state.run.profile === RUN_PROFILE.INBOX_MANAGER_ASKED
+                      ? askedLastManagerChat(reactedManagerChat())
+                      : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: {
         rows:
           state.run.profile === RUN_PROFILE.INBOX_ASKS
-            ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
+            ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, DEAN, SETUP_STARTED)
             : CHIEF_OF_STAFF_CHAT,
       },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
     },
-    [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
-    [LIVE_READ.COMPOSER_DRAFTS]: {
-      ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [ADA.userId]: { rows: composerDraftRows },
-    },
+    [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [DEAN.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
       [AGENT.MANAGER]: { rows: pinnedManagerChat() },
     },
     [LIVE_READ.MANAGER_THREADS]: {
-      [ADA.userId]: {
+      [DEAN.userId]: {
         rows:
           state.run.profile === RUN_PROFILE.INBOX_LARGE
             ? LARGE_MANAGER_THREADS_PAGE
             : reactedManagerThreads(),
       },
     },
-    [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
+    [LIVE_READ.MODELS]: {
+      [DEAN.userId]: Object.fromEntries(
+        FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
+      ),
+    },
     [LIVE_READ.ACCOUNT_PREFERENCES]: {
       ...state[LIVE_READ.ACCOUNT_PREFERENCES],
-      [ADA.userId]: state[LIVE_READ.ACCOUNT_PREFERENCES][ADA.userId] ?? {
-        rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
+      [DEAN.userId]: {
+        ...Object.fromEntries(
+          FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [
+            workspaceId,
+            { rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])) },
+          ]),
+        ),
+        ...state[LIVE_READ.ACCOUNT_PREFERENCES][DEAN.userId],
       },
     },
     [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
       stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
     ),
-    [LIVE_READ.INTEGRATIONS]: {
-      [ADA.userId]: {
-        rows:
-          state.run.profile === RUN_PROFILE.INBOX_ASKS
-            ? fixtureSetupIntegrations(INTEGRATIONS)
-            : INTEGRATIONS,
-      },
-    },
-    [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
+    [LIVE_READ.INTEGRATIONS]: inFixtureWorkspaces({
+      rows:
+        state.run.profile === RUN_PROFILE.INBOX_ASKS
+          ? fixtureSetupIntegrations(INTEGRATIONS)
+          : INTEGRATIONS,
+    }),
+    [LIVE_READ.INTEGRATION_TOOLS]: inFixtureWorkspaces(WORKSPACE_INTEGRATION_TOOLS),
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {
       [FIXTURE_IDS.WORKSPACE]: {
-        [ADA.userId]: { rows: workspaceMachinesOf(ADA.userId) },
-        [GRACE.userId]: { rows: workspaceMachinesOf(GRACE.userId) },
+        [DEAN.userId]: { rows: workspaceMachinesOf(DEAN.userId) },
+        [CHARLES.userId]: { rows: workspaceMachinesOf(CHARLES.userId) },
       },
     },
     [LIVE_READ.MEMORIES]: {
@@ -4939,7 +5037,7 @@ function stagedInboxAppState(
       [TEAM_WORKSPACE.id]: { [WORKSPACE_OWN_MEMORIES]: { rows: [] } },
     },
     [LIVE_READ.MCP_CLIENTS]: {
-      [ADA.userId]: { rows: { serverUrl: "https://vespin.dev/api/mcp", clients: MCP_CLIENTS } },
+      [DEAN.userId]: { rows: { serverUrl: "https://vespin.dev/api/mcp", clients: MCP_CLIENTS } },
     },
     [LIVE_READ.INSTALLED_SKILLS]: {
       [FIXTURE_IDS.WORKSPACE]: { rows: INSTALLED_SKILLS },
@@ -4950,7 +5048,7 @@ function stagedInboxAppState(
       [TEAM_WORKSPACE.id]: INSTALLED_SKILL_CONTENTS,
     },
     [LIVE_READ.HOSTS]: {
-      [ADA.userId]: {
+      [DEAN.userId]: {
         rows: { hosts: HOSTS, installScriptUrl: "https://vespin.dev/install-host.sh" },
       },
     },
@@ -4970,6 +5068,9 @@ function stagedInboxAppState(
     },
     [LIVE_READ.WORKSPACE_ENVIRONMENT]: {
       [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
+    },
+    [LIVE_READ.AGENT_FOLLOWERS]: {
+      [FIXTURE_IDS.WORKSPACE]: { [AGENT.DOCS_MANAGER]: { rows: managerFollowers } },
     },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
@@ -5007,16 +5108,24 @@ const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
   118,
   23 * MINUTE + MINUTE / 2,
   [
-    "[@relay#128 Invite a teammate by email](https://github.com/ada/relay/pull/128) is up for your review.",
+    "[@relay#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) is up for your review.",
     "",
-    "[@relay#131 Let an owner resend an expired invite](https://github.com/ada/relay/pull/131) follows it once it merges.",
+    "[@relay#131 Let an owner resend an expired invite](https://github.com/ReviewStage/vespin/pull/131) follows it once it merges.",
   ].join("\n"),
 );
 
 const CATCH_UP_PULL_REQUEST_CHIP_MESSAGE = agentSaid(
   100,
   12 * MINUTE + MINUTE / 2,
-  "[@relay#128 Invite a teammate by email](https://github.com/ada/relay/pull/128) sends the invite; withdrawing one is next.",
+  [
+    "[@relay#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) sends the invite; withdrawing one is next.",
+    "",
+    "[@#126](https://github.com/ReviewStage/vespin/pull/126)",
+    "",
+    "[@#132](https://github.com/ReviewStage/vespin/pull/132)",
+    "",
+    "[@#119](https://github.com/ReviewStage/vespin/issues/119)",
+  ].join("\n"),
 );
 
 const PULL_REQUEST_CHIPS_LAID = [
@@ -5024,8 +5133,26 @@ const PULL_REQUEST_CHIPS_LAID = [
   { before: fixtureId(101), message: CATCH_UP_PULL_REQUEST_CHIP_MESSAGE },
 ] as const;
 
+const PULL_REQUEST_CHIPS_ASKED = fixtureId(610);
+
+function pullRequestChipsAsked(message: InboxMessage): InboxMessage {
+  return {
+    ...message,
+    text: `[@#126](${ROLES_LINK_STANDING.pullRequest.url}) landed and [@#128](${INVITES_PULL_REQUEST.url}) is ready. ${message.text}`,
+  };
+}
+
 function pullRequestChipsLaid(item: InboxItem): InboxItem {
   const thread = item.thread ?? [];
+
+  if (thread.some(({ id }) => id === PULL_REQUEST_CHIPS_ASKED)) {
+    return {
+      ...item,
+      thread: thread.map((each) =>
+        each.id === PULL_REQUEST_CHIPS_ASKED ? pullRequestChipsAsked(each) : each,
+      ),
+    };
+  }
 
   const laid = thread.flatMap((each) => {
     const placed = PULL_REQUEST_CHIPS_LAID.find(({ before }) => before === each.id);
@@ -5038,6 +5165,36 @@ function pullRequestChipsLaid(item: InboxItem): InboxItem {
   return laid.length === thread.length ? item : { ...item, thread: laid };
 }
 
+const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
+  id: "f7a1c3e5",
+  clientKey: "fixture-manager-chat-f7a1c3e5",
+  seq: 13,
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Release manager",
+  text: `[@#126](${ROLES_LINK_STANDING.pullRequest.url}) landed first. [@#128](${INVITES_PULL_REQUEST.url}) waits on your review.`,
+  attachments: [],
+  threadRoot: MANAGER_THREAD_ROOT,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: MANAGER_STARTED + 24 * MINUTE,
+  editedAt: null,
+};
+
+function pullRequestChipsReplied(chats: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT]) {
+  const chat = chats[AGENT.MANAGER]?.rows;
+
+  if (chat === undefined) return chats;
+
+  return {
+    ...chats,
+    [AGENT.MANAGER]: {
+      rows: { ...chat, messages: [PULL_REQUEST_CHIPS_REPLY, ...chat.messages] },
+    },
+  };
+}
+
 export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
   if (!on) return state;
 
@@ -5045,11 +5202,15 @@ export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): 
 
   return {
     ...laid,
+    [LIVE_READ.MANAGER_CHAT]: pullRequestChipsReplied(laid[LIVE_READ.MANAGER_CHAT]),
     [LIVE_READ.LINK_STANDINGS]: {
       ...laid[LIVE_READ.LINK_STANDINGS],
       [FIXTURE_IDS.WORKSPACE]: {
         ...laid[LIVE_READ.LINK_STANDINGS][FIXTURE_IDS.WORKSPACE],
         [INVITES_PULL_REQUEST.url]: { rows: INVITES_LINK_STANDING },
+        [ROLES_LINK_STANDING.pullRequest.url]: { rows: ROLES_LINK_STANDING },
+        [RESEND_LINK_STANDING.pullRequest.url]: { rows: RESEND_LINK_STANDING },
+        [WITHDRAW_LINK_STANDING.issue.url]: { rows: WITHDRAW_LINK_STANDING },
       },
     },
   };
@@ -5339,107 +5500,6 @@ export function threadRemindersAppState(
   return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
 }
 
-const FIXTURE_RANKING = {
-  ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a12",
-  RERANKED_ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a13",
-  AT: LANDED - 20 * MINUTE,
-  NOW: 2,
-  NEXT: 3,
-  BUNDLE: "Approvals",
-  BUNDLED: 2,
-  REASONS: [
-    "Unblocks the release",
-    "Two agents wait on this",
-    "Quick yes or no",
-    "Customer is waiting",
-    "Needs your review",
-    "Low risk, can batch",
-    "Same approval as the rest",
-    "Same approval as the rest",
-  ],
-} as const;
-
-export type FixtureRanks = ReadonlyMap<string, InboxPriority>;
-
-function openFeedItems(
-  state: Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>,
-): readonly InboxItem[] {
-  const { rows } = state[LIVE_READ.INBOX_ITEMS];
-
-  if (rows === undefined) return [];
-
-  const held = [
-    ...Object.values(rows[INBOX_SCOPE_KIND.TASK]),
-    ...Object.values(rows.agents ?? {}),
-  ].flat();
-
-  return held
-    .filter((item) => item.status === INBOX_STATUS.OPEN)
-    .toSorted((a, b) => b.postedAt - a.postedAt || a.id.localeCompare(b.id));
-}
-
-function ranksOf(
-  items: readonly InboxItem[],
-  ranking: { readonly rankingId: string; readonly rankedAt: number },
-): FixtureRanks {
-  const bundledFrom = items.length - FIXTURE_RANKING.BUNDLED;
-
-  return new Map(
-    items.map((item, position) => {
-      const tier =
-        position < FIXTURE_RANKING.NOW
-          ? INBOX_PRIORITY_TIER.NOW
-          : position < FIXTURE_RANKING.NOW + FIXTURE_RANKING.NEXT
-            ? INBOX_PRIORITY_TIER.NEXT
-            : INBOX_PRIORITY_TIER.LATER;
-
-      const bundled =
-        tier === INBOX_PRIORITY_TIER.LATER && position >= bundledFrom
-          ? { bundle: FIXTURE_RANKING.BUNDLE }
-          : undefined;
-
-      return [
-        item.id,
-        {
-          ...ranking,
-          position,
-          tier,
-          reason:
-            FIXTURE_RANKING.REASONS[position % FIXTURE_RANKING.REASONS.length] ??
-            FIXTURE_RANKING.REASONS[0],
-          ...bundled,
-        },
-      ];
-    }),
-  );
-}
-
-export function fixtureFirstRanks(state: AppStateSnapshot): FixtureRanks {
-  const [, ...ranked] = openFeedItems(state);
-
-  return ranksOf(ranked, { rankingId: FIXTURE_RANKING.ID, rankedAt: FIXTURE_RANKING.AT });
-}
-
-export function fixtureRerankedRanks(
-  state: Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>,
-  rankedAt: number,
-): FixtureRanks {
-  return ranksOf(openFeedItems(state), { rankingId: FIXTURE_RANKING.RERANKED_ID, rankedAt });
-}
-
-export function inboxPriorityAppState(
-  state: AppStateSnapshot,
-  ranks: FixtureRanks,
-): AppStateSnapshot {
-  if (ranks.size === 0) return state;
-
-  return feedItemsChanged(state, (item) => {
-    const priority = ranks.get(item.id);
-
-    return priority === undefined || item.priority === priority ? item : { ...item, priority };
-  });
-}
-
 export function inboxRemindersAppState(
   state: AppStateSnapshot,
   reminders: InboxReminders,
@@ -5476,7 +5536,7 @@ export function inboxSentReply(
     message: {
       id: clientKey,
       author: INBOX_MESSAGE_AUTHOR.MEMBER,
-      member: ADA,
+      member: DEAN,
       text,
       files: kept.map(({ attachmentId, attachment }) => ({
         attachmentId,
@@ -5542,6 +5602,43 @@ export function inboxReadMarksAppState(
   });
 }
 
+export interface StagedThreadMark {
+  readonly press: PortActPayload<typeof ACT_KIND.AGENTS_MARK_READ>;
+  readonly at: number;
+}
+
+export type ThreadMarks = ReadonlyMap<string, ReadonlyMap<string, StagedThreadMark>>;
+
+function stagedThreadMarked(
+  page: ManagerThreadsPageView,
+  { press: { agentId, thread, readMark, unreadFrom }, at }: StagedThreadMark,
+): ManagerThreadsPageView {
+  if (thread === undefined) return page;
+
+  return threadMarkChange(
+    unreadFrom === undefined
+      ? { agentId, thread, readMark }
+      : { agentId, thread, readMark, unreadFrom },
+    at,
+  )(page);
+}
+
+export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks): AppStateSnapshot {
+  if (marks.size === 0) return state;
+  const staged = [...marks.values()].flatMap((byRoot) => [...byRoot.values()]);
+
+  const laid = Object.fromEntries(
+    Object.entries(state[LIVE_READ.MANAGER_THREADS]).map(([account, read]) => [
+      account,
+      read.rows === undefined
+        ? read
+        : { ...read, rows: staged.reduce(stagedThreadMarked, read.rows) },
+    ]),
+  );
+
+  return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
+}
+
 export type SavedMemoryWords = ReadonlyMap<string, string>;
 
 export function machineAskAppState(
@@ -5550,10 +5647,10 @@ export function machineAskAppState(
 ): AppStateSnapshot {
   return {
     ...state,
-    [LIVE_READ.MACHINES]: { ...state[LIVE_READ.MACHINES], [ADA.userId]: { rows: MACHINES } },
+    [LIVE_READ.MACHINES]: { ...state[LIVE_READ.MACHINES], [DEAN.userId]: { rows: MACHINES } },
     [LIVE_READ.MACHINE_ASKS]: {
       ...state[LIVE_READ.MACHINE_ASKS],
-      [ADA.userId]: { rows: MACHINE_ASKS.filter((ask) => !answered.has(ask.id)) },
+      [DEAN.userId]: { rows: MACHINE_ASKS.filter((ask) => !answered.has(ask.id)) },
     },
   };
 }
@@ -5755,6 +5852,7 @@ function stagedAgents(): readonly AgentSummary[] {
     ...AGENTS.values(),
     MANAGER,
     CHIEF_OF_STAFF,
+    RELAY_CHIEF_OF_STAFF,
     ...PLACED_MANAGERS,
     DESCRIPTION_AGENT,
     STEERED_AGENT,
@@ -5772,8 +5870,12 @@ function stagedAgents(): readonly AgentSummary[] {
   ];
 }
 
+const privateManagers = new Set<string>();
+
 function stagedAgentPage(held: AgentSummary): AgentPage {
-  const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
+  const task = [...OWN_TASKS, ...LISTED_TASKS, INVITES_TASK].find(
+    (each) => each.id === held.taskId,
+  );
 
   const repositories: readonly string[] =
     held.id === AGENT.MANAGER
@@ -5788,6 +5890,7 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: repositories[0] ?? null,
     repositories,
+    ...(privateManagers.has(held.id) ? { isPrivate: true } : undefined),
   };
 }
 
@@ -5859,7 +5962,7 @@ const AUTOMATION_RUNS: ReadonlyMap<string, readonly AutomationRunSummary[]> = ne
       automationRun(
         3,
         20 * MINUTE,
-        { kind: AUTOMATION_FIRING.MANUAL, userId: ADA.userId },
+        { kind: AUTOMATION_FIRING.MANUAL, userId: DEAN.userId },
         { id: AGENT.INVITES, title: "Build teammate invitations", status: AGENT_STATUS.RUNNING },
         { settledAt: null },
       ),
@@ -5869,7 +5972,7 @@ const AUTOMATION_RUNS: ReadonlyMap<string, readonly AutomationRunSummary[]> = ne
         {
           kind: AUTOMATION_FIRING.GITHUB,
           event: GITHUB_TRIGGER_EVENT.CHECK_FAILED,
-          repository: "ada/ledger",
+          repository: "ReviewStage/ledger",
           branch: "rounding",
         },
         { id: AGENT.ROUNDING, title: "Fix ledger rounding", status: AGENT_STATUS.COMPLETED },
@@ -5908,7 +6011,7 @@ const AUTOMATION_COMMON = {
   workspaceId: FIXTURE_IDS.WORKSPACE,
   pausedReason: null,
   target: { kind: AUTOMATION_TARGET.NEW_AGENT },
-  creatorId: ADA.userId,
+  creatorId: DEAN.userId,
   mine: true,
 } as const;
 
@@ -5928,7 +6031,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.DEPLOY),
     createdAt: LANDED - 9 * DAY,
     scope: AUTOMATION_SCOPE.PERSONAL,
-    repositories: ["ada/relay"],
+    repositories: ["ReviewStage/vespin"],
     webhookUrl: `https://vespin.dev/api/automations/webhook?id=${AUTOMATION.DEPLOY}`,
   },
   {
@@ -5946,7 +6049,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.CHECKS),
     createdAt: LANDED - 16 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ada/relay", "ada/ledger"],
+    repositories: ["ReviewStage/vespin", "ReviewStage/ledger"],
   },
   {
     ...AUTOMATION_COMMON,
@@ -5964,7 +6067,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: AGENT.MANAGER },
     createdAt: LANDED - 30 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ada/relay"],
+    repositories: ["ReviewStage/vespin"],
   },
   {
     ...AUTOMATION_COMMON,
@@ -5980,7 +6083,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     lastRun: newestRun(AUTOMATION.ROUNDING),
     createdAt: LANDED - 6 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
-    repositories: ["ada/ledger"],
+    repositories: ["ReviewStage/ledger"],
   },
 ];
 
@@ -6042,8 +6145,8 @@ export function automationSwitchOf(
 }
 
 let managerFollowers: readonly AgentFollowerWire[] = [
-  { userId: ADA.userId, owner: true, machines: true },
-  { userId: GRACE.userId, owner: false, machines: true },
+  { userId: DEAN.userId, owner: true, machines: true },
+  { userId: CHARLES.userId, owner: false, machines: true },
 ];
 
 function followersMoved(
@@ -6054,6 +6157,97 @@ function followersMoved(
   managerFollowers = move(managerFollowers);
 
   return { agentId, followers: managerFollowers };
+}
+
+let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
+  {
+    name: "CMS_API_TOKEN",
+    secret: true,
+    createdAt: LANDED - 6 * DAY,
+    updatedAt: LANDED - 2 * HOUR,
+    createdBy: CHARLES,
+    updatedBy: DEAN,
+  },
+  {
+    name: "DOCS_REGION",
+    secret: false,
+    value: "us-east-1",
+    createdAt: LANDED - 6 * DAY,
+    updatedAt: LANDED - 6 * DAY,
+    createdBy: DEAN,
+  },
+];
+
+function managerVariablesAnswer(agentId: string): AgentEnvironmentAnswerView {
+  return agentId === AGENT.DOCS_MANAGER
+    ? { variables: managerVariables }
+    : { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+}
+
+function managerVariablesSaved({
+  agentId,
+  secret,
+  variables,
+}: PortActPayload<typeof ACT_KIND.AGENTS_ENVIRONMENT_SAVE>): AgentEnvironmentAnswerView {
+  if (agentId !== AGENT.DOCS_MANAGER) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+
+  const saved = variables.map(({ name, value }) => {
+    const standing = managerVariables.find((each) => each.name === name);
+
+    return { name, value, standing, hidden: secret || standing?.secret === true };
+  });
+
+  const names = new Set(saved.map(({ name }) => name));
+
+  managerVariables = [
+    ...managerVariables.filter((each) => !names.has(each.name)),
+    ...saved.map(({ name, value, standing, hidden }) => ({
+      name,
+      secret: hidden,
+      ...(hidden ? undefined : { value }),
+      createdAt: standing?.createdAt ?? LANDED,
+      updatedAt: LANDED,
+      createdBy: standing?.createdBy ?? DEAN,
+      ...(standing === undefined ? undefined : { updatedBy: DEAN }),
+    })),
+  ];
+
+  return managerVariablesAnswer(agentId);
+}
+
+function managerVariableDeleted(agentId: string, name: string): AgentEnvironmentAnswerView {
+  if (agentId === AGENT.DOCS_MANAGER) {
+    managerVariables = managerVariables.filter((each) => each.name !== name);
+  }
+
+  return managerVariablesAnswer(agentId);
+}
+
+let privateMembers: readonly ManagerMemberWire[] = [
+  { userId: DEAN.userId, owner: true },
+  { userId: CHARLES.userId, owner: false },
+];
+
+function membersMoved(
+  agentId: string,
+  move: (members: readonly ManagerMemberWire[]) => readonly ManagerMemberWire[],
+): ManagerMembersAnswerView {
+  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  privateMembers = move(privateMembers);
+
+  return { agentId, members: privateMembers };
+}
+
+let privateServers: readonly string[] = [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR];
+
+function serversAllowed(
+  agentId: string,
+  allowedServers: readonly string[] = privateServers,
+): ManagerServersAnswerView {
+  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  privateServers = allowedServers;
+
+  return { allowedServers };
 }
 
 function followerAdded(userId: string) {
@@ -6113,7 +6307,7 @@ const LINK_PREVIEWS: ReadonlyMap<string, LinkPreviewView> = new Map([
         title: "Invite a teammate by email",
         description:
           "Members wait on an admin to add a teammate. Let any member send an invite that expires after a week.",
-        facts: ["REL-42", "In Progress", "Grace Hopper"],
+        facts: ["REL-42", "In Progress", "Charles Pan"],
         at: LANDED - 2 * HOUR,
         connected: true,
       },
@@ -6475,7 +6669,7 @@ const ANSWERS: StagedAnswers = {
                 }
               : replayRunId !== undefined
                 ? { kind: AUTOMATION_FIRING.WEBHOOK, bytes: 1420 }
-                : { kind: AUTOMATION_FIRING.MANUAL, userId: ADA.userId },
+                : { kind: AUTOMATION_FIRING.MANUAL, userId: DEAN.userId },
             null,
             {
               status: AUTOMATION_RUN_STATUS.QUEUED,
@@ -6549,98 +6743,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
     messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
   }),
-  [ACT_KIND.COMPOSER_DRAFT_PUT]: ({
-    workspaceId,
-    placeKey,
-    place,
-    text,
-    choices,
-    values,
-    steps,
-    press,
-    revision,
-    files,
-    updatedAt,
-  }) => {
-    const standing = composerDraftRows.find(
-      (each) => each.workspaceId === workspaceId && each.placeKey === placeKey,
-    );
-
-    const standingIds = new Set((standing?.files ?? []).map((file) => file.id));
-
-    if (files?.some((file) => isKeptDraftFile(file) && !standingIds.has(file.id))) {
-      return { failure: AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT };
-    }
-
-    const kept =
-      files === undefined
-        ? (standing?.files ?? null)
-        : files.flatMap((file) => {
-            if (isKeptDraftFile(file)) {
-              const known = composerDraftFiles.get(file.id);
-
-              return known === undefined ? [] : [{ id: file.id, ...known.summary }];
-            }
-
-            composerDraftFilesMade += 1;
-            const id = `draft-file-${composerDraftFilesMade}`;
-
-            const summary = {
-              name: file.name,
-              mediaType: file.mediaType,
-              byteCount: Math.floor((file.data.length * 3) / 4),
-            };
-
-            composerDraftFiles.set(id, { summary, file });
-
-            return [{ id, ...summary }];
-          });
-
-    const draft: ComposerDraftLiveRow = {
-      id: placeKey,
-      workspaceId,
-      placeKey,
-      place,
-      text,
-      choices: choices ?? null,
-      values: values ?? null,
-      steps: steps ?? null,
-      press: press ?? null,
-      revision: revision ?? null,
-      ...(kept === null || kept.length === 0 ? undefined : { files: kept }),
-      updatedAt,
-    };
-
-    composerDraftRows = [
-      ...composerDraftRows.filter(
-        (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
-      ),
-      draft,
-    ];
-    dropUnlistedDraftFiles();
-
-    return { draft };
-  },
-  [ACT_KIND.COMPOSER_DRAFT_FILE]: ({ workspaceId, fileId }) => {
-    const listed = composerDraftRows.some(
-      (each) =>
-        each.workspaceId === workspaceId && (each.files ?? []).some((file) => file.id === fileId),
-    );
-
-    return (
-      (listed ? composerDraftFiles.get(fileId)?.file : undefined) ?? {
-        failure: AGENT_CALL_FAILURE.NOT_FOUND,
-      }
-    );
-  },
-  [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => {
-    composerDraftRows = composerDraftRows.filter(
-      (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
-    );
-    dropUnlistedDraftFiles();
-
-    return { workspaceId, placeKey };
-  },
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
@@ -6706,12 +6808,12 @@ const ANSWERS: StagedAnswers = {
     replaced: Math.max(...INVITES_HISTORY.revisions.map((revision) => revision.seq)),
   }),
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
-  [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces }) => {
+  [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces, pinned }) => {
     const corrected = MEMORIES.find((memory) => memory.id === replaces);
 
     return {
       outcome: corrected === undefined ? MEMORY_SAVED.KEPT : MEMORY_SAVED.CORRECTED,
-      memory: savedMemory(text, corrected),
+      memory: savedMemory(text, corrected, pinned),
     };
   },
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
@@ -6723,6 +6825,7 @@ const ANSWERS: StagedAnswers = {
         ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
         : [],
   }),
+  [ACT_KIND.AGENTS_CHAT_SENT]: ({ messageId }) => fixtureSentTurn(messageId),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
@@ -6737,28 +6840,28 @@ const ANSWERS: StagedAnswers = {
     if (itemId === REFUSED_ITEM) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
     const sent = { kind: INBOX_SENDING.REPLY, key: clientKey, text, answers, at: Date.now() };
 
-    return { item: inboxSendingDrawn(held, [sent], ADA) };
+    return { item: inboxSendingDrawn(held, [sent], DEAN) };
   },
   [ACT_KIND.AGENTS_INBOX_CLOSE]: ({ itemId }) => {
     const held = stagedItem(itemId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
-    return { item: closedNow(held, ADA, Date.now()), taken: true };
+    return { item: closedNow(held, DEAN, Date.now()), taken: true };
   },
   [ACT_KIND.AGENTS_INBOX_HAND_OFF]: ({ itemId }) => {
     const held = stagedItem(itemId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
-    return { item: handedOffNow(held, ADA, Date.now()), taken: true };
+    return { item: handedOffNow(held, DEAN, Date.now()), taken: true };
   },
   [ACT_KIND.AGENTS_INBOX_ANSWER]: ({ itemId }) => {
     const held = stagedItem(itemId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
-    return { item: acknowledgedNow(held, ADA, Date.now()), taken: true };
+    return { item: acknowledgedNow(held, DEAN, Date.now()), taken: true };
   },
   [ACT_KIND.AGENTS_INBOX_TAKE_BACK]: ({ itemId }) => {
     const held = stagedItem(itemId);
@@ -6768,6 +6871,10 @@ const ANSWERS: StagedAnswers = {
     return { item: takenBackNow(held, Date.now()), outcome: INBOX_TAKE_BACK.TAKEN };
   },
   [ACT_KIND.PULL_REQUESTS_ACTION]: () => ({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
+  [ACT_KIND.PULL_REQUESTS_GITHUB_IMAGE]: () => ({
+    contentType: GITHUB_IMAGE_TYPE.PNG,
+    base64: FIXTURE_PICTURE_PNG,
+  }),
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
   [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
   [ACT_KIND.AGENTS_PORTS]: () => ({
@@ -6787,13 +6894,31 @@ const ANSWERS: StagedAnswers = {
 
     return { shared: null };
   },
+  [ACT_KIND.AGENTS_MEMBERS]: ({ agentId }) => membersMoved(agentId, (members) => members),
+  [ACT_KIND.AGENTS_ADD_MEMBER]: ({ agentId, userId }) =>
+    membersMoved(agentId, (members) => [...members, { userId, owner: false }]),
+  [ACT_KIND.AGENTS_MAKE_PRIVATE]: ({ agentId }) => {
+    privateManagers.add(agentId);
+
+    return { agentId, members: [{ userId: DEAN.userId, owner: true }] };
+  },
+  [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
+    membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
+  [ACT_KIND.AGENTS_ALLOWED_SERVERS]: ({ agentId }) => serversAllowed(agentId),
+  [ACT_KIND.AGENTS_ALLOW_SERVERS]: ({ agentId, allowedServers }) =>
+    serversAllowed(agentId, allowedServers),
+  [ACT_KIND.AGENTS_ENVIRONMENT]: ({ agentId }) => managerVariablesAnswer(agentId),
+  [ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: managerVariablesSaved,
+  [ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: ({ agentId, name }) =>
+    managerVariableDeleted(agentId, name),
   [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
-  [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(ADA.userId)),
-  [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) => followersMoved(agentId, followerRemoved(ADA.userId)),
+  [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
+  [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>
+    followersMoved(agentId, followerRemoved(DEAN.userId)),
   [ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES]: ({ agentId, machines }) =>
     followersMoved(agentId, (followers) =>
       followers.map((each) =>
-        each.userId === ADA.userId && !each.owner ? { ...each, machines } : each,
+        each.userId === DEAN.userId && !each.owner ? { ...each, machines } : each,
       ),
     ),
   [ACT_KIND.AGENTS_ADD_FOLLOWER]: ({ agentId, userId }) =>
@@ -6850,7 +6975,7 @@ const ANSWERS: StagedAnswers = {
       messageId,
       pinned,
       pinnedAt: MANAGER_STARTED + HOUR,
-      pinnedByName: pinnedByName ?? ADA.name,
+      pinnedByName: pinnedByName ?? DEAN.name,
     };
 
     managerChatPins = [...managerChatPins.filter((each) => each.messageId !== messageId), press];
@@ -6861,7 +6986,7 @@ const ANSWERS: StagedAnswers = {
     if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     const message = reactedManagerChat().messages.find((each) => each.id === messageId);
 
-    if (message === undefined || message.authorUserId !== ADA.userId) {
+    if (message === undefined || message.authorUserId !== DEAN.userId) {
       return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     }
 
@@ -7055,7 +7180,7 @@ const ANSWERS: StagedAnswers = {
     const first = {
       id: start.clientKey,
       kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-      writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
+      writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: DEAN },
       words: start.words,
       at,
     };
@@ -7148,7 +7273,7 @@ const ANSWERS: StagedAnswers = {
       const line = {
         id: fixtureId(nextReplyId++),
         kind: resolving ? DESCRIPTION_COMMENT_ENTRY.RESOLVED : DESCRIPTION_COMMENT_ENTRY.REOPENED,
-        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: DEAN },
         at: Date.now(),
       };
 
@@ -7166,7 +7291,7 @@ const ANSWERS: StagedAnswers = {
     const reply = {
       id: fixtureId(nextReplyId++),
       kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-      writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
+      writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: DEAN },
       words: action.words,
       at: Date.now(),
     };
@@ -7174,11 +7299,6 @@ const ANSWERS: StagedAnswers = {
     const replied = { ...thread, entries: [...thread.entries, reply] };
 
     return { thread: keepChanged(replied) };
-  },
-  [ACT_KIND.AGENTS_INBOX_RANK_NOW]: () => {
-    rerankedAt ??= Date.now();
-
-    return { queued: true };
   },
   [ACT_KIND.AGENTS_INBOX_READ_ALL]: () => ({
     marked: [...INBOXES.values()].flat().filter(({ unread }) => unread === true).length,
@@ -7227,8 +7347,8 @@ function deviceAnswer(
     messageId,
     pinned,
     pinnedAt: LANDED,
-    pinnedByName: pinnedByName ?? ADA.name,
-    pinnedById: ADA.userId,
+    pinnedByName: pinnedByName ?? DEAN.name,
+    pinnedById: DEAN.userId,
   };
 
   return devicePinPressed(DEVICE_ITEMS, agentId, pressed) ? { changed: true } : undefined;
@@ -7245,8 +7365,15 @@ export function inboxActAnswer(
     profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES ? deviceAnswer(kind, payload) : undefined;
 
   if (device !== undefined) return { answer: device };
+
+  if (profile === RUN_PROFILE.INBOX_MANAGER_ASKED && kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    return { answer: { failure: AGENT_CALL_FAILURE.UNANSWERED } };
+  }
+
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 
-  return answer === undefined ? undefined : { answer: answer(payload) };
+  if (answer === undefined) return undefined;
+
+  return { answer: answer(payload) };
 }

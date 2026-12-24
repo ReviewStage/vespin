@@ -4,6 +4,7 @@ import { Schema as EffectSchema } from "effect";
 import {
   accountAccessAnswerSchema,
   accountPreferencesAnswerSchema,
+  accountPreferencesReadSchema,
   accountPreferencesWriteSchema,
 } from "../account-wire.js";
 import {
@@ -46,9 +47,11 @@ import {
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
   providerKeysAnswerSchema,
+  providerKeysRequestSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
+  subscriptionStopAtRequestSchema,
 } from "../provider-key-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
@@ -97,9 +100,12 @@ const GEMINI_PLAN_LOGIN_BODY_BYTES = 4_096 * 6 + 1_024;
 
 export const accountContract = {
   preferences: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES }))
+    .input(accountPreferencesReadSchema)
     .output(EffectSchema.flip(accountPreferencesAnswerSchema)),
   writePreferences: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES }))
     .input(accountPreferencesWriteSchema)
     .output(EffectSchema.flip(accountPreferencesAnswerSchema)),
@@ -116,6 +122,7 @@ export const accountContract = {
     .output(EffectSchema.flip(timeZoneDoneAnswerSchema)),
   providerKeys: declaredProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS }))
+    .input(exactInput(EffectSchema.UndefinedOr(providerKeysRequestSchema)))
     .output(EffectSchema.flip(providerKeysAnswerSchema)),
   saveProviderKey: declaredProcedure
     .meta(bodyCap(PROVIDER_KEY_BODY_BYTES))
@@ -141,6 +148,12 @@ export const accountContract = {
     )
     .input(exactInput(subscriptionLabelRequestSchema))
     .output(EffectSchema.flip(providerKeysAnswerSchema)),
+  setSubscriptionStopAt: declaredProcedure
+    .meta(
+      openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.ACCOUNT_SUBSCRIPTION_STOP_AT }),
+    )
+    .input(exactInput(subscriptionStopAtRequestSchema))
+    .output(EffectSchema.flip(providerKeysAnswerSchema)),
   reorderSubscriptions: declaredProcedure
     .meta(bodyCap(SUBSCRIPTION_ORDER_BODY_BYTES))
     .meta(
@@ -164,6 +177,7 @@ export const accountContract = {
           ),
           [PROVIDER_KEY_QUERY.KIND]: EffectSchema.optionalKey(providerKeyKindSchema),
           [PROVIDER_KEY_QUERY.SUBSCRIPTION_ID]: EffectSchema.optionalKey(subscriptionIdSchema),
+          [PROVIDER_KEY_QUERY.WORKSPACE_ID]: EffectSchema.optionalKey(workspaceIdSchema),
         }),
       }),
     )

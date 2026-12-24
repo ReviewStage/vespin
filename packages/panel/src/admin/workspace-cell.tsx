@@ -1,4 +1,5 @@
 import { TEXT_ELEMENT, TEXT_VARIANT, Text, TextButton, TextLink } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAdminDoorsIfAny } from "./admin-doors.js";
 import { plainLeftClick } from "./routing.js";
 
@@ -13,7 +14,7 @@ export function WorkspaceCell({
 
   const name = (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
-      {workspace.name}
+      <ReplayPrivate>{workspace.name}</ReplayPrivate>
     </Text>
   );
 

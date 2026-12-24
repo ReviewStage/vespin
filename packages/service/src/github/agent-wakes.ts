@@ -18,7 +18,7 @@ import {
   type OwnedAgent,
   readAgent,
 } from "@repo/database/models/agent-store";
-import { cancelAgentWakeup, cancelAgentWakeupMatching } from "@repo/database/models/agent-wakeups";
+import { cancelAgentWakeupMatching } from "@repo/database/models/agent-wakeups";
 import { linkedGitHubUserIds } from "@repo/database/models/github-token-store";
 import {
   type GitHubPullRequestWakeRow,
@@ -29,12 +29,13 @@ import {
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
 import { readTaskHeader, type TaskStoreEffect } from "@repo/database/models/task-store";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
+import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-picture";
 import type { BootPhase } from "@repo/features/agent-boot";
 import { agentAtWorkPastBoot } from "@repo/features/agent-status";
 import { AGENT_BOUNDS, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
 import { GITHUB_READER, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
@@ -45,6 +46,7 @@ import {
   GITHUB_LINE_BOUNDS,
   GITHUB_LINE_EVENT,
   type GitHubLineMetadata,
+  isFailingConclusion,
   MESSAGE_CHANNEL,
   type UnparsedWireValue,
 } from "@repo/wire";
@@ -61,6 +63,7 @@ import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { readDelivery } from "../triggers/trigger-source.js";
 import type { GitHubApp, GitHubRepositoryToken } from "./github-app.js";
+import { GITHUB_WEBHOOK_EVENT } from "./github-webhook-event.js";
 import { type AutoMergeHold, pullRequestAutoMergeHold } from "./pull-request-merging.js";
 import {
   type GitHubReviewLineComment,
@@ -109,15 +112,6 @@ export interface AgentWake {
   readonly reason?: string | undefined;
 }
 
-const WAKE_EVENT = {
-  PULL_REQUEST: "pull_request",
-  PULL_REQUEST_REVIEW: "pull_request_review",
-  ISSUE_COMMENT: "issue_comment",
-  CHECK_SUITE: "check_suite",
-  CHECK_RUN: "check_run",
-  STATUS: "status",
-} as const;
-
 const WAKE_ACTION = {
   SUBMITTED: "submitted",
   CREATED: "created",
@@ -165,6 +159,12 @@ const MANUAL_REMOVAL = "manual";
 
 const FAILED_CONCLUSIONS: ReadonlySet<string> = new Set(["failure", "timed_out"]);
 
+const SUITE_IN_FLIGHT_STATUS = { QUEUED: "queued", IN_PROGRESS: "in_progress" } as const;
+
+const SUITE_IN_FLIGHT_STATUSES: ReadonlySet<string> = new Set(
+  Object.values(SUITE_IN_FLIGHT_STATUS),
+);
+
 const FAILED_STATES: ReadonlySet<string> = new Set(["failure", "error"]);
 
 const PENDING_STATE = "pending";
@@ -174,8 +174,6 @@ const SHORT_SHA_CHARS = 7;
 const FAILED_CHECKS_GRACE = Duration.seconds(2);
 
 const UNNAMED_CHECKS_ROOM = 120;
-
-const BOT_LOGIN_SUFFIX = "[bot]";
 
 const BOT_REVIEW_WAKE_CAP = 3;
 
@@ -210,10 +208,6 @@ const VERCEL_READY_MARKER =
 
 const VERCEL_FAILURE_MARKER =
   /!\[(?:Error|Failed)\]\(|status\/(?:error|failed)\.svg|❌|\|\s*(?:Failed|Error)\b|\[(?:Failed|Error)\]\(https:\/\/vercel\.com\/|\b(?:build|deployment)\s+failed\b|\bfailed\s+to\s+(?:build|deploy)\b/i;
-
-function isBotLogin(login: string): boolean {
-  return login.endsWith(BOT_LOGIN_SUFFIX);
-}
 
 function isBoilerplateBotComment(login: string, body: string): boolean {
   if (!isBotLogin(login)) return false;
@@ -322,10 +316,14 @@ const CheckRunDeliverySchema = Schema.Struct({
   repository: Schema.Struct({ full_name: Schema.String, html_url: Schema.String }),
   check_run: Schema.Struct({
     head_sha: Schema.String,
+    conclusion: Schema.optionalKey(Schema.NullOr(Schema.String)),
     completed_at: Schema.NullOr(Schema.String),
     app: CheckAppSchema,
     check_suite: Schema.optionalKey(
-      Schema.Struct({ head_branch: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+      Schema.Struct({
+        head_branch: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      }),
     ),
     pull_requests: Schema.Array(
       Schema.Struct({
@@ -566,7 +564,7 @@ export function checksCompletedWakeOf(
   now: number,
 ): AgentWake | undefined {
   switch (event) {
-    case WAKE_EVENT.CHECK_SUITE: {
+    case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
       const read = readDelivery(CheckSuiteDeliverySchema, payload);
 
       if (Result.isFailure(read) || read.success.action !== WAKE_ACTION.COMPLETED) return undefined;
@@ -582,20 +580,26 @@ export function checksCompletedWakeOf(
       );
     }
 
-    case WAKE_EVENT.CHECK_RUN: {
+    case GITHUB_WEBHOOK_EVENT.CHECK_RUN: {
       const read = readDelivery(CheckRunDeliverySchema, payload);
 
       if (Result.isFailure(read) || read.success.action !== WAKE_ACTION.COMPLETED) return undefined;
       const { repository, check_run: run } = read.success;
+      const suiteBranch = run.check_suite?.head_branch;
+
+      const branches = branchesOf([
+        ...new Set([suiteBranch, ...run.pull_requests.map((pr) => pr.head?.ref)]),
+      ]);
+
+      const suiteWakesLater =
+        SUITE_IN_FLIGHT_STATUSES.has(run.check_suite?.status ?? "") &&
+        branches.every((branch) => branch === suiteBranch);
+
+      if (suiteWakesLater && !isFailingConclusion(run.conclusion ?? "")) return undefined;
 
       return checksMovedWake(
         repository,
-        branchesOf([
-          ...new Set([
-            run.check_suite?.head_branch,
-            ...run.pull_requests.map((pr) => pr.head?.ref),
-          ]),
-        ]),
+        branches,
         run.head_sha,
         run.pull_requests[0]?.number,
         { by: `${run.app?.slug ?? "github"}${BOT_LOGIN_SUFFIX}`, ...appAvatarOf(run.app) },
@@ -603,7 +607,7 @@ export function checksCompletedWakeOf(
       );
     }
 
-    case WAKE_EVENT.STATUS: {
+    case GITHUB_WEBHOOK_EVENT.STATUS: {
       const read = readDelivery(StatusDeliverySchema, payload);
 
       if (Result.isFailure(read) || read.success.state === PENDING_STATE) return undefined;
@@ -630,15 +634,15 @@ export function agentWakeOf(
   now: number,
 ): AgentWake | undefined {
   switch (event) {
-    case WAKE_EVENT.PULL_REQUEST:
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST:
       return dequeuedWake(payload, now) ?? closedWake(payload, now);
-    case WAKE_EVENT.PULL_REQUEST_REVIEW:
+    case GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW:
       return reviewWake(payload, now);
-    case WAKE_EVENT.ISSUE_COMMENT:
+    case GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT:
       return commentWake(payload, now);
-    case WAKE_EVENT.CHECK_SUITE:
+    case GITHUB_WEBHOOK_EVENT.CHECK_SUITE:
       return checkFailedWake(payload, now);
-    case WAKE_EVENT.STATUS:
+    case GITHUB_WEBHOOK_EVENT.STATUS:
       return statusFailedWake(payload, now);
     default:
       return undefined;
@@ -880,7 +884,7 @@ function outsideWordsFor(
 ): TaskStoreEffect<boolean> {
   const { byId } = wake;
 
-  if (!carriesWords(wake, inline) || wake.by.endsWith(BOT_LOGIN_SUFFIX)) {
+  if (!carriesWords(wake, inline) || isBotLogin(wake.by)) {
     return Effect.succeed(false);
   }
 
@@ -1263,10 +1267,7 @@ const notifyManagerOfBotReviewCap = (
           wake.pullRequest,
           sinceKey,
         ),
-        sender: { kind: MESSAGE_SENDER.APP },
-        metadata: APP_LINE_METADATA,
-        serverWords: "",
-        mentionWords: "",
+        ...APP_LINE,
       },
     );
   }).pipe(
@@ -1376,6 +1377,7 @@ const notifyManagerOfRedPullRequest = (
     const checks = Option.flatten(read);
 
     if (Option.exists(checks, recoveredChecks)) return 0;
+    const managerSessions = yield* sessionsFor(manager.userId);
 
     const claim = {
       organizationId: owned.agent.organizationId,
@@ -1406,8 +1408,6 @@ const notifyManagerOfRedPullRequest = (
         )
       : Effect.void;
 
-    const managerSessions = yield* sessionsFor(manager.userId);
-
     const outcome = yield* steerAgent(
       managerSessions,
       storeWriter({ tools: CODER_TOOL_SET }),
@@ -1423,10 +1423,7 @@ const notifyManagerOfRedPullRequest = (
           GITHUB_READER[manager.githubAccess],
         ),
         clientKey: redPullRequestClientKey(owned.agent.id, wake, pr.value.number),
-        sender: { kind: MESSAGE_SENDER.APP },
-        metadata: APP_LINE_METADATA,
-        serverWords: "",
-        mentionWords: "",
+        ...APP_LINE,
       },
     ).pipe(Effect.tapError(() => release));
 
@@ -1559,20 +1556,13 @@ function autoMergeHoldFor(
   );
 }
 
-function cancelPendingWakeups(
-  wake: AgentWake,
+function cancelCiWakeups(
   targets: readonly OwnedAgent[],
 ): Effect.Effect<void, never, DatabaseServices> {
-  if (targets.length === 0) return Effect.void;
-  const cancelAll = ENDED_WAKES.has(wake.kind);
-
   return Effect.forEach(
     targets,
     ({ agent }) =>
-      (cancelAll
-        ? cancelAgentWakeup(agent.id)
-        : Effect.asVoid(cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt))
-      ).pipe(
+      Effect.asVoid(cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt)).pipe(
         Effect.catch((failure) =>
           Effect.logWarning("github webhook: a pending wakeup could not be canceled", {
             failure: failure._tag,
@@ -1600,7 +1590,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
       return (yield* notifyManagerOfRedPullRequest(sessionsFor, wake)) > 0 ? [true] : [];
     }
 
-    if (ENDED_WAKES.has(wake.kind)) yield* cancelPendingWakeups(wake, agents);
+    if (ENDED_WAKES.has(wake.kind)) yield* cancelCiWakeups(agents);
     const turns = yield* latestTurnsOfReached(agents.map(({ agent }) => agent.conversationId));
     const boots = yield* agentBootsOf(agents.map(({ agent }) => agent.id));
 
@@ -1640,13 +1630,14 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
     if (toWake.length === 0) return [];
 
-    const inline = yield* inlineCommentsOf(wake, toWake[0]);
-    const rendering = yield* renderingOfWake(wake, toWake[0]);
     const checks = yield* checksOfWake(wake, toWake[0]);
 
     if (checksCompleted && Option.isNone(checks)) return [];
 
-    if (CHECK_WAKES.has(wake.kind)) yield* cancelPendingWakeups(wake, woken);
+    const inline = yield* inlineCommentsOf(wake, toWake[0]);
+    const rendering = yield* renderingOfWake(wake, toWake[0]);
+
+    if (CHECK_WAKES.has(wake.kind)) yield* cancelCiWakeups(woken);
 
     const hold =
       checksCompleted && Option.isSome(checks) && !checks.value.failing

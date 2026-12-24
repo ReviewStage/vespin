@@ -4,6 +4,7 @@ import { HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
   INTEGRATION_NAME,
+  type IntegrationLanding,
   type IntegrationLandingStatus,
   type IntegrationProvider,
   integrationLandingPath,
@@ -23,7 +24,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { type SetupSettleServices, settleSetupAsks } from "../inbox/setup-asks.js";
+import { type SetupSettleServices, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
   accountIntegrationConnect,
@@ -33,6 +34,7 @@ import {
 import type {
   IntegrationAccountKey,
   IntegrationConnectionRow,
+  IntegrationOwner,
   IntegrationStoreEffect,
 } from "./integration-store.js";
 
@@ -54,30 +56,32 @@ const SEE_OTHER = 303;
 
 export interface IntegrationsAppSeams {
   resolveUserId: UserIdResolver;
-  readConnections: (userId: string) => IntegrationStoreEffect<readonly IntegrationConnectionRow[]>;
+  readConnections: (
+    owner: IntegrationOwner,
+  ) => IntegrationStoreEffect<readonly IntegrationConnectionRow[]>;
   readSignIn: (state: string) => IntegrationStoreEffect<IntegrationConnectionRow | undefined>;
   beginSignIn: (
-    userId: string,
+    owner: IntegrationOwner,
     account: IntegrationAccountKey,
     state: string,
   ) => IntegrationStoreEffect<string | undefined>;
   completeSignIn: (
-    userId: string,
+    owner: IntegrationOwner,
     connectionName: string,
     state: string,
     accountName?: string,
   ) => IntegrationStoreEffect<boolean>;
   endSignIn: (
-    userId: string,
+    owner: IntegrationOwner,
     connectionName: string,
     state: string,
   ) => IntegrationStoreEffect<string | undefined>;
   deleteAccount: (
-    account: Pick<IntegrationConnectionRow, "userId" | "connectionName" | "id">,
+    account: Pick<IntegrationConnectionRow, "organizationId" | "userId" | "connectionName" | "id">,
   ) => IntegrationStoreEffect<string | undefined>;
   fillLabel: (account: IntegrationConnectionRow, label: string) => IntegrationStoreEffect<void>;
   renameConnection: (
-    userId: string,
+    owner: IntegrationOwner,
     connectionName: string,
     label: string,
   ) => IntegrationStoreEffect<string | undefined>;
@@ -127,12 +131,7 @@ export function integrationBeginUrl(serviceUrl: string, state: string, adding: b
   return url.toString();
 }
 
-interface Landing {
-  readonly provider: IntegrationProvider | undefined;
-  readonly status: IntegrationLandingStatus;
-}
-
-function landing({ provider, status }: Landing): HttpServerResponse.HttpServerResponse {
+function landing({ provider, status }: IntegrationLanding): HttpServerResponse.HttpServerResponse {
   return HttpServerResponse.redirect(integrationLandingPath(provider, status), {
     status: SEE_OTHER,
   });
@@ -147,7 +146,7 @@ const BEGIN_TO = {
 type BeginTarget =
   | { readonly to: typeof BEGIN_TO.AUTHORIZATION; readonly url: string }
   | { readonly to: typeof BEGIN_TO.SIGN_IN }
-  | ({ readonly to: typeof BEGIN_TO.LANDING } & Landing);
+  | ({ readonly to: typeof BEGIN_TO.LANDING } & IntegrationLanding);
 
 const beginTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationsRouteSeams,
@@ -197,7 +196,7 @@ const beginTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
       `Vercel Connect could not begin a ${INTEGRATION_NAME[row.provider]} sign-in`,
       authorized.failure.message,
     );
-    yield* hostedStoreOrUnavailable(seams.endSignIn(row.userId, row.connectionName, state));
+    yield* hostedStoreOrUnavailable(seams.endSignIn(row, row.connectionName, state));
 
     return landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE, row.provider);
   }
@@ -246,7 +245,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationsRouteSeams,
   request: Request,
   state: string | null,
-): Effect.fn.Return<Landing, HostedRefusal, SetupSettleServices | IntegrationConnect> {
+): Effect.fn.Return<IntegrationLanding, HostedRefusal, SetupSettleServices | IntegrationConnect> {
   const expired = { provider: undefined, status: INTEGRATION_LANDING_STATUS.EXPIRED } as const;
 
   if (state === null || !STATE_PATTERN.test(state)) return expired;
@@ -254,7 +253,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row === undefined) return expired;
 
-  const landed = (status: IntegrationLandingStatus): Landing => ({
+  const landed = (status: IntegrationLandingStatus): IntegrationLanding => ({
     provider: row.provider,
     status,
   });
@@ -274,7 +273,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Result.isFailure(issued)) {
     if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
-      yield* hostedStoreOrUnavailable(seams.endSignIn(row.userId, row.connectionName, state));
+      yield* hostedStoreOrUnavailable(seams.endSignIn(row, row.connectionName, state));
 
       return landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED);
     }
@@ -288,11 +287,11 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const completed = yield* hostedStoreOrUnavailable(
-    seams.completeSignIn(row.userId, row.connectionName, state, issued.success.accountName),
+    seams.completeSignIn(row, row.connectionName, state, issued.success.accountName),
   );
 
   if (completed) {
-    yield* settleSetupAsks(row.userId, row.provider);
+    yield* settleWorkspaceSetupAsks(row.userId, row.organizationId, row.provider);
     yield* recordServerEvent(
       SERVER_EVENT.INTEGRATION_CONNECTION_CREATE,
       { userId: row.userId },

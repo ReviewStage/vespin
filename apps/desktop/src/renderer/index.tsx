@@ -3,6 +3,7 @@ import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router
 import { queryClient } from "@repo/panel/query-client";
 import { createMemoryHistory, type HistoryLocation } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
+import { SharePickerHost } from "./share-picker/share-picker-host";
 import { mountWindow } from "./window-root";
 
 const ROUTE_KEY = "app.route";
@@ -21,8 +22,8 @@ function readRoute(): Option.Option<typeof keptRoute.Type> {
 
 function keepRoute(location: HistoryLocation): void {
   try {
-    const state: { readonly __TSR_index: number; readonly step?: unknown } = location.state;
-    const route = { href: location.href, step: state.step };
+    const { href, state } = location;
+    const route = { href, step: "step" in state ? state.step : undefined };
 
     window.sessionStorage.setItem(ROUTE_KEY, Schema.encodeSync(keptRoute)(route));
   } catch {}
@@ -42,4 +43,10 @@ history.subscribe(() => keepRoute(history.location));
 
 const router = createPanelRouter(history, queryClient);
 
-mountWindow(<PanelRouterProvider router={router} />, { timesStart: true });
+mountWindow(
+  <>
+    <PanelRouterProvider router={router} />
+    <SharePickerHost />
+  </>,
+  { timesStart: true },
+);

@@ -10,7 +10,7 @@ import { member, user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { COMPUTER_ACTION } from "@repo/features/machine-command-wire";
@@ -22,7 +22,7 @@ import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
 import { PageLinks } from "../../pages/page-links.js";
@@ -33,10 +33,12 @@ import { noSandboxBrowserLayer } from "../../testing/agent-browser-fake.js";
 import { SIZED_PNG } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
 } from "../../testing/integration-connect.js";
+import { LinearApp, linearAppService } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import type { RecordingStart } from "../browser/sandbox-recorder.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
@@ -48,6 +50,7 @@ import {
 import type { SandboxRecordingRead } from "../sandbox-recording-read.js";
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
 import {
+  WORKSPACE_GATEWAY_MCP_PATH,
   WORKSPACE_INTEGRATION_MCP_PATH,
   WORKSPACE_MCP_PATH,
   type WorkspaceMcpAgentSandbox,
@@ -62,19 +65,6 @@ const blobs = memoryBlobStore();
 const SUITE = Layer.mergeAll(getTestDB(), memorySandbox().layer, blobs.layer);
 
 const ORIGIN = "https://app.test";
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
-};
 
 const NO_INTEGRATIONS = integrationConnectOf(() => ({
   ...CONNECTOR_ASKED_NOTHING,
@@ -101,7 +91,8 @@ const doorServices = Effect.gen(function* () {
     NO_GITHUB,
     modelCatalogOf([]),
     NO_INTEGRATIONS,
-    Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
+    Layer.succeed(HostedEnvironment, noHostedEnvironment),
+    Layer.succeed(LinearApp, linearAppService(undefined, [])),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
     Layer.succeed(SlackBot, slackBotOver(undefined)),
     Layer.succeed(SlackApp, slackAppService(undefined, [])),
@@ -470,6 +461,61 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
+    "save_automation is listed in place of create_automation and update_automation, and both old names still make and change an automation through it",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        const client = yield* connected(fetch, agent.bearer);
+        const { tools } = yield* Effect.promise(() => client.listTools());
+
+        const call = (name: string, input: Parameters<Client["callTool"]>[0]["arguments"]) =>
+          Effect.map(
+            Effect.promise(() => client.callTool({ name, arguments: input })),
+            (called) => firstJson(called),
+          );
+
+        const made = yield* call(RETIRED_TOOL.CREATE_AUTOMATION, {
+          name: "Weekly check",
+          prompt: "Check the week.",
+          trigger: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/London" },
+          agentId: agent.agentId,
+          repositories: [],
+          scope: "personal",
+          archiveSuccessful: false,
+        });
+
+        const changed = yield* call(RETIRED_TOOL.UPDATE_AUTOMATION, {
+          automationId: made.automation.id,
+          prompt: "Check the month.",
+        });
+
+        yield* Effect.promise(() => client.close());
+
+        assert.deepEqual(
+          [
+            AGENT_TOOL.SAVE_AUTOMATION,
+            RETIRED_TOOL.CREATE_AUTOMATION,
+            RETIRED_TOOL.UPDATE_AUTOMATION,
+          ].filter((name) => tools.some((tool) => tool.name === name)),
+          [AGENT_TOOL.SAVE_AUTOMATION],
+        );
+        assert.deepEqual(
+          [made.created, changed.created, changed.automation.id],
+          [true, false, made.automation.id],
+        );
+        assert.deepEqual(
+          [changed.automation.name, changed.automation.prompt, changed.automation.trigger],
+          [
+            "Weekly check",
+            "Check the month.",
+            { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/London" },
+          ],
+        );
+      }),
+  );
+
+  it.effect(
     "an integration server refuses a request without the runner's bearer, and a path that names no integration is not found",
     () =>
       Effect.gen(function* () {
@@ -496,6 +542,42 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         assert.equal(unknown.status, 404);
       }),
   );
+  it.effect(
+    "the connections gateway lists search_tools and call_tool, always loaded, and refuses a connection the agent was not handed",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* agentWithBearer;
+        const fetch = yield* standing;
+        const client = yield* connected(fetch, agent.bearer, WORKSPACE_GATEWAY_MCP_PATH);
+
+        const listed = yield* Effect.promise(() => client.listTools());
+
+        const searched = yield* Effect.promise(() =>
+          client.callTool({ name: "search_tools", arguments: { query: "create a deployment" } }),
+        );
+
+        const called = yield* Effect.promise(() =>
+          client.callTool({
+            name: "call_tool",
+            arguments: { server: "vercel", tool: "create_deployment", arguments: {} },
+          }),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.deepEqual(
+          listed.tools.map((tool) => [tool.name, tool._meta?.["anthropic/alwaysLoad"]]),
+          [
+            ["search_tools", true],
+            ["call_tool", true],
+          ],
+        );
+        assert.deepEqual(firstJson(searched).tools, []);
+        assert.equal(called.isError, true);
+        assert.match(firstJson(called).error, /No connection named "vercel"/);
+      }),
+  );
+
   it.effect(
     "a cloud agent's computer clicks on its own sandbox's desktop by default, at the window's origin plus the screenshot's point",
     () =>

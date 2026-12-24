@@ -238,7 +238,7 @@ function Ask({
         <SettingsForm>
           <ListSection footer={HOST_CONNECT_WORDS.MATCH}>
             <NoteRow
-              symbol={PLATFORM_SYMBOL[box.platform]}
+              symbol={box.platform === undefined ? GLYPH.HOST : PLATFORM_SYMBOL[box.platform]}
               words={hostShownName(box)}
               line={hostBoxFacts(box)}
             />

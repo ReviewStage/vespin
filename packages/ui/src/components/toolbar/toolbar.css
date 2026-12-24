@@ -43,6 +43,12 @@
     gap: var(--ui-space-8);
   }
 
+  .ui-toolbar-heading[data-marked="true"] {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-8);
+  }
+
   .ui-toolbar-heading > .ui-toolbar-detail {
     align-self: center;
   }
@@ -84,11 +90,13 @@
 
   .ui-toolbar[data-look="phone"]
     > .ui-toolbar-heading
-    > :is(.ui-toolbar-title, .ui-toolbar-title-menu, .ui-toolbar-pick-up, .ui-toolbar-tag),
-  .ui-toolbar[data-look="phone"]
-    > .ui-toolbar-heading
-    > [data-replay-mask]
-    > :is(.ui-toolbar-pick-up, .ui-breadcrumbs) {
+    > :is(
+      .ui-toolbar-title,
+      .ui-toolbar-title-menu,
+      .ui-toolbar-pick-up,
+      .ui-toolbar-tag,
+      .ui-breadcrumbs
+    ) {
     max-width: 100%;
   }
 

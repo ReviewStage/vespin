@@ -20,8 +20,15 @@ import { createAgent } from "../models/agent-store.js";
 import { createTask } from "../models/task-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { managerMember } from "../schemas/manager-member.js";
 import { conversations } from "../schemas/storage.js";
-import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../storage-vocabulary.js";
+import {
+  CONVERSATION_KIND,
+  CONVERSATION_RUNTIME,
+  MANAGER_MEMBER_ROLE,
+  type ManagerMemberRole,
+  VISIBILITY,
+} from "../storage-vocabulary.js";
 import { openWorkspace } from "./workspaces.js";
 
 export const openTaskAgent = (userId: string, organizationId: string, taskId: string) =>
@@ -89,6 +96,36 @@ export const openManagerAgent = (userId: string, workspace?: string) =>
 
     return Option.getOrThrow(started).agent;
   });
+
+export const joinManager = (
+  agentId: string,
+  userId: string,
+  role: ManagerMemberRole = MANAGER_MEMBER_ROLE.MEMBER,
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    yield* db.insert(managerMember).values({ agentId, userId, role });
+  });
+
+export const openPrivateManager = (userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const manager = yield* openManagerAgent(userId, workspaceId);
+    yield* joinManager(manager.id, userId, MANAGER_MEMBER_ROLE.OWNER);
+    yield* db
+      .update(agentTable)
+      .set({ visibility: VISIBILITY.PRIVATE })
+      .where(eq(agentTable.id, manager.id));
+
+    return { ...manager, isPrivate: true, privateManagerId: manager.id };
+  });
+
+export const openPrivateTask = (
+  userId: string,
+  organizationId: string,
+  managerAgentId: string,
+  name: string,
+) => createTask(userId, { organizationId, name, managerAgentId });
 
 export const openChiefOfStaff = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {

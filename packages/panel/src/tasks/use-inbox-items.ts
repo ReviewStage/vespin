@@ -1,17 +1,20 @@
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { inboxItemOfRow, inboxRowOf, inboxThreadOfRow } from "@repo/features/inbox-digest";
-import { inboxInOrder } from "@repo/features/inbox-live";
+import { inboxRowOf, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { AppInboxItems, AppState } from "@repo/host/app-state";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
-import { type PlacedInboxRow, threadOfRows } from "@repo/host/inbox-rows";
+import {
+  inboxItemOfPlaced,
+  inboxItemsOfRows,
+  type PlacedInboxRow,
+  threadOfRows,
+} from "@repo/host/inbox-rows";
 import { POOL_INDEX, POOL_KIND, type PoolRow } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import type { QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { inboxItemsQuery, useHeld } from "../live-reads.js";
+import { inboxItemsQuery, retryLiveRead, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import { appStateIn, useAppStateSlice } from "../use-app-state.js";
 
@@ -26,51 +29,6 @@ const READING: HeldRead<never> = { standing: HELD_STANDING.NEVER };
 
 const FAILED: HeldRead<never> = { standing: HELD_STANDING.NEVER_FAILED };
 
-const placedItems = new WeakMap<PlacedInboxRow, InboxItem>();
-
-function itemOfPlaced(placed: PlacedInboxRow): InboxItem {
-  const kept = placedItems.get(placed);
-
-  if (kept !== undefined) return kept;
-  const { taskId: _placed, ...row } = placed;
-  const item = inboxItemOfRow(row);
-  placedItems.set(placed, item);
-
-  return item;
-}
-
-function inOrder(
-  lists: ReadonlyMap<string, readonly InboxItem[]>,
-): Readonly<Record<string, readonly InboxItem[]>> {
-  return Object.fromEntries([...lists].map(([holder, items]) => [holder, inboxInOrder(items)]));
-}
-
-const groupedRows = new WeakMap<readonly PlacedInboxRow[], AppInboxItems>();
-
-function itemsOfRows(rows: readonly PlacedInboxRow[]): AppInboxItems {
-  const kept = groupedRows.get(rows);
-
-  if (kept !== undefined) return kept;
-  const grouped = groupedOf(rows);
-  groupedRows.set(rows, grouped);
-
-  return grouped;
-}
-
-function groupedOf(rows: readonly PlacedInboxRow[]): AppInboxItems {
-  const tasks = new Map<string, InboxItem[]>();
-  const agents = new Map<string, InboxItem[]>();
-
-  for (const row of rows) {
-    const [lists, holder] = row.taskId === null ? [agents, row.agentId] : [tasks, row.taskId];
-    const list = lists.get(holder) ?? [];
-    list.push(itemOfPlaced(row));
-    lists.set(holder, list);
-  }
-
-  return { [INBOX_SCOPE_KIND.TASK]: inOrder(tasks), agents: inOrder(agents) };
-}
-
 function heldOfWindow(window: ReadWindow<PlacedInboxRow>): HeldRead<AppInboxItems> {
   switch (window.status) {
     case WINDOW_READ.READING:
@@ -78,7 +36,7 @@ function heldOfWindow(window: ReadWindow<PlacedInboxRow>): HeldRead<AppInboxItem
     case WINDOW_READ.FAILED:
       return FAILED;
     case WINDOW_READ.ROWS:
-      return { standing: HELD_STANDING.LIVE, value: itemsOfRows(window.rows) };
+      return { standing: HELD_STANDING.LIVE, value: inboxItemsOfRows(window.rows) };
   }
 }
 
@@ -120,7 +78,7 @@ export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxI
   // SAFETY: the pool lays an inboxThread key's rows from that kind alone (`heldPoolRows`).
   const placed = found as PlacedInboxRow;
 
-  return { item: itemOfPlaced(placed), taskId: placed.taskId };
+  return { item: inboxItemOfPlaced(placed), taskId: placed.taskId };
 }
 
 export function selectInboxStored(state: AppState): boolean {
@@ -136,6 +94,10 @@ export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<Ap
   const kept = useMemo(() => heldOfWindow(window), [window]);
 
   return lean ? kept : fed;
+}
+
+export function retryInboxItems(): void {
+  void retryLiveRead(inboxItemsQuery()).catch(() => undefined);
 }
 
 export function useKeptThread(item: InboxItem | undefined): InboxItem | undefined {

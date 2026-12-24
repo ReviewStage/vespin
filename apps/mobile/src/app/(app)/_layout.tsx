@@ -9,8 +9,9 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack } from "expo-router";
-import type { ReactElement } from "react";
+import { Stack, useIsFocused } from "expo-router";
+import { type ReactElement, useCallback, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
@@ -18,34 +19,47 @@ import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
-import { useKeptDraftFiles } from "../../device-draft-files.js";
+import { useKeptDrafts } from "../../device-draft-files.js";
 import { appStateQuery } from "../../host/app-state-query.js";
-import { launchPillField, launchSharePage, launchSwipeCard } from "../../host/launch-arguments.js";
+import {
+  launchPillField,
+  launchSharePage,
+  launchStubsAuthServer,
+  launchSwipeCard,
+} from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
-import { useRefusedMessagesKept, useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
+import {
+  useInboxDraftsSignOut,
+  useRefusedMessagesKept,
+  useRefusedStartsKept,
+} from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
+import { useNotificationPrompt } from "../../notification-permission.js";
 import { useInboxNotifications } from "../../notifications.js";
-import { useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
+import { useFixtureRun, useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
+import { useSessionReplay } from "../../session-replay.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
-import { useHoldPlacesStanding } from "../../split-columns.js";
+import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
+import { useSplitPicksSignOut } from "../../split-picks.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
+import { useCommentRefusalsSignOut } from "../../tasks/comment-refusals.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
-import { useComposerDraftsSync } from "../../use-composer-drafts-sync.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
+import { useWorkspaceShownTold } from "../../workspace-shown.js";
 
 const SHEET_ROUTE = {
   SETTINGS: "settings",
@@ -68,17 +82,44 @@ const SHEET_ROUTE = {
 
 const LIFTED_SHEETS: ReadonlySet<string> = new Set(Object.values(SHEET_ROUTE));
 
-function screenLayout({
-  route,
-  options,
+const TABS_ROUTE = "(tabs)";
+
+const styles = StyleSheet.create({
+  behindSheets: { flex: 1 },
+});
+
+function BehindSheets({
+  asking,
   children,
 }: {
+  readonly asking: boolean;
+  readonly children: ReactElement;
+}): ReactElement {
+  const inFront = useIsFocused();
+  const covered = asking || !inFront;
+  useHoldSheetCovers(covered);
+
+  return (
+    <View style={styles.behindSheets} collapsable={false} accessibilityElementsHidden={covered}>
+      {children}
+    </View>
+  );
+}
+
+type ScreenLayoutProps = {
   readonly route: { readonly name: string };
   readonly options: {
     readonly sheetAllowedDetents?: unknown;
   };
   readonly children: ReactElement;
-}): ReactElement {
+};
+
+function screenLayout(
+  { route, options, children }: ScreenLayoutProps,
+  asking: boolean,
+): ReactElement {
+  if (route.name === TABS_ROUTE) return <BehindSheets asking={asking}>{children}</BehindSheets>;
+
   const lifted = LIFTED_SHEETS.has(route.name) && options.sheetAllowedDetents === undefined;
 
   return lifted ? <ElevatedGround>{children}</ElevatedGround> : children;
@@ -103,16 +144,19 @@ function RootKept({
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
-  useComposerDraftsSync(signedIn);
+  useInboxDraftsSignOut(signedIn);
+  useSplitPicksSignOut(signedIn);
   useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
   useKeptStandingSignOut(signedIn);
   useCommentDraftsSignOut(signedIn);
+  useCommentRefusalsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
   useHandedAgentSignOut(signedIn);
   useHandedTaskSignOut(signedIn);
   useCrashReports();
   useCrashReportAccount();
+  useSessionReplay();
   useNoticeForAccount();
   useOfflineNotice();
   useShakeUndo();
@@ -120,6 +164,7 @@ function RootKept({
   useRefusedMessagesKept();
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
+  useWorkspaceShownTold(signedIn);
 
   return null;
 }
@@ -130,7 +175,7 @@ export default function GuardedScreens() {
     select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
   });
 
-  useKeptDraftFiles(signedIn);
+  useKeptDrafts(signedIn);
 
   const { data: updateNeeded = false } = useQuery({
     ...appStateQuery,
@@ -138,11 +183,21 @@ export default function GuardedScreens() {
   });
 
   const app = signedIn && !updateNeeded;
-  const gate = useSetupGate(app);
+  const [asking, setAsking] = useState(false);
+
+  const layoutScreen = useCallback(
+    (props: ScreenLayoutProps) => screenLayout(props, asking),
+    [asking],
+  );
+
+  const { gate, mayCome: setupMayCome } = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
   useHoldPlacesStanding(
     tabsStand && !launchSharePage() && !launchPillField() && !launchSwipeCard(),
   );
+
+  const fixture = useFixtureRun();
+  useNotificationPrompt(tabsStand && !setupMayCome && !fixture && !launchStubsAuthServer());
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
@@ -162,7 +217,7 @@ export default function GuardedScreens() {
       <MenuCommands signedIn={signedIn && !updateNeeded} />
       <ShareSheetSnapshot />
       <SpotlightIndex signedIn={signedIn} />
-      <MachineAsks signedIn={signedIn && !updateNeeded} />
+      <MachineAsks signedIn={app} onShown={setAsking} />
       <Stack
         UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
@@ -171,11 +226,11 @@ export default function GuardedScreens() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
         }}
-        screenLayout={screenLayout}
+        screenLayout={layoutScreen}
       >
         <Stack.Protected guard={tabsStand}>
           <Stack.Screen name="index" />
-          <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
+          <Stack.Screen name={TABS_ROUTE} options={{ animation: "none" }} />
           <Stack.Screen
             name={SHEET_ROUTE.SETTINGS}
             options={{ presentation: sheetPresentation, title: "Settings" }}
@@ -218,11 +273,11 @@ export default function GuardedScreens() {
           />
           <Stack.Screen
             name={SHEET_ROUTE.NEW_MANAGER}
-            options={{ presentation: sheetPresentation, title: "New Manager" }}
+            options={{ presentation: "modal", title: "New Manager" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.MANAGER_SETTINGS}
-            options={{ presentation: sheetPresentation, title: "Manager settings" }}
+            options={{ presentation: "modal", title: "Manager settings" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}

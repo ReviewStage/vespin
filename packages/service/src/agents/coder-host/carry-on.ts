@@ -4,13 +4,14 @@ import { agentQueueNow, pauseAgentQueue } from "@repo/database/models/agent-queu
 import {
   type Agent,
   type AgentLatestTurn,
-  latestTurnsOf,
+  latestTurnOf,
   readAgent,
 } from "@repo/database/models/agent-store";
 import { liveDeviceAgents } from "@repo/database/models/device-agent-store";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
@@ -30,7 +31,7 @@ import { SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
 import type { QueueSessions } from "./runtime-sessions.js";
 import { agentFailureOf, hostLostOf, hostVmLapsedOf } from "./status.js";
-import { resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
+import { handDeviceTurnsOn, resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 export type CarryOnServices =
@@ -279,13 +280,7 @@ export const carriedOn = /* @__PURE__ */ Effect.fn("web/carriedOn")(function* (
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
       if (sessionId !== undefined) {
-        const reset = yield* agentSessions
-          .reset(sessionId)
-          .pipe(
-            Effect.catchTag("SessionUnreachable", () =>
-              Effect.succeed({ outcome: SESSION_RESET_OUTCOME.FAILED, status: 503 } as const),
-            ),
-          );
+        const reset = yield* agentSessions.reset(sessionId);
 
         if (
           reset.outcome !== SESSION_RESET_OUTCOME.RESET &&
@@ -400,7 +395,7 @@ const agentCarriedOnReturn = (
 
     if (Option.isNone(agent)) return false;
     const { conversationId } = agent.value;
-    const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
+    const turn = yield* latestTurnOf(userId, conversationId);
 
     if (cutOffReasonOf(agent.value, turn) === undefined) return false;
     const decided = yield* decidedCarryOn(agent.value, turn);
@@ -479,22 +474,32 @@ const deviceAway = (userId: string, deviceId: string) =>
     return device.lastSeenAt.getTime() < now - DEVICE_LEASE.MS;
   });
 
-export function hostWriteCarriedOn<A, E, R>(
+export function hostWriteCarriedOn<A, E, R, S = never>(
   sessionsFor: QueueSessions,
   userId: string,
   deviceId: string,
   handOn: QueueHandOn,
   write: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | StoreFailure, R | CarryOnServices> {
+  returned: Effect.Effect<void, never, S> = Effect.void,
+): Effect.Effect<A, E | StoreFailure, R | S | CarryOnServices> {
   return Effect.gen(function* () {
     const away = yield* deviceAway(userId, deviceId);
     const answer = yield* write;
+    const waiting = yield* turnsWaitingOnDevice(userId, deviceId);
+
+    if (waiting.length > 0) {
+      yield* afterResponse(
+        "a returned device's waiting turns",
+        handDeviceTurnsOn(sessionsFor, waiting),
+      );
+    }
 
     if (away) {
       yield* afterResponse(
         "a returned Mac's carry-ons",
         Effect.asVoid(carryOnHostReturned(sessionsFor, userId, deviceId, handOn)),
       );
+      yield* returned;
     }
 
     return answer;

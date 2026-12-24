@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings]
 ---
 - launchApp:
     clearState: true
@@ -16,7 +17,7 @@ appId: dev.vespin.ios
     element: "Your machines"
 - tapOn: "Your machines"
 - waitForAnimationToEnd
-- assertVisible: "Ada's MacBook Pro"
+- assertVisible: "Dean's MacBook Pro"
 - assertVisible: "build-box"
 - takeScreenshot: settings-machines
 - longPressOn: "build-box"

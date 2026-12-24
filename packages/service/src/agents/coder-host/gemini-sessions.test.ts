@@ -55,6 +55,7 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../../environme
 import { AfterResponse } from "../../http/after-response.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { instructionsHolding } from "../../testing/runner-rig.js";
 import {
   launchRead,
@@ -98,16 +99,8 @@ interface Credentials {
 const AGY_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(KEK),
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 function ring(): KeyRing {
@@ -178,6 +171,7 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
 
       yield* saveProviderKey(
         userId,
+        started.value.agent.organizationId,
         PROVIDER_KEY_PROVIDER.GOOGLE,
         PROVIDER_KEY_KIND.GEMINI_PLAN,
         sealed,
@@ -189,6 +183,7 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
       if (credentials.plan === "refused") {
         yield* setProviderKeyStatus(
           userId,
+          started.value.agent.organizationId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           sealed.sealedKey,
           PROVIDER_KEY_STATUS.INVALID,
@@ -206,6 +201,7 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
     if (credentials.key === true) {
       yield* saveProviderKey(
         userId,
+        started.value.agent.organizationId,
         owner.provider,
         owner.kind,
         sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
@@ -514,7 +510,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
-    "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out and nothing is launched",
+    "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out, or as missing a plan where none is connected, and nothing is launched",
     () =>
       Effect.gen(function* () {
         const outcomeOf = (credentials: Credentials, onHostVm = false) =>
@@ -550,6 +546,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           PLAN_REFUSAL.SIGNED_OUT,
           0,
         ]);
+        assert.deepEqual(yield* outcomeOf({}), [SESSION_SEND_OUTCOME.FAILED, PLAN_REFUSAL.NONE, 0]);
       }),
   );
 
@@ -602,10 +599,16 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         yield* runnerTook(agent.id);
 
-        const [plan] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        const [plan] = yield* listProviderKeyRows(
+          userId,
+          agent.organizationId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
         assert.ok(plan !== undefined);
         yield* setProviderKeyStatus(
           userId,
+          agent.organizationId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           plan.sealedKey,
           PROVIDER_KEY_STATUS.INELIGIBLE,

@@ -319,21 +319,6 @@
     opacity: 0.45;
   }
 
-  @media (hover: hover) {
-    .ui-list-row[data-latent="true"] {
-      isolation: isolate;
-      opacity: 0;
-      transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
-    }
-
-    .ui-list-row[data-latent="true"]:is(
-        :hover,
-        :is(:where(:root[data-keyboard="true"]) :focus-within)
-      ) {
-      opacity: 1;
-    }
-  }
-
   .ui-list-row-description,
   .ui-list-row-meta {
     color: var(--ui-color-text-muted);
@@ -413,6 +398,34 @@
   .ui-list-row[data-meta="title"][data-lead="above"] .ui-list-row-leading:has(.ui-unread-dot) {
     height: auto;
     align-self: baseline;
+  }
+
+  .ui-list-row[data-lineage="true"] {
+    --ui-list-row-nest-step: calc((var(--ui-control-icon) + var(--ui-icon-gap)) / 2);
+
+    position: relative;
+  }
+
+  .ui-list-row-lineage {
+    position: absolute;
+    inset-block: calc(-1 * var(--ui-list-gap)) 0;
+    inset-inline-start: calc(
+      var(--ui-list-row-inset-inline) +
+      var(--ui-control-icon) /
+      4 -
+      0.5px -
+      var(--ui-list-row-lineage-back) *
+      var(--ui-list-row-nest-step)
+    );
+    border-inline-start: 1px solid var(--ui-color-border);
+    pointer-events: none;
+  }
+
+  .ui-list-row-lineage[data-lineage="elbow"] {
+    inset-block-end: 50%;
+    inset-inline-end: calc(100% - var(--ui-list-row-inset-inline) + var(--ui-space-2));
+    border-block-end: 1px solid var(--ui-color-border);
+    border-end-start-radius: var(--ui-radius-6);
   }
 
   .ui-list-row[data-select-box] {

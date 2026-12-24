@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [navigation, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 onFlowComplete:
@@ -26,8 +27,16 @@ onFlowComplete:
       - extendedWaitUntil:
           visible:
             id: "place-row"
-            text: "Tasks"
+            text: "Catch up.*"
           timeout: 30000
+      - runFlow:
+          file: subflows/sidebar-top.yaml
+      - assertVisible:
+          id: "place-row"
+          text: "More.*"
+      - assertVisible:
+          id: "place-row"
+          text: "Drafts & sent.*"
       - assertVisible:
           id: "place-row"
           text: "Search"
@@ -46,11 +55,19 @@ onFlowComplete:
       - assertVisible: "Pinned(, [0-9]+)?"
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-landscape
+      - tapOn:
+          id: "place-row"
+          text: "Catch up.*"
+      - extendedWaitUntil:
+          visible:
+            id: "catch-up-card"
+          timeout: 20000
+      - waitForAnimationToEnd
+      - takeScreenshot: sidebar-catch-up
       - runFlow:
           file: subflows/tree-row.yaml
           env:
-            ROW: "Managers"
-            ROW_ID: "none"
+            ROW: "Chief of Staff"
       - runFlow:
           file: subflows/tree-row.yaml
           env:
@@ -64,7 +81,7 @@ onFlowComplete:
             ROW_ID: "place-row"
       - assertVisible:
           id: "place-row"
-          text: "Ada Lovelace"
+          text: "Dean Stratakos"
       - takeScreenshot: sidebar-foot
       - tapOn:
           id: "place-row"
@@ -82,7 +99,7 @@ onFlowComplete:
           timeout: 5000
       - tapOn:
           id: "place-row"
-          text: "Ada Lovelace"
+          text: "Dean Stratakos"
       - extendedWaitUntil:
           visible: ".*Signed in with GitHub.*"
           timeout: 10000
@@ -94,16 +111,15 @@ onFlowComplete:
       - runFlow:
           file: subflows/tree-row.yaml
           env:
-            ROW: "Managers"
+            ROW: "Chief of Staff"
             DIRECTION: UP
-            ROW_ID: "none"
-      - tapOn: "Managers(, [0-9]+)?"
+      - tapOn: "Agents of Chief of Staff"
       - waitForAnimationToEnd
       - assertNotVisible:
           id: "task-row"
           text: "Release manager"
       - takeScreenshot: sidebar-managers-folded
-      - tapOn: "Managers(, [0-9]+)?"
+      - tapOn: "Agents of Chief of Staff"
       - waitForAnimationToEnd
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd

@@ -13,8 +13,6 @@ import {
   Array as Arr,
   Cause,
   Clock,
-  Config,
-  ConfigProvider,
   Context,
   Data,
   Duration,
@@ -24,7 +22,8 @@ import {
   Schema,
 } from "effect";
 import type { HttpClient } from "effect/http";
-import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
+import { deliveredInProcess } from "../queues/in-process-delivery.js";
+import { publishesToVercel } from "../queues/publishes-to-vercel.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { BillingEnvironment } from "./billing-environment.js";
 import { METRONOME } from "./metronome.js";
@@ -163,60 +162,28 @@ export const consumeSandboxUsageCheck = (sandboxName: string) =>
 export const bookSandboxUsageCheck = (sandboxName: string) =>
   Effect.flatMap(UsageQueues, (queues) => queues.check(sandboxName, FIRST_CHECK));
 
-const deliveredInProcess = <R>(
-  delivery: Effect.Effect<unknown, unknown, R>,
-  delay: Duration.Duration,
-  retention: Duration.Duration,
-  failedAgain: Duration.Duration,
-) =>
-  Effect.gen(function* () {
-    const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(retention);
-    yield* Effect.sleep(delay);
-
-    while (true) {
-      const failed = yield* delivery.pipe(
-        Effect.as(false),
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause)
-            : Effect.as(
-                Effect.logWarning(`a usage message will be delivered again: ${causeKind(cause)}`),
-                true,
-              ),
-        ),
-      );
-
-      if (!failed) return;
-      yield* Effect.sleep(failedAgain);
-
-      if ((yield* Clock.currentTimeMillis) >= until) return;
-    }
-  });
-
 function inProcessQueues(services: Context.Context<UsageQueueServices>): UsageQueuesService {
   const queues: UsageQueuesService = {
     check: (sandboxName, delay) =>
-      Effect.asVoid(
-        Effect.forkDetach(
-          deliveredInProcess(
-            consumeSandboxUsageCheck(sandboxName),
-            delay,
-            checkRetentionOf(delay),
-            SANDBOX_USAGE_CHECK.FAILED_AGAIN,
-          ).pipe(Effect.provideContext(services), Effect.provideService(UsageQueues, queues)),
-        ),
-      ),
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        deliveredInProcess({
+          consume: () => consumeSandboxUsageCheck(sandboxName),
+          delay,
+          until: now + Duration.toMillis(checkRetentionOf(delay)),
+          again: SANDBOX_USAGE_CHECK.FAILED_AGAIN,
+          label: "a usage message",
+        }),
+      ).pipe(Effect.provideContext(services), Effect.provideService(UsageQueues, queues)),
     send: (chargeIds) =>
-      Effect.asVoid(
-        Effect.forkDetach(
-          deliveredInProcess(
-            sendUsageCharges(chargeIds),
-            Duration.zero,
-            USAGE_SEND.RETENTION,
-            USAGE_SEND.FAILED_AGAIN,
-          ).pipe(Effect.provideContext(services)),
-        ),
-      ),
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        deliveredInProcess({
+          consume: () => sendUsageCharges(chargeIds),
+          delay: Duration.zero,
+          until: now + Duration.toMillis(USAGE_SEND.RETENTION),
+          again: USAGE_SEND.FAILED_AGAIN,
+          label: "a usage message",
+        }),
+      ).pipe(Effect.provideContext(services)),
   };
 
   return queues;
@@ -225,20 +192,10 @@ function inProcessQueues(services: Context.Context<UsageQueueServices>): UsageQu
 export const usageQueuesFromEnvironment = Layer.effect(
   UsageQueues,
   Effect.gen(function* () {
-    const deployment = yield* Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT));
-    const named = Option.getOrUndefined(deployment);
-
-    if (named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW) {
-      return vercelQueues;
-    }
+    if (yield* publishesToVercel) return vercelQueues;
 
     return inProcessQueues(yield* Effect.context<UsageQueueServices>());
-  }).pipe(
-    Effect.provideServiceEffect(
-      ConfigProvider.ConfigProvider,
-      Effect.sync(() => ConfigProvider.fromEnv()),
-    ),
-  ),
+  }),
 );
 
 const endedCharged = (ended: EndedSessions) =>

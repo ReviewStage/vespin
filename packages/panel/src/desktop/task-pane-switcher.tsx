@@ -18,7 +18,8 @@ import {
 } from "@repo/ui";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import type { AwayStep } from "../places/window-steps.js";
-import { isOverviewTab, type MainTab } from "../tasks/use-main-tabs.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
+import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { MenuAction } from "./action-menu.js";
 import { PhoneHead, type TaskHeadBack } from "./phone-head.js";
 
@@ -142,7 +143,7 @@ function TaskHeadPath({ path }: { path: string }): React.JSX.Element {
 
 function TaskHeadNewAgent({ start }: { start: MenuAction }): React.JSX.Element {
   return (
-    <Tooltip label={start.detail ?? start.label}>
+    <Tooltip label={start.detail ?? start.label} fixedCopy>
       <IconButton
         icon={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
         label={start.label}

@@ -4,13 +4,11 @@ import {
   Group,
   HStack,
   Image,
-  Menu,
   Spacer,
   Toolbar,
   ToolbarItem,
   useNativeState,
   VStack,
-  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -29,8 +27,6 @@ import {
   frame,
   id,
   lineLimit,
-  menuIndicator,
-  menuStyle,
   monospacedDigit,
   onDisappear,
   onGeometryChange,
@@ -41,10 +37,9 @@ import {
   scrollPosition,
   scrollTargetLayout,
   strikethrough,
-  strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
+import { CHAT_PIECE, type ChatPiece, chatPieces } from "@repo/features/chat-picture-places";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
@@ -71,7 +66,6 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
@@ -115,6 +109,7 @@ import {
   Picture,
 } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
+import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import { MESSAGE_SEAT } from "./message-row.js";
@@ -128,7 +123,6 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
   type BarFootItem,
   type BarMenu,
-  BarMenuContent,
   BarMenuItem,
   barActItems,
   PathTitle,
@@ -146,10 +140,9 @@ import {
 } from "./thread-scroll-model.js";
 import { useColors } from "./tokens/colors.js";
 import {
-  CARD_SIZE,
   GLYPH_GAP,
+  LAYOUT_SIZE,
   MARK_SIZE,
-  PRESS_SIZE,
   RADIUS_OFF_GRID,
   READING_WIDTH,
   SPACE,
@@ -188,10 +181,10 @@ const THREAD_OLDER = "thread-older";
 
 const THREAD_NEW = "thread-new";
 
-const CATCH_UP_PILL_ID = "catch-up-pill";
-
 const styles = StyleSheet.create({
   body: { gap: SPACE_OFF_GRID.S2_5 },
+  placedBody: { gap: SPACE.S1 },
+  captioned: { maxWidth: LAYOUT_SIZE.MEDIA.WIDTH, alignItems: "flex-start", gap: SPACE.S1 },
   excerpt: { paddingHorizontal: SPACE.S4 },
 });
 
@@ -213,6 +206,8 @@ export type ThreadMedia =
       readonly source: PictureRef | null | undefined;
       readonly onRetry?: (() => void) | undefined;
       readonly alt: string;
+      readonly caption?: string | undefined;
+      readonly at?: number | undefined;
       readonly size?: MediaSize | undefined;
     }
   | {
@@ -321,7 +316,6 @@ type ThreadPageProps = {
   readonly pictureSize?: ((written: string) => MediaSize | undefined) | undefined;
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   readonly workspaceStepOf?: WorkspaceStepOf | undefined;
   readonly now?: number | undefined;
   readonly standing?: string | undefined;
@@ -532,6 +526,23 @@ function mediaRuns(media: readonly ThreadMedia[]): readonly (readonly ThreadMedi
   }
 
   return runs;
+}
+
+function captionOf(media: ThreadMedia): string | undefined {
+  return media.kind === THREAD_MEDIA.PICTURE && media.caption !== "" ? media.caption : undefined;
+}
+
+function placeOf(media: ThreadMedia): number | undefined {
+  return media.kind === THREAD_MEDIA.PICTURE ? media.at : undefined;
+}
+
+function CaptionedMedia({ media }: { readonly media: readonly ThreadMedia[] }) {
+  return media.map((each) => (
+    <View key={each.key} style={styles.captioned}>
+      <MediaView media={each} />
+      <MediaCaption caption={captionOf(each)} />
+    </View>
+  ));
 }
 
 function setPicture(media: ThreadMedia): readonly SetPicture[] {
@@ -1010,6 +1021,7 @@ export function MessageBody({
   drawing,
   width,
   style,
+  placed = false,
 }: {
   readonly message: Pick<
     MessageParts,
@@ -1018,39 +1030,55 @@ export function MessageBody({
   readonly drawing: ThreadDrawing;
   readonly width?: number | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
+  readonly placed?: boolean | undefined;
 }) {
   const scoped = message.pictureScope ?? ownScope;
 
+  const pieces: readonly ChatPiece<ThreadMedia>[] = placed
+    ? chatPieces(message.words, message.media, placeOf)
+    : [
+        { kind: CHAT_PIECE.PICTURES, pictures: message.media },
+        { kind: CHAT_PIECE.WORDS, text: message.words },
+      ];
+
+  const drawRun = (run: readonly ThreadMedia[]) =>
+    placed && run.some((each) => captionOf(each) !== undefined) ? (
+      <CaptionedMedia key={run[0]?.key} media={run} />
+    ) : run.length === 1 && run[0] !== undefined ? (
+      <MediaView key={run[0].key} media={run[0]} />
+    ) : (
+      <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
+    );
+
+  const drawWords = (text: string, index: number) =>
+    text.trim() === "" ? null : (
+      <MessageWords key={index} look={MARKDOWN_LOOK.CONVERSATION}>
+        <Markdown
+          look={MARKDOWN_LOOK.CONVERSATION}
+          words={text}
+          quoteLines
+          linkCards
+          repository={drawing.repository}
+          githubWords={drawing.githubWords}
+          onOpenLink={drawing.onOpenLink}
+          typed={message.typed}
+          pictureSource={drawing.pictureSource}
+          pictureSize={drawing.pictureSize}
+          onRetryPicture={drawing.onRetryPicture}
+          videoAt={drawing.videoAt}
+          wordPictures={message.wordPictures}
+          wordPicture={message.wordPicture}
+          width={width}
+        />
+      </MessageWords>
+    );
+
   return scoped(
-    <View style={[styles.body, style]}>
-      {mediaRuns(message.media).map((run) =>
-        run.length === 1 && run[0] !== undefined ? (
-          <MediaView key={run[0].key} media={run[0]} />
-        ) : (
-          <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
-        ),
-      )}
-      {message.words.trim() === "" ? null : (
-        <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
-          <Markdown
-            look={MARKDOWN_LOOK.CONVERSATION}
-            words={message.words}
-            quoteLines
-            linkCards
-            repository={drawing.repository}
-            githubWords={drawing.githubWords}
-            onOpenLink={drawing.onOpenLink}
-            typed={message.typed}
-            pictureSource={drawing.pictureSource}
-            pictureSize={drawing.pictureSize}
-            onRetryPicture={drawing.onRetryPicture}
-            videoAt={drawing.videoAt}
-            linkStanding={drawing.linkStanding}
-            wordPictures={message.wordPictures}
-            wordPicture={message.wordPicture}
-            width={width}
-          />
-        </MessageWords>
+    <View style={[styles.body, placed && styles.placedBody, style]}>
+      {pieces.map((piece, index) =>
+        piece.kind === CHAT_PIECE.WORDS
+          ? drawWords(piece.text, index)
+          : mediaRuns(piece.pictures).map(drawRun),
       )}
     </View>,
   );
@@ -1084,7 +1112,6 @@ export type ThreadDrawing = Pick<
   | "pictureSize"
   | "onRetryPicture"
   | "videoAt"
-  | "linkStanding"
   | "workspaceStepOf"
   | "now"
 >;
@@ -1099,7 +1126,6 @@ function MessageView({
   pictureSize,
   onRetryPicture,
   videoAt,
-  linkStanding,
   workspaceStepOf,
   now,
 }: ThreadDrawing & {
@@ -1205,7 +1231,6 @@ function MessageView({
                       pictureSize,
                       onRetryPicture,
                       videoAt,
-                      linkStanding,
                       now,
                     }}
                   />
@@ -1673,16 +1698,7 @@ export function ThreadPage(props: ThreadPageProps) {
   );
 }
 
-const PILL_PART = " · ";
-
-export type CatchUpPill = {
-  readonly writer: ThreadWriter;
-  readonly names: readonly string[];
-  readonly menu?: BarMenu | undefined;
-};
-
 type CatchUpCardProps = ThreadDrawing & {
-  readonly pill: CatchUpPill;
   readonly title?: string | undefined;
   readonly opening?: readonly ThreadEvent[] | undefined;
   readonly messages: readonly ThreadMessage[];
@@ -1696,97 +1712,6 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly foot?: ReactNode | undefined;
 };
 
-const PILL_MENU_MODIFIERS = [menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden")];
-
-function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
-  const colors = useColors();
-  const words = pill.names.join(PILL_PART);
-
-  const label = (
-    <HStack
-      spacing={GLYPH_GAP.ROW}
-      modifiers={[
-        padding({
-          leading: SPACE_OFF_GRID.S1_5,
-          trailing: SPACE_OFF_GRID.S2_5,
-          vertical: SPACE.S1,
-        }),
-        background(colors.DECK_PILL, SwiftModifiers.shapes.capsule()),
-        strokeBorder({
-          content: colors.DECK_PILL_EDGE,
-          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-          shape: "capsule",
-          style: { lineWidth: CARD_SIZE.EDGE },
-        }),
-      ]}
-    >
-      <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          lineLimit(1),
-        ]}
-      >
-        {words}
-      </Text>
-    </HStack>
-  );
-
-  if (pill.menu === undefined) {
-    return (
-      <HStack
-        modifiers={[
-          accessibilityElement("ignore"),
-          accessibilityLabel(words),
-          accessibilityAddTraits(["isHeader"]),
-        ]}
-      >
-        {label}
-      </HStack>
-    );
-  }
-
-  return (
-    <Menu
-      label={label}
-      modifiers={[
-        ...PILL_MENU_MODIFIERS,
-        accessibilityLabel(words),
-        accessibilityIdentifier(CATCH_UP_PILL_ID),
-      ]}
-    >
-      <BarMenuContent menu={pill.menu} />
-    </Menu>
-  );
-}
-
-function CatchUpCardHead({ pill }: { readonly pill: CatchUpPill }) {
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
-
-  return (
-    <VStack spacing={0}>
-      <ZStack
-        modifiers={[
-          frame({ minHeight: PRESS_SIZE, maxWidth: Number.POSITIVE_INFINITY }),
-          padding({ horizontal: SPACE.S3, vertical: SPACE.S2 }),
-          ...(insets.left > 0 || insets.right > 0
-            ? [padding({ leading: insets.left, trailing: insets.right })]
-            : []),
-        ]}
-      >
-        <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
-          <Spacer />
-          <CatchUpPillView pill={pill} />
-          <Spacer />
-        </HStack>
-      </ZStack>
-      <Divider modifiers={[overlay({ color: colors.DECK_DIVIDER })]} />
-    </VStack>
-  );
-}
-
 function openingHeld(
   opening: string | undefined,
   { newFrom, root }: { readonly newFrom: string | undefined; readonly root: string | undefined },
@@ -1798,7 +1723,6 @@ function openingHeld(
 
 export function CatchUpCard(props: CatchUpCardProps) {
   const {
-    pill,
     title,
     opening: openingEvents,
     messages,
@@ -1870,7 +1794,6 @@ export function CatchUpCard(props: CatchUpCardProps) {
   return (
     <PictureSetProvider>
       <VStack spacing={0}>
-        <CatchUpCardHead pill={pill} />
         <Scroll
           bar={SCROLL_BAR.APART}
           modifiers={[

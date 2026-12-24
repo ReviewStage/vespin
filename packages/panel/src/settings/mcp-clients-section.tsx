@@ -3,7 +3,6 @@ import type { McpClient } from "@repo/features/mcp-client-wire";
 import {
   listedMcpClients,
   MCP_CLIENTS_WORDS,
-  mcpClientDestinations,
   mcpClientName,
   mcpClientRevokeQuestion,
   mcpClientRevokeRefused,
@@ -20,8 +19,10 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { CONNECT_AGENT, type ConnectAgent } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
+  Badge,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
@@ -47,30 +48,25 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { appMark, CONNECT_APP, type ConnectApp } from "../app-marks.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { confirmFailure } from "../failure-report.js";
-import { mcpClientsQuery, mcpClientsRetryMutation } from "../live-reads.js";
+import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-
-const SECTION = {
-  CAPTION: MCP_CLIENTS_WORDS.CAPTION,
-} as const;
 
 const SERVER_NAME = MCP_SERVER_NAME;
 
@@ -82,7 +78,7 @@ const PAGE_LINE = {
   CONNECT: "Connect an app",
   SERVER: "Server URL",
   DISCONNECT: MCP_CLIENTS_WORDS.DISCONNECT,
-  REVOKED: MCP_CLIENTS_WORDS.REVOKED,
+  DISCONNECTED: MCP_CLIENTS_WORDS.DISCONNECTED,
 } as const;
 
 interface ConnectStep extends ConnectApp {
@@ -151,7 +147,7 @@ const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
     headed: true,
     rows: [
       ...Array.from({ length: CLIENT_SKELETON_ROWS }, () => ({
-        described: true,
+        described: false,
         controls: [],
         end: [SETTINGS_SKELETON_CONTROL.MORE],
       })),
@@ -160,26 +156,6 @@ const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
     ],
   },
 ];
-
-function ClientLine({ client }: { client: McpClient }): React.JSX.Element {
-  return (
-    <>
-      <ReplayMask>{mcpClientDestinations(client)}</ReplayMask>
-      {client.allowedAt === null ? null : (
-        <>
-          {", allowed "}
-          <Time at={client.allowedAt} look={TIME_LOOK.PROVENANCE} />
-        </>
-      )}
-      {client.lastRefreshedAt === null ? null : (
-        <>
-          {", active "}
-          <Time at={client.lastRefreshedAt} look={TIME_LOOK.AGO} />
-        </>
-      )}
-    </>
-  );
-}
 
 export function useMcpClientRevoke(
   clientId: string,
@@ -215,11 +191,9 @@ export function useMcpClientRevoke(
     failed: () => refused,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: !revoked, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.MCP_CLIENT_REVOKE),
-  );
+  const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.MCP_CLIENT_REVOKE), {
+    subject: !revoked,
+  });
 
   return confirm;
 }
@@ -259,6 +233,7 @@ function ClientRow({
             : [
                 {
                   label: PAGE_LINE.DISCONNECT,
+                  icon: <GLYPH.DISCONNECT />,
                   danger: true,
                   onSelect: confirm.ask,
                 },
@@ -267,7 +242,7 @@ function ClientRow({
         row={{
           leading: <SettingsRowMark>{appMark(client.name)}</SettingsRowMark>,
           label: <ReplayWords masked={named}>{name}</ReplayWords>,
-          description: revoked ? PAGE_LINE.REVOKED : <ClientLine client={client} />,
+          adornment: revoked ? <Badge>{PAGE_LINE.DISCONNECTED}</Badge> : undefined,
           landed: arrived,
         }}
       />
@@ -277,7 +252,6 @@ function ClientRow({
         question={{
           ...mcpClientRevokeQuestion(name),
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
           titleReplayMasked: named,
           bodyReplayMasked: named,
         }}
@@ -397,9 +371,8 @@ function ConnectRows({
 
 export function McpSection(): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const read = useQuery(mcpClientsQuery(accountId));
-  const retry = useMutation(mcpClientsRetryMutation());
-  const rows = read.data;
+  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const rows = heldValue(held);
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
   const [known, setKnown] = useState<ReadonlySet<string> | undefined>(undefined);
 
@@ -407,7 +380,7 @@ export function McpSection(): React.JSX.Element {
     setKnown(new Set(rows.clients.map((client) => client.clientId)));
   }
 
-  if (rows === undefined && !read.isError) {
+  if (rows === undefined && held.standing !== HELD_STANDING.NEVER_FAILED) {
     return (
       <SettingsSectionsSkeleton
         label={loadingWords("the connected agents")}
@@ -422,13 +395,13 @@ export function McpSection(): React.JSX.Element {
     known !== undefined && !known.has(client.clientId) && !revoked.has(client.clientId);
 
   return (
-    <SettingsSection {...settingsSectionHead(SECTION_HEAD.MCP_CLIENTS)} caption={SECTION.CAPTION}>
+    <SettingsSection {...settingsSectionHead(SECTION_HEAD.MCP_CLIENTS)}>
       {rows === undefined ? (
         <ReadFailed
           line={PAGE_LINE.READ_FAILED}
           surface={FAILURE_SURFACE.MCP_CLIENTS_READ}
-          error={read.error}
-          onRetry={() => retry.mutate()}
+          error={held}
+          onRetry={retry}
         />
       ) : (
         <>

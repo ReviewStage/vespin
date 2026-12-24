@@ -1,4 +1,3 @@
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   type AgentAttachment,
   DIFF_SIDE,
@@ -6,23 +5,10 @@ import {
   isUploadedAttachment,
   type MessageAttachment,
 } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
-import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import type {
-  ComposerDraftFileParams,
-  ComposerDraftPutParams,
-  ComposerDraftRemoveParams,
-} from "@repo/features/composer-draft-view";
-import {
-  COMPOSER_DRAFT_BOUNDS,
-  COMPOSER_DRAFT_PLACE,
-  type ComposerDraftFile,
-  type ComposerDraftFilePut,
-  type ComposerDraftPlace,
-  composerDraftPlaceKey,
-} from "@repo/features/composer-draft-wire";
+import { composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { DESCRIPTION_COMMENT_SCOPE } from "@repo/features/description-comment-wire";
 import { unescapedMarkers, writtenMarkers } from "@repo/features/file-marker";
+import { draftHoldsPicks, foldedDraft } from "@repo/features/inbox-draft";
 import {
   INBOX_REPLY,
   INBOX_STATUS,
@@ -31,20 +17,20 @@ import {
   type InboxReplyKind,
   inboxFormValueSchema,
 } from "@repo/features/inbox-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import { heldValue } from "@repo/host/held-read";
-import type { TaskListCollections } from "@repo/host/task-list-following";
+import { leftAskWords } from "@repo/features/manager-chat-ask";
 import { createRest, type Rest } from "@repo/ui";
 import { EXCESS_KEYS } from "@repo/wire";
-import { useMutation } from "@tanstack/react-query";
-import { createStore, type ReadonlyStore, Store, useSelector } from "@tanstack/react-store";
+import { batch, createStore, type ReadonlyStore, Store, useSelector } from "@tanstack/react-store";
 import { Duration, Record as EffectRecord, Equal, Option, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { askAct } from "./act.js";
-import { actMutation } from "./act-mutations.js";
-import { forgetDraftFiles, keepDraftFiles, moveDraftFiles, readDraftFiles } from "./draft-files.js";
+import {
+  forgetDraftFiles,
+  type KeptDraftFiles,
+  keepDraftFiles,
+  moveDraftFiles,
+  readDraftFiles,
+} from "./draft-files.js";
 import { readKept, readKeptText, writeKept, writeKeptText } from "./kept-storage.js";
-import { composerDraftsQuery, useHeld } from "./live-reads.js";
 import type { BoxWords } from "./tasks/box-words.js";
 
 const STORAGE_KEY = "app.composerDrafts";
@@ -52,8 +38,6 @@ const STORAGE_KEY = "app.composerDrafts";
 const MAX_KEPT = 200;
 
 const STORE_PAUSE = Duration.millis(300);
-
-const CLOUD_SYNC_PAUSE = Duration.millis(1500);
 
 export const DRAFT_PLACE = {
   AGENT: "agent",
@@ -148,6 +132,11 @@ const pageElementSchema = Schema.Struct({
 
 export type DraftPageElement = typeof pageElementSchema.Type;
 
+const EARLIER_SYNC_KEYS = {
+  updatedAt: Schema.optionalKey(Schema.Number),
+  synced: Schema.optionalKey(Schema.Literal(true)),
+};
+
 const storedDraftSchema = Schema.Struct({
   accountId: Schema.NullOr(Schema.String),
   place: draftPlaceSchema,
@@ -160,8 +149,7 @@ const storedDraftSchema = Schema.Struct({
   revision: Schema.optionalKey(Schema.Number),
   element: Schema.optionalKey(pageElementSchema),
   repository: Schema.optionalKey(Schema.String),
-  updatedAt: Schema.optionalKey(Schema.Number),
-  synced: Schema.optionalKey(Schema.Literal(true)),
+  ...EARLIER_SYNC_KEYS,
 });
 
 const storedEntries = Schema.fromJsonString(Schema.Array(Schema.Unknown));
@@ -189,8 +177,6 @@ export interface Draft {
 
 export interface KeptDraft<Place extends DraftPlace = DraftPlace> extends Draft {
   readonly place: Place;
-  readonly updatedAt?: number | undefined;
-  readonly synced?: true | undefined;
 }
 
 export type NewAgentPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.NEW_AGENT }>;
@@ -211,14 +197,7 @@ export type EditPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.EDIT }>;
 export const EMPTY_DRAFT: Draft = { text: "", attachments: [], choices: [], values: [] };
 
 function stored(draft: Draft): boolean {
-  return (
-    draft.text !== "" ||
-    draft.choices.length > 0 ||
-    draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
-    draft.press !== undefined ||
-    (draft.dropped ?? []).length > 0
-  );
+  return draft.text !== "" || draftHoldsPicks(draft) || (draft.dropped ?? []).length > 0;
 }
 
 function holds(draft: Draft): boolean {
@@ -274,7 +253,7 @@ function readDrafts(owner: Owner): readonly KeptDraft[] {
   return readStored()
     .filter((kept) => kept.accountId === owner)
     .map(({ place, text, choices = [], values = [], ...rest }) => {
-      const { steps, press, dropped, revision, element, repository, updatedAt, synced } = rest;
+      const { steps, press, dropped, revision, element, repository } = rest;
 
       return {
         place,
@@ -288,8 +267,6 @@ function readDrafts(owner: Owner): readonly KeptDraft[] {
         ...(revision === undefined ? undefined : { revision }),
         ...(element === undefined ? undefined : { element }),
         ...(repository === undefined ? undefined : { repository }),
-        ...(updatedAt === undefined ? undefined : { updatedAt }),
-        ...(synced === undefined ? undefined : { synced }),
       };
     })
     .filter(stored);
@@ -307,9 +284,7 @@ function storedAs(owner: Owner, kept: KeptDraft, entry: StoredDraft): boolean {
     Equal.equals(entry.dropped ?? [], kept.dropped ?? []) &&
     entry.revision === kept.revision &&
     Equal.equals(entry.element, kept.element) &&
-    entry.repository === kept.repository &&
-    entry.updatedAt === kept.updatedAt &&
-    entry.synced === kept.synced
+    entry.repository === kept.repository
   );
 }
 
@@ -326,8 +301,6 @@ function entryOf(
     revision,
     element,
     repository,
-    updatedAt,
-    synced,
   }: KeptDraft,
 ): StoredDraft {
   return {
@@ -342,8 +315,6 @@ function entryOf(
     ...(revision === undefined ? undefined : { revision }),
     ...(element === undefined ? undefined : { element }),
     ...(repository === undefined ? undefined : { repository }),
-    ...(updatedAt === undefined ? undefined : { updatedAt }),
-    ...(synced === undefined ? undefined : { synced }),
   };
 }
 
@@ -396,11 +367,7 @@ function keptAt(draft: Draft, place: DraftPlace): KeptDraft {
 }
 
 type DraftChange =
-  | {
-      readonly place: DraftPlace;
-      readonly next: (was: Draft) => Draft;
-      readonly sentAt?: number | undefined;
-    }
+  | { readonly place: DraftPlace; readonly next: (was: Draft) => Draft }
   | { readonly drop: (place: DraftPlace) => boolean }
   | { readonly store: true }
   | { readonly reread: true }
@@ -515,648 +482,10 @@ function withFilesOf(
     }, held);
 }
 
-let lastStamp = 0;
-
-function stampNow(): number {
-  const now = Date.now();
-  lastStamp = now > lastStamp ? now : lastStamp + 1;
-
-  return lastStamp;
-}
-
-function cloudPlaceOf(place: DraftPlace): ComposerDraftPlace | undefined {
-  if (place.kind === DRAFT_PLACE.AGENT) {
-    if (place.agentId === "" || place.thread === "") return undefined;
-
-    return place.thread === undefined
-      ? { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: place.taskId, agentId: place.agentId }
-      : {
-          kind: COMPOSER_DRAFT_PLACE.AGENT,
-          taskId: place.taskId,
-          agentId: place.agentId,
-          thread: place.thread,
-        };
-  }
-
-  if (place.kind === DRAFT_PLACE.INBOX) {
-    if (place.agentId === "" || place.itemId === "") return undefined;
-
-    return {
-      kind: COMPOSER_DRAFT_PLACE.INBOX,
-      taskId: place.taskId,
-      agentId: place.agentId,
-      itemId: place.itemId,
-    };
-  }
-
-  return undefined;
-}
-
-function remotePlaceOf(place: ComposerDraftLiveRow["place"]): ListedDraftPlace | undefined {
-  if (place.kind === COMPOSER_DRAFT_PLACE.AGENT) {
-    return place.thread === undefined
-      ? { kind: DRAFT_PLACE.AGENT, taskId: place.taskId, agentId: place.agentId }
-      : {
-          kind: DRAFT_PLACE.AGENT,
-          taskId: place.taskId,
-          agentId: place.agentId,
-          thread: place.thread,
-        };
-  }
-
-  if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-    return {
-      kind: DRAFT_PLACE.INBOX,
-      taskId: place.taskId,
-      agentId: place.agentId,
-      itemId: place.itemId,
-    };
-  }
-
-  return undefined;
-}
-
-function hasCloudContent(draft: Draft): boolean {
-  return (
-    draft.text !== "" || holdsPicks(draft) || inlineAttachmentsOf(draft.attachments).length > 0
-  );
-}
-
-function sameFiles(one: readonly AgentAttachment[], other: readonly AgentAttachment[]): boolean {
-  return one.length === other.length && one.every((file, at) => file === other[at]);
-}
-
-function sameCloudFields(one: Draft, other: Draft): boolean {
-  return (
-    one.text === other.text &&
-    sameFiles(inlineAttachmentsOf(one.attachments), inlineAttachmentsOf(other.attachments)) &&
-    Equal.equals(one.choices, other.choices) &&
-    Equal.equals(one.values, other.values) &&
-    Equal.equals(one.steps ?? [], other.steps ?? []) &&
-    one.press === other.press &&
-    one.revision === other.revision
-  );
-}
-
-interface CloudDraftPut {
-  readonly files: readonly ComposerDraftFile[];
-  readonly updatedAt: number;
-}
-
-const CLOUD_PUT_REFUSAL = {
-  FILES_GONE: "files-gone",
-} as const;
-
-type CloudPutRefusal = (typeof CLOUD_PUT_REFUSAL)[keyof typeof CLOUD_PUT_REFUSAL];
-
-interface CloudDraftSink {
-  readonly workspaceOf: (place: ComposerDraftPlace) => string | undefined;
-  readonly put: (
-    params: ComposerDraftPutParams,
-  ) => Promise<CloudDraftPut | CloudPutRefusal | undefined>;
-  readonly remove: (params: ComposerDraftRemoveParams) => Promise<void>;
-  readonly file: (params: ComposerDraftFileParams) => Promise<AgentAttachment | undefined>;
-}
-
-const cloudSinkByOwner = new Map<Owner, CloudDraftSink>();
-
-const cloudFileIds = new WeakMap<AgentAttachment, string>();
-
-interface CloudFiles {
-  readonly listed: readonly string[];
-  readonly missing: ReadonlySet<string>;
-  readonly boundAt: number;
-}
-
-const NO_CLOUD_FILES: CloudFiles = { listed: [], missing: new Set(), boundAt: 0 };
-
-const cloudFilesByOwner = new Map<Owner, Map<string, CloudFiles>>();
-
-function cloudFilesOf(owner: Owner): Map<string, CloudFiles> {
-  const standing = cloudFilesByOwner.get(owner);
-
-  if (standing !== undefined) return standing;
-  const made = new Map<string, CloudFiles>();
-  cloudFilesByOwner.set(owner, made);
-
-  return made;
-}
-
-function cloudFilesAt(owner: Owner, placeKey: string): CloudFiles {
-  return cloudFilesOf(owner).get(placeKey) ?? NO_CLOUD_FILES;
-}
-
-function filesToPut(
-  owner: Owner,
-  placeKey: string,
-  files: readonly AgentAttachment[],
-): readonly ComposerDraftFilePut[] {
-  const held = files.map((file): ComposerDraftFilePut => {
-    const id = cloudFileIds.get(file);
-
-    return id === undefined ? file : { id };
-  });
-
-  const named = new Set(
-    files.flatMap((file) => Option.toArray(Option.fromUndefinedOr(cloudFileIds.get(file)))),
-  );
-
-  const missing = [...cloudFilesAt(owner, placeKey).missing].filter((id) => !named.has(id));
-
-  return [...held, ...missing.map((id) => ({ id }))];
-}
-
-function noteCloudFiles(
-  owner: Owner,
-  placeKey: string,
-  sent: readonly ComposerDraftFilePut[],
-  written: CloudDraftPut,
-  updatedAt: number,
-): void {
-  const was = cloudFilesAt(owner, placeKey);
-
-  if (written.updatedAt !== updatedAt || updatedAt < was.boundAt) return;
-
-  if (sent.length === written.files.length) {
-    for (const [at, file] of sent.entries()) {
-      const id = written.files[at]?.id;
-
-      if (id !== undefined && "data" in file) cloudFileIds.set(file, id);
-    }
-  }
-
-  const listed = written.files.map((file) => file.id);
-  const kept = new Set(listed);
-
-  cloudFilesOf(owner).set(placeKey, {
-    listed,
-    missing: new Set([...was.missing].filter((id) => kept.has(id))),
-    boundAt: updatedAt,
-  });
-}
-
-function forgetCloudFiles(owner: Owner, placeKey: string, files: readonly AgentAttachment[]): void {
-  const bound = files.filter((file) => cloudFileIds.has(file));
-
-  for (const file of bound) cloudFileIds.delete(file);
-
-  if (bound.length === 0) cloudFilesOf(owner).delete(placeKey);
-}
-
-const pendingCloudByOwner = new Map<Owner, Map<string, ComposerDraftPlace>>();
-
-const cloudSyncLaterByOwner = new Map<Owner, Rest<Owner>>();
-
-const cloudSeenByOwner = new Map<Owner, Set<string>>();
-
-const cloudWorkspaceByOwner = new Map<Owner, Map<string, string>>();
-
-const cloudTombstonesByOwner = new Map<Owner, Map<string, number>>();
-
-const cloudRemovingByOwner = new Map<Owner, Set<string>>();
-
-function pendingCloudOf(owner: Owner): Map<string, ComposerDraftPlace> {
-  const standing = pendingCloudByOwner.get(owner);
-
-  if (standing !== undefined) return standing;
-  const made = new Map<string, ComposerDraftPlace>();
-  pendingCloudByOwner.set(owner, made);
-
-  return made;
-}
-
-function tombstonesOf(owner: Owner): Map<string, number> {
-  const standing = cloudTombstonesByOwner.get(owner);
-
-  if (standing !== undefined) return standing;
-  const made = new Map<string, number>();
-  cloudTombstonesByOwner.set(owner, made);
-
-  return made;
-}
-
-function workspaceForCloud(owner: Owner, place: ComposerDraftPlace): string | undefined {
-  return (
-    cloudSinkByOwner.get(owner)?.workspaceOf(place) ??
-    cloudWorkspaceByOwner.get(owner)?.get(composerDraftPlaceKey(place))
-  );
-}
-
-function putParamsOf(
-  workspaceId: string,
-  place: ComposerDraftPlace,
-  draft: KeptDraft,
-  updatedAt: number,
-  files: readonly ComposerDraftFilePut[] | undefined,
-): ComposerDraftPutParams {
-  const steps = draft.steps ?? [];
-
-  return {
-    workspaceId,
-    placeKey: composerDraftPlaceKey(place),
-    place,
-    text: draft.text.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_TEXT_CHARS),
-    choices:
-      draft.choices.length === 0 ? null : draft.choices.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_CHOICES),
-    values:
-      draft.values.length === 0 ? null : draft.values.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_VALUES),
-    steps: steps.length === 0 ? null : steps.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_STEPS),
-    press: draft.press ?? null,
-    revision: draft.revision ?? null,
-    ...(files === undefined ? undefined : { files }),
-    updatedAt,
-  };
-}
-
-function markDraftSynced(owner: Owner, place: ListedDraftPlace, updatedAt: number): void {
-  const drafts = draftsOf(owner);
-  const held = drafts.state;
-  const at = held.findIndex((kept) => Equal.equals(kept.place, place));
-
-  if (at === -1) return;
-  const current = held[at];
-
-  if (current === undefined || current.updatedAt !== updatedAt || current.synced === true) return;
-  const next = held.with(at, { ...current, synced: true });
-  drafts.setState(() => next);
-  unstoredByOwner.set(owner, unstoredWith(unstoredOf(owner), held, place));
-  storeLater(owner);
-}
-
-function sendCloudRemove(owner: Owner, place: ComposerDraftPlace, updatedAt: number): void {
-  const placeKey = composerDraftPlaceKey(place);
-  pendingCloudByOwner.get(owner)?.delete(placeKey);
-  tombstonesOf(owner).set(placeKey, updatedAt);
-  const sink = cloudSinkByOwner.get(owner);
-
-  if (sink === undefined) return;
-  const workspaceId = workspaceForCloud(owner, place);
-
-  if (workspaceId === undefined) return;
-  void sink.remove({ workspaceId, placeKey, updatedAt }).catch(() => undefined);
-}
-
-function removeStaleCloudRow(owner: Owner, row: ComposerDraftLiveRow, updatedAt: number): void {
-  const sink = cloudSinkByOwner.get(owner);
-
-  if (sink === undefined) return;
-  const removing = cloudRemovingByOwner.get(owner) ?? new Set<string>();
-  cloudRemovingByOwner.set(owner, removing);
-
-  if (removing.has(row.placeKey)) return;
-  removing.add(row.placeKey);
-
-  void sink
-    .remove({ workspaceId: row.workspaceId, placeKey: row.placeKey, updatedAt })
-    .finally(() => removing.delete(row.placeKey));
-}
-
-function flushCloudDrafts(owner: Owner): void {
-  cloudSyncLaterByOwner.get(owner)?.stop();
-  const pending = pendingCloudByOwner.get(owner);
-
-  if (pending === undefined || pending.size === 0) return;
-  const places = [...pending.values()];
-  pending.clear();
-
-  const sink = cloudSinkByOwner.get(owner);
-
-  if (sink === undefined) return;
-  const held = draftsOf(owner).state;
-
-  for (const place of places) {
-    const localPlace = remotePlaceOf(place);
-
-    if (localPlace === undefined) continue;
-    const kept = held.find((draft) => Equal.equals(draft.place, localPlace));
-
-    if (kept === undefined || !hasCloudContent(kept)) continue;
-    const workspaceId = workspaceForCloud(owner, place);
-
-    if (workspaceId === undefined) continue;
-    const updatedAt = kept.updatedAt ?? stampNow();
-    const placeKey = composerDraftPlaceKey(place);
-    const sent = inlineAttachmentsOf(kept.attachments);
-    const filesPut = filesToPut(owner, placeKey, sent);
-    const params = putParamsOf(workspaceId, place, kept, updatedAt, filesPut);
-
-    void sink
-      .put(params)
-      .then((written) => {
-        if (written === undefined) return;
-
-        if (written === CLOUD_PUT_REFUSAL.FILES_GONE) {
-          forgetCloudFiles(owner, placeKey, sent);
-          queueCloudPut(owner, place);
-
-          return;
-        }
-
-        cloudSeenByOwner.get(owner)?.add(params.placeKey);
-
-        noteCloudFiles(owner, placeKey, filesPut, written, updatedAt);
-        markDraftSynced(owner, localPlace, updatedAt);
-      })
-      .catch(() => undefined);
-  }
-}
-
-function cloudSyncLater(owner: Owner): void {
-  const rest =
-    cloudSyncLaterByOwner.get(owner) ??
-    createRest<Owner>(CLOUD_SYNC_PAUSE, (resting) => flushCloudDrafts(resting));
-
-  cloudSyncLaterByOwner.set(owner, rest);
-  rest.aim(owner);
-}
-
-function queueCloudPut(owner: Owner, place: ComposerDraftPlace): void {
-  const placeKey = composerDraftPlaceKey(place);
-  tombstonesOf(owner).delete(placeKey);
-  pendingCloudOf(owner).set(placeKey, place);
-  cloudSyncLater(owner);
-}
-
-function clearCloudFields(draft: KeptDraft): KeptDraft {
-  return {
-    ...draft,
-    attachments: draft.attachments.filter(isUploadedAttachment),
-    text: "",
-    choices: [],
-    values: [],
-    steps: undefined,
-    press: undefined,
-    revision: undefined,
-    updatedAt: undefined,
-    synced: undefined,
-  };
-}
-
-function withCloudRow(
-  local: KeptDraft | undefined,
-  place: ListedDraftPlace,
-  row: ComposerDraftLiveRow,
-): KeptDraft {
-  const base = local ?? { ...EMPTY_DRAFT, place };
-
-  return {
-    ...base,
-    place,
-    text: row.text,
-    choices: row.choices ?? [],
-    values: row.values ?? [],
-    steps: row.steps ?? undefined,
-    press: row.press ?? undefined,
-    revision: row.revision ?? undefined,
-    updatedAt: row.updatedAt,
-    synced: true,
-  };
-}
-
-function heldCloudFiles(draft: KeptDraft | undefined): Map<string, AgentAttachment> {
-  return new Map(
-    inlineAttachmentsOf(draft?.attachments ?? NO_FILES).flatMap((file) => {
-      const id = cloudFileIds.get(file);
-
-      return id === undefined ? [] : [[id, file] as const];
-    }),
-  );
-}
-
-function laidCloudFiles(
-  draft: KeptDraft,
-  listed: readonly string[],
-  fetched: ReadonlyMap<string, AgentAttachment>,
-): readonly MessageAttachment[] {
-  const held = heldCloudFiles(draft);
-  const named = new Set(listed);
-
-  const laid = listed.flatMap((id) =>
-    Option.toArray(Option.fromUndefinedOr(held.get(id) ?? fetched.get(id))),
-  );
-
-  const unsent = inlineAttachmentsOf(draft.attachments).filter((file) => {
-    const id = cloudFileIds.get(file);
-
-    return id === undefined || !named.has(id);
-  });
-
-  return [...laid, ...unsent, ...draft.attachments.filter(isUploadedAttachment)];
-}
-
-function withCloudFiles(
-  owner: Owner,
-  place: ListedDraftPlace,
-  draft: KeptDraft,
-  row: ComposerDraftLiveRow,
-): KeptDraft {
-  const listed = (row.files ?? []).map((file) => file.id);
-  const held = heldCloudFiles(draft);
-  const missing = listed.filter((id) => !held.has(id));
-
-  cloudFilesOf(owner).set(row.placeKey, {
-    listed,
-    missing: new Set(missing),
-    boundAt: row.updatedAt,
-  });
-
-  if (missing.length > 0) fetchCloudFiles(owner, place, row, missing);
-
-  const laid = listed.flatMap((id) => Option.toArray(Option.fromUndefinedOr(held.get(id))));
-  const attachments = [...laid, ...draft.attachments.filter(isUploadedAttachment)];
-
-  return sameFiles(laid, inlineAttachmentsOf(draft.attachments))
-    ? draft
-    : { ...draft, attachments };
-}
-
-function fetchCloudFiles(
-  owner: Owner,
-  place: ListedDraftPlace,
-  row: ComposerDraftLiveRow,
-  missing: readonly string[],
-): void {
-  const sink = cloudSinkByOwner.get(owner);
-
-  if (sink === undefined) return;
-
-  void Promise.all(
-    missing.map((fileId) =>
-      sink.file({ workspaceId: row.workspaceId, fileId }).catch(() => undefined),
-    ),
-  ).then((read) => {
-    if (cloudSinkByOwner.get(owner) !== sink) return;
-    const files = cloudFilesAt(owner, row.placeKey);
-
-    const fetched = new Map(
-      missing.flatMap((id, at) => {
-        const bytes = read[at];
-
-        return bytes === undefined || !files.missing.has(id) ? [] : [[id, bytes] as const];
-      }),
-    );
-
-    if (fetched.size === 0) return;
-
-    for (const [id, bytes] of fetched) cloudFileIds.set(bytes, id);
-
-    cloudFilesOf(owner).set(row.placeKey, {
-      ...files,
-      missing: new Set([...files.missing].filter((id) => !fetched.has(id))),
-    });
-
-    const drafts = draftsOf(owner);
-    const held = drafts.state;
-    const standing = keptIn(held, place) ?? withCloudRow(undefined, place, row);
-    const attachments = laidCloudFiles(standing, files.listed, fetched);
-    const next = withDraft(held, place, { ...standing, attachments });
-    keepFilesOf(owner, held, next);
-    drafts.setState(() => writeDrafts(owner, next));
-  });
-}
-
-function applyCloudDrafts(owner: Owner, rows: readonly ComposerDraftLiveRow[]): void {
-  const drafts = draftsOf(owner);
-  const held = drafts.state;
-  const previouslySeen = cloudSeenByOwner.get(owner) ?? new Set<string>();
-  const nextSeen = new Set<string>();
-  const workspaces = cloudWorkspaceByOwner.get(owner) ?? new Map<string, string>();
-  cloudWorkspaceByOwner.set(owner, workspaces);
-  const tombstones = tombstonesOf(owner);
-  const pending = pendingCloudByOwner.get(owner);
-
-  const incomingByKey = new Map<
-    string,
-    { readonly place: ListedDraftPlace; readonly row: ComposerDraftLiveRow }
-  >();
-
-  for (const row of rows) {
-    const place = remotePlaceOf(row.place);
-
-    if (place === undefined) continue;
-    nextSeen.add(row.placeKey);
-    workspaces.set(row.placeKey, row.workspaceId);
-    incomingByKey.set(row.placeKey, { place, row });
-  }
-
-  for (const key of [...tombstones.keys()]) {
-    if (!incomingByKey.has(key)) tombstones.delete(key);
-  }
-
-  cloudSeenByOwner.set(owner, nextSeen);
-
-  let next: readonly KeptDraft[] = held;
-  let changed = false;
-
-  for (const [placeKey, { place, row }] of incomingByKey) {
-    const local = next.find((kept) => Equal.equals(kept.place, place));
-    const tombstoneAt = tombstones.get(placeKey) ?? 0;
-    const localUpdatedAt = Math.max(local?.updatedAt ?? 0, tombstoneAt);
-
-    if (row.updatedAt > localUpdatedAt) {
-      pending?.delete(placeKey);
-      tombstones.delete(placeKey);
-      const merged = withCloudFiles(owner, place, withCloudRow(local, place, row), row);
-
-      if (local === undefined || !Equal.equals(local, merged)) {
-        next = withDraft(next, place, merged);
-        changed = true;
-      }
-    } else if (row.updatedAt <= tombstoneAt) {
-      removeStaleCloudRow(owner, row, tombstoneAt);
-    } else if (
-      local !== undefined &&
-      row.updatedAt === (local.updatedAt ?? 0) &&
-      local.synced !== true
-    ) {
-      next = withDraft(next, place, { ...local, synced: true });
-      changed = true;
-    }
-  }
-
-  for (const kept of [...next]) {
-    const cloudPlace = cloudPlaceOf(kept.place);
-
-    if (cloudPlace === undefined) continue;
-    const placeKey = composerDraftPlaceKey(cloudPlace);
-
-    if (incomingByKey.has(placeKey)) continue;
-
-    if (pending?.has(placeKey) === true) continue;
-
-    if (!previouslySeen.has(placeKey) && kept.synced !== true) continue;
-
-    cloudFilesOf(owner).delete(placeKey);
-    const cleared = clearCloudFields(kept);
-    next = withDraft(next, kept.place, cleared);
-    changed = true;
-  }
-
-  if (!changed) return;
-  keepFilesOf(owner, held, next);
-  drafts.setState(() => writeDrafts(owner, next));
-}
-
-function edited(owner: Owner, held: readonly KeptDraft[], edit: DraftEdit): readonly KeptDraft[] {
-  if ("drop" in edit) {
-    const seen = cloudSeenByOwner.get(owner);
-
-    for (const kept of held) {
-      if (!edit.drop(kept.place)) continue;
-      const cloudPlace = cloudPlaceOf(kept.place);
-
-      if (cloudPlace === undefined) continue;
-      const placeKey = composerDraftPlaceKey(cloudPlace);
-      cloudFilesOf(owner).delete(placeKey);
-
-      if (hasCloudContent(kept) || kept.synced === true || seen?.has(placeKey) === true) {
-        sendCloudRemove(owner, cloudPlace, stampNow());
-      }
-    }
-
-    return held.filter((kept) => !edit.drop(kept.place));
-  }
-
-  const was = held.find((kept) => Equal.equals(kept.place, edit.place));
-  const after = edit.next(was ?? EMPTY_DRAFT);
-  const cloudPlace = cloudPlaceOf(edit.place);
-
-  if (cloudPlace === undefined) return withDraft(held, edit.place, after);
-
-  if (sameCloudFields(was ?? EMPTY_DRAFT, after)) {
-    const preserved: KeptDraft = {
-      ...after,
-      place: edit.place,
-      ...(was?.updatedAt === undefined ? undefined : { updatedAt: was.updatedAt }),
-      ...(was?.synced === undefined ? undefined : { synced: was.synced }),
-    };
-
-    return withDraft(held, edit.place, preserved);
-  }
-
-  const stamp = edit.sentAt ?? stampNow();
-
-  if (hasCloudContent(after)) {
-    queueCloudPut(owner, cloudPlace);
-
-    return withDraft(held, edit.place, { ...after, place: edit.place, updatedAt: stamp });
-  }
-
-  const placeKey = composerDraftPlaceKey(cloudPlace);
-
-  const known =
-    (was !== undefined && (hasCloudContent(was) || was.synced === true)) ||
-    cloudSeenByOwner.get(owner)?.has(placeKey) === true;
-
-  if (known && edit.sentAt === undefined) sendCloudRemove(owner, cloudPlace, stamp);
-  else pendingCloudByOwner.get(owner)?.delete(placeKey);
-
-  return withDraft(held, edit.place, {
-    ...after,
-    place: edit.place,
-    updatedAt: undefined,
-    synced: undefined,
-  });
+function edited(held: readonly KeptDraft[], edit: DraftEdit): readonly KeptDraft[] {
+  return "drop" in edit
+    ? held.filter((kept) => !edit.drop(kept.place))
+    : withDraft(held, edit.place, edit.next(keptIn(held, edit.place) ?? EMPTY_DRAFT));
 }
 
 function unstoredWith(unstored: Unstored, held: readonly KeptDraft[], place: DraftPlace): Unstored {
@@ -1216,6 +545,8 @@ const decodePlace = Schema.decodeUnknownOption(placeText);
 
 const filesReadByOwner = new Map<Owner, Set<string>>();
 
+const filesUnkept = new Set<string>();
+
 function keptIn(drafts: readonly KeptDraft[], place: DraftPlace): KeptDraft | undefined {
   return drafts.find((kept) => Equal.equals(kept.place, place));
 }
@@ -1249,70 +580,92 @@ function keepFilesOf(owner: Owner, was: readonly KeptDraft[], now: readonly Kept
     if (standing !== undefined && !filesMoved && (files.length === 0 || wasAlone === alone))
       continue;
     touched?.add(text);
-    const inline = inlineAttachmentsOf(files);
-
-    void keepDraftFiles(
-      owner,
-      text,
-      inline,
-      alone,
-      inline.map((file) => cloudFileIds.get(file) ?? null),
-    );
+    void keepDraftFiles(owner, text, inlineAttachmentsOf(files), alone).then((wrote) => {
+      if (wrote) filesUnkept.delete(text);
+      else filesUnkept.add(text);
+    });
   }
+}
+
+function sameFiles(one: readonly AgentAttachment[], other: readonly AgentAttachment[]): boolean {
+  return (
+    one.length === other.length &&
+    one.every((file, at) => file === other[at] || Equal.equals(file, other[at]))
+  );
 }
 
 function withKeptFiles(
   drafts: readonly KeptDraft[],
   place: DraftPlace,
-  files: readonly MessageAttachment[],
+  files: readonly AgentAttachment[],
 ): readonly KeptDraft[] {
-  const was = keptIn(drafts, place);
+  const was = keptIn(drafts, place) ?? EMPTY_DRAFT;
 
-  if (was !== undefined && was.attachments.length > 0) return drafts;
+  return sameFiles(inlineAttachmentsOf(was.attachments), files)
+    ? drafts
+    : withDraft(drafts, place, {
+        ...was,
+        attachments: [...files, ...was.attachments.filter(isUploadedAttachment)],
+      });
+}
 
-  return withDraft(drafts, place, { ...(was ?? EMPTY_DRAFT), attachments: files });
+function layFiles(
+  owner: string,
+  entries: readonly KeptDraftFiles[],
+  touched: ReadonlySet<string>,
+  first: boolean,
+): void {
+  const drafts = draftsOf(owner);
+  const held = drafts.state;
+  const ours = (place: string) => touched.has(place) || filesUnkept.has(place);
+  const listed = new Set(entries.map((entry) => entry.place));
+
+  const gone = held.flatMap(({ place }) => {
+    const text = encodePlace(place);
+
+    return listed.has(text) || ours(text) ? [] : [{ place, files: [] }];
+  });
+
+  const found = entries.flatMap((entry) => {
+    if (ours(entry.place)) return [];
+    const place = decodePlace(entry.place);
+    const standing = Option.isSome(place) && keptIn(held, place.value) !== undefined;
+
+    if (Option.isNone(place) || entry.files.length === 0 || (!standing && !entry.alone)) {
+      if (first) void keepDraftFiles(owner, entry.place, [], false);
+
+      return [];
+    }
+
+    return [{ place: place.value, files: entry.files }];
+  });
+
+  const next = [...gone, ...found].reduce(
+    (laid, { place, files }) => withKeptFiles(laid, place, files),
+    held,
+  );
+
+  if (next !== held) drafts.setState(() => next);
 }
 
 function readFilesOf(owner: Owner): void {
-  if (owner === null || filesReadByOwner.has(owner)) return;
+  if (owner === null) return;
+  const first = !filesReadByOwner.has(owner);
   const touched = new Set<string>();
   filesReadByOwner.set(owner, touched);
 
   void readDraftFiles(owner).then((entries) => {
     if (filesReadByOwner.get(owner) !== touched) return;
-    const drafts = draftsOf(owner);
+    batch(() => {
+      if (ownerStore.state === owner) catchUp(owner);
 
-    const found = entries.flatMap((entry) => {
-      if (touched.has(entry.place)) return [];
-      const place = decodePlace(entry.place);
-      const standing = Option.isSome(place) && keptIn(drafts.state, place.value) !== undefined;
-
-      if (Option.isNone(place) || entry.files.length === 0 || (!standing && !entry.alone)) {
-        void keepDraftFiles(owner, entry.place, [], false);
-
-        return [];
-      }
-
-      for (const [at, file] of entry.files.entries()) {
-        const id = entry.ids[at];
-
-        if (id !== null && id !== undefined) cloudFileIds.set(file, id);
-      }
-
-      return [{ place: place.value, files: entry.files }];
+      if (entries !== undefined) layFiles(owner, entries, touched, first);
     });
-
-    if (found.length === 0) return;
-
-    drafts.setState((held) =>
-      found.reduce((laid, { place, files }) => withKeptFiles(laid, place, files), held),
-    );
   });
 }
 
 function forgetFilesOf(owner: string): void {
   filesReadByOwner.set(owner, new Set());
-  cloudFilesByOwner.delete(owner);
   void forgetDraftFiles(owner);
   const drafts = draftsByOwner.get(owner);
 
@@ -1359,14 +712,19 @@ function storedOver(owner: Owner, held: readonly KeptDraft[], unstored: Unstored
   return true;
 }
 
+function catchUp(owner: Owner): void {
+  if (readKeptText(STORAGE_KEY) !== storedLast.text) changeDrafts(owner, REREAD);
+}
+
 function changeDrafts(owner: Owner, change: DraftChange): void {
+  if ("drop" in change || "place" in change) catchUp(owner);
   const drafts = draftsOf(owner);
   const held = drafts.state;
   const unstored = unstoredOf(owner);
   const hold = (next: readonly KeptDraft[]) => drafts.setState(() => next);
 
   if ("drop" in change || "place" in change) {
-    const next = edited(owner, held, change);
+    const next = edited(held, change);
     keepFilesOf(owner, held, next);
     hold(next);
     unstoredByOwner.set(owner, unstoredAfter(unstored, held, change));
@@ -1406,6 +764,16 @@ function changeDrafts(owner: Owner, change: DraftChange): void {
   hold(
     nothingUnstored(writing) ? standing : writeDrafts(owner, withUnstored(standing, held, writing)),
   );
+}
+
+export function keepFirstDrafts(accountId: string, drafts: readonly KeptDraft[]): void {
+  if (readStored().some((entry) => entry.accountId === accountId)) return;
+
+  for (const draft of drafts) {
+    changeDrafts(accountId, { place: draft.place, next: () => draft });
+  }
+
+  changeDrafts(accountId, STORE);
 }
 
 const ownerStore = new Store<Owner>(null);
@@ -1565,15 +933,6 @@ function forgetWindow(): void {
   for (const rest of storeLaterByOwner.values()) rest.stop();
   storeLaterByOwner.clear();
 
-  for (const rest of cloudSyncLaterByOwner.values()) rest.stop();
-  cloudSyncLaterByOwner.clear();
-  pendingCloudByOwner.clear();
-  cloudSeenByOwner.clear();
-  cloudWorkspaceByOwner.clear();
-  cloudTombstonesByOwner.clear();
-  cloudRemovingByOwner.clear();
-  cloudSinkByOwner.clear();
-
   for (const owner of draftsByOwner.keys()) changeDrafts(owner, FORGET);
   filesReadByOwner.clear();
   signedInAs = undefined;
@@ -1609,7 +968,6 @@ export function useDraftsOwner(
   const email = account?.email;
   useLayoutEffect(() => {
     changeOwned(STORE);
-    flushCloudDrafts(ownerStore.state);
 
     if (id !== undefined && email !== undefined) {
       adoptDrafts(email, id);
@@ -1623,23 +981,29 @@ export function useDraftsOwner(
     signedInAs = owner;
     ownerStore.setState(() => owner ?? null);
     changeOwned(REREAD);
-    readFilesOf(ownerStore.state);
+
+    if (!filesReadByOwner.has(ownerStore.state)) readFilesOf(ownerStore.state);
   }, [id, email]);
   useEffect(() => {
     const heard = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY) changeOwned(REREAD);
-      else rereadKept();
+      if (event.key !== STORAGE_KEY) rereadKept();
+    };
+
+    const returned = () => {
+      if (ownerStore.state === null) catchUp(null);
+      else readFilesOf(ownerStore.state);
     };
 
     window.addEventListener("storage", heard);
+    window.addEventListener("focus", returned);
 
-    return () => window.removeEventListener("storage", heard);
+    return () => {
+      window.removeEventListener("storage", heard);
+      window.removeEventListener("focus", returned);
+    };
   }, []);
   useEffect(() => {
-    const store = () => {
-      changeOwned(STORE);
-      flushCloudDrafts(ownerStore.state);
-    };
+    const store = () => changeOwned(STORE);
 
     const hidden = () => {
       if (document.visibilityState === "hidden") store();
@@ -1666,75 +1030,6 @@ export function useDraftsOwner(
   }, []);
 }
 
-export function useDraftsCloudSync(
-  accountId: string | undefined,
-  collections: Pick<TaskListCollections, "agents" | "tasks">,
-): void {
-  const rows = heldValue(useHeld(composerDraftsQuery(accountId)));
-  const putMutation = useMutation(actMutation(ACT_KIND.COMPOSER_DRAFT_PUT));
-  const removeMutation = useMutation(actMutation(ACT_KIND.COMPOSER_DRAFT_REMOVE));
-
-  const latest = useRef({
-    collections,
-    put: putMutation.mutateAsync,
-    remove: removeMutation.mutateAsync,
-  });
-
-  latest.current = {
-    collections,
-    put: putMutation.mutateAsync,
-    remove: removeMutation.mutateAsync,
-  };
-
-  useLayoutEffect(() => {
-    if (accountId === undefined) return;
-
-    const sink: CloudDraftSink = {
-      workspaceOf: (place) =>
-        latest.current.collections.agents.get(place.agentId)?.workspaceId ??
-        (place.taskId === null
-          ? undefined
-          : latest.current.collections.tasks.get(place.taskId)?.workspaceId),
-      put: (params) =>
-        latest.current.put(params).then(
-          (answer) => {
-            if (!("failure" in answer)) {
-              return { files: answer.draft.files ?? [], updatedAt: answer.draft.updatedAt };
-            }
-
-            return answer.failure === AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT
-              ? CLOUD_PUT_REFUSAL.FILES_GONE
-              : undefined;
-          },
-          () => undefined,
-        ),
-      file: (params) =>
-        askAct(ACT_KIND.COMPOSER_DRAFT_FILE, params).then(
-          (answer) => ("failure" in answer ? undefined : answer),
-          () => undefined,
-        ),
-      remove: (params) =>
-        latest.current.remove(params).then(
-          () => undefined,
-          () => undefined,
-        ),
-    };
-
-    cloudSinkByOwner.set(accountId, sink);
-
-    return () => {
-      flushCloudDrafts(accountId);
-
-      if (cloudSinkByOwner.get(accountId) === sink) cloudSinkByOwner.delete(accountId);
-    };
-  }, [accountId]);
-
-  useEffect(() => {
-    if (accountId === undefined || rows === undefined) return;
-    applyCloudDrafts(accountId, rows);
-  }, [accountId, rows]);
-}
-
 function draftedAgents(drafts: readonly KeptDraft[]): readonly string[] {
   return drafts.flatMap(({ place }) => (place.kind === DRAFT_PLACE.AGENT ? [place.agentId] : []));
 }
@@ -1745,37 +1040,11 @@ export interface DraftControl {
 }
 
 function useStoreOnLeave(): void {
-  useEffect(
-    () => () => {
-      changeOwned(STORE);
-      flushCloudDrafts(ownerStore.state);
-    },
-    [],
-  );
+  useEffect(() => () => changeOwned(STORE), []);
 }
 
 function draftIn(drafts: readonly KeptDraft[], place: DraftPlace): Draft {
   return drafts.find((kept) => Equal.equals(kept.place, place)) ?? EMPTY_DRAFT;
-}
-
-export function sentDraft(
-  place: DraftPlace,
-  next: (was: Draft) => Draft = () => EMPTY_DRAFT,
-): ComposerDraftClear | undefined {
-  const owner = ownerStore.state;
-  const sentAt = stampNow();
-  changeDrafts(owner, { place, next, sentAt });
-  const cloudPlace = cloudPlaceOf(place);
-
-  if (cloudPlace === undefined || hasCloudContent(draftIn(draftsOf(owner).state, place))) {
-    return undefined;
-  }
-
-  const placeKey = composerDraftPlaceKey(cloudPlace);
-  pendingCloudByOwner.get(owner)?.delete(placeKey);
-  tombstonesOf(owner).set(placeKey, sentAt);
-
-  return { placeKey, updatedAt: sentAt };
 }
 
 export function useDraft(place: DraftPlace): DraftControl {
@@ -1873,15 +1142,6 @@ function isInbox(kept: KeptDraft): kept is KeptDraft<InboxPlace> {
   return kept.place.kind === DRAFT_PLACE.INBOX;
 }
 
-export function holdsPicks(draft: Pick<Draft, "choices" | "values" | "steps" | "press">): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
-    draft.press !== undefined
-  );
-}
-
 export function withoutPicks<D extends Draft>(draft: D): D {
   return {
     ...draft,
@@ -1894,7 +1154,7 @@ export function withoutPicks<D extends Draft>(draft: D): D {
 }
 
 function draftAt<D extends Draft>(draft: D, revision: number | null): D {
-  return draft.revision === revision || !holdsPicks(draft) ? draft : withoutPicks(draft);
+  return draft.revision === revision || !draftHoldsPicks(draft) ? draft : withoutPicks(draft);
 }
 
 export function draftOfItem<D extends Draft>(
@@ -1904,26 +1164,86 @@ export function draftOfItem<D extends Draft>(
   return draftAt(draft, item.status === INBOX_STATUS.OPEN ? item.revision : null);
 }
 
-export function useInboxItemDrafted(item: Pick<InboxItem, "id" | "revision" | "status">): boolean {
+export type PlacedItem = Pick<InboxItem, "id" | "agentId" | "chatThread">;
+
+export function inboxItemPlace(item: PlacedItem, taskId: string | null): DraftPlace {
+  return item.chatThread === undefined
+    ? { kind: DRAFT_PLACE.INBOX, taskId, agentId: item.agentId, itemId: item.id }
+    : { kind: DRAFT_PLACE.AGENT, taskId: null, agentId: item.agentId, thread: item.chatThread };
+}
+
+export function foldAskDrafts(items: readonly InboxItem[]): void {
+  catchUp(ownerStore.state);
+
+  for (const kept of draftsStore.state) {
+    if (!isInbox(kept)) continue;
+    const { itemId } = kept.place;
+    const item = items.find((each) => each.id === itemId && each.chatThread !== undefined);
+
+    if (item === undefined) continue;
+    const standing = draftOfItem(kept, item);
+    const left = { ...standing, text: leftAskWords(item, standing.text) };
+
+    if (holds(left)) {
+      changeOwned({ place: inboxItemPlace(item, null), next: (was) => foldedDraft(was, left) });
+    }
+
+    changeOwned({ drop: (place) => Equal.equals(place, kept.place) });
+  }
+}
+
+export function placeHoldsItem(place: DraftPlace, item: PlacedItem): boolean {
+  if (item.chatThread === undefined) {
+    return place.kind === DRAFT_PLACE.INBOX && place.itemId === item.id;
+  }
+
+  return (
+    place.kind === DRAFT_PLACE.AGENT &&
+    place.agentId === item.agentId &&
+    place.thread === item.chatThread
+  );
+}
+
+function rowKeyOf(place: DraftPlace): string | undefined {
+  if (place.kind === DRAFT_PLACE.INBOX) return composerDraftPlaceKey(place);
+
+  return place.kind === DRAFT_PLACE.AGENT && place.thread !== undefined
+    ? composerDraftPlaceKey(place)
+    : undefined;
+}
+
+export function useInboxItemDrafted(
+  item: PlacedItem & Pick<InboxItem, "revision" | "status">,
+): boolean {
   return useSelector(draftsStore, (drafts) =>
-    drafts.some(
-      (kept) => isInbox(kept) && kept.place.itemId === item.id && holds(draftOfItem(kept, item)),
-    ),
+    drafts.some((kept) => placeHoldsItem(kept.place, item) && holds(draftOfItem(kept, item))),
   );
 }
 
 export interface InboxRowDraft extends Pick<Draft, "choices" | "values" | "steps" | "press"> {
-  readonly itemId: string;
+  readonly key: string;
   readonly revision: number | undefined;
   readonly words: boolean;
 }
 
+export function inboxRowDraftOf(
+  drafts: ReadonlyMap<string, InboxRowDraft>,
+  item: PlacedItem,
+): InboxRowDraft | undefined {
+  const key = rowKeyOf(inboxItemPlace(item, null));
+
+  return key === undefined ? undefined : drafts.get(key);
+}
+
 function inboxRowDrafts(drafts: readonly KeptDraft[]): readonly InboxRowDraft[] {
-  return drafts.flatMap((kept) =>
-    isInbox(kept)
-      ? [
+  return drafts.flatMap((kept) => {
+    const key = rowKeyOf(kept.place);
+
+    return key === undefined
+      ? []
+      : [
           {
-            itemId: kept.place.itemId,
+            key,
             revision: kept.revision,
             words:
               kept.text !== "" || kept.attachments.length > 0 || (kept.dropped ?? []).length > 0,
@@ -1932,9 +1252,8 @@ function inboxRowDrafts(drafts: readonly KeptDraft[]): readonly InboxRowDraft[] 
             steps: kept.steps,
             press: kept.press,
           },
-        ]
-      : [],
-  );
+        ];
+  });
 }
 
 const NO_ROW_DRAFTS: ReadonlyMap<string, InboxRowDraft> = new Map();
@@ -1947,9 +1266,9 @@ export function useInboxRowDrafts(): ReadonlyMap<string, InboxRowDraft> {
     const was = last.current;
 
     const kept = drafts.map((draft): [string, InboxRowDraft] => {
-      const held = was.get(draft.itemId);
+      const held = was.get(draft.key);
 
-      return [draft.itemId, held !== undefined && Equal.equals(held, draft) ? held : draft];
+      return [draft.key, held !== undefined && Equal.equals(held, draft) ? held : draft];
     });
 
     const same = kept.length === was.size && kept.every(([id, draft]) => was.get(id) === draft);
@@ -1969,7 +1288,7 @@ export function picksStandOn(
 }
 
 function picksStand(draft: InboxRowDraft, item: Pick<InboxItem, "revision" | "status">): boolean {
-  return picksStandOn(draft.revision, holdsPicks(draft), item);
+  return picksStandOn(draft.revision, draftHoldsPicks(draft), item);
 }
 
 export interface InboxDraftStanding {
@@ -1980,7 +1299,9 @@ export interface InboxDraftStanding {
 
 function inboxDraftStandings(drafts: readonly KeptDraft[]): readonly InboxDraftStanding[] {
   return drafts.flatMap((kept) =>
-    isInbox(kept) ? [{ place: kept.place, revision: kept.revision, picks: holdsPicks(kept) }] : [],
+    isInbox(kept)
+      ? [{ place: kept.place, revision: kept.revision, picks: draftHoldsPicks(kept) }]
+      : [],
   );
 }
 
@@ -1988,11 +1309,30 @@ export function useInboxDraftStandings(): readonly InboxDraftStanding[] {
   return useSelector(draftsStore, inboxDraftStandings, { compare: Equal.equals });
 }
 
+export interface ThreadDraftStanding {
+  readonly place: DraftPlace;
+  readonly revision: number | undefined;
+}
+
+function threadPicksStandings(drafts: readonly KeptDraft[]): readonly ThreadDraftStanding[] {
+  return drafts.flatMap((kept) =>
+    threadDraft(kept) && draftHoldsPicks(kept)
+      ? [{ place: kept.place, revision: kept.revision }]
+      : [],
+  );
+}
+
+export function useThreadPicksStandings(): readonly ThreadDraftStanding[] {
+  return useSelector(draftsStore, threadPicksStandings, { compare: Equal.equals });
+}
+
 export function rowDrafted(
   draft: InboxRowDraft | undefined,
   item: Pick<InboxItem, "revision" | "status">,
 ): boolean {
-  return draft !== undefined && (draft.words || (picksStand(draft, item) && holdsPicks(draft)));
+  return (
+    draft !== undefined && (draft.words || (picksStand(draft, item) && draftHoldsPicks(draft)))
+  );
 }
 
 export function rowPicks(
@@ -2002,11 +1342,17 @@ export function rowPicks(
   return draft === undefined || !picksStand(draft, item) ? undefined : draft;
 }
 
-export function useInboxDraftsBeside(taskId: string | null): readonly KeptDraft<InboxPlace>[] {
-  const last = useRef<readonly KeptDraft<InboxPlace>[]>([]);
+function threadDraft(kept: KeptDraft): boolean {
+  return kept.place.kind === DRAFT_PLACE.AGENT && kept.place.thread !== undefined;
+}
+
+export function useInboxDraftsBeside(taskId: string | null): readonly KeptDraft[] {
+  const last = useRef<readonly KeptDraft[]>([]);
 
   return useSelector(draftsStore, (drafts) => {
-    const found = drafts.filter(isInbox).filter((kept) => kept.place.taskId === taskId);
+    const found = drafts.filter(
+      (kept) => (isInbox(kept) && kept.place.taskId === taskId) || threadDraft(kept),
+    );
 
     const same =
       found.length === last.current.length &&
@@ -2026,17 +1372,12 @@ export function useInboxDraftsBeside(taskId: string | null): readonly KeptDraft<
 
 export interface DraftWriter {
   readonly update: (place: DraftPlace, next: (was: Draft) => Draft) => void;
-  readonly sent: (
-    place: DraftPlace,
-    next?: (was: Draft) => Draft,
-  ) => ComposerDraftClear | undefined;
   readonly drop: (drop: (place: DraftPlace) => boolean) => void;
   readonly heldAt: (find: (place: DraftPlace) => boolean) => KeptDraft | undefined;
 }
 
 const DRAFT_WRITER: DraftWriter = {
   update: (place, next) => changeOwned({ place, next }),
-  sent: sentDraft,
   drop: (drop) => changeOwned({ drop }),
   heldAt: (find) => draftsStore.state.find((kept) => find(kept.place)),
 };

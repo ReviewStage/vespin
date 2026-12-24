@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { Schema } from "effect";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
   AGENT_CURSOR_START,
   AGENT_FAILURE,
   AGENT_STATUS,
@@ -10,9 +12,9 @@ import {
   agentAttachmentsSchema,
   agentMessagesAnswerSchema,
   applyMessagesPage,
+  attachmentUploadRequestSchema,
   base64Bytes,
-  DEVICE_STANDING,
-  deviceStanding,
+  messageAttachmentsSchema,
 } from "./agent-wire.js";
 
 function message(id: string, text: string): AgentTranscriptMessage {
@@ -77,27 +79,6 @@ test("a page naming a failure this build does not know decodes, the failure read
   assert.equal(page.failureReason, AGENT_FAILURE.OTHER);
 });
 
-test("a device reads as there until it has missed four beats, as offline only once a read that landed lately found it so, and as unknown where the read failed or is late", () => {
-  assert.deepEqual(
-    [
-      deviceStanding({ sinceBeatMs: 50_000, sinceReadMs: 5_000 }, false),
-      deviceStanding({ sinceBeatMs: 66_000, sinceReadMs: 5_000 }, false),
-      deviceStanding({ sinceBeatMs: 66_000, sinceReadMs: 5_000 }, true),
-      deviceStanding({ sinceBeatMs: 50_000 + 31_000, sinceReadMs: 31_000 }, false),
-      deviceStanding({ sinceBeatMs: 50_000 + 600_000, sinceReadMs: 600_000 }, false),
-      deviceStanding({ sinceBeatMs: 66_000 + 40_000, sinceReadMs: 40_000 }, false),
-    ],
-    [
-      DEVICE_STANDING.ONLINE,
-      DEVICE_STANDING.OFFLINE,
-      DEVICE_STANDING.UNKNOWN,
-      DEVICE_STANDING.UNKNOWN,
-      DEVICE_STANDING.UNKNOWN,
-      DEVICE_STANDING.UNKNOWN,
-    ],
-  );
-});
-
 const GIF_HEAD = [
   0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
   0xff, 0xff, 0xff,
@@ -159,4 +140,58 @@ test.each([
   ["AAAAAA", 4],
 ])("base64Bytes counts the bytes %j spells, padded or not: %i", (base64, bytes) => {
   assert.equal(base64Bytes(base64), bytes);
+});
+
+test("uploaded images obey the per-image byte cap and allow up to ten images past the inline body cap", () => {
+  const decodeRequest = Schema.decodeUnknownOption(attachmentUploadRequestSchema);
+  const decodeAttachments = Schema.decodeUnknownOption(messageAttachmentsSchema);
+
+  expect(
+    decodeRequest({
+      mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+      byteCount: AGENT_BOUNDS.MAX_IMAGE_BYTES,
+    })._tag,
+  ).toBe("Some");
+  expect(
+    decodeRequest({
+      mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+      byteCount: AGENT_BOUNDS.MAX_IMAGE_BYTES + 1,
+    })._tag,
+  ).toBe("None");
+  expect(
+    decodeRequest({
+      mediaType: AGENT_ATTACHMENT_TYPE.MP4,
+      byteCount: AGENT_BOUNDS.MAX_IMAGE_BYTES + 1,
+    })._tag,
+  ).toBe("Some");
+
+  const ten = Array.from({ length: AGENT_BOUNDS.MAX_ATTACHMENTS }, (_, index) => ({
+    name: `shot-${index + 1}.png`,
+    mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+    upload: `signed-upload-${index + 1}`,
+    byteCount: 1_400_000,
+  }));
+
+  expect(decodeAttachments(ten)._tag).toBe("Some");
+  expect(
+    decodeAttachments([
+      ...ten,
+      {
+        name: "shot-11.png",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        upload: "signed-upload-11",
+        byteCount: 1_400_000,
+      },
+    ])._tag,
+  ).toBe("None");
+  expect(
+    decodeAttachments([
+      {
+        name: "huge.png",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        upload: "signed-huge",
+        byteCount: AGENT_BOUNDS.MAX_IMAGE_BYTES + 1,
+      },
+    ])._tag,
+  ).toBe("None");
 });

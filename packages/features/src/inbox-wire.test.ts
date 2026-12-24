@@ -7,8 +7,12 @@ import {
   ALL_STEPS,
   allStepsTicked,
   answerWithBox,
+  draftHoldsPicks,
   EMPTY_INBOX_DRAFT,
+  type FoldableDraft,
+  foldedDraft,
   type InboxDraft,
+  inboxItemReply,
   inboxMissing,
   inboxThreadSend,
   withAllSteps,
@@ -26,6 +30,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxAnswers,
+  type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
   inboxAnswerMessage,
@@ -41,6 +46,8 @@ import {
   inboxThreadWithOlder,
   inboxTodoTicks,
   knownOptionMedia,
+  LINKED_MEDIA,
+  linkedMediaOf,
   SETUP_CARD,
   START_TITLE_PIECE,
   standingAsk,
@@ -173,6 +180,36 @@ test("an option pressed while the box starts a new thread sends only the pick an
   });
 });
 
+test("a reply to an item awaiting approval carries its revision, and a reply to an open ask does not", () => {
+  const awaiting: InboxItem = {
+    id: ASK_ID,
+    agentId: ASK_ID,
+    key: "release",
+    revision: 7,
+    version: 9,
+    title: "Release notes",
+    needsReply: false,
+    status: INBOX_STATUS.OPEN,
+    thread: [said(1)],
+    postedAt: 1,
+    updatedAt: 1,
+  };
+
+  const asking = { ...awaiting, thread: [{ ...said(1), id: ASK_ID, ask: DECIDE }] };
+  const noted = { ...EMPTY_INBOX_DRAFT, note: "Approved." };
+
+  expect(inboxItemReply(awaiting, noted, undefined)).toEqual({
+    text: "Approved.",
+    attachments: [],
+    revision: 7,
+  });
+  expect(inboxItemReply(asking, noted, undefined)).toEqual({
+    text: "Approved.",
+    attachments: [],
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
+  });
+});
+
 test("a to-do sent from the box with nothing ticked says not done, words or not, and only from the member it waits on", () => {
   const thread = [{ ...said(1), id: ASK_ID, ask: { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN } }];
   const noted = { ...EMPTY_INBOX_DRAFT, note: "The registrar is down." };
@@ -299,7 +336,7 @@ test("a thread started with no subject keeps its pictures and mentions as chips 
     }),
   ).toEqual([
     { kind: START_TITLE_PIECE.WORDS, words: "T" },
-    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", mediaType: "image/png" },
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", file: "Picture 1", mediaType: "image/png" },
     { kind: START_TITLE_PIECE.WORDS, words: "his page broke, " },
     {
       kind: START_TITLE_PIECE.LINK,
@@ -308,21 +345,39 @@ test("a thread started with no subject keeps its pictures and mentions as chips 
       name: "Dean",
     },
     { kind: START_TITLE_PIECE.WORDS, words: " look? " },
-    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", mediaType: "text/plain" },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", file: "notes.txt", mediaType: "text/plain" },
     { kind: START_TITLE_PIECE.WORDS, words: " more more…" },
   ]);
   expect(inboxStartTitlePieces({ text: "[Picture 1]\n\n**Fix** this" })).toEqual([
-    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", mediaType: undefined },
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", file: "Picture 1", mediaType: undefined },
   ]);
   expect(
     inboxStartTitlePieces({
       text: "",
       attachments: [{ name: "Picture 2", mediaType: "image/png" }],
     }),
-  ).toEqual([{ kind: START_TITLE_PIECE.FILE, name: "Picture 2", mediaType: "image/png" }]);
+  ).toEqual([
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 2", file: "Picture 2", mediaType: "image/png" },
+  ]);
 });
 
-test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip", () => {
+test("a thread's start title keeps a file's name whole when it holds Markdown characters, in words as in chips", () => {
+  for (const [text, title, name] of [
+    ["**See** [File: a*b~c.pdf] now", "See a*b~c.pdf now", "a*b~c.pdf"],
+    ["[File: _draft_.md]", "_draft_.md", "_draft_.md"],
+    ["[File: # plan.md] rename", "# plan.md rename", "# plan.md"],
+  ] as const) {
+    expect(inboxStartTitle({ text })).toBe(title);
+    expect(inboxStartTitlePieces({ text })).toContainEqual({
+      kind: START_TITLE_PIECE.FILE,
+      name,
+      file: name,
+      mediaType: undefined,
+    });
+  }
+});
+
+test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip, cut, beside its file's whole name", () => {
   const LONG = `${"quarterly board report ".repeat(4)}.pdf`;
 
   expect(
@@ -333,7 +388,7 @@ test("a thread's start title leaves markers inside a link to the link, and keeps
   ).toEqual([
     { kind: START_TITLE_PIECE.LINK, label: "spec", target: "https://example.com", name: "spec" },
     { kind: START_TITLE_PIECE.WORDS, words: " " },
-    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", mediaType: "text/plain" },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", file: "notes.txt", mediaType: "text/plain" },
   ]);
 
   for (const pieces of [
@@ -347,9 +402,10 @@ test("a thread's start title leaves markers inside a link to the link, and keeps
     const [chip] = pieces;
 
     expect(chip?.kind).toBe(START_TITLE_PIECE.FILE);
-    expect(chip?.kind === START_TITLE_PIECE.FILE ? chip.name : "").toBe(
+    expect(chip?.kind === START_TITLE_PIECE.FILE ? [chip.name, chip.file] : []).toEqual([
       `${LONG.slice(0, 59).trimEnd()}…`,
-    );
+      LONG,
+    ]);
   }
 });
 
@@ -536,6 +592,16 @@ test("a page on no task decodes as a page piece on this build", () => {
   expect(options[0] === undefined ? [] : knownOptionMedia(options[0])).toEqual([AGENT_PAGE_PIECE]);
 });
 
+test("an option's link to a picture or a recording on the public store draws as that media", () => {
+  const store = "https://store.public.blob.vercel-storage.com/pr-evidence/o/r/pr-1";
+
+  expect(linkedMediaOf(`${store}/focus.1e8389633a70.gif`)).toBe(LINKED_MEDIA.PICTURE);
+  expect(linkedMediaOf(`${store}/flow.WEBM`)).toBe(LINKED_MEDIA.RECORDING);
+  expect(linkedMediaOf(`${store}/notes.pdf`)).toBeUndefined();
+  expect(linkedMediaOf("https://example.com/focus.gif")).toBeUndefined();
+  expect(linkedMediaOf("http://store.public.blob.vercel-storage.com/focus.gif")).toBeUndefined();
+});
+
 const releasedOptionSchema = EffectSchema.Struct({
   label: EffectSchema.String,
   media: EffectSchema.optionalKey(releasedOptionMediaSchema),
@@ -548,4 +614,86 @@ test("a released build decodes an option carrying a page on no task, the piece a
   });
 
   expect(read).toEqual({ label: "This one", media: [{ type: INBOX_OPTION_MEDIA.AGENT_PAGE }] });
+});
+
+test("draftHoldsPicks ignores blank form values and recognizes real picks", () => {
+  expect(draftHoldsPicks({ choices: [], values: [] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "" }] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "   " }] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "us-east" }] })).toBe(
+    true,
+  );
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Retries", value: 0 }] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Confirm", value: false }] })).toBe(true);
+  expect(draftHoldsPicks({ choices: ["Ship"], values: [] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [], steps: [0] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [], press: INBOX_REPLY.APPROVED })).toBe(true);
+});
+
+test("foldedDraft keeps existing picks, takes incoming picks over empty or blank ones, and joins text and attachments", () => {
+  const one = { name: "a.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "YQ==" } as const;
+  const other = { name: "b.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "Yg==" } as const;
+
+  const empty: FoldableDraft = { text: "", attachments: [], choices: [], values: [] };
+
+  const bothPicks = foldedDraft(
+    {
+      ...empty,
+      text: "thread note",
+      attachments: [one],
+      choices: ["Keep"],
+      revision: 2,
+    },
+    {
+      ...empty,
+      text: "ask note",
+      attachments: [other],
+      choices: ["Incoming"],
+      revision: 3,
+    },
+  );
+
+  expect(bothPicks).toEqual({
+    text: "thread note\nask note",
+    attachments: [one, other],
+    choices: ["Keep"],
+    values: [],
+    revision: 2,
+  });
+
+  const onlyWasPicks = foldedDraft(
+    { ...empty, text: "thread note", choices: ["Keep"], revision: 2 },
+    { ...empty, text: "ask note", values: [{ label: "Reason", value: "   " }], revision: 3 },
+  );
+
+  expect(onlyWasPicks).toEqual({
+    text: "thread note\nask note",
+    attachments: [],
+    choices: ["Keep"],
+    values: [],
+    revision: 2,
+  });
+
+  const onlyLeftPicks = foldedDraft(
+    { ...empty, text: "", values: [{ label: "Reason", value: "   " }], revision: 2 },
+    {
+      ...empty,
+      text: "ask note",
+      attachments: [other],
+      choices: ["Incoming"],
+      steps: [1],
+      press: INBOX_REPLY.CHOSE,
+      revision: 3,
+    },
+  );
+
+  expect(onlyLeftPicks).toEqual({
+    text: "ask note",
+    attachments: [other],
+    choices: ["Incoming"],
+    values: [],
+    steps: [1],
+    press: INBOX_REPLY.CHOSE,
+    revision: 3,
+  });
 });

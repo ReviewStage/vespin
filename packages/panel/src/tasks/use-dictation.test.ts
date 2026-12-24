@@ -10,7 +10,7 @@ import type { ComposerEditorHandle } from "../description-editor/contract.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { type DictationControl, useDictation } from "./use-dictation.js";
+import { type DictationControl, useDictating, useDictation } from "./use-dictation.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -72,6 +72,8 @@ let root: Root | undefined;
 
 let dictation: DictationControl | undefined;
 
+let callHeld = false;
+
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
@@ -92,7 +94,13 @@ function Composer(): null {
   return null;
 }
 
-test("leaving a kept page while dictating stops the microphone and sends nothing to transcribe", async () => {
+function CallHold(): null {
+  callHeld = useDictating();
+
+  return null;
+}
+
+test("leaving a kept page while dictating stops the microphone, sends nothing to transcribe, and lets a call start", async () => {
   const transcribed: unknown[] = [];
 
   fakeActs({
@@ -131,7 +139,14 @@ test("leaving a kept page while dictating stops the microphone and sends nothing
   const draw = (shown: boolean) =>
     act(() =>
       root?.render(
-        withQueryClient(createElement(KeptPane, { shown, children: createElement(Composer) })),
+        withQueryClient(
+          createElement(
+            "div",
+            null,
+            createElement(CallHold),
+            createElement(KeptPane, { shown, children: createElement(Composer) }),
+          ),
+        ),
       ),
     );
 
@@ -140,10 +155,12 @@ test("leaving a kept page while dictating stops the microphone and sends nothing
   act(() => dictation?.start());
   await settleQueries();
   assert.equal(microphone.live, true);
+  assert.equal(callHeld, true);
 
   draw(false);
   await settleQueries();
 
   assert.equal(microphone.live, false);
+  assert.equal(callHeld, false);
   assert.deepEqual(transcribed, []);
 });

@@ -7,6 +7,7 @@ import { sessionInstalledSkills } from "@repo/database/models/installed-skill-st
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, installedSkillPath } from "@repo/features";
+import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import {
   installedSkillContentSchema,
   installedSkillDraftSchema,
@@ -316,7 +317,11 @@ const routes = (github: FakeGitHub) =>
       }),
     });
 
-    return (path: string, userId: string, init: { method?: string; body?: unknown } = {}) =>
+    return (
+      path: string,
+      userId: string,
+      init: { method?: string; body?: unknown; apiVersion?: number } = {},
+    ) =>
       Effect.gen(function* () {
         const sent = init.body === undefined ? undefined : JSON.stringify(init.body);
 
@@ -324,7 +329,16 @@ const routes = (github: FakeGitHub) =>
           handle(
             new Request(`${ORIGIN}${path}`, {
               method: init.method ?? "GET",
-              headers: { "content-type": "application/json", authorization: `Bearer ${userId}` },
+              headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${userId}`,
+                ...(init.apiVersion === undefined
+                  ? undefined
+                  : {
+                      [CLIENT_HEADER.CLIENT]: `${CLIENT_PLATFORM.DESKTOP}/0.69.0`,
+                      [CLIENT_HEADER.API_VERSION]: String(init.apiVersion),
+                    }),
+              },
               ...(sent === undefined ? undefined : { body: sent }),
             }),
             webServices,
@@ -587,6 +601,33 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
           ["solo"],
         );
       }),
+  );
+
+  it.effect("a drafted skill keeps its invocation line in the frontmatter", () =>
+    Effect.gen(function* () {
+      const owner = yield* openGithubUser();
+      const workspace = yield* openWorkspace(owner);
+      const ask = yield* routes(githubReaching([]));
+
+      const text =
+        "---\nname: deploy\ndescription: Deploys.\ndisable-model-invocation: true\n---\n\nRun it.";
+
+      const drafted = (apiVersion: number) =>
+        Effect.map(
+          ask(`${SKILLS}/draft`, owner, { ...preview(workspace, text), apiVersion }),
+          (answer) => {
+            const draft = readAnswer(installedSkillDraftSchema, HOSTED_HTTP_STATUS.OK, answer);
+
+            return draft.kind === SKILL_DRAFT_KIND.DRAFT ? draft.form : draft;
+          },
+        );
+
+      const form = { name: "deploy", description: "Deploys.", instructions: "Run it." };
+      assert.deepEqual(yield* drafted(HOSTED_API_VERSION), {
+        ...form,
+        frontmatter: "disable-model-invocation: true",
+      });
+    }),
   );
 
   it.effect(

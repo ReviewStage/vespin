@@ -70,7 +70,7 @@ function cloudRow(overrides: Partial<ComposerDraftRow> = {}): ComposerDraftRow {
 
 describe("sentDestination", () => {
   it("routes transcript messages to the message id on the agent or task", () => {
-    expect(sentDestination(sentRow({ id: "msg-1", taskId: "task-1" }), true)).toEqual({
+    expect(sentDestination(sentRow({ id: "msg-1", taskId: "task-1" }))).toEqual({
       kind: LINK_DESTINATION.MESSAGE,
       taskId: "task-1",
       agentId: AGENT_1,
@@ -80,10 +80,7 @@ describe("sentDestination", () => {
 
   it("routes chat messages to threadRoot when present, otherwise chatId, otherwise agent", () => {
     expect(
-      sentDestination(
-        sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: "root-1" }),
-        true,
-      ),
+      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: "root-1" })),
     ).toEqual({
       kind: LINK_DESTINATION.MESSAGE,
       agentId: AGENT_1,
@@ -91,10 +88,7 @@ describe("sentDestination", () => {
     });
 
     expect(
-      sentDestination(
-        sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: null }),
-        true,
-      ),
+      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: null })),
     ).toEqual({
       kind: LINK_DESTINATION.MESSAGE,
       agentId: AGENT_1,
@@ -102,28 +96,23 @@ describe("sentDestination", () => {
     });
 
     expect(
-      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: null, threadRoot: null }), true),
+      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: null, threadRoot: null })),
     ).toEqual({
       kind: LINK_DESTINATION.AGENT,
       agentId: AGENT_1,
     });
   });
 
-  it("routes inbox item replies to threadRoot, manager agent, inbox item, or agent when inbox is off", () => {
+  it("routes inbox item replies to threadRoot, manager agent, or inbox item", () => {
     expect(
-      sentDestination(
-        sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1", threadRoot: "root-1" }),
-        true,
-      ),
+      sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1", threadRoot: "root-1" })),
     ).toEqual({
       kind: LINK_DESTINATION.MESSAGE,
       agentId: AGENT_1,
       messageId: "root-1",
     });
 
-    expect(
-      sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1" }), true, true),
-    ).toEqual({
+    expect(sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1" }), true)).toEqual({
       kind: LINK_DESTINATION.AGENT,
       agentId: AGENT_1,
     });
@@ -131,20 +120,12 @@ describe("sentDestination", () => {
     expect(
       sentDestination(
         sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1", taskId: "task-1" }),
-        true,
         false,
       ),
     ).toEqual({
       kind: LINK_DESTINATION.INBOX_ITEM,
       taskId: "task-1",
       itemId: "item-1",
-    });
-
-    expect(
-      sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1" }), false, false),
-    ).toEqual({
-      kind: LINK_DESTINATION.AGENT,
-      agentId: AGENT_1,
     });
   });
 });
@@ -164,6 +145,31 @@ describe("inboxOpening", () => {
   it("asks where a Manager's or an unknown agent's thread stands rather than opening it as an Inbox thread", () => {
     expect(inboxOpening(undefined, manager)).toEqual({ kind: INBOX_OPENING.HOME });
     expect(inboxOpening(undefined, undefined)).toEqual({ kind: INBOX_OPENING.HOME });
+  });
+
+  it("opens a thread the phone does not hold at its Manager's chat once its home is read", () => {
+    const askedHome = { agentId: AGENT_1, taskId: null, messageId: "a1b2c3d4" };
+    const postedHome = { agentId: AGENT_1, taskId: null };
+
+    expect(inboxOpening(undefined, undefined, askedHome)).toEqual({
+      kind: INBOX_OPENING.CHAT,
+      agentId: AGENT_1,
+      message: "a1b2c3d4",
+    });
+    expect(inboxOpening(undefined, manager, postedHome)).toEqual({
+      kind: INBOX_OPENING.AGENT,
+      agentId: AGENT_1,
+    });
+    expect(inboxOpening(undefined, undefined, postedHome)).toEqual({
+      kind: INBOX_OPENING.AGENT,
+      agentId: AGENT_1,
+    });
+    expect(inboxOpening(undefined, undefined, { agentId: AGENT_2, taskId: "task-1" })).toEqual({
+      kind: INBOX_OPENING.THREAD,
+    });
+    expect(inboxOpening(undefined, coder, { agentId: AGENT_2, taskId: "task-1" })).toEqual({
+      kind: INBOX_OPENING.THREAD,
+    });
   });
 
   it("opens a coding agent's thread as an Inbox thread", () => {
@@ -315,25 +321,11 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       local,
       clearedLocal: new Map([[`agent:${AGENT_2}:thread-1`, 2500]]),
       agentIds: new Set([AGENT_1, AGENT_2]),
-      inboxOn: true,
     });
 
     expect(merged.map((d) => [d.placeKey, d.text, d.attachmentCount])).toEqual([
       [`agent:${AGENT_1}`, "Newer local text", 1],
       ["inbox:item-1", "Inbox reply draft", 0],
-    ]);
-
-    const withoutInbox = mergeWorkspaceDrafts({
-      workspaceId: WORKSPACE_1,
-      cloud,
-      local,
-      agentIds: new Set([AGENT_1, AGENT_2]),
-      inboxOn: false,
-    });
-
-    expect(withoutInbox.map((d) => d.placeKey)).toEqual([
-      `agent:${AGENT_1}`,
-      `agent:${AGENT_2}:thread-1`,
     ]);
   });
 
@@ -477,7 +469,6 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       ],
       local: [],
       agentIds: new Set([AGENT_1]),
-      inboxOn: true,
       inboxItemOf: (place) => items.get(place.itemId),
     });
 
@@ -485,6 +476,64 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       ["inbox:item-legacy-worded", "Legacy note", []],
       ["inbox:item-worded", "Still typing a note", []],
       ["inbox:item-open", "", ["Continue"]],
+    ]);
+  });
+
+  it("lists only the picks a box would open on: an open ask's at its revision, never a settled or missing ask's", () => {
+    const threadPlace = (thread: string) =>
+      ({ kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_1, thread }) as const;
+
+    const missingAsk = cloudRow({
+      id: "draft-missing",
+      placeKey: "inbox:item-missing",
+      place: {
+        kind: COMPOSER_DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: AGENT_1,
+        itemId: "item-missing",
+      },
+      text: "",
+      choices: ["1 checked"],
+      revision: 1,
+      updatedAt: 3000,
+    });
+
+    const settledThread = cloudRow({
+      id: "draft-settled-thread",
+      placeKey: `agent:${AGENT_1}:thread-settled`,
+      place: threadPlace("thread-settled"),
+      text: "",
+      choices: ["Ship it"],
+      revision: 2,
+      updatedAt: 3100,
+    });
+
+    const openThread = cloudRow({
+      id: "draft-open-thread",
+      placeKey: `agent:${AGENT_1}:thread-open`,
+      place: threadPlace("thread-open"),
+      text: "Plain text, please",
+      choices: ["Rendered markdown"],
+      revision: 5,
+      updatedAt: 3200,
+    });
+
+    const asks = new Map([
+      ["thread-settled", { revision: 3, status: INBOX_STATUS.ANSWERED }],
+      ["thread-open", { revision: 5, status: INBOX_STATUS.OPEN }],
+    ]);
+
+    const merged = mergeWorkspaceDrafts({
+      workspaceId: WORKSPACE_1,
+      cloud: [missingAsk, settledThread, openThread],
+      local: [],
+      agentIds: new Set([AGENT_1]),
+      inboxItemOf: () => undefined,
+      threadAskOf: (place) => (place.thread === undefined ? undefined : asks.get(place.thread)),
+    });
+
+    expect(merged.map((d) => [d.placeKey, d.text, d.choices])).toEqual([
+      [`agent:${AGENT_1}:thread-open`, "Plain text, please", ["Rendered markdown"]],
     ]);
   });
 });

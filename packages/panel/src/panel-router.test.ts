@@ -3,9 +3,19 @@
 import assert from "node:assert/strict";
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { HomePlace } from "./desktop/desktop-shell.js";
 import { agentPageLoaded } from "./desktop/pages-on-demand.js";
 import { createPanelRouter, landRoute, loadRouteChunksAt } from "./panel-router.js";
+import { FAKE_ANSWER, fakeActs } from "./testing/app-bridge.js";
+import { handState } from "./testing/app-state.js";
+import { drawAppWindow, letAppWindowGo } from "./testing/app-window.js";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 test("a tab that starts on an agent's page lands the page's code", async () => {
   const router = createPanelRouter(createMemoryHistory(), new QueryClient());
@@ -29,7 +39,7 @@ test("a landed router goes on following the tab's history once its landing is re
   stopRendered();
 });
 
-test("a link to the personal Integrations page lands on Connected accounts", async () => {
+test("an old settings/integrations link lands on the Integrations page", async () => {
   const history = createMemoryHistory({ initialEntries: ["/acme/settings/integrations/linear"] });
   const router = createPanelRouter(history, new QueryClient());
   const landing = landRoute(router);
@@ -37,4 +47,28 @@ test("a link to the personal Integrations page lands on Connected accounts", asy
 
   assert.equal(router.state.location.pathname, "/acme/settings/connected-accounts/linear");
   landing.release();
+});
+
+test("a route that is not lazy draws our reload state when its page throws", async () => {
+  const router = createPanelRouter(createMemoryHistory(), new QueryClient());
+  const home = router.routesByPath["/app"];
+  onTestFinished(() => {
+    letAppWindowGo();
+    home.update({ component: HomePlace });
+  });
+  home.update({
+    component: () => {
+      throw new Error("The home page threw.");
+    },
+  });
+  fakeActs({
+    act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
+  });
+  handState({});
+
+  await drawAppWindow();
+
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "This page could not be shown.",
+  );
 });

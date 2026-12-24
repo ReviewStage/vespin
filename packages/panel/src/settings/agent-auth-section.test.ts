@@ -9,10 +9,12 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
+  PROVIDER_KEY_STATUS,
+  type ProviderKeysAnswer,
 } from "@repo/features/provider-key-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
@@ -20,7 +22,10 @@ import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testi
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
-import { AgentConnectSection } from "./agent-auth-section.js";
+import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
+import { standingToastWords } from "../testing/toast.js";
+import { ToastHost } from "../toast-host.js";
+import { AgentAuthSection, AgentConnectSection } from "./agent-auth-section.js";
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 const SYNTHETIC_CLAUDE_SETUP_TOKEN = "sk-ant-oat01-fixture-setup-token-0000000000000000wxyz";
@@ -93,7 +98,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
     },
   );
 
@@ -103,7 +108,9 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
 
@@ -169,7 +176,7 @@ test("pasting full claude setup-token terminal output extracts the token and sen
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
     },
   );
 
@@ -179,7 +186,9 @@ test("pasting full claude setup-token terminal output extracts the token and sen
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
 
@@ -229,6 +238,7 @@ test("pasting full claude setup-token terminal output extracts the token and sen
         kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
         key: SYNTHETIC_CLAUDE_SETUP_TOKEN,
         add: true,
+        workspaceId: SHOWN_WORKSPACE,
       },
     }),
   );
@@ -259,7 +269,7 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
     },
   );
 
@@ -269,7 +279,9 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
 
@@ -322,7 +334,9 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   const warningCountBeforeRerender = warnings.length;
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
   expect(warnings.length).toBe(warningCountBeforeRerender);
@@ -340,14 +354,18 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   expect(JSON.stringify(surfaceEvents)).not.toContain(SYNTHETIC_ANTHROPIC_API_KEY);
 });
 
-function drawConnect(sent: AnyAct[]): HTMLElement {
+function drawConnect(sent: AnyAct[], rows: ProviderKeysAnswer = { keys: [] }): HTMLElement {
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       sent.push(request);
 
       return Promise.resolve({
         status: FAKE_ANSWER.DONE,
-        value: request.kind === ACT_KIND.PROVIDER_KEYS_SAVE ? { keys: [] } : undefined,
+        value:
+          request.kind === ACT_KIND.PROVIDER_KEYS_SAVE ||
+          request.kind === ACT_KIND.PROVIDER_KEYS_REMOVE
+            ? { keys: [] }
+            : undefined,
       });
     },
   });
@@ -355,7 +373,7 @@ function drawConnect(sent: AnyAct[]): HTMLElement {
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows }) },
     },
   );
 
@@ -365,7 +383,9 @@ function drawConnect(sent: AnyAct[]): HTMLElement {
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
     ),
   );
 
@@ -384,7 +404,11 @@ async function chooseAdd(
     ),
   );
 
-  act(() => add.click());
+  await chooseFrom(add, ...path);
+}
+
+async function chooseFrom(door: HTMLButtonElement, ...path: readonly string[]): Promise<void> {
+  act(() => door.click());
 
   for (const item of path) {
     const choice = await vi.waitFor(() =>
@@ -404,7 +428,7 @@ test("a custom endpoint asks for its base URL first and saves the auth token thr
   const sent: AnyAct[] = [];
   const container = drawConnect(sent);
 
-  await chooseAdd(container, "Claude", "More options", "Custom endpoint");
+  await chooseAdd(container, "Claude", "Custom endpoint");
 
   const baseUrl = await vi.waitFor(() =>
     requireElement(
@@ -443,6 +467,7 @@ test("a custom endpoint asks for its base URL first and saves the auth token thr
       provider: "anthropic",
       key: "gateway-token",
       baseUrl: "https://litellm.example.com",
+      workspaceId: SHOWN_WORKSPACE,
     }),
   );
 });
@@ -455,4 +480,247 @@ test("a plain API key opens without a base URL field", async () => {
   await vi.waitFor(() => expect(container.querySelector('input[type="password"]')).not.toBeNull());
   expect(container.querySelector('input[type="url"]')).toBeNull();
   expect(container.textContent).not.toContain("Auth token");
+});
+
+test("a Codex plan takes a usage cap from its menu, as a Claude plan does", async () => {
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { keys: [] } });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({
+          rows: {
+            keys: [],
+            subscriptions: [
+              {
+                provider: PROVIDER_KEY_PROVIDER.OPENAI,
+                kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+                id: "codex-plan",
+                position: 0,
+                hint: "dana@example.com",
+                addedAt: 1,
+                status: PROVIDER_KEY_STATUS.VERIFIED,
+                statusAt: 1,
+              },
+            ],
+          },
+        }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        inShownWorkspace(
+          createElement(AgentAuthSection, { signedIn: true, onKeys: () => undefined }),
+        ),
+      ),
+    ),
+  );
+
+  const more = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Codex plan actions"]'),
+      "the Codex plan's menu",
+    ),
+  );
+
+  act(() => more.click());
+
+  const cap = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+        (each) => each.textContent === "Usage cap…",
+      ),
+      "Usage cap…",
+    ),
+  );
+
+  act(() => cap.click());
+
+  const toggle = await vi.waitFor(() =>
+    requireElement(document.querySelector<HTMLElement>('[role="switch"]'), "Cap this plan"),
+  );
+
+  act(() => toggle.click());
+
+  const save = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+        (each) => each.textContent === "Save",
+      ),
+      "Save",
+    ),
+  );
+
+  act(() => save.click());
+
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual({
+      kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
+      payload: { subscriptionId: "codex-plan", stopAtPercent: 80, workspaceId: SHOWN_WORKSPACE },
+    }),
+  );
+});
+
+test("choosing Disconnect again after canceling removes the credential chosen last", async () => {
+  const sent: AnyAct[] = [];
+
+  const plan = (id: string, position: number, label: string) => ({
+    provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    id,
+    position,
+    label,
+    hint: `${id}@example.com`,
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: 1,
+  });
+
+  const container = drawConnect(sent, {
+    keys: [],
+    subscriptions: [plan("first-plan", 0, "First"), plan("second-plan", 1, "Second")],
+  });
+
+  const disconnect = async (name: string): Promise<HTMLElement> => {
+    const door = await vi.waitFor(() =>
+      requireElement(
+        container.querySelector<HTMLButtonElement>('button[aria-label="Codex actions"]'),
+        "the Codex menu",
+      ),
+    );
+
+    await chooseFrom(door, "Disconnect", name);
+
+    return vi.waitFor(() =>
+      requireElement(document.querySelector<HTMLElement>('[role="alertdialog"]'), "the question"),
+    );
+  };
+
+  const press = (dialog: HTMLElement, label: string) =>
+    act(() =>
+      requireElement(
+        [...dialog.querySelectorAll("button")].find((each) => each.textContent === label),
+        label,
+      ).click(),
+    );
+
+  for (const name of ["First", "First"]) {
+    press(await disconnect(name), "Cancel");
+    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+  }
+
+  press(await disconnect("Second"), "Disconnect Codex plan");
+
+  await vi.waitFor(() =>
+    expect(
+      sent.flatMap((each) => (each.kind === ACT_KIND.PROVIDER_KEYS_REMOVE ? [each.payload] : [])),
+    ).toEqual([expect.objectContaining({ subscriptionId: "second-plan" })]),
+  );
+});
+
+test("a refused key removal closes the question and shows its toast", async () => {
+  const removal = Promise.withResolvers<FakeActAnswer>();
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return request.kind === ACT_KIND.PROVIDER_KEYS_REMOVE
+        ? removal.promise
+        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({
+          rows: {
+            keys: [
+              {
+                provider: PROVIDER_KEY_PROVIDER.CURSOR,
+                id: "spare-key",
+                label: "Spare",
+                hint: "mnop",
+                addedAt: 1,
+                status: PROVIDER_KEY_STATUS.VERIFIED,
+                statusAt: 1,
+              },
+            ],
+          },
+        }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        inShownWorkspace(
+          createElement(
+            Fragment,
+            null,
+            createElement(AgentAuthSection, { signedIn: true, onKeys: () => undefined }),
+            createElement(ToastHost),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  const menu = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Spare actions"]'),
+      "the key's menu",
+    ),
+  );
+
+  await chooseFrom(menu, "Delete key");
+
+  const confirm = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+        (each) => each.textContent === "Delete key",
+      ),
+      "Delete key",
+    ),
+  );
+
+  act(() => confirm.click());
+
+  await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+  await vi.waitFor(() =>
+    expect(sent.filter((each) => each.kind === ACT_KIND.PROVIDER_KEYS_REMOVE)).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ subscriptionId: "spare-key" }),
+      }),
+    ]),
+  );
+  expect(standingToastWords()).toEqual([]);
+
+  await act(async () => removal.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not now." }));
+
+  await vi.waitFor(() =>
+    expect(standingToastWords()).toEqual(["Couldn't delete the key. Try again."]),
+  );
 });

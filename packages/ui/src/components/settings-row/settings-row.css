@@ -160,12 +160,12 @@
     }
 
     .ui-settings-row:not([data-density="compact"], [data-labels-control="true"])
-      .ui-settings-row-title:has(> .ui-account-words) {
+      .ui-settings-row-title:has(> :is(.ui-account-words, .ui-settings-connected-mark)) {
       column-gap: var(--ui-space-6);
     }
 
     .ui-settings-row:not([data-density="compact"], [data-labels-control="true"])
-      .ui-settings-row-title:has(> .ui-account-words)
+      .ui-settings-row-title:has(> :is(.ui-account-words, .ui-settings-connected-mark))
       > .ui-settings-row-label {
       flex: none;
       padding-inline-end: 0;
@@ -238,13 +238,18 @@
     height: 100%;
   }
 
-  .ui-settings-saved-mark > svg {
-    width: 12px;
-    height: 12px;
+  .ui-settings-connected-mark > svg {
+    width: 16px;
+    height: 16px;
   }
 
   .ui-settings-attention-mark > svg {
     width: 16px;
     height: 16px;
+  }
+
+  .ui-settings-info-mark > svg {
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
   }
 }

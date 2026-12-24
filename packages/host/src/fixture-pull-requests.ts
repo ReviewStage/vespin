@@ -1,6 +1,8 @@
+import { LIVED_IN_PEOPLE } from "@repo/demo/people";
 import {
   type AgentChangedFile,
   type AgentOverviewPullRequest,
+  type AgentPullRequest,
   CHANGED_FILE_STATUS,
   CHECK_STATE,
   CHECK_SUMMARY,
@@ -48,10 +50,11 @@ import {
   type PullRequestActionRequest,
   REACTION,
 } from "@repo/features/pull-request-write-wire";
+import type { ListedTasksView } from "@repo/features/tasks-view";
 import type { AppRepositoryPullRequestHeld, AppStateSnapshot } from "./app-state.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "ReviewStage/vespin";
 
 const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
 
@@ -60,8 +63,8 @@ const HOUR = 60 * MINUTE;
 
 const LANDED = Date.now();
 
-const ADA: GitHubPerson = { login: "ada", bot: false };
-const GRACE: GitHubPerson = { login: "grace", bot: false };
+const DEAN: GitHubPerson = { login: LIVED_IN_PEOPLE.DEAN.githubLogin, bot: false };
+const CHARLES: GitHubPerson = { login: LIVED_IN_PEOPLE.CHARLES.githubLogin, bot: false };
 const LINUS: GitHubPerson = { login: "linus", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
 
@@ -185,7 +188,7 @@ function pullRequestOf(
     head,
     createdAt: LANDED - 3 * HOUR,
     mergedAt: null,
-    author: ADA,
+    author: DEAN,
     labels: [],
     ...standing,
   };
@@ -326,7 +329,7 @@ const REVIEW_OPTIONS: RepositoryReviewOptionsAnswerView = {
     { name: "invites", color: "1d76db" },
     { name: "needs design", color: "1d1d1f" },
   ],
-  users: [ADA, GRACE, LINUS],
+  users: [DEAN, CHARLES, LINUS],
   teams: [{ slug: "web", name: "web-team" }],
 };
 
@@ -385,7 +388,7 @@ const EXPIRY_THREAD = {
   id: "PRRT_expiry",
   comments: [
     {
-      by: GRACE,
+      by: CHARLES,
       html: "<p>This reads <code>Date.now()</code> twice.</p>",
       body: "This reads `Date.now()` twice.",
       at: LANDED - 15 * MINUTE,
@@ -393,7 +396,7 @@ const EXPIRY_THREAD = {
       subject: "PRRC_expiry_18",
     },
     {
-      by: ADA,
+      by: DEAN,
       html: "<p>Good catch, it takes the request's time now.</p>",
       body: "Good catch, it takes the request's time now.",
       at: LANDED - 5 * MINUTE,
@@ -448,7 +451,7 @@ const RESEND_THREAD = {
       url: `${REPOSITORY_URL}/pull/128#discussion_r1701`,
     },
     {
-      by: ADA,
+      by: DEAN,
       html: "<p>Yes, kept as is.</p>",
       body: "Yes, kept as is.",
       at: LANDED - 25 * MINUTE,
@@ -465,7 +468,7 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
     {
       pullRequest: {
         reviewers: [
-          { by: GRACE, state: REVIEW_STATE.APPROVED },
+          { by: CHARLES, state: REVIEW_STATE.APPROVED },
           { by: REVIEW_BOT, state: REVIEW_STATE.COMMENTED },
         ],
         conversation: [
@@ -481,12 +484,12 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
           },
           entry(
             128,
-            GRACE,
+            CHARLES,
             "Reusing memberships keeps removal simple. Ship it.",
             20 * MINUTE,
             REVIEW_STATE.APPROVED,
           ),
-          entry(128, ADA, "Thanks, merging once CI is green.", 10 * MINUTE),
+          entry(128, DEAN, "Thanks, merging once CI is green.", 10 * MINUTE),
         ],
         earlier: 0,
       },
@@ -496,12 +499,12 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
     FIXTURE_PULL_REQUEST.FAILING,
     {
       pullRequest: {
-        reviewers: [{ by: GRACE, state: REVIEW_STATE.CHANGES_REQUESTED }],
+        reviewers: [{ by: CHARLES, state: REVIEW_STATE.CHANGES_REQUESTED }],
         conversation: [
           {
             ...entry(
               127,
-              GRACE,
+              CHARLES,
               [
                 "An invite made just under seven days ago expires mid-accept: the check reads the clock once when the page loads and again when the invite is taken.",
                 "",
@@ -525,13 +528,13 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
     {
       pullRequest: {
         reviewers: [
-          { by: GRACE, state: REVIEW_STATE.APPROVED },
+          { by: CHARLES, state: REVIEW_STATE.APPROVED },
           { by: LINUS, state: REVIEW_STATE.APPROVED },
         ],
         conversation: [
           entry(126, LINUS, "Looks good.", 90 * MINUTE, REVIEW_STATE.APPROVED),
-          entry(126, GRACE, "Approved.", 80 * MINUTE, REVIEW_STATE.APPROVED),
-          entry(126, ADA, "Queued.", 70 * MINUTE),
+          entry(126, CHARLES, "Approved.", 80 * MINUTE, REVIEW_STATE.APPROVED),
+          entry(126, DEAN, "Queued.", 70 * MINUTE),
         ],
         earlier: 2,
         pendingReview: {
@@ -657,6 +660,7 @@ type LaidReads = WeakMap<
     readonly moves: PullRequestMoves;
     readonly resolves: ThreadResolves;
     readonly comments: PostedComments;
+    readonly standing: ReadyStanding | undefined;
     readonly staged: object;
   }
 >;
@@ -677,11 +681,17 @@ function laid<Part>(
   moves: PullRequestMoves,
   resolves: ThreadResolves,
   comments: PostedComments,
+  standing: ReadyStanding | undefined,
   parts: () => ReadonlyMap<number, Part>,
 ): AppRepositoryPullRequestHeld<Part> {
   const kept = cache.get(held);
 
-  if (kept?.moves === moves && kept.resolves === resolves && kept.comments === comments) {
+  if (
+    kept?.moves === moves &&
+    kept.resolves === resolves &&
+    kept.comments === comments &&
+    kept.standing === standing
+  ) {
     // SAFETY: a read's entry is only ever written below, from that same read.
     return kept.staged as AppRepositoryPullRequestHeld<Part>;
   }
@@ -700,7 +710,7 @@ function laid<Part>(
     },
   };
 
-  cache.set(held, { moves, resolves, comments, staged });
+  cache.set(held, { moves, resolves, comments, standing, staged });
 
   return staged;
 }
@@ -710,10 +720,11 @@ export function pullRequestPartsAppState(
   moves: PullRequestMoves,
   resolves: ThreadResolves = NO_RESOLVES,
   comments: PostedComments = NO_COMMENTS,
+  standing: ReadyStanding | undefined = undefined,
 ): AppStateSnapshot {
   const pullRequests = () =>
     new Map<number, RepositoryOverviewPullRequestAnswerView>(
-      [READY, FAILING, QUEUED].map((each) => [
+      [readyStood(standing), FAILING, QUEUED].map((each) => [
         each.number,
         { pullRequest: moved(each, moves.get(each.number)) },
       ]),
@@ -721,7 +732,14 @@ export function pullRequestPartsAppState(
 
   const checks = () =>
     new Map<number, RepositoryOverviewChecksAnswerView>(
-      [...CHECKS].map(([number, each]) => [number, { pullRequest: { checks: each } }]),
+      [...CHECKS].map(([number, each]) => [
+        number,
+        {
+          pullRequest: {
+            checks: number === FIXTURE_PULL_REQUEST.READY ? readyChecks(standing, each) : each,
+          },
+        },
+      ]),
     );
 
   return {
@@ -732,6 +750,7 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       comments,
+      standing,
       pullRequests,
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: laid(
@@ -740,6 +759,7 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       comments,
+      standing,
       checks,
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: laid(
@@ -748,6 +768,7 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       comments,
+      standing,
       () => resolvedConversations(resolves, comments),
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: laid(
@@ -756,6 +777,7 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       comments,
+      standing,
       () => CHAPTERS,
     ),
     [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: laid(
@@ -764,6 +786,7 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       comments,
+      standing,
       () => new Map([READY, FAILING, QUEUED].map((each) => [each.number, REVIEW_OPTIONS])),
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: laid(
@@ -772,6 +795,7 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       comments,
+      standing,
       viewedMarks,
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: laid(
@@ -780,10 +804,176 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       comments,
+      standing,
       () =>
-        new Map([READY, FAILING, QUEUED].map((each) => [each.number, fixtureChanges(each.number)])),
+        new Map(
+          [READY, FAILING, QUEUED].map((each) => [
+            each.number,
+            each.number === FIXTURE_PULL_REQUEST.READY
+              ? fixtureChanges(each.number, standing)
+              : fixtureChanges(each.number),
+          ]),
+        ),
     ),
   };
+}
+
+const LISTED_STATE: Partial<Record<PullRequestMove, AgentPullRequest["state"]>> = {
+  [PULL_REQUEST_MOVE.MERGED]: PULL_REQUEST_STATE.MERGED,
+  [PULL_REQUEST_MOVE.CLOSED]: PULL_REQUEST_STATE.CLOSED,
+  [PULL_REQUEST_MOVE.REOPENED]: PULL_REQUEST_STATE.OPEN,
+  [PULL_REQUEST_MOVE.READY]: PULL_REQUEST_STATE.OPEN,
+  [PULL_REQUEST_MOVE.DRAFTED]: PULL_REQUEST_STATE.DRAFT,
+};
+
+function listedMoved<Listed extends Pick<AgentPullRequest, "number" | "title" | "state">>(
+  listed: Listed,
+  moves: PullRequestMoves,
+): Listed {
+  const changes = moves.get(listed.number);
+
+  if (changes === undefined) return listed;
+  const state = changes.move === undefined ? undefined : LISTED_STATE[changes.move];
+
+  return {
+    ...listed,
+    ...(state === undefined ? undefined : { state }),
+    ...(changes.title === undefined ? undefined : { title: changes.title }),
+  };
+}
+
+export function pullRequestMovesTasksView(
+  list: ListedTasksView,
+  moves: PullRequestMoves,
+): ListedTasksView {
+  if (moves.size === 0) return list;
+  const { taskPullRequests, agentPullRequests } = list;
+
+  return {
+    ...list,
+    ...(taskPullRequests === undefined
+      ? undefined
+      : {
+          taskPullRequests: taskPullRequests.map((each) => ({
+            ...each,
+            pullRequests: each.pullRequests.map((listed) => listedMoved(listed, moves)),
+          })),
+        }),
+    ...(agentPullRequests === undefined
+      ? undefined
+      : {
+          agentPullRequests: agentPullRequests.map((each) => ({
+            ...each,
+            pullRequest: listedMoved(each.pullRequest, moves),
+          })),
+        }),
+  };
+}
+
+const WITHDRAW_RULE = {
+  SENDER: "sender",
+  ADMIN: "admin",
+  BOTH: "both",
+} as const;
+
+type WithdrawRule = (typeof WITHDRAW_RULE)[keyof typeof WITHDRAW_RULE];
+
+export interface ReadyStanding {
+  readonly ready: boolean;
+  readonly rule: WithdrawRule | undefined;
+  readonly at: number;
+}
+
+const WITHDRAW_ALLOWED = {
+  [WITHDRAW_RULE.SENDER]: ["  return invite.invitedBy === member.id;"],
+  [WITHDRAW_RULE.ADMIN]: ["  return isAdmin(member);"],
+  [WITHDRAW_RULE.BOTH]: ["  return invite.invitedBy === member.id || isAdmin(member);"],
+} as const satisfies Record<WithdrawRule, readonly string[]>;
+
+const WITHDRAW_EXPECTED = {
+  [WITHDRAW_RULE.SENDER]: { sender: true, admin: false, other: false },
+  [WITHDRAW_RULE.ADMIN]: { sender: false, admin: true, other: false },
+  [WITHDRAW_RULE.BOTH]: { sender: true, admin: true, other: false },
+} as const satisfies Record<
+  WithdrawRule,
+  { readonly sender: boolean; readonly admin: boolean; readonly other: boolean }
+>;
+
+function withdrawFiles(rule: WithdrawRule): readonly AgentChangedFile[] {
+  const source = [
+    'import { isAdmin, type Member } from "#members/member.js";',
+    'import type { Invite } from "#invites/invite.js";',
+    "",
+    "export function canWithdraw(member: Member, invite: Invite): boolean {",
+    '  if (invite.state !== "pending") return false;',
+    "",
+    ...WITHDRAW_ALLOWED[rule],
+    "}",
+  ];
+
+  const expected = WITHDRAW_EXPECTED[rule];
+
+  const test = [
+    'import { expect, test } from "vitest";',
+    'import { admin, invite, member } from "#testing/members.js";',
+    'import { canWithdraw } from "#invites/withdraw.js";',
+    "",
+    'test("the member who sent it", () => {',
+    `  expect(canWithdraw(member("ada"), invite({ invitedBy: "ada" }))).toBe(${String(expected.sender)});`,
+    "});",
+    "",
+    'test("an admin", () => {',
+    `  expect(canWithdraw(admin("grace"), invite({ invitedBy: "ada" }))).toBe(${String(expected.admin)});`,
+    "});",
+    "",
+    'test("anyone else", () => {',
+    `  expect(canWithdraw(member("linus"), invite({ invitedBy: "ada" }))).toBe(${String(expected.other)});`,
+    "});",
+  ];
+
+  return [
+    changedFile("src/invites/withdraw.ts", {
+      status: CHANGED_FILE_STATUS.ADDED,
+      additions: source.length,
+      deletions: 0,
+      patch: addedPatch(source),
+    }),
+    changedFile("src/invites/withdraw.test.ts", {
+      status: CHANGED_FILE_STATUS.ADDED,
+      additions: test.length,
+      deletions: 0,
+      patch: addedPatch(test),
+    }),
+  ];
+}
+
+function readyStood(standing: ReadyStanding | undefined): AgentOverviewPullRequest {
+  const { merging } = READY;
+
+  if (standing === undefined || standing.ready || merging === undefined) return READY;
+
+  return {
+    ...READY,
+    merge: MERGE_STATE.BLOCKED,
+    merging: { ...merging, checks: CHECK_SUMMARY.PENDING },
+  };
+}
+
+function readyChecks(
+  standing: ReadyStanding | undefined,
+  held: readonly PullRequestCheck[],
+): readonly PullRequestCheck[] {
+  if (standing === undefined) return held;
+
+  return held.map((each) => {
+    if (each.state === CHECK_STATE.SKIPPED) return each;
+
+    if (standing.ready) {
+      return { ...each, startedAt: standing.at, completedAt: standing.at };
+    }
+
+    return each.name === "test" ? { ...each, state: CHECK_STATE.PENDING, completedAt: null } : each;
+  });
 }
 
 const GENERATED_LINES = 5_000;
@@ -921,14 +1111,20 @@ const READY_FILES: readonly AgentChangedFile[] = [
   ...TEST_FILES,
 ];
 
-export function fixtureChanges(number: number): RepositoryChangesAnswerView {
+export function fixtureChanges(
+  number: number,
+  standing?: ReadyStanding,
+): RepositoryChangesAnswerView {
   if (number !== FIXTURE_PULL_REQUEST.READY) return { pullRequest: null };
 
   return {
     pullRequest: {
       url: `${REPOSITORY_URL}/pull/${number}`,
       headSha: READY_HEAD_SHA,
-      files: READY_FILES,
+      files:
+        standing?.rule === undefined
+          ? READY_FILES
+          : [...withdrawFiles(standing.rule), ...READY_FILES],
       truncated: false,
     },
   };

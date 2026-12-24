@@ -1,6 +1,6 @@
 import { type MouseEvent, type ReactNode, useContext, useId } from "react";
 import { cn } from "../../cn.js";
-import { AlertIcon, CheckIcon } from "../../icons/lucide-glyphs.js";
+import { AlertIcon, CheckIcon, InfoIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
 import { said } from "../../said.js";
 import {
@@ -395,10 +395,11 @@ export function SettingsFacts({
   );
 }
 
-export function SettingsSavedMark(): React.JSX.Element {
+export function SettingsConnectedMark({ note }: { note: string }): React.JSX.Element {
   return (
-    <span className="ui-settings-saved-mark inline-flex text-complete in-[.ui-button]:ml-icon-gap">
+    <span className="ui-settings-connected-mark inline-flex flex-none text-complete">
       <CheckIcon />
+      <VisuallyHidden>({note})</VisuallyHidden>
     </span>
   );
 }
@@ -408,6 +409,17 @@ export function SettingsAttentionMark({ note }: { note: string }): React.JSX.Ele
     <Tooltip label={note}>
       <span className="ui-settings-attention-mark inline-flex flex-none text-attention">
         <AlertIcon />
+        <VisuallyHidden>({note})</VisuallyHidden>
+      </span>
+    </Tooltip>
+  );
+}
+
+export function SettingsInfoMark({ note }: { note: string }): React.JSX.Element {
+  return (
+    <Tooltip label={note}>
+      <span className="ui-settings-info-mark inline-flex flex-none text-muted-foreground">
+        <InfoIcon />
         <VisuallyHidden>({note})</VisuallyHidden>
       </span>
     </Tooltip>

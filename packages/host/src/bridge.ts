@@ -1,9 +1,3 @@
-import {
-  isProductSurfaceEventName,
-  type ProductEventPropertiesFor,
-  type ProductSurfaceEventName,
-  productEventFromWire,
-} from "@repo/features/analytics";
 import type { UnparsedWireValue } from "@repo/wire";
 import { wireResult as result, type WireGuard } from "@repo/wire/wire-guard";
 import { Array as Arr, Predicate, Schema } from "effect";
@@ -14,6 +8,7 @@ import {
   taskListRowsWantedSchema,
 } from "./app-state.js";
 import type { PUSH_METHOD, PushMethod, PushPayload } from "./contract/pushes.js";
+import { isDroppedFileBytes, isDroppedPaths } from "./dropped-files.js";
 
 export { ACT_PORT, actPortForwarder } from "./contract/kinds.js";
 
@@ -57,15 +52,13 @@ function args<Arguments extends BridgeArguments>(
 
 const noArgs = args<[]>((values) => values.length === 0);
 
-const GUARD_EVENT_AT = 0;
+const droppedFileArgs = args<[file: string]>(
+  (values) => values.length === 1 && Predicate.isString(values[0]) && values[0] !== "",
+);
 
 const isRowsWanted = Schema.is(taskListRowsWantedSchema);
 
 const isAsk = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)));
-
-type SurfaceEventArguments = {
-  [Name in ProductSurfaceEventName]: [name: Name, properties: ProductEventPropertiesFor<Name>];
-}[ProductSurfaceEventName];
 
 export const BRIDGE = {
   requestAppState: entry({
@@ -92,22 +85,30 @@ export const BRIDGE = {
     channel: "app:network-online",
     args: args<[online: boolean]>((v) => v.length === 1 && Predicate.isBoolean(v[0])),
   }),
-  recordSurfaceEvent: entry({
+  grantDroppedFiles: entry({
     kind: "send",
-    channel: "app:record-surface-event",
-    args: args<SurfaceEventArguments>(
-      (v) =>
-        v.length === 2 &&
-        isProductSurfaceEventName(v[0]) &&
-        productEventFromWire({ name: v[0], at: GUARD_EVENT_AT, properties: v[1] ?? {} }) !==
-          undefined,
-    ),
+    channel: "app:dropped-files-grant",
+    args: args<[files: readonly string[]]>((v) => v.length === 1 && isDroppedPaths(v[0])),
+  }),
+  readDroppedFile: entry({
+    kind: "invoke",
+    channel: "app:dropped-file-read",
+    args: droppedFileArgs,
+    result: result<Uint8Array | undefined>(isDroppedFileBytes),
   }),
 } as const;
 
 export type Bridge = typeof BRIDGE;
 
 export type BridgeMethod = keyof Bridge;
+
+export const PRELOAD_OWN_METHODS = [
+  "reportOnline",
+  "grantDroppedFiles",
+  "readDroppedFile",
+] as const satisfies readonly BridgeMethod[];
+
+type PreloadOwnMethod = (typeof PRELOAD_OWN_METHODS)[number];
 
 type ArgumentsOf<Entry> = Entry extends { args: WireGuard<infer Arguments> } ? Arguments : never;
 
@@ -123,12 +124,7 @@ type DerivedAppBridge = {
     : (...args: ArgumentsOf<Bridge[Method]>) => void;
 };
 
-export type PreloadBridge = Omit<DerivedAppBridge, "recordSurfaceEvent" | "reportOnline"> & {
-  recordSurfaceEvent<Name extends ProductSurfaceEventName>(
-    name: Name,
-    properties: ProductEventPropertiesFor<Name>,
-  ): void;
-};
+export type PreloadBridge = Omit<DerivedAppBridge, PreloadOwnMethod>;
 
 export type PushPayloadFor<Method extends PushMethod> = PushPayload<(typeof PUSH_METHOD)[Method]>;
 

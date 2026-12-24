@@ -283,35 +283,41 @@ export type TaskRowFace =
 export function taskRowFace(
   task: TaskSummary,
   readerId: string | undefined,
-  soleMember: boolean,
+  memberCount: number | undefined,
 ): TaskRowFace | undefined {
   const { assignee } = task;
 
-  if (assignee === undefined) return soleMember ? undefined : { kind: TASK_ROW_FACE.NOBODY };
+  if (assignee === undefined)
+    return memberCount !== undefined && memberCount > 1
+      ? { kind: TASK_ROW_FACE.NOBODY }
+      : undefined;
 
   if (assignee.userId === readerId) return undefined;
 
   return { kind: TASK_ROW_FACE.PERSON, userId: assignee.userId, name: assignee.name };
 }
 
-export interface TaskBranch {
+export interface VisibleTaskRow {
   readonly row: DrawnTaskRow;
-  readonly branches: readonly TaskBranch[];
+  readonly hasChildren: boolean;
+  readonly open: boolean;
 }
 
-export function taskBranches(rows: readonly DrawnTaskRow[]): readonly TaskBranch[] {
-  const top: { row: DrawnTaskRow; branches: TaskBranch[] }[] = [];
-  const path: { row: DrawnTaskRow; branches: TaskBranch[] }[] = [];
+export function visibleTaskRows(
+  rows: TaskTreeGroup["rows"],
+  opened: ReadonlySet<string>,
+): readonly VisibleTaskRow[] {
+  const visible: VisibleTaskRow[] = [];
+  let foldedDepth: number | undefined;
 
-  for (const row of rows) {
-    while (path.length > 0 && (path.at(-1)?.row.depth ?? 0) >= row.depth) path.pop();
-    const branch = { row, branches: [] };
-    const parent = path.at(-1);
+  for (const [index, row] of rows.entries()) {
+    if (foldedDepth !== undefined && row.depth > foldedDepth) continue;
 
-    if (parent === undefined) top.push(branch);
-    else parent.branches.push(branch);
-    path.push(branch);
+    const hasChildren = (rows[index + 1]?.depth ?? row.depth) > row.depth;
+    const open = hasChildren && opened.has(row.task.id);
+    visible.push({ row, hasChildren, open });
+    foldedDepth = hasChildren && !open ? row.depth : undefined;
   }
 
-  return top;
+  return visible;
 }

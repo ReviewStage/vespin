@@ -11,13 +11,15 @@ env:
           while:
             notVisible:
               id: "place-row"
-              text: "Search"
+              text: "Catch up.*"
           commands:
             - swipe:
                 start: "15%, 35%"
                 end: "15%, 80%"
                 duration: 600
             - waitForAnimationToEnd
+      - runFlow:
+          file: open-more.yaml
 - runFlow:
     when:
       true: ${ROW == 'Search'}

@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import {
+  type Agent,
   createAgent,
   hasRepository,
   readAgent,
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import type { StoredStartedFrom } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
@@ -20,7 +24,7 @@ import { m4aBytes, mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
 import { keepPictureBytesOne, type PictureBytes } from "../../storage/attachment-keeps.js";
-import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { memoryBlobStore, memoryPublicBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -61,7 +65,11 @@ const ASSETS = { STANDS: "stands", MISSING: "missing", REFUSING: "refusing" } as
 
 type Assets = (typeof ASSETS)[keyof typeof ASSETS];
 
-function repository(assets: Assets, description = DESCRIPTION) {
+function repository(
+  assets: Assets,
+  description = DESCRIPTION,
+  visibility?: { readonly private: boolean },
+) {
   const sent: { method: string; path: string; body: SentBody }[] = [];
   let body = description;
   let refMoves = 0;
@@ -78,7 +86,16 @@ function repository(assets: Assets, description = DESCRIPTION) {
         return Response.json({
           html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
           body,
-          head: { ref: HEAD_BRANCH, repo: { full_name: RELAY_FULL_NAME } },
+          head: {
+            ref: HEAD_BRANCH,
+            repo: {
+              full_name: RELAY_FULL_NAME,
+              ...(visibility === undefined ? undefined : { private: visibility.private }),
+            },
+          },
+          ...(visibility === undefined
+            ? undefined
+            : { base: { repo: { private: visibility.private } } }),
         });
       case `GET ${REPO}/pulls/${TEAMMATE_NUMBER}`:
         return Response.json({
@@ -162,10 +179,30 @@ const openAgent = (installationId: number) =>
       installation,
       task,
       agent,
+      other,
       target: { userId, conversationId: agent.conversationId },
       otherTarget: { userId, conversationId: other.conversationId },
     };
   });
+
+const linkPullRequest = (opened: Effect.Success<ReturnType<typeof openAgent>>) =>
+  recordAgentPullRequests(opened.target.userId, opened.agent.id, [
+    {
+      repository: RELAY_FULL_NAME,
+      headBranch: HEAD_BRANCH,
+      pullRequest: {
+        number: NUMBER,
+        title: "Expire invitations",
+        url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
+        state: PULL_REQUEST_STATE.OPEN,
+        checks: CHECK_SUMMARY.PASSING,
+        additions: 12,
+        deletions: 3,
+        changedFiles: 2,
+      },
+      failedChecks: [],
+    },
+  ]);
 
 const messageIdOf = (pictureId: string) => `${pictureId.slice(0, -12)}000000000000`;
 
@@ -293,12 +330,13 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
   );
 
   it.effect(
-    "a picture this transcript did not show with show_media, another transcript's, a sound clip, or a teammate's pull request writes nothing",
+    "a picture no agent showed with show_media, another workspace's, a sound clip, or a teammate's pull request writes nothing",
     () =>
       Effect.gen(function* () {
         const opened = yield* openAgent(43);
         const unshown = yield* keptBeside(opened.target, 1, false);
-        const elsewhere = yield* keptBeside(opened.otherTarget, 2, true);
+        const foreign = yield* openAgent(143);
+        const elsewhere = yield* keptBeside(foreign.target, 2, true);
 
         const clip = yield* keptBeside(opened.target, 3, true, {
           bytes: m4aBytes(),
@@ -348,7 +386,123 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
       }),
   );
 
-  it.effect("uploads an animated GIF and collapsed steps details for a marked recording", () =>
+  it.effect(
+    "writes on a pull request another agent on its task opened, and refuses one of another task or of no task",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(53);
+        const { userId } = opened.target;
+        yield* linkPullRequest(opened);
+
+        const elsewhere = yield* startTask(userId, {
+          name: "Reminders",
+          repository: RELAY_FULL_NAME,
+        });
+
+        const startOn = (
+          place:
+            | { readonly taskId: string }
+            | { readonly taskId: null; readonly workspaceId: string },
+          startedFrom?: StoredStartedFrom,
+        ) =>
+          Effect.map(
+            createAgent(userId, {
+              ...place,
+              idempotencyKey: randomUUID(),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: null,
+              prompt: "Check the invitations",
+              repository: RELAY_FULL_NAME,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              startedFrom,
+            }),
+            (started) => Option.getOrThrow(started).agent,
+          );
+
+        const continuation = yield* startOn(
+          { taskId: opened.task.id },
+          { agentId: opened.agent.id, steps: 1, totalSteps: 1 },
+        );
+
+        const otherTask = yield* startOn({ taskId: elsewhere.id });
+        const taskless = yield* startOn({ taskId: null, workspaceId: opened.task.workspaceId });
+
+        const postAs = (agent: Agent, number: number) => {
+          assert.ok(hasRepository(agent));
+
+          return post(
+            { ...opened, agent, target: { userId, conversationId: agent.conversationId } },
+            repository(ASSETS.STANDS),
+            { repository: RELAY_FULL_NAME, number, lines: LINES },
+          );
+        };
+
+        for (const agent of [opened.other, continuation]) {
+          expect(yield* postAs(agent, NUMBER)).toMatchObject({
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+          });
+        }
+
+        const refused = {
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: EVIDENCE_WORDS.NOT_YOURS,
+        };
+
+        expect(yield* postAs(continuation, TEAMMATE_NUMBER)).toEqual(refused);
+        expect(yield* postAs(otherTask, NUMBER)).toEqual(refused);
+        expect(yield* postAs(taskless, NUMBER)).toEqual(refused);
+
+        yield* updateAgentBranch(userId, taskless.id, HEAD_BRANCH);
+        const branched = Option.getOrThrow(yield* readAgent(userId, taskless.id));
+        expect(yield* postAs(branched, NUMBER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+      }),
+  );
+
+  it.effect(
+    "a picture given a before_id is refused, and the two posted as two items are drawn side by side",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(52);
+        const beforeId = yield* keptBeside(opened.target, 1, true);
+        const afterId = yield* keptBeside(opened.target, 2, true);
+        const refusing = repository(ASSETS.STANDS);
+
+        const refused = yield* post(opened, refusing, {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES,
+          media: [{ id: afterId, before_id: beforeId, caption: "Invite screen" }],
+        });
+
+        expect(refused).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: `${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${afterId}`,
+        });
+        expect(refusing.sent.every((each) => each.method === "GET")).toBe(true);
+
+        const github = repository(ASSETS.STANDS);
+
+        const written = yield* post(opened, github, {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES,
+          media: [
+            { id: beforeId, caption: "Invite screen before" },
+            { id: afterId, caption: "Invite screen after" },
+          ],
+        });
+
+        expect(written).toMatchObject({ status: ACTION_RESULT_STATUS.ACCEPTED, posted: 2 });
+        expect(github.body()).toMatch(
+          /<img [^\n]*alt="Invite screen before"[^\n]*> <img [^\n]*alt="Invite screen after"/u,
+        );
+      }),
+  );
+
+  it.effect("uploads a GIF and steps for another agent's recording, linked to its message", () =>
     Effect.gen(function* () {
       const opened = yield* openAgent(46);
       const github = repository(ASSETS.STANDS);
@@ -359,7 +513,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_000, text: "See expiry notice" },
       ];
 
-      const videoId = yield* keptBeside(opened.target, 1, true, {
+      const videoId = yield* keptBeside(opened.otherTarget, 1, true, {
         bytes: mp4Bytes(16, 12),
         contentType: CONVERSATION_MEDIA_TYPE.MP4,
         width: 16,
@@ -406,7 +560,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         github
           .body()
           .includes(
-            `(https://vespin.dev/workspace-${opened.task.workspaceId}/task/${opened.task.id}/agent/${opened.agent.id}/message/${messageIdOf(videoId)})`,
+            `(https://vespin.dev/workspace-${opened.task.workspaceId}/task/${opened.task.id}/agent/${opened.other.id}/message/${messageIdOf(videoId)})`,
           ),
       );
       assert.ok(github.body().includes("<summary>2 steps · open in Vespin</summary>"));
@@ -571,6 +725,156 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         });
 
         expect(written.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+      }),
+  );
+
+  it.effect(
+    "uploads media to public blob storage and embeds public URLs on a public repository without touching pr-assets",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(49);
+        const github = repository(ASSETS.MISSING, DESCRIPTION, { private: false });
+        const publicBlobs = memoryPublicBlobStore();
+
+        const stillId = yield* keptBeside(opened.target, 1, true);
+
+        const beforeId = yield* keptBeside(opened.target, 2, true, {
+          bytes: mp4Bytes(16, 12),
+          contentType: CONVERSATION_MEDIA_TYPE.MP4,
+          width: 16,
+          height: 12,
+        });
+
+        const afterId = yield* keptBeside(opened.target, 3, true, {
+          bytes: mp4Bytes(24, 12),
+          contentType: CONVERSATION_MEDIA_TYPE.MP4,
+          width: 24,
+          height: 12,
+        });
+
+        const fakeVideo = mp4Bytes(48, 12);
+        const fakeGif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x03, 0x00]);
+
+        const sandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: "/workspace/repository",
+            readFile: () => Promise.resolve(null),
+            renderComparison: () => Promise.resolve({ video: fakeVideo, preview: fakeGif }),
+          });
+
+        const written = yield* post(
+          opened,
+          github,
+          {
+            repository: RELAY_FULL_NAME,
+            number: NUMBER,
+            lines: LINES,
+            media: [
+              { id: stillId, caption: "Expired invite screen" },
+              {
+                id: afterId,
+                before_id: beforeId,
+                caption: "Invite acceptance fix",
+              },
+            ],
+          },
+          sandbox,
+        ).pipe(Effect.provide(publicBlobs.layer));
+
+        expect(written).toEqual({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
+          posted: 2,
+        });
+
+        const paths = [...publicBlobs.objects.keys()];
+
+        expect(paths).toHaveLength(3);
+
+        const stillPath = paths.find((path) => path.endsWith(".png")) ?? "";
+        const videoPath = paths.find((path) => path.endsWith(".mp4")) ?? "";
+        const previewPath = paths.find((path) => path.endsWith(".gif")) ?? "";
+
+        expect(stillPath).toMatch(
+          /^pr-evidence\/Acme\/Relay\/pr-12\/expired-invite-screen\.[0-9a-f]{12}\.png$/u,
+        );
+        expect(videoPath).toMatch(
+          /^pr-evidence\/Acme\/Relay\/pr-12\/invite-acceptance-fix\.[0-9a-f]{12}\.mp4$/u,
+        );
+        expect(previewPath).toMatch(
+          /^pr-evidence\/Acme\/Relay\/pr-12\/invite-acceptance-fix\.[0-9a-f]{12}\.gif$/u,
+        );
+
+        expect(publicBlobs.objects.get(stillPath)?.contentType).toBe(CONVERSATION_MEDIA_TYPE.PNG);
+        expect(publicBlobs.objects.get(videoPath)?.contentType).toBe(CONVERSATION_MEDIA_TYPE.MP4);
+        expect(publicBlobs.objects.get(previewPath)?.contentType).toBe("image/gif");
+
+        const stillUrl = publicBlobs.objects.get(stillPath)?.url ?? "";
+        const videoUrl = publicBlobs.objects.get(videoPath)?.url ?? "";
+        const previewUrl = publicBlobs.objects.get(previewPath)?.url ?? "";
+
+        expect(github.body()).toContain(`<img src="${stillUrl}" alt="Expired invite screen"`);
+        expect(github.body()).toContain(`<a href="${videoUrl}"><img src="${previewUrl}"`);
+        expect(github.body()).not.toContain("/blob/pr-assets/");
+        expect(github.sent.some((each) => each.path.includes("/git/"))).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "keeps using pr-assets and never touches public blob storage on a private repository",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(50);
+        const github = repository(ASSETS.STANDS, DESCRIPTION, { private: true });
+        const publicBlobs = memoryPublicBlobStore();
+        const stillId = yield* keptBeside(opened.target, 1, true);
+
+        const written = yield* post(opened, github, {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES,
+          media: [{ id: stillId, caption: "Private dashboard" }],
+        }).pipe(Effect.provide(publicBlobs.layer));
+
+        expect(written).toEqual({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
+          posted: 1,
+        });
+
+        expect(publicBlobs.objects.size).toBe(0);
+        expect(github.sent.some((each) => each.path.endsWith("/git/trees"))).toBe(true);
+        expect(github.body()).toContain(
+          `https://github.com/${RELAY_FULL_NAME}/blob/pr-assets/pr-12/1-private-dashboard-`,
+        );
+      }),
+  );
+
+  it.effect(
+    "falls back to pr-assets on a public repository when public blob storage is not configured",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(51);
+        const github = repository(ASSETS.STANDS, DESCRIPTION, { private: false });
+        const stillId = yield* keptBeside(opened.target, 1, true);
+
+        const written = yield* post(opened, github, {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES,
+          media: [{ id: stillId, caption: "Fallback screenshot" }],
+        });
+
+        expect(written).toEqual({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
+          posted: 1,
+        });
+
+        expect(github.sent.some((each) => each.path.endsWith("/git/trees"))).toBe(true);
+        expect(github.body()).toContain(
+          `https://github.com/${RELAY_FULL_NAME}/blob/pr-assets/pr-12/1-fallback-screenshot-`,
+        );
       }),
   );
 });

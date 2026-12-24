@@ -1,6 +1,7 @@
 import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import { runsGoal } from "@repo/features/agent-goal-model";
 import { SERVER_HANDED } from "@repo/features/agent-servers-model";
+import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import {
   AGENT_BOUNDS,
   AGENT_STATUS,
@@ -57,7 +58,6 @@ import {
 import { AgentModelChip } from "./agent-model-chip.js";
 import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
-import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
 import { CONNECT_AN_AGENT } from "./connect-agent-banner.js";
 import { useTakesPaneDrops } from "./drop-pane.js";
@@ -153,8 +153,6 @@ export interface ComposerQueueing {
 
 export function AgentComposer({
   agentId,
-  talksIn,
-  startsTalk,
   status,
   stoppable = status === AGENT_STATUS.RUNNING,
   steers = stoppable,
@@ -205,10 +203,10 @@ export function AgentComposer({
   startsGoal = false,
   pooledAs,
   takesDrops = false,
+  suggestion,
+  modelAsked = 0,
 }: {
   agentId?: string | undefined;
-  talksIn?: string | null | undefined;
-  startsTalk?: NewAgentTalk | undefined;
   status: AgentStatus;
   stoppable?: boolean;
   steers?: boolean;
@@ -259,6 +257,8 @@ export function AgentComposer({
   pooledAs?: string | undefined;
   startsGoal?: boolean | undefined;
   takesDrops?: boolean | undefined;
+  suggestion?: AgentSuggestion | null | undefined;
+  modelAsked?: number | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
@@ -307,6 +307,18 @@ export function AgentComposer({
 
   const statuses = useIntegrationStatuses();
 
+  const [setAside, setSetAside] = useState<string | undefined>(undefined);
+
+  const suggested =
+    suggestion === undefined ||
+    suggestion === null ||
+    suggestion.text === setAside ||
+    closed ||
+    editingQueued ||
+    answer !== undefined
+      ? undefined
+      : suggestion;
+
   const words = composer.held.words;
   const heldFiles = composer.held.attachments;
   const holdsWords = useWordsOf(words, (text) => hasWordsOrFiles(text.trim(), heldFiles));
@@ -314,6 +326,7 @@ export function AgentComposer({
   const box: MessageBoxControl<UploadedAttachment> = useMessageBox({
     draft: words,
     setDraft: (text) => composer.updateHeld((now) => ({ ...now, text })),
+    suggestion: suggested?.text,
     placeholder: closed
       ? ""
       : (wording?.placeholder ??
@@ -357,11 +370,6 @@ export function AgentComposer({
     pooledAs,
     takesDropsFor: takesDrops ? agentId : undefined,
   });
-
-  const talk = useAgentTalk(
-    agentId === undefined || talksIn === undefined ? startsTalk : { agentId, taskId: talksIn },
-    box.dictation,
-  );
 
   const { editor, room, frame, files } = box;
   const takeDrop = useSteadyDoor(box.take);
@@ -489,6 +497,7 @@ export function AgentComposer({
   };
 
   const sentBy = (go: () => void) => {
+    if (suggested !== undefined) setSetAside(suggested.text);
     box.quiet();
     refocus.current = frame.current?.contains(document.activeElement) === true;
     go();
@@ -595,7 +604,7 @@ export function AgentComposer({
           owner={owner}
           narrow={narrowModel}
           permissions={mode}
-          asked={modelAsk}
+          asked={modelAsk + modelAsked}
         />
       ),
     [
@@ -610,6 +619,7 @@ export function AgentComposer({
       narrowModel,
       mode,
       modelAsk,
+      modelAsked,
     ],
   );
 
@@ -639,9 +649,6 @@ export function AgentComposer({
         }
         plus={plusRows}
         tools={toolsDrawn}
-        call={talk?.press}
-        talk={talk?.talk}
-        dictates={talk?.onCall !== true}
         actions={
           <>
             {actions?.(box.folds(FOLD_WIDTH.ACTIONS))}

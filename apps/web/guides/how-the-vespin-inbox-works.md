@@ -19,19 +19,19 @@ The Inbox lists the threads agents post when they need something from you. Each 
 
 Pick an option, or press its number, then click **Send**. Some decisions let you pick more than one.
 
-![An open decision in the Inbox: Who can withdraw an invite?, with three options, the third marked Recommended](apps/web/public/guides/how-the-vespin-inbox-works/decide.png)
+![An open decision in the Inbox: Who can withdraw an invite?, with three options, the third marked Recommended](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/guides/how-the-vespin-inbox-works/decide.png)
 
 ### To-do
 
 Do the steps, tick each one you did, then click **Send**. **Select all** ticks every step at once. If you couldn't do them, click **Send** with nothing ticked, and add a note saying why.
 
-![A to-do with Select all above three steps to verify a mail domain](apps/web/public/guides/how-the-vespin-inbox-works/todo.png)
+![A to-do with Select all above three steps to verify a mail domain](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/guides/how-the-vespin-inbox-works/todo.png)
 
 ### Answer
 
 Write your answer or fill in the fields, then click **Send**.
 
-![A form in the Inbox asking for a daily invite limit, who sees pending invites, whether to email the sender, and a reply-to address](apps/web/public/guides/how-the-vespin-inbox-works/fill-in.png)
+![A form in the Inbox asking for a daily invite limit, who sees pending invites, whether to email the sender, and a reply-to address](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/guides/how-the-vespin-inbox-works/fill-in.png)
 
 A thread with no ask is a notice. If it's addressed to you, opening it settles it. Otherwise, click **Got it**.
 
@@ -77,4 +77,4 @@ If the agent posts again on a settled thread, it opens back up.
 
 ## Notifications
 
-On the Mac and the web, turn on **Show a notification** or **Play a sound** in **Settings › Preferences › Notifications**. On iPhone, threads waiting on you arrive as notifications you can answer from. For Slack, see [Slack](/docs/slack).
+On the Mac and the web, turn on **Desktop notifications** or **Sounds** in **Settings › Preferences › Notifications**. On iPhone, threads waiting on you arrive as notifications you can answer from. For Slack, see [Slack](/docs/slack).

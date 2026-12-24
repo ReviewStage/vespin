@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 
-import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  type ListedAgent,
+  MANAGER_ROLE,
+} from "@repo/features/agent-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -26,6 +32,14 @@ const ACME = {
   github: null,
 };
 
+const READER = {
+  status: ACCOUNT_STATUS.SIGNED_IN,
+  id: "user-reader",
+  email: "dana@example.com",
+  name: "Dana Reyes",
+  provider: "github",
+} as const;
+
 const RELEASE: ListedAgent = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
   taskId: null,
@@ -45,6 +59,13 @@ const SUPPORT: ListedAgent = {
   ...RELEASE,
   id: "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
   title: "Support manager",
+};
+
+const CHIEF: ListedAgent = {
+  ...RELEASE,
+  id: "1e2f3a4b-5c6d-4e7f-8a8b-9c0d1e2f3a4b",
+  title: "Chief of Staff",
+  managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
 };
 
 function coderOf(manager: ListedAgent, id: string, title: string): ListedAgent {
@@ -100,16 +121,17 @@ afterEach(() => {
 async function drawSidebar(
   tasks: ListedTasksView = LISTED,
   at = `/${ACME.slug}/agent/${RELEASE.id}`,
+  group = "Managers",
 ): Promise<HTMLElement> {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
-  handState({}, { tasks });
+  handState({}, { tasks, account: READER });
   const visit = await drawAppWindow();
   await visit(at);
-  const managers = document.querySelector<HTMLElement>('nav[aria-label="Managers"]');
+  const managers = document.querySelector<HTMLElement>(`nav[aria-label="${group}"]`);
 
-  if (managers === null) throw new Error("No Managers group is drawn.");
+  if (managers === null) throw new Error(`No ${group} group is drawn.`);
 
   return managers;
 }
@@ -204,6 +226,12 @@ function buttonsOf(within: HTMLElement): readonly string[] {
   );
 }
 
+function dialogNames(): readonly (string | null | undefined)[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map(
+    (dialog) => dialog.getAttribute("aria-label") ?? dialog.querySelector("h2")?.textContent,
+  );
+}
+
 test("with no Manager yet, the Managers group is one New Manager row that opens the new-Manager dialog", async () => {
   const managers = await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`);
 
@@ -214,11 +242,31 @@ test("with no Manager yet, the Managers group is one New Manager row that opens 
   if (row === undefined) throw new Error("No New Manager row.");
   await click(row);
 
-  expect(
-    [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map(
-      (dialog) => dialog.getAttribute("aria-label") ?? dialog.querySelector("h2")?.textContent,
-    ),
-  ).toContain("New Manager");
+  expect(dialogNames()).toContain("New Manager");
+});
+
+test("a New Manager row stands last under the Chief of Staff's tree, open or folded, and opens the new-Manager dialog", async () => {
+  const chief = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE, SUPPORT, ...CODERS] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const fold = foldOf(chief, "Agents of Chief of Staff");
+
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  expect(chief.textContent).toContain(SUPPORT.title);
+  expect(buttonsOf(chief).at(-1)).toBe("New Manager");
+
+  await click(fold);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  expect(buttonsOf(chief).at(-1)).toBe("New Manager");
+
+  const row = [...chief.querySelectorAll<HTMLElement>("button")].at(-1);
+
+  if (row === undefined) throw new Error("No New Manager row.");
+  await click(row);
+  expect(dialogNames()).toContain("New Manager");
 });
 
 test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {
@@ -227,4 +275,54 @@ test("once a Manager exists, the Managers group keeps its head with New Manager 
   expect(buttonsOf(managers)).toEqual(
     expect.arrayContaining(["Managers", "New Manager", "View options"]),
   );
+});
+
+const IDEAS = {
+  id: "0d1e2f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a",
+  workspaceId: ACME.id,
+  title: "Ideas",
+  createdAt: 1,
+};
+
+const DROP_HINT = "Drag agents here";
+
+function press(target: HTMLElement, type: string, clientY: number): void {
+  act(() => {
+    target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientY }),
+    );
+  });
+}
+
+test("an empty section draws only its header at rest, and its drop hint while an agent is dragged", async () => {
+  const capture = Element.prototype.setPointerCapture;
+  Element.prototype.setPointerCapture = () => {};
+
+  onTestFinished(() => {
+    Element.prototype.setPointerCapture = capture;
+  });
+
+  const managers = await drawSidebar({
+    ...LISTED,
+    taskSections: { sections: [IDEAS], entries: [], agentEntries: [] },
+  });
+
+  const sections = document.querySelector<HTMLElement>('nav[aria-label="Sections"]');
+
+  if (sections === null) throw new Error("No Sections group is drawn.");
+  expect(sections.textContent).toContain("Ideas");
+  expect(sections.textContent).not.toContain(DROP_HINT);
+
+  const row = [...managers.querySelectorAll<HTMLElement>("*")].find(
+    (each) => each.children.length === 0 && each.textContent === RELEASE.title,
+  );
+
+  if (row === undefined) throw new Error("No Release manager row.");
+  press(row, "pointerdown", 0);
+  press(row, "pointermove", 40);
+  expect(sections.textContent).toContain(DROP_HINT);
+
+  press(row, "pointerup", 40);
+  await settleWindow();
+  expect(sections.textContent).not.toContain(DROP_HINT);
 });

@@ -16,31 +16,30 @@ import { eq } from "drizzle-orm";
 import { type Cause, Deferred, Effect, Layer, Queue, Redacted, Result, Stream } from "effect";
 import type { HostedEnvironmentValues } from "../environment.js";
 import { LIVE_SIDEBAND_EVENT, type LiveEvent, LiveSidebands } from "../voice/live-sideband.js";
+import { homeWorkspaceIdOf } from "./agent-credentials.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 
 export const LIVE_REPLAYED = 2;
 
 export const VOICE_CALLER_KEY = "sk-proj-account-test-key-00000000000voice";
 
+export const VESPIN_VOICE_KEY = "vespin-voice-test-key";
+
 const RING = `1:${Buffer.alloc(32, 5).toString("base64")}`;
 
 export const VOICE_CALLER_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
+  voiceOpenAiApiKey: Redacted.make(VESPIN_VOICE_KEY),
 };
 
-export const openVoiceCaller = (options: { readonly key?: boolean } = {}) =>
+export const openVoiceCaller = (options: { readonly key?: boolean; readonly name?: string } = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    yield* db
+      .insert(user)
+      .values({ id: userId, name: options.name ?? "Test User", email: `${userId}@app.test` });
 
     if (options.key === false) return userId;
     const ring = parseKeyRing(Redacted.make(RING));
@@ -52,8 +51,11 @@ export const openVoiceCaller = (options: { readonly key?: boolean } = {}) =>
       kind: PROVIDER_KEY_KIND.API_KEY,
     } as const;
 
+    const workspaceId = yield* openWorkspace(userId);
+
     yield* saveProviderKey(
       userId,
+      workspaceId,
       owner.provider,
       owner.kind,
       sealProviderKey(ring.success, owner, Redacted.make(VOICE_CALLER_KEY)),
@@ -71,6 +73,7 @@ export function fakeLiveSession(
 ) {
   const said: LiveEvent[] = [];
   const sent: string[] = [];
+  const attachedWith: string[] = [];
   const askedToClose = Deferred.makeUnsafe<void>();
   const connections = new Set<Queue.Queue<LiveEvent, Cause.Done>>();
 
@@ -94,8 +97,9 @@ export function fakeLiveSession(
     });
 
   const layer = Layer.succeed(LiveSidebands, {
-    attach: () =>
+    attach: (_sessionId: string, key: Redacted.Redacted) =>
       Effect.gen(function* () {
+        attachedWith.push(Redacted.value(key));
         const connection = yield* Queue.make<LiveEvent, Cause.Done>();
 
         for (const event of said.slice(-LIVE_REPLAYED)) Queue.offerUnsafe(connection, event);
@@ -121,13 +125,13 @@ export function fakeLiveSession(
       }),
   });
 
-  return { say, sent, askedToClose, layer };
+  return { say, sent, attachedWith, askedToClose, layer };
 }
 
 export const openVoiceCall = Effect.gen(function* () {
   const db = yield* Database;
   const callerId = yield* openVoiceCaller();
-  const workspaceId = yield* openWorkspace(callerId);
+  const workspaceId = yield* homeWorkspaceIdOf(callerId);
   const agentId = yield* openAgentOnOwnTask(callerId, workspaceId);
 
   const [agent] = yield* db

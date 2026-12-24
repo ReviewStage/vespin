@@ -116,17 +116,18 @@ export function keyedFetchedKind<Rows>(): KeyedFetchedKind<Rows> {
   return { key: (row) => row.key, drawn: () => undefined };
 }
 
-export function besidePoolByKey<Rows>(
+function besidePoolDrawn<Slice, Rows>(
   pool: EntityPool,
   kind: KeyedFetchedKind<Rows>,
-  tell: (slice: FetchedSlice<Rows>) => void,
-): Effect.Effect<(slice: FetchedSlice<Rows>) => void, never, Scope.Scope> {
+  tell: (slice: Slice) => void,
+  drawn: (slice: Slice, standing: readonly KeyedChange<Rows>[]) => Slice,
+): Effect.Effect<(slice: Slice) => void, never, Scope.Scope> {
   return Effect.gen(function* () {
-    let told: FetchedSlice<Rows> | undefined;
+    let told: Slice | undefined;
     let standing: () => readonly KeyedChange<Rows>[] = () => [];
 
     const toldNow = () => {
-      if (told !== undefined) tell(drawnByKey(told, standing()));
+      if (told !== undefined) tell(drawn(told, standing()));
     };
 
     const writes = yield* pool.stand(kind, {
@@ -143,4 +144,28 @@ export function besidePoolByKey<Rows>(
       toldNow();
     };
   });
+}
+
+export function besidePoolByKey<Rows>(
+  pool: EntityPool,
+  kind: KeyedFetchedKind<Rows>,
+  tell: (slice: FetchedSlice<Rows>) => void,
+): Effect.Effect<(slice: FetchedSlice<Rows>) => void, never, Scope.Scope> {
+  return besidePoolDrawn(pool, kind, tell, drawnByKey);
+}
+
+type NestedFetchedSlice<Rows> = Readonly<Record<string, FetchedSlice<Rows>>>;
+
+export function besidePoolByInnerKey<Rows>(
+  pool: EntityPool,
+  kind: KeyedFetchedKind<Rows>,
+  tell: (slice: NestedFetchedSlice<Rows>) => void,
+): Effect.Effect<(slice: NestedFetchedSlice<Rows>) => void, never, Scope.Scope> {
+  return besidePoolDrawn(pool, kind, tell, (slice, standing) =>
+    standing.length === 0
+      ? slice
+      : Object.fromEntries(
+          Object.entries(slice).map(([outer, inner]) => [outer, drawnByKey(inner, standing)]),
+        ),
+  );
 }

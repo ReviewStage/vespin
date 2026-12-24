@@ -1,7 +1,5 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { type AppStateSnapshot, RUN_PROFILE } from "./app-state.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { inboxAppState } from "./fixture-inbox.js";
@@ -11,6 +9,7 @@ import {
   FIXTURE_STAGE,
   fixtureStageApplies,
   fixtureStageNamed,
+  stagedThreadDraft,
 } from "./fixture-stage.js";
 
 function inboxSnapshot(
@@ -57,16 +56,10 @@ describe("applyFixtureStage", () => {
 
   test("stages an inbox reply draft on the top inbox item for thread-draft", () => {
     const state = inboxSnapshot(FIXTURE_STAGE.THREAD_DRAFT);
-    const staged = applyFixtureStage(state);
+    const inboxDraft = stagedThreadDraft(state);
 
-    const userId =
-      state.account.status === ACCOUNT_STATUS.SIGNED_IN ? (state.account.id ?? "") : "";
-
-    const drafts = staged[LIVE_READ.COMPOSER_DRAFTS][userId]?.rows ?? [];
-    const inboxDraft = drafts.find((row) => row.place.kind === COMPOSER_DRAFT_PLACE.INBOX);
-
-    expect(userId).not.toBe("");
     expect(inboxDraft).toBeDefined();
+    expect(inboxDraft?.place.kind).toBe(COMPOSER_DRAFT_PLACE.INBOX);
     expect(inboxDraft?.text).toContain("expired-invite copy");
   });
 
@@ -77,5 +70,10 @@ describe("applyFixtureStage", () => {
     const state = inboxSnapshot(FIXTURE_STAGE.THREAD_DRAFT, RUN_PROFILE.TASKS);
 
     expect(applyFixtureStage(state)).toBe(state);
+    expect(stagedThreadDraft(state)).toBeUndefined();
   });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });

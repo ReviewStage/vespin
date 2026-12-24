@@ -29,6 +29,7 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openAccount,
+  openChiefOfStaff,
   openWorkspace,
 } from "../../testing/index.js";
 import { createAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
@@ -41,13 +42,20 @@ import {
 import { addTaskBlock, readTaskBlocks, removeTaskBlock } from "../task-block-store.js";
 import { followTask, listTaskFollowers, setFollowerMachines } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import { listPages, readPageById, writePage } from "../task-pages.js";
+import {
+  listPages,
+  readPageById,
+  readPagesAgentWorkspace,
+  readPageVersion,
+  writePage,
+} from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
 import {
   beginTaskWork,
   createTask,
   createTaskCommittedOnce,
   deleteTask,
+  listTaskOutlines,
   listTasks,
   nameUntitledTask,
   readTask,
@@ -164,13 +172,20 @@ it.layer(getTestDB())(
               });
 
               const ids = (userId: string, workspaceId: string) =>
-                Effect.map(listTasks(userId, workspaceId), (tasks) => tasks.map(({ id }) => id));
+                Effect.gen(function* () {
+                  const listed = (yield* listTasks(userId, workspaceId)).map(({ id }) => id);
+                  const outlined = yield* listTaskOutlines(userId, workspaceId);
+                  expect(outlined.map(({ id }) => id)).toEqual(listed);
+
+                  return listed;
+                });
 
               expect(yield* ids(dean, workspace)).toEqual([taskId]);
               expect(yield* ids(dean, elsewhere)).toEqual([elsewhereTask]);
               expect(yield* ids(charles, workspace)).toEqual([taskId]);
               expect(yield* ids(charles, elsewhere)).toEqual([]);
               expect(yield* ids(outsider, workspace)).toEqual([]);
+              expect(yield* listTasks(outsider, workspace, [taskId])).toEqual([]);
             }),
         );
       });
@@ -825,6 +840,76 @@ it.layer(getTestDB())(
             assert.equal(
               Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
               2,
+            );
+          }),
+      );
+
+      it.effect(
+        "a page shown on a Chief of Staff's own home reads to the member it serves alone: a teammate neither reads, lists, nor revises it",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            const chief = yield* openChiefOfStaff(owner, workspace);
+            const atChief: PageOwner = { kind: PAGE_OWNER.AGENT, agentId: chief.id };
+
+            const shown = Option.getOrThrow(
+              yield* writePage(
+                owner,
+                atChief,
+                { title: "Offer letter", html: "<h1>One</h1>" },
+                shownByAgent(chief.id),
+              ),
+            );
+
+            expect(Option.isSome(yield* readPageById(owner, shown.id, undefined))).toBe(true);
+            expect(Option.isNone(yield* readPageById(teammate, shown.id, undefined))).toBe(true);
+            expect(Option.isNone(yield* readPageVersion(teammate, atChief, shown.id, 1))).toBe(
+              true,
+            );
+            expect(Option.isNone(yield* readPagesAgentWorkspace(teammate, chief.id))).toBe(true);
+            expect(yield* listPages(teammate, atChief)).toEqual([]);
+            expect(
+              Option.isNone(
+                yield* writePage(
+                  teammate,
+                  atChief,
+                  { pageId: shown.id, title: "Theirs", html: "<p/>" },
+                  shownByAgent(chief.id),
+                ),
+              ),
+            ).toBe(true);
+            expect(
+              Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
+            ).toBe(1);
+          }),
+      );
+
+      it.effect(
+        "a member's Chief of Staff manages a task only where that member names it, never where a teammate does",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            const chief = yield* openChiefOfStaff(owner, workspace);
+            const managerAgentId = chief.id;
+
+            const started = yield* Effect.flip(
+              createTask(teammate, { organizationId: workspace, name: "Theirs", managerAgentId }),
+            );
+
+            const task = yield* createTask(teammate, { organizationId: workspace, name: "Shared" });
+            const changed = yield* Effect.flip(updateTask(teammate, task.id, { managerAgentId }));
+            const own = yield* createTask(owner, { organizationId: workspace, managerAgentId });
+
+            expect(started._tag).toBe("TaskManagerRefused");
+            expect(changed._tag).toBe("TaskManagerRefused");
+            expect(Option.getOrThrow(yield* readTaskHeader(owner, own.id)).managerAgentId).toBe(
+              managerAgentId,
             );
           }),
       );

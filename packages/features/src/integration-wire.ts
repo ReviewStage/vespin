@@ -1,4 +1,9 @@
-import { literalsReadingUnknown, WireValueSchema } from "@repo/wire";
+import {
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  WireValueSchema,
+} from "@repo/wire";
 import { verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema } from "effect";
 
@@ -49,9 +54,8 @@ export const INTEGRATION_NAME = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "Y Combinator",
 } as const satisfies Record<IntegrationProvider, string>;
 
-export const INTEGRATION_PURPOSE = {
+const PURPOSE_OF = {
   [INTEGRATION_PROVIDER.EXECUTOR]: "The apps, APIs, and skills you set up in Executor",
-  [INTEGRATION_PROVIDER.GITHUB]: "Issues, pull requests, and code, as you",
   [INTEGRATION_PROVIDER.GMAIL]: "Read mail and write drafts",
   [INTEGRATION_PROVIDER.GOOGLE_CALENDAR]: "Events, invitations, and free time",
   [INTEGRATION_PROVIDER.GOOGLE_DRIVE]: "Docs, sheets, and files",
@@ -68,7 +72,12 @@ export const INTEGRATION_PURPOSE = {
   [INTEGRATION_PROVIDER.SUPABASE]: "Postgres, auth, storage, and edge functions",
   [INTEGRATION_PROVIDER.VERCEL]: "Deployments, logs, and domains",
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "Bookface companies, founders, and investors",
-} as const satisfies Record<IntegrationProvider, string>;
+} as const satisfies Record<
+  Exclude<IntegrationProvider, typeof INTEGRATION_PROVIDER.GITHUB>,
+  string
+>;
+
+export const INTEGRATION_PURPOSE: Partial<Record<IntegrationProvider, string>> = PURPOSE_OF;
 
 export const INTEGRATION_GRANT = {
   CONNECT: "connect",
@@ -253,6 +262,7 @@ const integrationStatusSchema = literalsReadingUnknown(
 export const INTEGRATION_QUERY = {
   CONNECTION: "connection",
   ADD: "add",
+  WORKSPACE: "workspaceId",
 } as const;
 
 export const INTEGRATION_ADD_ACCOUNT = "true";
@@ -262,6 +272,7 @@ export const INTEGRATION_ACCOUNTS_MAX = 5;
 export interface IntegrationAccountTarget {
   readonly connection?: string | undefined;
   readonly add?: boolean | undefined;
+  readonly workspaceId?: string | undefined;
 }
 
 function accountQuery(target: IntegrationAccountTarget = {}) {
@@ -270,6 +281,9 @@ function accountQuery(target: IntegrationAccountTarget = {}) {
       ? { [INTEGRATION_QUERY.CONNECTION]: target.connection }
       : undefined),
     ...(target.add === true ? { [INTEGRATION_QUERY.ADD]: INTEGRATION_ADD_ACCOUNT } : undefined),
+    ...(target.workspaceId !== undefined
+      ? { [INTEGRATION_QUERY.WORKSPACE]: target.workspaceId }
+      : undefined),
   };
 }
 
@@ -372,7 +386,12 @@ export const integrationRenameRequestSchema = EffectSchema.Struct({
 const writtenTxid = EffectSchema.optionalKey(EffectSchema.String);
 
 export const integrationAccountAnswerSchema = EffectSchema.Struct({
-  account: integrationAccountSchema,
+  account: optionalReadingUnknown(
+    EffectSchema.Struct({
+      ...integrationAccountSchema.fields,
+      provider: itemKind(integrationProviderSchema),
+    }),
+  ),
   txid: writtenTxid,
 });
 
@@ -457,6 +476,11 @@ export const INTEGRATION_LANDING_STATUS = {
 
 export type IntegrationLandingStatus =
   (typeof INTEGRATION_LANDING_STATUS)[keyof typeof INTEGRATION_LANDING_STATUS];
+
+export interface IntegrationLanding {
+  readonly provider: IntegrationProvider | undefined;
+  readonly status: IntegrationLandingStatus;
+}
 
 const isIntegrationLandingStatus = EffectSchema.is(
   EffectSchema.Literals(Object.values(INTEGRATION_LANDING_STATUS)),

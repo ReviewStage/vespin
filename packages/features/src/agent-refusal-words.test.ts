@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  callRefusalWords,
+  keptRefusedAgent,
   messageRefusalWords,
   startFailureWords,
   startRefusalWords,
@@ -32,7 +34,39 @@ describe("refusal words drawn with no Settings button beside them", () => {
       ),
       "Your saved API key can't be read. Save it again in Settings to message this agent.",
     ],
+    [
+      "a call to a teammate's agent refused for its starter's missing credential",
+      callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING }, "Ada"),
+      "Ada has no plan or API key connected for this agent. They connect one in Settings to unblock it.",
+    ],
+    [
+      "a call to the reader's own agent refused for a missing credential",
+      callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING }, undefined),
+      "Connect Claude, Codex, Gemini, or Cursor in Settings to call this agent.",
+    ],
   ])("%s says where to fix it", (_, words, expected) => {
     expect(words).toBe(expected);
+  });
+});
+
+describe("a refused agent kept across deliveries", () => {
+  const held = { taskId: "task-1", startedBy: { userId: "user-1", name: "Ada" } };
+
+  it("keeps the held agent when a delivery rebuilds the same starter", () => {
+    expect(
+      keptRefusedAgent(held, { taskId: "task-1", startedBy: { userId: "user-1", name: "Ada" } }),
+    ).toBe(held);
+  });
+
+  it("takes the new agent once its starter is renamed", () => {
+    const built = { taskId: "task-1", startedBy: { userId: "user-1", name: "Ada L." } };
+
+    expect(keptRefusedAgent(held, built)).toBe(built);
+  });
+
+  it("takes the new agent once it moves to another task", () => {
+    const built = { ...held, taskId: "task-2" };
+
+    expect(keptRefusedAgent(held, built)).toBe(built);
   });
 });

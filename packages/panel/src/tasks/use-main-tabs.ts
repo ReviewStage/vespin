@@ -7,7 +7,6 @@ import {
   movedOrder,
   replacementOf,
   STRIP_TAB_KIND,
-  type StripTab,
   sameTab,
   stampedViewed,
   storedStripTab,
@@ -17,14 +16,10 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Schema } from "effect";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { readKeptOption, writeKept } from "../kept-storage.js";
+import { keptList, keptRecord } from "./kept-schema.js";
 import { stripTabKept, stripTabStays } from "./strip-tab-kinds.js";
-import { MAIN_TAB } from "./task-tab-model.js";
-
-type OverviewTab = typeof MAIN_TAB.OVERVIEW;
-
-export function isOverviewTab(tab: StripTab | undefined): tab is OverviewTab {
-  return tab === MAIN_TAB.OVERVIEW;
-}
+import { isOverviewTab, MAIN_TAB, type OverviewTab } from "./task-tab-model.js";
 
 export type MainTab = OverviewTab | AgentStripTab | DraftStripTab;
 
@@ -48,16 +43,16 @@ const keptTabSchema = Schema.Union([
 const keptViewedSchema = Schema.Struct({ tab: keptTabSchema, at: Schema.Number });
 
 const taskChoicesSchema = Schema.Struct({
-  recent: Schema.optional(Schema.Array(keptTabSchema)),
-  order: Schema.optional(Schema.Array(keptTabSchema)),
-  viewedAt: Schema.optional(Schema.Array(keptViewedSchema)),
+  recent: Schema.optional(keptList(keptTabSchema)),
+  order: Schema.optional(keptList(keptTabSchema)),
+  viewedAt: Schema.optional(keptList(keptViewedSchema)),
 });
 
 const mainTabsSchema = Schema.Struct({
-  closedAgents: Schema.Array(Schema.String),
-  dozing: Schema.optional(Schema.Array(Schema.String)),
-  openArchived: Schema.optional(Schema.Array(Schema.String)),
-  tasks: Schema.Record(Schema.String, taskChoicesSchema),
+  closedAgents: keptList(Schema.String),
+  dozing: Schema.optional(keptList(Schema.String)),
+  openArchived: Schema.optional(keptList(Schema.String)),
+  tasks: keptRecord(taskChoicesSchema),
 });
 
 type MainTabsState = typeof mainTabsSchema.Type;
@@ -76,8 +71,6 @@ interface HeldState {
 }
 
 const storedMainTabs = Schema.fromJsonString(mainTabsSchema);
-const decodeKept = Schema.decodeUnknownOption(storedMainTabs);
-const encodeStored = Schema.encodeSync(storedMainTabs);
 
 const NOTHING_KEPT: HeldState = { closedAgents: [], dozing: [], openArchived: [], tasks: {} };
 
@@ -393,16 +386,8 @@ function stored(held: HeldState): MainTabsState {
   };
 }
 
-function storedText(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
 function readStored(): HeldState {
-  return Option.match(decodeKept(storedText(STORAGE_KEY)), {
+  return Option.match(readKeptOption(STORAGE_KEY, storedMainTabs), {
     onNone: () => NOTHING_KEPT,
     onSome: ({ closedAgents, dozing, openArchived, tasks }): HeldState => ({
       closedAgents,
@@ -469,9 +454,7 @@ export function useMainTabs(
   useEffect(() => {
     if (staging) return;
 
-    try {
-      window.localStorage.setItem(STORAGE_KEY, encodeStored(stored(kept)));
-    } catch {}
+    writeKept(STORAGE_KEY, storedMainTabs, stored(kept));
   }, [staging, kept]);
 
   const tabs = useMemo(() => stripOf(state, drawn), [state, drawn]);

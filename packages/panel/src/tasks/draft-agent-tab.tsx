@@ -7,15 +7,17 @@ import { ConversationLead } from "@repo/ui/conversation";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import type { Store } from "@tanstack/react-store";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
-import { selectNewAgentServersOff, useAppStateSlice } from "../use-app-state.js";
+import { useSteadyDoor } from "../steady-door.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { agentName, modelsRunOn, unrunnableChoice } from "./agent-model.js";
 import type { TranscriptCards } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import type { NewAgentTalk } from "./agent-talk.js";
 import { useHandedWords } from "./box-words.js";
 import { ConnectAgentBanner } from "./connect-agent-banner.js";
 import { ForkChip } from "./fork-action.js";
@@ -54,19 +56,19 @@ export function DraftAgentTab({
   control,
   cards,
   workspaceId,
+  talkDoor,
 }: {
   draft: AgentDraft;
   control: AgentsControl;
   workspaceId: string | undefined;
   cards?: TranscriptCards | undefined;
+  talkDoor: Store<NewAgentTalk | undefined>;
 }): React.JSX.Element {
   const starting = useAsyncAction<ComposerNote>(rejectedFailure);
   const sending = starting.running;
   const [sentAt, setSentAt] = useState<number | undefined>(undefined);
   const shownNote = starting.refusal ?? draft.refused;
   const fallback = useAgentDefault().choice;
-
-  const newAgentServersOff = useAppStateSlice(selectNewAgentServersOff) ?? NONE_OFF;
 
   const latest = useRef(control);
   latest.current = control;
@@ -75,8 +77,7 @@ export function DraftAgentTab({
   const listed = [...(control.agents ?? []), ...(control.archived ?? [])];
   const source = fork === undefined ? undefined : listed.find((agent) => agent.id === fork.agentId);
 
-  const unswitchedServers =
-    fork === undefined ? newAgentServersOff : (source?.disabledServers ?? NONE_OFF);
+  const unswitchedServers = fork === undefined ? NONE_OFF : (source?.disabledServers ?? NONE_OFF);
 
   const choice = draft.choice ?? (source === undefined ? fallback : forkChoice(source));
 
@@ -126,29 +127,13 @@ export function DraftAgentTab({
 
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
-      const { id, choice, attachments, disabledServers, permissionMode } = draft;
+      const { id: draftId, choice, attachments, disabledServers, permissionMode } = draft;
+      const start = { draftId, choice, attachments, disabledServers, runsOn, permissionMode };
 
       const started =
         fork === undefined
-          ? latest.current.startPrompt(
-              id,
-              prompt,
-              choice,
-              attachments,
-              disabledServers,
-              runsOn,
-              permissionMode,
-            )
-          : latest.current.startFork(
-              id,
-              fork,
-              prompt,
-              choice,
-              attachments,
-              disabledServers,
-              runsOn,
-              permissionMode,
-            );
+          ? latest.current.startPrompt({ ...start, prompt })
+          : latest.current.startFork({ ...start, fork, words: prompt });
 
       if (fork !== undefined) setSentAt(Date.now());
 
@@ -156,19 +141,35 @@ export function DraftAgentTab({
     });
   };
 
-  const talk = (call: CallWhenStarted) => {
+  const talk = useSteadyDoor((call: CallWhenStarted) => {
     if (unpaid !== undefined) return call(undefined);
 
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
-      const { id, choice, disabledServers, permissionMode } = draft;
+      const { id: draftId, choice, disabledServers, permissionMode } = draft;
 
-      return latest.current.startBlank(id, choice, disabledServers, runsOn, permissionMode, call);
+      return latest.current.startBlank({
+        draftId,
+        choice,
+        disabledServers,
+        runsOn,
+        permissionMode,
+        call,
+      });
     });
-  };
+  });
 
-  const startsTalk =
-    fork === undefined ? { start: talk, starting: sending || unpaid !== undefined } : undefined;
+  const talks = fork === undefined;
+
+  const talkHeld =
+    sending || unpaid !== undefined || hasWordsOrFiles(draft.prompt.trim(), draft.attachments);
+
+  useLayoutEffect(() => {
+    if (!talks) return undefined;
+    talkDoor.setState(() => ({ start: talk, held: talkHeld }));
+
+    return () => talkDoor.setState(() => undefined);
+  }, [talkDoor, talks, talk, talkHeld]);
 
   const composer: AgentComposerControl = {
     held: { words: useHandedWords(draft.prompt), attachments: draft.attachments },
@@ -228,7 +229,6 @@ export function DraftAgentTab({
             onOpenSettings: control.onOpenIntegrations,
           }}
           onStop={NOTHING_TO_STOP}
-          startsTalk={startsTalk}
           followsUp={false}
           keywords={control.keywords}
           skills={control.readSkills}

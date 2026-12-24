@@ -30,6 +30,7 @@ import { expect } from "vitest";
 import { deploymentSandboxNamespace } from "../agents/deployment-sandboxes.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { MAINTENANCE_ORPHANED_SNAPSHOTS_PATH } from "./maintenance-bounds.js";
 import { orphanedSnapshotSweepApp } from "./orphaned-snapshot-sweep-app.js";
 
@@ -42,16 +43,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const AT = new Date(NOW);
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
+  ...noHostedEnvironment,
   cronSecret: Redacted.make(CRON_SECRET),
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 const PRODUCTION = {

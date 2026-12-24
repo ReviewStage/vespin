@@ -1,6 +1,7 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
+  type CommandAsk,
   type SandboxService,
   type SandboxTarget,
   SandboxUnavailable,
@@ -237,12 +238,13 @@ const STAGED_CLEARED_SCRIPT = 'rm -f -- "$@" 2>/dev/null || sudo -n rm -f -- "$@
 
 const PROGRESS_SCRIPT = [
   'run="$1"',
+  'root="$2"',
   `finished=""; [ -e "$run/${COPY_FILE.DONE}" ] && finished=1`,
   `owner="$(cat "$run/${COPY_FILE.LOCK}/pid" 2>/dev/null)"`,
   'gone=""; [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && [ ! -d "/proc/$owner" ] && gone=1',
   "kib=0",
   `while IFS="${TAB}" read -r folder rest; do`,
-  `  partial="${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/$folder.copying"`,
+  '  partial="$root/$folder.copying"',
   '  [ -d "$partial" ] || continue',
   '  size="$(du -sk -- "$partial" 2>/dev/null | cut -f1)"',
   '  [ -n "$size" ] && kib=$((kib + size))',
@@ -256,6 +258,11 @@ const PROGRESS_SCRIPT = [
   "done",
   `if [ -n "$finished" ]; then printf '${COPY_STATE.DONE}'; exit 0; fi`,
   `if [ -n "$gone" ] && [ ! -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DEAD}'; fi`,
+].join("\n");
+
+const PRUNE_SCRIPT = [
+  "set -e",
+  'printf "%s\\n" "$@" | while IFS= read -r folder; do [ -n "$folder" ] && rm -rf -- "$folder"; done',
 ].join("\n");
 
 const CLEARED_SCRIPT = [
@@ -328,6 +335,10 @@ function progressOf(printed: string): CopyProgress {
     state,
     copyingKib: Number(copying?.slice(COPYING_KIB.length)) || 0,
   };
+}
+
+export function prunedFolders(folders: readonly string[]): CommandAsk {
+  return { command: "bash", args: ["-c", PRUNE_SCRIPT, "prune", ...folders] };
 }
 
 export function copyPaceFrom(now: number): CopyPace {
@@ -477,10 +488,11 @@ export const copyProgress = Effect.fn("web/copyProgress")(function* (
   api: SandboxService,
   target: SandboxTarget,
   run: string,
+  root: string = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
 ) {
   const read = yield* api.run(target, {
     command: "bash",
-    args: ["-c", PROGRESS_SCRIPT, "progress", runFolder(run)],
+    args: ["-c", PROGRESS_SCRIPT, "progress", runFolder(run), root],
   });
 
   return progressOf(read.stdout);

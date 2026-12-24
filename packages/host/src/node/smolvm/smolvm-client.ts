@@ -60,10 +60,9 @@ const SmolvmCapacitySchema = Schema.Struct(
   Struct.pick(SmolvmApi.CapacityResponse.schema.fields, ["boot_id", "host_memory_available_mb"]),
 );
 
-const SmolvmMachineSchema = Schema.Struct({
-  ...Struct.pick(SmolvmApi.MachineInfo.schema.fields, ["name", "state", "runtime", "egressRules"]),
-  memoryMb: Schema.optionalKey(SmolvmApi.MachineInfo.schema.fields.memoryMb),
-});
+const SmolvmMachineSchema = Schema.Struct(
+  Struct.pick(SmolvmApi.MachineInfo.schema.fields, ["name", "state", "runtime", "egressRules"]),
+);
 
 export type SmolvmMachine = typeof SmolvmMachineSchema.Type;
 
@@ -295,7 +294,7 @@ const okBody = (socket: string, call: SmolvmCall) =>
   );
 
 const read =
-  <A>(decode: (body: string) => Effect.Effect<A, unknown>) =>
+  <A>(decode: (body: string) => Effect.Effect<A, Schema.SchemaError>) =>
   (body: string) =>
     Effect.mapError(decode(body), (cause) => new SmolvmUnanswered({ cause }));
 

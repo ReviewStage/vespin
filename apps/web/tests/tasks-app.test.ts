@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { user } from "@repo/database/schemas/auth";
 import {
   fakeWorkspaceSeams,
@@ -47,7 +47,6 @@ import { modelCatalogOf } from "@repo/service/providers/model-catalog";
 import type { WebServices } from "@repo/service/runtime";
 import { saveNotes } from "@repo/service/tasks/description-notes";
 import { taskFilesProcedures } from "@repo/service/tasks/task-files-procedures";
-import { tasksApp } from "@repo/service/tasks/tasks-app";
 import { tasksProcedures } from "@repo/service/tasks/tasks-procedures";
 import { INVITATIONS_TEXT, makeDescriptionTask } from "@repo/service/testing/descriptions";
 import {
@@ -57,6 +56,7 @@ import {
   type InstallationFixture,
   NO_GITHUB,
   openGithubUser,
+  repositoryIdOf,
   type SentToGitHub,
 } from "@repo/service/testing/github-app-fake";
 import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
@@ -66,7 +66,6 @@ import { added } from "@repo/service/testing/task-contents";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Clock, type Context, Duration, Effect, Layer, Option, Result, type Schema } from "effect";
-import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { DISPATCH_QUERY, ORPC_ROUTE_KEY } from "../server/function-dispatch.js";
@@ -130,8 +129,7 @@ const openAccounts = (github: FakeGitHub = UNREACHED_GITHUB) =>
       ]),
     };
 
-    const ask = (request: Request, landedAs?: string) =>
-      answer(signedIn, github, request, landedAs);
+    const ask = (request: Request) => answer(signedIn, github, request);
 
     return { owner, other, ask };
   });
@@ -160,7 +158,7 @@ function sessionOf(sessions: ReadonlyMap<string, string>): SessionEndpoint {
 
 const ANALYTICS = recordingProductAnalytics();
 
-const answer = (signedIn: SignedIn, github: FakeGitHub, request: Request, landedAs?: string) =>
+const answer = (signedIn: SignedIn, github: FakeGitHub, request: Request) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
@@ -182,11 +180,6 @@ const answer = (signedIn: SignedIn, github: FakeGitHub, request: Request, landed
       keepAwake: keepAwakeDetached,
     };
 
-    const { handler, dispose } = HttpRouter.toWebHandler(
-      tasksApp(seams).pipe(HttpRouter.provideRequest(services)),
-      { disableLogger: true },
-    );
-
     // SAFETY: the plans and transcript procedures yield the services above alone, which is all a test provides of the web runtime's services.
     const webServices = (yield* Effect.context<never>().pipe(
       Effect.provide(services),
@@ -200,17 +193,12 @@ const answer = (signedIn: SignedIn, github: FakeGitHub, request: Request, landed
 
     const tasksRoute = { fetch: (each: Request) => routed(each, webServices) };
 
-    const response = yield* Effect.promise(() => {
-      if (landedAs !== undefined) {
-        return dispatched(request, new Map([[landedAs, { fetch: (each) => handler(each) }]]));
-      }
-
-      return dispatched(request, new Map([[ORPC_ROUTE_KEY, tasksRoute]]));
-    });
+    const response = yield* Effect.promise(() =>
+      dispatched(request, new Map([[ORPC_ROUTE_KEY, tasksRoute]])),
+    );
 
     // SAFETY: the group answers JSON; the test compares it as the wire value it is.
     const body = (yield* Effect.promise(() => response.json())) as WireBoundaryInput;
-    yield* Effect.promise(() => dispose());
 
     return { status: response.status, body } satisfies Answer;
   });
@@ -221,19 +209,14 @@ function request(
   init: {
     method?: string;
     body?: WireBoundaryInput;
-    id?: string;
-    command?: string;
     query?: Readonly<Record<string, string>>;
     cookie?: string;
   } = {},
 ): Request {
   const url = new URL(path, ORIGIN);
 
-  if (init.id !== undefined) url.searchParams.set("id", init.id);
-
   for (const [name, value] of Object.entries(init.query ?? {})) url.searchParams.set(name, value);
 
-  if (init.command !== undefined) url.searchParams.set("command", init.command);
   const headers = new Headers();
 
   if (userId !== undefined) headers.set("authorization", `Bearer ${userId}`);
@@ -275,18 +258,6 @@ const unreachable = (unreached: RepositoryUnreached): Answer => ({
 });
 
 const CONTENTS = new Map([
-  ["src/invite.ts", () => fileContents(`one\ntwo\n${"x".repeat(500)}\nfour`)],
-  ["src/marked.ts", () => fileContents("\uFEFFa\r\nb")],
-  [
-    "src/latin1.txt",
-    () =>
-      Response.json({
-        type: "file",
-        size: 3,
-        encoding: "base64",
-        content: Buffer.from([0x61, 0xe9, 0x62]).toString("base64"),
-      }),
-  ],
   ["assets/logo.png", () => fileContents("\u0089PNG\u0000\u0000")],
   [
     "big.json",
@@ -779,6 +750,14 @@ it.layer(getTestDB())("the plan routes", (it) => {
         const { owner, ask } = yield* openAccounts(githubReaching([relay]));
         const workspaceId = yield* openConnectedWorkspace(owner, relay);
 
+        const granted = [
+          {
+            id: repositoryIdOf({ owner: "Acme", name: "Relay" }),
+            fullName: "Acme/Relay",
+            updatedAt: new Date(0),
+          },
+        ];
+
         const start = () =>
           ask(
             request(TASKS, owner, {
@@ -787,15 +766,9 @@ it.layer(getTestDB())("the plan routes", (it) => {
             }),
           );
 
-        yield* setWorkspaceAppRepositoryChecked(
-          owner,
-          workspaceId,
-          "Acme/Relay",
-          false,
-          new Date(),
-        );
+        yield* setAppRepositoriesChecked(owner, workspaceId, granted, false, new Date(1));
         const unchecked = yield* start();
-        yield* setWorkspaceAppRepositoryChecked(owner, workspaceId, "Acme/Relay", true, new Date());
+        yield* setAppRepositoriesChecked(owner, workspaceId, granted, true, new Date(2));
         const checked = yield* start();
 
         assert.deepEqual(

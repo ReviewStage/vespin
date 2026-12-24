@@ -6,6 +6,7 @@ import {
   type AgentStartedFromIt,
   agentBriefOf,
   agentLineOf,
+  RUNNING_TURN_STATUSES,
 } from "@repo/database/models/agent-store";
 import type { Device } from "@repo/database/models/device-store";
 import type { StoredArchive, StoredAutomationOrigin } from "@repo/database/schemas/agent";
@@ -45,11 +46,11 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
-import { SANDBOX_CAPABILITY } from "@repo/sandbox";
 import type { SandboxVcpus } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
-import { sandboxLacks } from "../machine/in-sandbox.js";
+import { onPrivateSide } from "../answer-reach.js";
+import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
@@ -172,6 +173,7 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
       HOST_VM_AWAY_DETAIL,
     ],
   ],
+  [AGENT_FAILURE.MODEL_NOT_IN_PLAN, [CODER_REFUSAL.MODEL_NOT_IN_PLAN]],
   [AGENT_FAILURE.MACHINE_SIGN_IN, [CODER_REFUSAL.MACHINE_SIGNED_OUT, CURSOR_SIGNED_OUT_DETAIL]],
   [AGENT_FAILURE.PLAN_MISSING, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.NONE]]],
   [AGENT_FAILURE.PLAN_SIGNED_OUT, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT]]],
@@ -344,7 +346,15 @@ function agentTurnOf(turn: AgentLatestTurn | undefined): AgentTurn | undefined {
     status: turnStatusOfWord(turn.status),
     ...(turn.cancelRequestedAt === null ? undefined : { stopAsked: true }),
     ...(failure === undefined ? undefined : { failure }),
-    ...(turn.waitsUntil == null ? undefined : { waitsUntil: turn.waitsUntil.getTime() }),
+    ...(RUNNING_TURN_STATUSES.has(turn.status)
+      ? {
+          ...(turn.waitsUntil == null ? undefined : { waitsUntil: turn.waitsUntil.getTime() }),
+          ...(turn.waitsUntil != null && turn.waitsOnCap === true
+            ? { waitsOnCap: true }
+            : undefined),
+          ...(turn.waitsOnDevice === true ? { waitsOnDevice: true } : undefined),
+        }
+      : undefined),
   };
 }
 
@@ -441,16 +451,15 @@ function summaryFields(
     ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
       ? { managerRole: agent.managerRole }
       : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER && onPrivateSide(agent)
+      ? { isPrivate: true }
+      : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? UNCHOSEN_SANDBOX_VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.PORTS) ? { portsUnavailable: true } : undefined),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE)
-      ? { interactiveUnavailable: true }
-      : undefined),
-    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.DRIVE_FORK)
-      ? { takeoverUnavailable: true }
+    ...(runsOnHostVm(agent)
+      ? { portsUnavailable: true, interactiveUnavailable: true, takeoverUnavailable: true }
       : undefined),
     createdAt: agent.createdAt.getTime(),
     status: statusOfStanding(agent, standing, now),

@@ -79,7 +79,6 @@ import {
   type TaskTreeAnswer,
 } from "@repo/features/task-wire";
 import {
-  type BlockCallFailure,
   BROWSER_TAB_OPEN_FAILURE,
   type FollowerCallFailure,
   type HeldTask,
@@ -87,7 +86,6 @@ import {
   listedTasksViewSchema,
   type ParentCallFailure,
   PICTURE_KEEP_FAILURE,
-  type RelationCallFailure,
   type RepositoryCallFailure,
   TASK_CALL_FAILURE,
   type TaskCallFailure,
@@ -142,6 +140,7 @@ import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { AgentRow } from "../task-list-rows.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
+import { recordingEmit } from "./recording-emit.js";
 
 type TasksActName = keyof typeof TASKS_ACTS;
 
@@ -203,8 +202,6 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   taskRowAgents: AgentRow[];
   personHiddenAgents: number;
   deleteAnswered: Effect.Effect<void>;
-  relationFails: boolean;
-  relationAnswered: Effect.Effect<void>;
   createAnswer: TaskCallResult<TaskStarted, RepositoryCallFailure>;
   createKeys: (string | undefined)[];
   createRequests: TaskCreateRequest[];
@@ -232,7 +229,6 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   >;
   pullRequests: Record<string, Record<string, Map<number, GitHubRepositoryPullRequestAnswer>>>;
   pullRequestQuota: number | undefined;
-  tokenRepositorySet: { readonly ok: true; readonly answer: readonly [] } | undefined;
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
   machines: WorkspaceMachinesAnswer | undefined;
   billing: BillingStatusAnswer | undefined;
@@ -527,7 +523,7 @@ function listBySyncId<
 
     const gone = [...was.keys()].filter((id) => !ids.has(id));
 
-    return { ...query, rows, sync, gone };
+    return { ...query, rows, sync, ...(gone.length !== 0 && { gone }) };
   };
 
   return {
@@ -786,8 +782,6 @@ export function fakeService(tasks: Task[]): FakeService {
     taskRowAgents: [],
     personHiddenAgents: 0,
     deleteAnswered: Effect.void,
-    relationFails: false,
-    relationAnswered: Effect.void,
     createAnswer: { ok: false, failure: TASK_CALL_FAILURE.UNANSWERED },
     createKeys: [],
     createRequests: [],
@@ -805,7 +799,6 @@ export function fakeService(tasks: Task[]): FakeService {
     places: {},
     pullRequests: {},
     pullRequestQuota: undefined,
-    tokenRepositorySet: undefined,
     sandboxSetup: undefined,
     machines: undefined,
     billing: undefined,
@@ -1012,8 +1005,8 @@ export function fakeService(tasks: Task[]): FakeService {
     },
     workspaces: {
       tokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      setTokenRepository: () => Effect.succeed(service.tokenRepositorySet ?? UNANSWERED_WORKSPACE),
-      setAppRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      setTokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      setAppRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
       environment: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
       saveVariables: () => Effect.as(service.variablesAnswered, service.variablesSaved),
@@ -1111,6 +1104,10 @@ export function fakeService(tasks: Task[]): FakeService {
             case WORKSPACE_INTEGRATIONS_READ.name:
               if (!polled) service.reads.push(`integrations-live:${workspaceId}`);
 
+              if (service.notPermitted) {
+                return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
+              }
+
               return Effect.map(asked(live.integrations, polled, after), (answer) => ({
                 ...answer,
                 linearConfigured: true,
@@ -1138,7 +1135,10 @@ export function fakeService(tasks: Task[]): FakeService {
         Effect.sync(() => {
           service.reads.push(`create:${name}`);
 
-          if (name !== RELAY.name) return UNANSWERED_WORKSPACE;
+          if (name !== RELAY.name) {
+            return { ...UNANSWERED_WORKSPACE, cause: service.editCause } as const;
+          }
+
           service.memberships = [...service.memberships, RELAY];
 
           return { ok: true, answer: RELAY } as const;
@@ -1230,6 +1230,35 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: now } as const;
         }),
+      githubMove: (workspaceId, sourceWorkspaceId) =>
+        Effect.sync(() => {
+          service.reads.push(`move:${sourceWorkspaceId}->${workspaceId}`);
+
+          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
+          const source = service.memberships.find((each) => each.id === sourceWorkspaceId);
+          const target = service.memberships.find((each) => each.id === workspaceId);
+
+          if (source === undefined || target === undefined) return UNANSWERED_WORKSPACE;
+
+          const moved = {
+            ...target,
+            github: source.github,
+            githubInstallations: [
+              ...(target.githubInstallations ?? []),
+              ...(source.githubInstallations ?? []),
+            ],
+          };
+
+          service.memberships = service.memberships.map((each) =>
+            each.id === sourceWorkspaceId
+              ? { ...each, github: null, githubInstallations: [] }
+              : each.id === workspaceId
+                ? moved
+                : each,
+          );
+
+          return { ok: true, answer: workspaceId } as const;
+        }),
       linearInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
       linearDisconnect: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sentryInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
@@ -1246,17 +1275,10 @@ export function fakeService(tasks: Task[]): FakeService {
           return service.slackBotAnswer;
         }),
       slackBotInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      slackChannels: () => Effect.succeed(UNANSWERED_WORKSPACE),
       slackBotDisconnect: (workspaceId) =>
         Effect.suspend(() => {
           service.reads.push(`slack-bot-disconnect:${workspaceId}`);
-
-          return Effect.as(service.integrationsGate, service.slackBotAnswer);
-        }),
-      slackBotNotifications: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      slackBotRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      slackBotChannel: (channel) =>
-        Effect.suspend(() => {
-          service.reads.push(`slack-bot-channel:${channel.workspaceId}:${channel.channelId}`);
 
           return Effect.as(service.integrationsGate, service.slackBotAnswer);
         }),
@@ -1346,6 +1368,27 @@ export function fakeService(tasks: Task[]): FakeService {
           service.invitations[workspaceId] = [...(service.invitations[workspaceId] ?? []), made];
 
           return { ok: true, answer: made } as const;
+        }),
+      inviteBatch: (workspaceId, emails, role) =>
+        Effect.sync(() => {
+          service.reads.push(`inviteBatch:${workspaceId}:${emails.join(",")}`);
+
+          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
+
+          const invitations: WorkspaceInvitation[] = emails.map((email) => ({
+            id: `inv-${email}`,
+            email,
+            role: role === WORKSPACE_ROLE.ADMIN ? WORKSPACE_ROLE.ADMIN : WORKSPACE_ROLE.MEMBER,
+            expiresAt: "2026-10-16T12:00:00.000Z",
+            acceptUrl: `https://vespin.dev/accept-invitation.html?id=inv-${email}`,
+          }));
+
+          service.invitations[workspaceId] = [
+            ...(service.invitations[workspaceId] ?? []),
+            ...invitations,
+          ];
+
+          return { ok: true, answer: { invitations, refused: [] } } as const;
         }),
       cancelInvitation: (workspaceId, invitationId) =>
         Effect.sync(() => {
@@ -1573,16 +1616,7 @@ export function fakeService(tasks: Task[]): FakeService {
         }
 
         if (read.name === TASK_SEARCH_READ.name) {
-          const query = params.query?.toLowerCase() ?? "";
-          const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
-          rows.set({
-            tasks: service.tasks
-              .filter((each) => each.name.toLowerCase().includes(query))
-              .map(rowOfTask),
-            agents: [],
-          });
-
-          return Effect.succeed(rows.first());
+          return Effect.die("no task search in this suite");
         }
 
         if (read.name === TASK_PAGE_READ.name) {
@@ -1734,8 +1768,9 @@ export function fakeService(tasks: Task[]): FakeService {
         const beside = () =>
           service.liveSince === undefined ? undefined : { liveSince: service.liveSince };
 
-        if (sync === "") {
-          service.liveListReads += 1;
+        if (sync === "") service.liveListReads += 1;
+
+        if (sync === "" || !listAt.has(sync)) {
           const whole = live.list.first();
 
           return Effect.succeed(
@@ -1810,18 +1845,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: moved } };
       }),
-    block: (taskId, change) =>
-      Effect.sync((): TaskCallResult<TaskWritten, BlockCallFailure> => {
-        const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-        if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
-        const blocked = { ...found, blockedBy: [...(found.blockedBy ?? []), change.taskId] };
-        service.tasks = service.tasks.map((candidate) =>
-          candidate.id === taskId ? blocked : candidate,
-        );
-
-        return { ok: true, answer: { task: blocked } };
-      }),
+    block: () => Effect.die("no block write in this suite"),
     follow: (taskId) =>
       followersWrite(taskId, (followers) =>
         followers.some((each) => each.userId === READER_ID)
@@ -1856,26 +1880,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: parented } };
       }),
-    changeRelation: (taskId, { taskId: otherId }) =>
-      Effect.sync((): TaskCallResult<TaskWritten, RelationCallFailure> => {
-        const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-        if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
-
-        if (service.relationFails) return { ok: false, failure: TASK_CALL_FAILURE.UNANSWERED };
-
-        const moved = {
-          ...found,
-          blockedBy: (found.blockedBy ?? []).filter((id) => id !== otherId),
-          parentTaskId: otherId,
-        };
-
-        service.tasks = service.tasks.map((candidate) =>
-          candidate.id === taskId ? moved : candidate,
-        );
-
-        return { ok: true, answer: { task: moved } };
-      }).pipe(Effect.tap(() => service.relationAnswered)),
+    changeRelation: () => Effect.die("no relation change in this suite"),
     rename: (taskId, { name }, key) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
         service.renameKeys.push(key);
@@ -2006,7 +2011,7 @@ export function subject(
       runMode: { sendsNetwork: options.sendsNetwork ?? true },
       now: () => 0,
       createId: () => INVITES,
-      emit: (kind: GatewayEventKind, payload: WireValue) => {
+      emit: recordingEmit((kind, payload) => {
         if (kind === GATEWAY_EVENT.LIVE_READ_CHANGED) {
           // SAFETY: a live follow's slice is told as its name and the slice whole (`liveTold`).
           const { read, held } = payload as { read: LiveRead; held: WireValue };
@@ -2031,7 +2036,7 @@ export function subject(
           if (waiter.wanted(read.success))
             Deferred.doneUnsafe(waiter.seen, Effect.succeed(read.success));
         }
-      },
+      }),
     };
 
     const member = () => ({ userId: options.accountId?.() ?? "user-dana", name: "Dana" });
@@ -2075,7 +2080,7 @@ export function subject(
       act: Name,
       input: ActInput<(typeof TASKS_ACTS)[Name]>,
     ): Effect.Effect<ActOutput<(typeof TASKS_ACTS)[Name]>>;
-    function call(method: GatewayMethod, params?: WireRecord): Effect.Effect<WireValue>;
+    function call(method: GatewayMethod, params?: WireRecord): Effect.Effect<unknown>;
     function call(
       name: TasksActName | GatewayMethod,
       params: ActInput<(typeof TASKS_ACTS)[TasksActName]> | WireRecord = {},
@@ -2280,7 +2285,7 @@ function planRow(id: string, name: string) {
   };
 }
 
-function rowOfTask(each: Task) {
+export function rowOfTask(each: Task) {
   return {
     ...planRow(each.id, each.name),
     workspaceId: each.workspaceId,

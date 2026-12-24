@@ -3,7 +3,7 @@ import {
   SANDBOX_PROVIDER_KEYS,
   SANDBOX_RECORD_KIND,
   type SandboxProviderKey,
-  TURN_OPEN,
+  TURN_UNFINISHED,
 } from "@repo/wire";
 import {
   and,
@@ -32,6 +32,7 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import {
   AGENT_SANDBOX_STATE,
@@ -103,17 +104,13 @@ export interface AgentSandboxReleaseBounds {
 
 const BoundsSchema = Schema.Struct({ usedBy: Schema.Date, archivedBy: Schema.Date });
 
-export interface AgentSandboxUse {
-  readonly sandboxName: string;
-  readonly at: Date;
-  readonly writtenBefore: Date;
-}
-
 const UseSchema = Schema.Struct({
   sandboxName: Schema.String,
   at: Schema.Date,
   writtenBefore: Schema.Date,
 });
+
+export type AgentSandboxUse = typeof UseSchema.Type;
 
 const upsertOpen = SqlSchema.void({
   Request: Schema.Struct({ ...UseSchema.fields, agentId: Schema.String }),
@@ -155,17 +152,7 @@ const StateSchema = Schema.Literals([
   AGENT_SANDBOX_STATE.RELEASED,
 ]);
 
-const ReleaseRowSchema = Schema.Struct({
-  sandboxName: Schema.String,
-  agentId: Schema.String,
-  userId: Schema.String,
-  conversationId: Schema.String,
-  usedAt: Schema.Date,
-  archivedAt: Schema.NullOr(Schema.Date),
-  state: StateSchema,
-});
-
-export type AgentSandboxRelease = typeof ReleaseRowSchema.Type;
+export type AgentSandboxRelease = RowOf<typeof findRelease>;
 
 function releaseWanted(bounds: AgentSandboxReleaseBounds, releasing: boolean) {
   return releasing
@@ -328,9 +315,8 @@ const markReleasing = SqlSchema.findAll({
     ),
 });
 
-const findRelease = SqlSchema.findOneOption({
+const findRelease = findRowOption({
   Request: Schema.Struct({ sandboxName: Schema.String }),
-  Result: ReleaseRowSchema,
   execute: ({ sandboxName }) =>
     Database.use((db) =>
       db
@@ -498,6 +484,60 @@ const markAgentUnused = SqlSchema.void({
     ),
 });
 
+const markIdleUnused = SqlSchema.findAll({
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    idleBy: Schema.Date,
+    usedAt: Schema.Date,
+    limit: Schema.Int,
+  }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ provider, namespace, idleBy, usedAt, limit }) =>
+    Database.use((db) => {
+      const idle = and(
+        eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+        isNull(agentSandboxTable.bootingSince),
+        lte(agentSandboxTable.usedAt, idleBy),
+        gt(agentSandboxTable.usedAt, usedAt),
+      );
+
+      return db
+        .update(agentSandboxTable)
+        .set({ usedAt })
+        .where(
+          and(
+            inArray(
+              agentSandboxTable.sandboxName,
+              db
+                .select({ sandboxName: agentSandboxTable.sandboxName })
+                .from(agentSandboxTable)
+                .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
+                .innerJoin(
+                  agentSessionSandboxTable,
+                  and(
+                    eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+                    eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
+                  ),
+                )
+                .where(
+                  and(
+                    idle,
+                    eq(sql`${agentTable.sandboxProvider}`, provider),
+                    eq(agentSessionSandboxTable.provider, provider),
+                    eq(agentSessionSandboxTable.namespace, namespace),
+                  ),
+                )
+                .orderBy(asc(agentSandboxTable.usedAt))
+                .limit(limit),
+            ),
+            idle,
+          ),
+        )
+        .returning({ sandboxName: agentSandboxTable.sandboxName });
+    }),
+});
+
 const IdleSandboxSchema = Schema.Struct({
   sandboxName: Schema.String,
   agentId: Schema.String,
@@ -558,7 +598,7 @@ const findIdle = SqlSchema.findAll({
                 .where(
                   and(
                     eq(turns.conversationId, agentTable.conversationId),
-                    inArray(turns.status, [...TURN_OPEN]),
+                    inArray(turns.status, [...TURN_UNFINISHED]),
                   ),
                 ),
             ),
@@ -725,6 +765,19 @@ export function recordAgentSandboxStopped(
 
 export function recordAgentSandboxesUnused(agentId: string, usedAt: Date): SandboxUseEffect<void> {
   return markAgentUnused({ agentId, usedAt });
+}
+
+export interface IdleSandboxesUnused {
+  readonly idleBy: Date;
+  readonly usedAt: Date;
+  readonly limit: number;
+}
+
+export function recordIdleSandboxesUnused(
+  home: SandboxHome,
+  idle: IdleSandboxesUnused,
+): SandboxUseEffect<number> {
+  return Effect.map(markIdleUnused({ ...home, ...idle }), (rows) => rows.length);
 }
 
 export interface SandboxReleaseScope {

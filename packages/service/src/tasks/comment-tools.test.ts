@@ -22,9 +22,11 @@ import {
   openAgentConversation,
   openChiefOfStaff,
   openManagerAgent,
+  openTaskAgent,
   openWorkspace,
   storedAttachmentOf,
 } from "@repo/database/testing";
+import { AGENT_PART } from "@repo/features/agent-parts";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
@@ -35,14 +37,20 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { sentMessageWords } from "@repo/features/transcript-copy";
 import { SandboxRegistry } from "@repo/sandbox";
-import { SANDBOX_PROVIDER, unparsedWire } from "@repo/wire";
+import { MESSAGE_ROLE, SANDBOX_PROVIDER, unparsedWire, valueFromJsonText } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
-import { askableAgent, commentAskMessage, reviewAskMessage } from "./comment-ask.js";
+import {
+  askableAgent,
+  commentAskMessage,
+  commentLineMetadata,
+  reviewAskMessage,
+} from "./comment-ask.js";
 import { memberCommentFiles } from "./comment-files.js";
 import { COMMENT_TOOL_REFUSAL, runCommentTool } from "./comment-tools.js";
 import { memberCommentAnswer } from "./description-comments-procedures.js";
@@ -109,6 +117,8 @@ const UNREACHED = Layer.mergeAll(
 
 const PICTURE_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+const PICTURE_NAME = "Logo draft.png";
+
 function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
   if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) {
     throw new Error(`no thread: ${JSON.stringify(outcome)}`);
@@ -149,6 +159,7 @@ const openManagerPictureThread = Effect.gen(function* () {
       {
         clientKey: randomUUID(),
         media: { id: picture, region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } },
+        quote: PICTURE_NAME,
         words: "Can we crop the header?",
       },
     ),
@@ -606,11 +617,28 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
 
         expect(files).toEqual([
           {
-            name: `media ${picture}`,
+            name: PICTURE_NAME,
             mediaType: AGENT_ATTACHMENT_TYPE.PNG,
             data: Buffer.from(PICTURE_BYTES).toString("base64"),
           },
         ]);
+
+        const echo = sentMessageWords({
+          id: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: AGENT_PART.TEXT, text: "Can we crop the header?" }],
+          metadata: valueFromJsonText(
+            JSON.stringify(
+              commentLineMetadata({
+                threadId: thread.id,
+                mediaId: picture,
+                words: "Can we crop the header?",
+              }),
+            ),
+          ),
+        });
+
+        expect(echo).toBe("Commented on a picture\n\nCan we crop the header?");
 
         const text = commentAskMessage({ thread, sender: "Charles Pan" });
 
@@ -668,6 +696,70 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
           thread: { id: thread.id },
           unsent: [{ actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: manager.id }],
         });
+      }),
+  );
+
+  it.effect(
+    "a review with a thread that cannot be read is handed to nobody and names its agents as unsent",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspace,
+          name: "Rollout",
+        });
+
+        const writer = yield* openTaskAgent(owner, workspace, taskId);
+        const mentioned = yield* openTaskAgent(owner, workspace, taskId);
+        const member = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: owner } as const;
+
+        const written = yield* writePage(
+          owner,
+          taskPageOwner(taskId),
+          { title: "Rollout", html: "<p>Ship it in three steps.</p>" },
+          { kind: PAGE_SHOWER.AGENT, agentId: writer },
+        );
+
+        const page = { id: Option.getOrThrow(written).id, version: 1 };
+
+        const held = threadOf(
+          yield* startPageCommentThread(member, {
+            clientKey: randomUUID(),
+            page,
+            words: `[@Agent](https://vespin.dev/stage/agent/${mentioned}) why three steps?`,
+          }),
+        );
+
+        const words = "Name the owner.";
+        const clientKey = randomUUID();
+        const outcome = yield* startPageCommentThread(member, { clientKey, page, words });
+
+        if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) throw new Error(outcome.status);
+
+        const answered = yield* memberCommentAnswer(outcome, {
+          userId: owner,
+          words,
+          clientKey,
+          isReply: false,
+          along: [held.id, "an id the store fails to read"],
+        });
+
+        const threads = yield* Effect.forEach([held.id, threadOf(outcome).id], (id) =>
+          Effect.map(readCommentThread(owner, id), Option.getOrThrow),
+        );
+
+        expect(answered).toMatchObject({
+          unsent: [writer, mentioned].map((agentId) => ({
+            actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
+            agentId,
+          })),
+        });
+        expect(threads.flatMap((each) => each.entries.map((entry) => entry.kind))).toEqual([
+          DESCRIPTION_COMMENT_ENTRY.COMMENT,
+          DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        ]);
       }),
   );
 });

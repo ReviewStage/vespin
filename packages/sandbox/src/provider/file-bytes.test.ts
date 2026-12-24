@@ -30,9 +30,14 @@ const SECRET_TOKEN = "ghp_secretFixtureToken0123456789abcdef";
 
 const SKILL_BATCH_COUNT = 654;
 
+const PROVIDER_STDOUT_CAP = 1_048_576;
+
+const patternedBytes = (length: number) =>
+  Uint8Array.from({ length }, (_value, index) => (index * 31 + (index >> 8)) % 256);
+
 interface RecordedCalls {
   readonly writes: string[];
-  readonly writeDirModes: number[];
+  readonly writeModes: number[];
   readonly commands: string[];
 }
 
@@ -40,6 +45,7 @@ interface LocalProviderOptions {
   readonly failCommand?: boolean;
   readonly failUploadAfterWrite?: boolean;
   readonly envOverride?: Readonly<Record<string, string>>;
+  readonly stdoutCap?: number;
 }
 
 function runLocalCommand(
@@ -83,7 +89,9 @@ function localProvider(root: string, recorded: RecordedCalls, options: LocalProv
             return { stdout: "", stderr: "forced extraction failure", exitCode: 2, durationMs: 0 };
           }
 
-          return runLocalCommand(root, command, commandOptions, options.envOverride);
+          const ran = await runLocalCommand(root, command, commandOptions, options.envOverride);
+
+          return { ...ran, stdout: ran.stdout.slice(0, options.stdoutCap) };
         },
         getInfo: async () => ({
           id: BOX_ID,
@@ -95,18 +103,12 @@ function localProvider(root: string, recorded: RecordedCalls, options: LocalProv
         getUrl: async () => "http://localhost",
         filesystem: {
           readFile: async (_box, path) => readFileSync(resolvedOf(path), "utf8"),
-          writeFile: async (_box, path, content) => {
+          writeFile: async (_box, path, content, _runCommand, writeOptions) => {
             recorded.writes.push(path);
             const target = resolvedOf(path);
-            const parent = dirname(target);
-
-            if (existsSync(parent)) {
-              recorded.writeDirModes.push(statSync(parent).mode & 0o777);
-            } else {
-              mkdirSync(parent, { recursive: true });
-            }
-
-            writeFileSync(target, content, "utf8");
+            mkdirSync(dirname(target), { recursive: true });
+            writeFileSync(target, content, { encoding: "utf8", mode: writeOptions?.mode });
+            recorded.writeModes.push(modeOf(target));
 
             if (options.failUploadAfterWrite === true) {
               throw new Error("upload interrupted after staging");
@@ -129,7 +131,7 @@ function localProvider(root: string, recorded: RecordedCalls, options: LocalProv
 const localSandbox = (context: TestContext, options: LocalProviderOptions = {}) =>
   Effect.promise(async () => {
     const root = await temporaryDirectory(context, "file-bytes");
-    const recorded: RecordedCalls = { writes: [], writeDirModes: [], commands: [] };
+    const recorded: RecordedCalls = { writes: [], writeModes: [], commands: [] };
     const service = computeSandbox(localProvider(root, recorded, options), { vcpus: 2 });
 
     return { root, recorded, service };
@@ -139,8 +141,16 @@ function modeOf(path: string): number {
   return statSync(path).mode & 0o777;
 }
 
+function stagedArchive(recorded: RecordedCalls): string {
+  const [path] = recorded.writes;
+
+  if (path === undefined) throw new Error("no archive was staged");
+
+  return path;
+}
+
 it.effect(
-  "writes UTF-8 files with parent directories, private 0700 staging, special filenames, and POSIX modes including 0444 overwrites",
+  "writes UTF-8 files with parent directories, a private 0600 staged archive, special filenames, and POSIX modes including 0444 overwrites",
   (context) =>
     Effect.gen(function* () {
       const { root, recorded, service } = yield* localSandbox(context);
@@ -173,10 +183,10 @@ it.effect(
       expect(modeOf(unicodePath)).toBe(0o644);
 
       expect(recorded.writes).toHaveLength(1);
-      expect(recorded.writeDirModes).toEqual([0o700]);
-      expect(recorded.commands).toHaveLength(2);
+      expect(recorded.writeModes).toEqual([0o600]);
+      expect(recorded.commands).toHaveLength(1);
       expect(recorded.commands.every((cmd) => !cmd.includes(SECRET_TOKEN))).toBe(true);
-      expect(existsSync(dirname(recorded.writes[0] ?? ""))).toBe(false);
+      expect(existsSync(stagedArchive(recorded))).toBe(false);
 
       yield* service.writeFiles(opened, [
         { path: readonlyPath, contents: encoder.encode("v2"), mode: 0o444 },
@@ -212,6 +222,48 @@ it.effect(
     }),
 );
 
+it.effect("reads files whole when the provider cuts a command's output at 1 MiB", (context) =>
+  Effect.gen(function* () {
+    const { root, service } = yield* localSandbox(context, { stdoutCap: PROVIDER_STDOUT_CAP });
+    const opened = yield* service.create(CREATE_ASK);
+    const target = join(root, "it's a page.html");
+
+    for (const length of [935_323, 1_048_576, 1_258_291]) {
+      const contents = patternedBytes(length);
+      writeFileSync(target, contents);
+
+      const whole = yield* service.readFile(opened, target, 8 * 1024 * 1024);
+      const bounded = yield* service.readFile(opened, target, 900_001);
+
+      expect(whole !== undefined && Buffer.compare(whole, contents)).toBe(0);
+      expect(bounded !== undefined && Buffer.compare(bounded, contents.subarray(0, 900_001))).toBe(
+        0,
+      );
+    }
+  }),
+);
+
+it.effect(
+  "fails when a command's output is cut short instead of returning partial bytes",
+  (context) =>
+    Effect.gen(function* () {
+      for (const stdoutCap of [0, 3, 65_536]) {
+        const { root, service } = yield* localSandbox(context, { stdoutCap });
+        const opened = yield* service.create(CREATE_ASK);
+        const target = join(root, "cut.bin");
+        writeFileSync(target, patternedBytes(100_000));
+
+        const outcome = yield* Effect.exit(service.readFile(opened, target, 1024 * 1024));
+
+        expect(
+          Exit.isFailure(outcome) &&
+            outcome.cause.reasons[0]?._tag === "Fail" &&
+            outcome.cause.reasons[0].error instanceof SandboxUnavailable,
+        ).toBe(true);
+      }
+    }),
+);
+
 it.effect("deduplicates duplicate paths keeping the last contents and mode", (context) =>
   Effect.gen(function* () {
     const { root, service } = yield* localSandbox(context);
@@ -244,8 +296,8 @@ it.effect("writes 654 skill files in a single archive upload and extraction", (c
     yield* service.writeFiles(opened, skills);
 
     expect(recorded.writes).toHaveLength(1);
-    expect(recorded.commands).toHaveLength(2);
-    expect(existsSync(dirname(recorded.writes[0] ?? ""))).toBe(false);
+    expect(recorded.commands).toHaveLength(1);
+    expect(existsSync(stagedArchive(recorded))).toBe(false);
     expect(readFileSync(join(root, "skills/skill-0/SKILL.md"), "utf8")).toBe(
       "# Skill 0\nBody for skill 0\n",
     );
@@ -340,7 +392,7 @@ it.effect("fails when the base64 encoder fails instead of returning partial byte
   }),
 );
 
-it.effect("cleans up the staging directory when extraction fails", (context) =>
+it.effect("removes the staged archive when extraction fails", (context) =>
   Effect.gen(function* () {
     const { root, recorded, service } = yield* localSandbox(context, { failCommand: true });
     const opened = yield* service.create(CREATE_ASK);
@@ -354,7 +406,7 @@ it.effect("cleans up the staging directory when extraction fails", (context) =>
 
     expect(Exit.isFailure(outcome)).toBe(true);
     expect(recorded.writes).toHaveLength(1);
-    expect(existsSync(dirname(recorded.writes[0] ?? ""))).toBe(false);
+    expect(existsSync(stagedArchive(recorded))).toBe(false);
     expect(
       Exit.isFailure(outcome) &&
         outcome.cause.reasons[0]?._tag === "Fail" &&
@@ -363,7 +415,7 @@ it.effect("cleans up the staging directory when extraction fails", (context) =>
   }),
 );
 
-it.effect("cleans up the staging directory when upload rejects after writing", (context) =>
+it.effect("removes the staged archive when upload rejects after writing", (context) =>
   Effect.gen(function* () {
     const { root, recorded, service } = yield* localSandbox(context, {
       failUploadAfterWrite: true,
@@ -380,11 +432,39 @@ it.effect("cleans up the staging directory when upload rejects after writing", (
 
     expect(Exit.isFailure(outcome)).toBe(true);
     expect(recorded.writes).toHaveLength(1);
-    expect(existsSync(dirname(recorded.writes[0] ?? ""))).toBe(false);
+    expect(existsSync(stagedArchive(recorded))).toBe(false);
     expect(
       Exit.isFailure(outcome) &&
         outcome.cause.reasons[0]?._tag === "Fail" &&
         outcome.cause.reasons[0].error instanceof SandboxUnavailable,
     ).toBe(true);
   }),
+);
+
+it.effect(
+  "stages files in one upload and no command, and its landing line extracts them and removes the archive",
+  (context) =>
+    Effect.gen(function* () {
+      const { root, recorded, service } = yield* localSandbox(context);
+      const opened = yield* service.create(CREATE_ASK);
+      const script = join(root, "boot/it's bootstrap.sh");
+
+      const landing = yield* service.stageFiles(opened, [
+        { path: script, contents: new TextEncoder().encode("#!/bin/sh\n"), mode: 0o700 },
+      ]);
+
+      expect(recorded.writes).toHaveLength(1);
+      expect(recorded.writeModes).toEqual([0o600]);
+      expect(recorded.commands).toEqual([]);
+      expect(existsSync(script)).toBe(false);
+
+      const landed = yield* Effect.promise(() =>
+        runLocalCommand(root, landing, undefined, undefined),
+      );
+
+      expect(landed.exitCode).toBe(0);
+      expect(readFileSync(script, "utf8")).toBe("#!/bin/sh\n");
+      expect(modeOf(script)).toBe(0o700);
+      expect(existsSync(stagedArchive(recorded))).toBe(false);
+    }),
 );

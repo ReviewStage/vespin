@@ -17,6 +17,7 @@ import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { MAINTENANCE_ORPHANED_DRIVES_PATH } from "./maintenance-bounds.js";
 import { orphanedDriveSweepApp } from "./orphaned-drive-sweep-app.js";
 
@@ -25,16 +26,8 @@ const CRON_SECRET = "cron-secret-1";
 const AT = new Date("2026-12-09T12:00:00Z");
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
+  ...noHostedEnvironment,
   cronSecret: Redacted.make(CRON_SECRET),
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 const decodeSweep = Schema.decodeUnknownSync(

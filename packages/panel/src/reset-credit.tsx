@@ -25,11 +25,13 @@ import {
   HoverCardRule,
   UsageLimitNotice,
   useConfirmDialog,
+  useMinute,
 } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import { usePreferencesWorkspace } from "./account-choices.js";
 import { askAct } from "./act.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "./confirm-act.js";
 import { confirmFailure } from "./failure-report.js";
@@ -46,10 +48,10 @@ const WORDS = {
 } as const;
 
 function ResetCreditRows({ plan }: { plan: SubscriptionKeySummary }): React.JSX.Element | null {
+  const now = useMinute();
   const expiries = plan.resetCreditExpiries;
 
   if (expiries === undefined || expiries.length === 0) return null;
-  const now = Date.now();
 
   return (
     <HoverCardList label={WORDS.LISTED}>
@@ -82,6 +84,8 @@ export function ResetCreditCard({ plan }: { plan: SubscriptionKeySummary }): Rea
   );
 }
 
+const NO_WORKSPACE = "No workspace is shown to spend the reset credit in.";
+
 export interface ResetCreditOffer {
   readonly words: string;
   readonly use: () => void;
@@ -96,12 +100,17 @@ export function useResetCreditOffer(
   const key = useRef("");
   const [askedOn, setAskedOn] = useState<string | undefined>(undefined);
 
+  const workspaceId = usePreferencesWorkspace();
+
   const spend = useMutation({
     mutationFn: (subscriptionId: string) =>
-      askAct(ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT, {
-        subscriptionId,
-        idempotencyKey: key.current,
-      }),
+      workspaceId === undefined
+        ? Promise.reject(new Error(NO_WORKSPACE))
+        : askAct(ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT, {
+            subscriptionId,
+            idempotencyKey: key.current,
+            workspaceId,
+          }),
   });
 
   const act = useConfirmAct(spend, {
@@ -115,11 +124,9 @@ export function useResetCreditOffer(
     failed: refusedWith,
   });
 
-  const asked = useConfirmDialog(
-    { subject: offered && askedOn !== undefined && plan.id === askedOn, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.ACT),
-  );
+  const asked = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.ACT), {
+    subject: offered && askedOn !== undefined && plan.id === askedOn,
+  });
 
   if (!offered) return undefined;
   const words = resetCreditPressWords(plan.resetCredits ?? 0);
@@ -138,7 +145,6 @@ export function useResetCreditOffer(
         confirm={asked}
         question={{
           title: `${words}?`,
-          replayUnmasked: true,
           body: resetCreditQuestionBody(plan),
           bodyReplayMasked: true,
           verb: WORDS.VERB,
@@ -154,7 +160,7 @@ export function useResetCreditOffer(
 
 function useOwnPlan(planId: string | undefined): SubscriptionKeySummary | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const keys = useQuery(providerKeysQuery(accountId)).data;
+  const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace())).data;
 
   return planId === undefined ? undefined : keys?.subscriptions?.find((one) => one.id === planId);
 }
@@ -179,8 +185,9 @@ export function TranscriptAgentOn({
 
 export function TranscriptUsageLimitNotice({ notice }: { notice: Notice }): React.JSX.Element {
   const plan = useOwnPlan(useContext(TranscriptPlan));
+  const now = useMinute();
 
-  const offer = useResetCreditOffer(usageLimitPauseStanding(notice) ? plan : undefined);
+  const offer = useResetCreditOffer(usageLimitPauseStanding(notice, now) ? plan : undefined);
 
   return (
     <>

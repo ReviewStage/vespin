@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -16,8 +17,8 @@ env:
 - runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
-- assertVisible: "Ada Lovelace"
-- assertVisible: "Account"
+- assertVisible: "Dean Stratakos"
+- assertVisible: "Personal"
 - takeScreenshot: settings
 - runFlow:
     when:
@@ -75,7 +76,7 @@ env:
     id: "BackButton"
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "This device"
+    element: "App"
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
@@ -154,7 +155,7 @@ env:
 - takeScreenshot: settings-account
 - tapOn: "Delete account"
 - waitForAnimationToEnd
-- assertVisible: "Delete the account ada@example.com?"
+- assertVisible: "Delete the account dean@example.com?"
 - takeScreenshot: settings-delete-account
 - tapOn: "Cancel"
 - waitForAnimationToEnd
@@ -174,14 +175,13 @@ env:
 - tapOn:
     id: "settings-workspace"
 - waitForAnimationToEnd
-- assertVisible: "Grace Hopper(, .*)?"
-- assertVisible: "Alan Turing(, .*)?"
+- assertVisible: "Charles Pan(, .*)?"
 - takeScreenshot: settings-workspace
-- tapOn: "Grace Hopper(, .*)?"
+- tapOn: "Charles Pan(, .*)?"
 - waitForAnimationToEnd
-- assertVisible: "Role.*"
+- assertVisible: "Role, Owner"
 - assertNotVisible: "Make owner"
-- assertVisible: "Remove from workspace"
+- assertNotVisible: "Remove from workspace"
 - takeScreenshot: settings-member
 - tapOn:
     id: "BackButton"
@@ -209,7 +209,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Invite people"
 - waitForAnimationToEnd
-- assertVisible: "Invite as member"
+- assertVisible: "Invite to Stage"
 - takeScreenshot: settings-workspace-invite
 - tapOn: "Cancel"
 - waitForAnimationToEnd
@@ -236,26 +236,25 @@ env:
     env:
       ELEMENT: "Default permissions"
 - assertVisible: "Default permissions"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Follow-up behavior"
+- assertVisible: "Follow-up behavior"
 - takeScreenshot: settings-agents
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: "settings-preferences"
-    direction: UP
-- tapOn:
+      id: "settings-git"
+- assertNotVisible:
     id: "settings-preferences"
+- tapOn:
+    id: "settings-git"
 - waitForAnimationToEnd
-- assertVisible:
-    text: "Use the Inbox"
-    checked: true
-- assertVisible: "Follow-up behavior"
-- scrollUntilVisible:
-    element: "Commit author"
-- waitForAnimationToEnd
-- takeScreenshot: settings-preferences
-- assertNotVisible: "Open a task once it starts"
+- assertVisible: "Commit author"
+- takeScreenshot: settings-git
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
@@ -290,7 +289,9 @@ env:
 - inputText: "commit"
 - waitForAnimationToEnd
 - assertVisible:
+    id: "settings-git"
+- assertNotVisible:
     id: "settings-preferences"
 - assertNotVisible:
     id: "settings-agents"
-- takeScreenshot: settings-search-preferences
+- takeScreenshot: settings-search-git

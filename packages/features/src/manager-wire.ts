@@ -3,11 +3,12 @@ import { AGENT_BOUNDS, agentRunsOnRequestSchema, managerInstructionsSchema } fro
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
 import { managerFacePickSchema } from "./manager-face.js";
 import { chosenIdSchema, wireUuidSchema } from "./service-wire.js";
-import { workspaceIdSchema } from "./task-wire.js";
+import { taskAssigneeIdSchema, workspaceIdSchema } from "./task-wire.js";
 import { trimmedText } from "./text-schema.js";
 
-const MANAGER_BOUNDS = {
+export const MANAGER_BOUNDS = {
   MAX_REPOSITORIES: 10,
+  MAX_MEMBERS: 100,
 } as const;
 
 export const managerCreateRequestSchema = EffectSchema.Struct({
@@ -27,8 +28,15 @@ export const managerCreateRequestSchema = EffectSchema.Struct({
   face: EffectSchema.optionalKey(managerFacePickSchema),
   instructions: EffectSchema.optionalKey(managerInstructionsSchema),
   proposal: EffectSchema.optionalKey(wireUuidSchema),
+  privateTo: EffectSchema.optionalKey(
+    EffectSchema.Array(taskAssigneeIdSchema).check(
+      EffectSchema.isMaxLength(MANAGER_BOUNDS.MAX_MEMBERS),
+      EffectSchema.isUnique(),
+    ),
+  ),
 });
 
 export type ManagerCreateRequest = typeof managerCreateRequestSchema.Type;
 
-export const MANAGER_CREATE_BODY_BYTES = 6 * (4_096 + AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS);
+export const MANAGER_CREATE_BODY_BYTES =
+  6 * (4_096 + 200 * MANAGER_BOUNDS.MAX_MEMBERS + AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS);

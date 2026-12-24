@@ -36,11 +36,15 @@ import {
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
 import {
+  AGENT_ITSELF_IS_PRIVATE,
+  AGENT_PRIVATE_MANAGER_ID,
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
   itemReachableBy,
   itemVisibleTo,
+  TASK_IS_PRIVATE,
+  TASK_PRIVATE_MANAGER_ID,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
@@ -53,7 +57,6 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
-import { inboxRank, inboxRanking } from "@repo/database/schemas/inbox-ranking";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
@@ -65,7 +68,6 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
-  inboxRankingSync,
   laterItemSync,
   memberSync,
   taskSync,
@@ -77,7 +79,6 @@ import {
   type AgentAttachment,
   type AgentKind,
   fromMessageSchema,
-  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
@@ -188,7 +189,7 @@ import {
   type ThreadMessages,
 } from "../later/later-reminders.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
-import { noteHidden, wordlessNote } from "../live/manager-chat-rows.js";
+import { messageShown, wordlessNote } from "../live/manager-chat-rows.js";
 import {
   type AttachmentUploads,
   type LandedUpload,
@@ -198,7 +199,7 @@ import {
 } from "../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import type { SyncMoved } from "../sync/live-query.js";
-import { REPLACED_BY, REPLACED_IN_THREAD } from "./replaced-by.js";
+import { CHAT_THREAD, REPLACED_BY, REPLACED_IN_THREAD } from "./replaced-by.js";
 
 export type InboxStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -334,7 +335,7 @@ function windowMessages(itemOf: SQL): SQL {
   const latest = queryBuilder
     .select({ id: sibling.id })
     .from(sibling)
-    .where(ofItem)
+    .where(and(ofItem, messageShown(sibling)))
     .orderBy(desc(sibling.createdAt), desc(sibling.id))
     .limit(INBOX_BOUNDS.MAX_MESSAGES_READ);
 
@@ -361,7 +362,7 @@ export function itemWindowMessages(): SQL {
 }
 
 const THREAD_MESSAGES = messagesAs(
-  sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and ${windowMessages(ITEM_ID)}`,
+  sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and ${windowMessages(ITEM_ID)} and ${messageShown(inboxMessage)}`,
 );
 
 const ADDRESSEE_NAME = sql<
@@ -501,6 +502,7 @@ const INBOX_ITEM_COLUMNS = {
   >`(select "name" from ${user} where ${user.id} = ${inboxItem.closedBy})`,
   replacedBy: REPLACED_BY,
   openAskMessageId: inboxItem.openAskMessageId,
+  chatThread: CHAT_THREAD,
   postedAt: inboxItem.postedAt,
   settledAt: SETTLED_AT,
   updatedAt: inboxItem.updatedAt,
@@ -586,6 +588,7 @@ const InboxRowSchema = Schema.Struct({
   fromMessage: Schema.NullOr(fromMessageSchema),
   thread: Schema.Array(MessageRowSchema),
   openAskMessageId: Schema.NullOr(Schema.String),
+  chatThread: Schema.NullOr(Schema.String),
   postedAt: InstantColumnSchema,
   settledAt: Schema.NullOr(Schema.Number),
   updatedAt: InstantColumnSchema,
@@ -629,6 +632,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
         : { closedBy: { userId: row.closedBy, name: row.closedByName } }),
       ...(row.replacedBy === null ? undefined : { replacedBy: row.replacedBy }),
       ...(row.fromMessage === null ? undefined : { fromMessage: row.fromMessage }),
+      ...(row.chatThread === null ? undefined : { chatThread: row.chatThread }),
       ...(row.thread.length === 0 ? undefined : { thread: row.thread.map(message) }),
       postedAt: row.postedAt.getTime(),
       ...(row.settledAt === null ? undefined : { settledAt: row.settledAt }),
@@ -1339,6 +1343,9 @@ const PostersSchema = Schema.Struct({
   ownTaskId: Schema.NullOr(Schema.String),
   scope: Schema.UndefinedOr(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
   soleReader: Schema.UndefinedOr(Schema.String),
+  seesPrivate: Schema.Boolean,
+  onPrivateSide: Schema.Boolean,
+  privateManagerId: Schema.NullOr(Schema.String),
 });
 
 const ScopeSchema = Schema.Struct({
@@ -1364,6 +1371,8 @@ function taskWithin(posters: AnswerReach, taskId: SQLWrapper) {
           githubAccess: task.githubAccess,
           ownerId: task.userId,
           repository: task.repository,
+          isPrivate: TASK_IS_PRIVATE,
+          privateManagerId: TASK_PRIVATE_MANAGER_ID,
         }),
       ),
     );
@@ -1378,6 +1387,8 @@ function postedBy(posters: AnswerReach): SQL {
     githubAccess: agentTable.githubAccess,
     ownerId: agentTable.userId,
     repository: agentTable.repository,
+    isPrivate: AGENT_ITSELF_IS_PRIVATE,
+    privateManagerId: AGENT_PRIVATE_MANAGER_ID,
   });
 
   const admitted = queryBuilder
@@ -1724,47 +1735,6 @@ export function inboxThreadAgentNames(
   );
 }
 
-const countAsksUnranked = SqlSchema.findOne({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    workspaceId: Schema.String,
-    agentId: Schema.String,
-  }),
-  Result: Schema.Struct({ unranked: Schema.Number }),
-  execute: ({ userId, workspaceId, agentId }) => {
-    const ranking = sql`(select ${qualified(inboxRanking, inboxRanking.id)} from ${inboxRanking} where ${qualified(inboxRanking, inboxRanking.userId)} = ${userId} and ${qualified(inboxRanking, inboxRanking.agentId)} = ${agentId} order by ${qualified(inboxRanking, inboxRanking.rankedAt)} desc, ${qualified(inboxRanking, inboxRanking.id)} desc limit 1)`;
-    const asked = sql`coalesce((select ${qualified(inboxMessage, inboxMessage.createdAt)} from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.id)} = ${qualified(inboxItem, inboxItem.openAskMessageId)}), ${qualified(inboxItem, inboxItem.postedAt)})`;
-
-    const ranked = sql`exists (select 1 from ${inboxRank} inner join ${inboxRanking} on ${qualified(inboxRanking, inboxRanking.id)} = ${qualified(inboxRank, inboxRank.rankingId)} where ${qualified(inboxRank, inboxRank.rankingId)} = ${ranking} and ${qualified(inboxRank, inboxRank.userId)} = ${userId} and ${qualified(inboxRank, inboxRank.itemId)} = ${ITEM_ID} and ${asked} <= ${qualified(inboxRanking, inboxRanking.rankedAt)})`;
-
-    return Database.use((db) =>
-      db
-        .select({ unranked: sql<number>`count(*)::int` })
-        .from(inboxItem)
-        .where(
-          and(
-            eq(inboxItem.organizationId, workspaceId),
-            accountWaiting(userId),
-            sql`not ${ranked}`,
-          ),
-        ),
-    );
-  },
-});
-
-export function memberAsksUnranked(
-  userId: string,
-  workspaceId: string,
-  agentId: string,
-): InboxStoreEffect<number> {
-  return Effect.map(
-    countAsksUnranked({ userId, workspaceId, agentId }).pipe(
-      Effect.catchTag("NoSuchElementError", Effect.die),
-    ),
-    (row) => row.unranked,
-  );
-}
-
 const findWaitingStamps = SqlSchema.findAll({
   Request: AccountRequestSchema,
   Result: StampRowSchema,
@@ -1932,25 +1902,6 @@ export function accountInboxLiveStatements(userId: string) {
 
 type LiveMessageRow = (typeof SCOPE_INBOX_PARTS.messages.row)["Encoded"];
 
-type LivePriority = NonNullable<(typeof INBOX_ITEMS_READ.parts.items.row)["Encoded"]["priority"]>;
-
-function chiefOfStaffOfItemFor(readerId: string): SQL {
-  return sql`(select ${qualified(agentTable, agentTable.id)} from ${agentTable} where ${qualified(agentTable, agentTable.organizationId)} = ${qualified(inboxItem, inboxItem.organizationId)} and ${qualified(agentTable, agentTable.servesUserId)} = ${readerId} and ${qualified(agentTable, agentTable.managerRole)} = ${MANAGER_ROLE.CHIEF_OF_STAFF} limit 1)`;
-}
-
-function currentRankingFor(readerId: string): SQL {
-  return sql`(select ${qualified(inboxRanking, inboxRanking.id)} from ${inboxRanking} where ${qualified(inboxRanking, inboxRanking.userId)} = ${readerId} and ${qualified(inboxRanking, inboxRanking.agentId)} = ${chiefOfStaffOfItemFor(readerId)} order by ${qualified(inboxRanking, inboxRanking.rankedAt)} desc, ${qualified(inboxRanking, inboxRanking.id)} desc limit 1)`;
-}
-
-function priorityFor(readerId: string): SQL<LivePriority | null> {
-  const rank = (column: AnyPgColumn) => qualified(inboxRank, column);
-  const rankedAt = sql`(select floor(extract(epoch from ${qualified(inboxRanking, inboxRanking.rankedAt)}) * 1000)::float8 from ${inboxRanking} where ${qualified(inboxRanking, inboxRanking.id)} = ${rank(inboxRank.rankingId)})`;
-
-  const priority = sql`jsonb_strip_nulls(jsonb_build_object('rankingId', ${rank(inboxRank.rankingId)}, 'rankedAt', ${rankedAt}, 'position', ${rank(inboxRank.position)}, 'tier', ${rank(inboxRank.tier)}, 'reason', ${rank(inboxRank.reason)}, 'why', ${rank(inboxRank.why)}, 'bundle', ${rank(inboxRank.bundle)}))`;
-
-  return sql<LivePriority | null>`(case when ${qualified(inboxItem, inboxItem.status)} = ${INBOX_STATUS.OPEN} then (select ${priority} from ${inboxRank} where ${rank(inboxRank.userId)} = ${readerId} and ${rank(inboxRank.itemId)} = ${ITEM_ID} and ${rank(inboxRank.rankingId)} = ${currentRankingFor(readerId)}) end)`;
-}
-
 function scopeCarried(scope: InboxScope): SQL | undefined {
   const latestSettled = queryBuilder
     .select({ id: inboxItem.id })
@@ -1967,18 +1918,6 @@ function scopeCarried(scope: InboxScope): SQL | undefined {
 
 export interface InboxReader {
   readonly userId: string;
-  readonly ranked?: boolean;
-}
-
-const SAID_ROW = {
-  ...MESSAGE,
-  itemId: qualified(inboxMessage, inboxMessage.itemId),
-  attachments: qualified(inboxMessage, inboxMessage.attachments),
-  chatId: qualified(inboxMessage, inboxMessage.chatId),
-};
-
-function drawn(): SQL {
-  return sql`not ${noteHidden(SAID_ROW)}`;
 }
 
 function scopeLiveStatements(scope: InboxScope) {
@@ -1999,7 +1938,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
   const latestMessage = and(
     inArray(inboxMessage.itemId, itemIds),
     chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
-    drawn(),
+    messageShown(inboxMessage),
   );
 
   const columns = {
@@ -2023,6 +1962,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
     closedByName: INBOX_ITEM_COLUMNS.closedByName,
     replacedBy: REPLACED_BY,
     openAskMessageId: inboxItem.openAskMessageId,
+    chatThread: CHAT_THREAD,
     fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
     touched: inboxItem.touched,
     unread: unreadFor(readerId),
@@ -2039,18 +1979,11 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
     settledAt: sql`coalesce(${inboxItem.settledAt}, case when ${SETTLED} then ${inboxItem.updatedAt} end)`,
   };
 
-  const items =
-    reader.ranked === true
-      ? liveRowsStatement(
-          INBOX_ITEMS_READ.parts.items,
-          { ordered: false, columns: { ...columns, priority: priorityFor(readerId) }, instants },
-          (selection) => queryBuilder.select(selection).from(inboxItem).where(read),
-        )
-      : liveRowsStatement(
-          SCOPE_INBOX_PARTS.items,
-          { ordered: false, columns, instants },
-          (selection) => queryBuilder.select(selection).from(inboxItem).where(read),
-        );
+  const items = liveRowsStatement(
+    SCOPE_INBOX_PARTS.items,
+    { ordered: false, columns, instants },
+    (selection) => queryBuilder.select(selection).from(inboxItem).where(read),
+  );
 
   const messages = liveRowsStatement(
     SCOPE_INBOX_PARTS.messages,
@@ -2305,7 +2238,7 @@ function stampsAndItemsOf(
         unread: unreadFor(userId),
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
-        messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${and(sql`${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID}`, drawn())})`,
+        messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${and(sql`${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID}`, messageShown(inboxMessage))})`,
         remindMessageId: remindMessageIdFor(userId),
         setAside: setAsideFor(userId),
       },
@@ -2333,15 +2266,7 @@ function remindedItems(moved: SyncMoved): SQL | undefined {
 
 const ITEM_NAMERS = [inboxMessageSync, inboxItemReadSync, attachmentSync, taskSync, agentSync];
 
-function rerankedItems(reader: AccountItemsReader, moved: SyncMoved): SQL | undefined {
-  if (reader.ranked !== true || moved.keys(inboxRankingSync, inboxRanking.id).length === 0) {
-    return undefined;
-  }
-
-  return eq(inboxItem.status, INBOX_STATUS.OPEN);
-}
-
-function movedItems(reader: AccountItemsReader, moved: SyncMoved): SQL {
+function movedItems(moved: SyncMoved): SQL {
   const members = moved.keys(userSync, user.id);
 
   const named = (kind: typeof TOPIC.TASK | typeof TOPIC.AGENT) =>
@@ -2369,7 +2294,6 @@ function movedItems(reader: AccountItemsReader, moved: SyncMoved): SQL {
       members.length === 0 ? undefined : inArray(inboxItem.taskId, assigned),
       members.length === 0 ? undefined : inArray(inboxItem.id, authored),
       remindedItems(moved),
-      rerankedItems(reader, moved),
     ) ?? sql`false`
   );
 }
@@ -2410,8 +2334,8 @@ export function accountItemsDeltaStatements(
 ) {
   const moves = movesReader(reader);
 
-  if (!paged) return accountItemsOf(moves, movedItems(reader, moved), sql`true`);
-  const carried = and(accountItemsCarried(moves), movedItems(reader, moved));
+  if (!paged) return accountItemsOf(moves, movedItems(moved), sql`true`);
+  const carried = and(accountItemsCarried(moves), movedItems(moved));
 
   return {
     stamps: stampsAndItemsOf(reader, carried).stamps,
@@ -2686,7 +2610,7 @@ export function inboxThreadStatements(
     : itemsLiveStatements(reader, read, liveKeysBound(inboxMessage.id, keys));
 }
 
-function olderThan(itemId: string, before: string): SQL {
+function olderThan(itemId: SQLWrapper | string, before: string): SQL {
   const cursor = sql.identifier("cursor");
   const column = (name: string) => sql`${cursor}.${sql.identifier(name)}`;
 
@@ -2703,7 +2627,12 @@ const findOlderMessages = SqlSchema.findAll({
         .from(inboxMessage)
         .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
         .where(
-          and(eq(inboxMessage.itemId, itemId), itemVisibleTo(userId), olderThan(itemId, before)),
+          and(
+            eq(inboxMessage.itemId, itemId),
+            itemVisibleTo(userId),
+            olderThan(itemId, before),
+            messageShown(inboxMessage),
+          ),
         )
         .orderBy(desc(inboxMessage.createdAt), desc(inboxMessage.id))
         .limit(INBOX_BOUNDS.MAX_MESSAGES_READ + 1),
@@ -3937,16 +3866,14 @@ export function readInboxItem(
 }
 
 function pageMessages(before: string | null): SQL {
-  const cursor = sql.identifier("cursor");
-  const column = (name: string) => sql`${cursor}.${sql.identifier(name)}`;
-
-  const older =
-    before === null
-      ? sql``
-      : sql` and (${inboxMessage.createdAt}, ${inboxMessage.id}) < (select ${column(inboxMessage.createdAt.name)}, ${column(inboxMessage.id.name)} from ${inboxMessage} as ${cursor} where ${column(inboxMessage.id.name)} = ${before} and ${column(inboxMessage.itemId.name)} = ${ITEM_ID})`;
+  const paged = and(
+    sql`${inboxMessage.itemId} = ${ITEM_ID}`,
+    before === null ? undefined : olderThan(ITEM_ID, before),
+    messageShown(inboxMessage),
+  );
 
   return messagesAs(
-    sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID}${older} order by ${inboxMessage.createdAt} desc, ${inboxMessage.id} desc limit ${sql.raw(String(INBOX_BOUNDS.MAX_MESSAGES_READ + 1))}`,
+    sql`select * from ${inboxMessage} where ${paged} order by ${inboxMessage.createdAt} desc, ${inboxMessage.id} desc limit ${sql.raw(String(INBOX_BOUNDS.MAX_MESSAGES_READ + 1))}`,
   );
 }
 
@@ -4941,6 +4868,9 @@ const OwnMessageSchema = Schema.Struct({
   text: Schema.String,
   answers: Schema.NullOr(inboxAnswersSchema),
   ask: Schema.NullOr(inboxReadAskSchema),
+  itemId: Schema.String,
+  clientKey: Schema.NullOr(Schema.String),
+  createdAt: InstantColumnSchema,
   title: Schema.String,
   key: Schema.String,
   chatId: Schema.NullOr(Schema.String),
@@ -4964,6 +4894,9 @@ const findOwnMessage = SqlSchema.findOneOption({
           text: inboxMessage.text,
           answers: inboxMessage.answers,
           ask: ASK_MESSAGE.ask,
+          itemId: inboxItem.id,
+          clientKey: inboxMessage.clientKey,
+          createdAt: inboxMessage.createdAt,
           title: inboxItem.title,
           key: inboxItem.key,
           chatId: inboxMessage.chatId,
@@ -5100,8 +5033,17 @@ export const INBOX_MESSAGE_EDIT = {
   REFUSED: "refused",
 } as const;
 
+interface ResolveEdited {
+  readonly userId: string;
+  readonly itemId: string;
+  readonly askId: string;
+  readonly closeKey: string;
+  readonly at: Date;
+}
+
 export interface InboxMessageEdited {
   readonly outcome: typeof INBOX_MESSAGE_EDIT.CHANGED;
+  readonly resolve: ResolveEdited | undefined;
   readonly messageId: string;
   readonly before: InboxMessageEdit & { readonly editedAt: Date | null };
   readonly after: InboxMessageEdit;
@@ -5127,7 +5069,7 @@ function editRefusal(
 ): string | undefined {
   const files = row.files.map((file) => inboxFileOfRow(file));
 
-  if (answers !== undefined && row.answers?.ask !== answers.ask) {
+  if (answers !== undefined && row.answers !== null && row.answers.ask !== answers.ask) {
     return "An answer stays on the ask it answered.";
   }
 
@@ -5140,6 +5082,98 @@ function editRefusal(
   return ask === undefined
     ? "The ask is one this version does not know."
     : inboxAnswersRefusal(ask, standing, text, files);
+}
+
+function resolvedAskOf(
+  userId: string,
+  row: typeof OwnMessageSchema.Type,
+  askId: string,
+): InboxStoreEffect<Option.Option<{ readonly ask: InboxAsk; readonly resolve: ResolveEdited }>> {
+  const { itemId, clientKey, createdAt: at } = row;
+
+  if (clientKey === null) return Effect.succeedNone;
+
+  return Effect.map(
+    findItemAsk({ itemId, askId }),
+    Option.flatMap(({ ask: standing }) => {
+      const ask = knownAsk(standing);
+
+      const resolvedHere =
+        standing.status === INBOX_ASK_STATUS.WITHDRAWN &&
+        standing.withdrawnReason === undefined &&
+        standing.withdrawnBy === userId &&
+        standing.withdrawnAt === at.getTime();
+
+      return ask !== undefined && resolvedHere
+        ? Option.some({ ask, resolve: { userId, itemId, askId, closeKey: clientKey, at } })
+        : Option.none();
+    }),
+  );
+}
+
+function settleAskAgain(
+  messageId: string,
+  standing: typeof AskStandingSchema.Type,
+): InboxStoreEffect<void> {
+  return Effect.andThen(
+    standAsk({
+      messageId,
+      status: INBOX_ASK_STATUS.OPEN,
+      withdrawnReason: null,
+      withdrawnAt: null,
+    }),
+    Effect.asVoid(standAsk({ messageId, ...standing })),
+  );
+}
+
+function answerResolved(resolve: ResolveEdited, now: Date): InboxStoreEffect<void> {
+  const { userId, itemId, askId, closeKey } = resolve;
+
+  return Effect.gen(function* () {
+    yield* settleAskAgain(askId, {
+      status: INBOX_ASK_STATUS.ANSWERED,
+      withdrawnReason: null,
+      withdrawnAt: null,
+    });
+
+    const reopened = yield* withdrawClose({
+      userId,
+      itemId,
+      closeKey,
+      closedReason: null,
+      openAsk: askId,
+      now,
+    });
+
+    if (Option.isNone(reopened)) return;
+    const { revision } = yield* itemAsWritten(userId, itemId);
+    yield* answerItem({ userId, itemId, revision, askId, answerKey: closeKey, now });
+  });
+}
+
+function resolveAgain(resolve: ResolveEdited, now: Date): InboxStoreEffect<void> {
+  const { userId, itemId, askId, closeKey, at } = resolve;
+
+  return Effect.gen(function* () {
+    yield* settleAskAgain(askId, {
+      status: INBOX_ASK_STATUS.WITHDRAWN,
+      withdrawnReason: null,
+      withdrawnAt: at.getTime(),
+      withdrawnBy: userId,
+    });
+
+    const reopened = yield* withdrawAnswer({
+      userId,
+      itemId,
+      answerKey: closeKey,
+      openAsk: askId,
+      now,
+    });
+
+    if (Option.isNone(reopened)) return;
+    const { revision } = yield* itemAsWritten(userId, itemId);
+    yield* memberCloseItem({ userId, itemId, revision, closeKey, now: at });
+  });
 }
 
 export function editInboxMessage(
@@ -5160,7 +5194,13 @@ export function editInboxMessage(
 
         if (Option.isNone(found)) return Option.none();
         const row = found.value;
-        const ask = row.ask === null ? undefined : knownAsk(row.ask);
+
+        const resolved =
+          answers !== undefined && row.answers === null
+            ? Option.getOrUndefined(yield* resolvedAskOf(userId, row, answers.ask))
+            : undefined;
+
+        const ask = resolved?.ask ?? (row.ask === null ? undefined : knownAsk(row.ask));
         const refusal = editRefusal(row, ask, text, answers);
 
         if (refusal !== undefined) {
@@ -5168,7 +5208,7 @@ export function editInboxMessage(
         }
 
         const repicked =
-          answers !== undefined && row.answers !== null && !sameAnswers(row.answers, answers);
+          answers !== undefined && (row.answers === null || !sameAnswers(row.answers, answers));
 
         if (!repicked && row.text === text) {
           return Option.some({ outcome: INBOX_MESSAGE_EDIT.SAME } as const);
@@ -5182,8 +5222,11 @@ export function editInboxMessage(
         yield* keepInboxMessageVersions(eq(inboxMessage.id, messageId), after.text, now);
         yield* writeMessageEdit({ messageId, edit: after, editedAt: now });
 
+        if (resolved !== undefined) yield* answerResolved(resolved.resolve, now);
+
         return Option.some({
           outcome: INBOX_MESSAGE_EDIT.CHANGED,
+          resolve: resolved?.resolve,
           messageId,
           before: { ...was, editedAt: row.editedAt },
           after,
@@ -5201,12 +5244,17 @@ export function editInboxMessage(
 }
 
 export function undoInboxMessageEdit(edited: InboxMessageEdited): InboxStoreEffect<void> {
-  const { messageId, before, editedAt: undone } = edited;
+  const { messageId, before, editedAt: undone, resolve } = edited;
   const { editedAt, ...edit } = before;
 
   return inTransaction(
     Effect.flatMap(undoMessageEdit({ messageId, edit, editedAt, undone }), (undid) =>
-      undid.length === 0 ? Effect.void : dropInboxMessageVersion({ messageId, replacedAt: undone }),
+      undid.length === 0
+        ? Effect.void
+        : Effect.andThen(
+            dropInboxMessageVersion({ messageId, replacedAt: undone }),
+            resolve === undefined ? Effect.void : resolveAgain(resolve, undone),
+          ),
     ),
   );
 }

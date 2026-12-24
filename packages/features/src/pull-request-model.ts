@@ -26,11 +26,13 @@ import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestAction,
+  type PullRequestActionRequest,
   REACTION,
   REVIEW_EVENT,
   type Reaction,
   type ReviewEvent,
 } from "./pull-request-write-wire.js";
+import { STATUS_TONE, type StatusTone } from "./status-tone.js";
 import { andList, countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "./words.js";
 
 export const PULL_REQUEST_STATE_LABEL = {
@@ -43,6 +45,21 @@ export const PULL_REQUEST_STATE_LABEL = {
 export const PULL_REQUEST_MARK_QUEUED = "queued";
 
 export type PullRequestMarkState = PullRequestState | typeof PULL_REQUEST_MARK_QUEUED;
+
+export const PULL_REQUEST_TONE = {
+  [PULL_REQUEST_STATE.OPEN]: STATUS_TONE.COMPLETE,
+  [PULL_REQUEST_STATE.DRAFT]: STATUS_TONE.NEUTRAL,
+  [PULL_REQUEST_STATE.MERGED]: STATUS_TONE.MERGED,
+  [PULL_REQUEST_STATE.CLOSED]: STATUS_TONE.DANGER,
+  [PULL_REQUEST_MARK_QUEUED]: STATUS_TONE.ATTENTION,
+} as const satisfies Record<PullRequestMarkState, StatusTone>;
+
+export interface PullRequestMarked {
+  readonly number: number;
+  readonly state: PullRequestState;
+  readonly queued?: true | undefined;
+  readonly checks?: CheckSummary | undefined;
+}
 
 export function pullRequestMarkState(pullRequest: {
   readonly state: PullRequestState;
@@ -177,7 +194,7 @@ export const MERGE_ACTION = {
 
 export type MergeAction = (typeof MERGE_ACTION)[keyof typeof MERGE_ACTION];
 
-export const MERGE_PRESS_WORDS = {
+const MERGE_PRESS_WORDS = {
   [MERGE_METHOD.MERGE]: "Merge pull request",
   [MERGE_METHOD.SQUASH]: "Squash and merge",
   [MERGE_METHOD.REBASE]: "Rebase and merge",
@@ -255,6 +272,68 @@ export function mergeActionFor(pullRequest: AgentOverviewPullRequest): MergeActi
   if (merging === undefined || pullRequest.state !== PULL_REQUEST_STATE.OPEN) return undefined;
 
   return mergeActionOf(pullRequest.merge, merging, pullRequest.canBypassRules === true);
+}
+
+export interface MergeRequest {
+  readonly words: string;
+  readonly request: Extract<PullRequestActionRequest, { readonly action: MergeWrite }>;
+}
+
+export function mergeRequestOf(
+  action: MergeAction,
+  method: MergeMethod,
+  headSha: string,
+): MergeRequest;
+export function mergeRequestOf(
+  action: MergeAction | undefined,
+  method: MergeMethod | undefined,
+  headSha: string,
+): MergeRequest | undefined;
+export function mergeRequestOf(
+  action: MergeAction | undefined,
+  method: MergeMethod | undefined,
+  headSha: string,
+): MergeRequest | undefined {
+  switch (action) {
+    case MERGE_ACTION.MERGE:
+      if (method === undefined) return undefined;
+
+      return {
+        words: MERGE_PRESS_WORDS[method],
+        request: { action: PULL_REQUEST_ACTION.MERGE, method, headSha },
+      };
+    case MERGE_ACTION.BYPASS:
+      if (method === undefined) return undefined;
+
+      return {
+        words: MERGE_WORDS.BYPASS,
+        request: { action: PULL_REQUEST_ACTION.MERGE, method, headSha, bypass: true },
+      };
+    case MERGE_ACTION.ENABLE_AUTO_MERGE:
+      if (method === undefined) return undefined;
+
+      return {
+        words: MERGE_WORDS.ENABLE_AUTO_MERGE,
+        request: { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, method, headSha },
+      };
+    case MERGE_ACTION.MERGE_WHEN_READY:
+      return {
+        words: MERGE_WORDS.MERGE_WHEN_READY,
+        request: { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, headSha },
+      };
+    case MERGE_ACTION.DISABLE_AUTO_MERGE:
+      return {
+        words: MERGE_WORDS.DISABLE_AUTO_MERGE,
+        request: { action: PULL_REQUEST_ACTION.DISABLE_AUTO_MERGE },
+      };
+    case MERGE_ACTION.DEQUEUE:
+      return {
+        words: MERGE_WORDS.DEQUEUE,
+        request: { action: PULL_REQUEST_ACTION.DEQUEUE },
+      };
+    case undefined:
+      return undefined;
+  }
 }
 
 export function isLivePullRequest(pullRequest: AgentOverviewPullRequest): boolean {

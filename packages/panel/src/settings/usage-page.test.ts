@@ -8,6 +8,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { TASKS_READ } from "@repo/features/tasks-view";
 import {
   WORKSPACE_ROLE,
   type Workspace,
@@ -18,7 +19,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
-import { handState } from "../testing/app-state.js";
+import { handState, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { formatHoursTick, formatSandboxHours, formatUsdTick } from "./usage-format.js";
 import { UsagePage } from "./usage-page.js";
@@ -50,6 +51,11 @@ const MEMBERS: readonly WorkspaceMember[] = [
     role: WORKSPACE_ROLE.MEMBER,
   },
 ];
+
+const LISTED_ACME = {
+  tasks: { ...stateWith({}, {}).tasks, workspaces: [ACME], workspacesStatus: TASKS_READ.READY },
+  [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } },
+};
 
 const roots: Root[] = [];
 
@@ -298,7 +304,7 @@ function mountUsage(workspace: Workspace) {
     },
   });
 
-  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+  handState({}, LISTED_ACME);
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -416,7 +422,7 @@ test("filters Overview, caption, and Breakdown by provider and resets empty filt
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("10K");
-    expect(container.textContent).toContain("· OpenAI");
+    expect(container.querySelector('button[aria-label="Provider: OpenAI"]')).not.toBeNull();
     expect(container.textContent).toContain("· all providers");
     expect(container.textContent).toContain("GPT 6 Astra");
     expect(container.textContent).not.toContain("Opus 5.5");
@@ -531,7 +537,9 @@ test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows",
   await vi.waitFor(() => {
     expect(container.textContent).toContain("Est. API value");
     expect(container.textContent).toContain("~$1.20");
-    expect(container.textContent).toContain("Public API list rates · not billed by Vespin");
+    expect(
+      container.querySelector('[title="Public API list rates · not billed by Vespin"]'),
+    ).not.toBeNull();
     expect(container.textContent).toContain("Daily usage");
     expect(container.textContent).toContain("Breakdown");
     expect(container.textContent).toContain("10 turns · 50% cached");
@@ -545,12 +553,6 @@ test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows",
 
   expect(apiValueToggle).toBeDefined();
   act(() => apiValueToggle?.click());
-
-  await vi.waitFor(() => {
-    expect(container.textContent).toContain(
-      "Estimated API list-price value allocated by daily tokens (UTC) · not billed by Vespin.",
-    );
-  });
 
   const memberTab = Array.from(container.querySelectorAll("button")).find(
     (button) => button.textContent === "Member",
@@ -638,7 +640,7 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
     },
   });
 
-  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+  handState({}, LISTED_ACME);
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -687,7 +689,7 @@ test("switching between members does not flash a false empty state while loading
     },
   });
 
-  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+  handState({}, LISTED_ACME);
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -772,7 +774,6 @@ test("shows Cloud sandbox hours in Overview and Sandbox hrs in Daily usage, resp
   await vi.waitFor(() => {
     expect(container.textContent).toContain("Cloud sandbox hours");
     expect(container.textContent).toContain("5 h");
-    expect(container.textContent).toContain("Settings › Billing");
     expect(
       container.querySelector('[title="Billed at cost in Settings › Billing"]'),
     ).not.toBeNull();
@@ -784,10 +785,6 @@ test("shows Cloud sandbox hours in Overview and Sandbox hrs in Daily usage, resp
 
   expect(sandboxToggle).toBeDefined();
   act(() => sandboxToggle?.click());
-
-  await vi.waitFor(() => {
-    expect(container.textContent).toContain("Cloud sandbox compute hours by source per day (UTC).");
-  });
 
   const picker = container.querySelector<HTMLButtonElement>(
     'button[aria-label="Person: All members"]',

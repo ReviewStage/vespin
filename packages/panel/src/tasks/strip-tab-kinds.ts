@@ -15,17 +15,16 @@ import {
   TAB_WORDS,
   tabKey,
 } from "@repo/ui/tab-strip-model";
+import { DRAWN_KINDS, drawsSubagent, SIDE_PANEL_TAB_KIND } from "./side-panel-tab-kinds.js";
 import { type PlanStanding, TAB_KIND, type TabSubject } from "./tab-look.js";
-import { type FixedSidePanelTab, SIDE_PANEL_TAB, SIDE_PANEL_TABS } from "./task-tab-model.js";
-import { isOverviewTab, type MainTab } from "./use-main-tabs.js";
 import {
-  DRAWN_KINDS,
-  type DrawnTabs,
-  drawsChanges,
-  drawsSubagent,
-  SIDE_PANEL_TAB_KIND,
-  type SidePanelTab,
-} from "./use-side-panel.js";
+  type FixedSidePanelTab,
+  isOverviewTab,
+  SIDE_PANEL_TAB,
+  SIDE_PANEL_TABS,
+} from "./task-tab-model.js";
+import type { MainTab } from "./use-main-tabs.js";
+import type { DrawnTabs, SidePanelTab } from "./use-side-panel.js";
 import type { ShellTab } from "./use-terminal-session.js";
 
 type WordTab = Extract<MainTab, string> | FixedSidePanelTab;
@@ -263,22 +262,7 @@ const STRIP_TAB_KINDS = {
     stays: NEVER,
     expands: true,
   },
-  [STRIP_TAB_KIND.TURN_CHANGES]: {
-    title: () => TAB_WORDS.TURN_CHANGES,
-    untitled: () => TAB_WORDS.TURN_CHANGES,
-    look: () => ({ kind: TAB_KIND.CHANGES, pullRequest: undefined }),
-    surface: surfaceOf(PRODUCT_SURFACE.PULL_REQUEST),
-    link: NO_LINK,
-    drawsAgain: (tab, draws) => drawsChanges(tab, { taskAgents: draws.taskAgents }),
-    reopens: true,
-    endsSession: false,
-    closesIdle: true,
-    pin: UNPINNED,
-    kept: { column: false, sidePanel: true },
-    takesFind: true,
-    stays: NEVER,
-    expands: true,
-  },
+
   [STRIP_TAB_KIND.TERMINAL]: {
     title: (tab) => tab.title,
     untitled: (tab) => tab.title,

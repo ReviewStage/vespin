@@ -11,10 +11,8 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminBillingQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminBillingQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../charts/stat-card.js";
 import { AdminViewOptions } from "../chrome/controls.js";
@@ -170,13 +168,9 @@ export function BillingScreen({
   onOpenWorkspace,
   frame,
 }: AdminScreenShell & { onOpenWorkspace: (id: string) => void }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
   const [month, setMonth] = useState<string | undefined>(undefined);
 
-  const read = useQuery({
-    ...adminBillingQuery(reads, billingReadQuery(month)),
-    enabled: !gate.heldAtGate?.(),
-  });
+  const { read, gate } = useAdminRead((reads) => adminBillingQuery(reads, billingReadQuery(month)));
 
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();

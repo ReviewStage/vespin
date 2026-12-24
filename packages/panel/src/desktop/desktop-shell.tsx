@@ -37,9 +37,8 @@ import {
   withinReach,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
+import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { Outlet, useMatch } from "@tanstack/react-router";
 import {
@@ -52,6 +51,7 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -64,10 +64,10 @@ import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/pa
 import type { AdminView } from "../admin/routing.js";
 import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
-import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
+import { CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
-import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
@@ -78,6 +78,7 @@ import {
   useBoardDoor,
   useDraftsDoor,
   useInboxDoor,
+  useSearchDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace, useRoutesLeft } from "../places/routed-places.js";
@@ -92,7 +93,7 @@ import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards-place.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
-import { isOverviewTab } from "../tasks/use-main-tabs.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
@@ -110,7 +111,7 @@ import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
-import { KEY_LAYERS, PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
+import { PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
@@ -133,15 +134,13 @@ const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
 
 function TasksLoading(): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <CollectionPage
-        frame={PAGE_FRAME.TOOLBAR}
-        label="Tasks"
-        toolbar={<Toolbar title="Tasks" titleReplayUnmasked />}
-        state={COLLECTION_STATE.LOADING}
-        loadingLabel="Loading tasks"
-      />
-    </ReplayUnmask>
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Tasks"
+      toolbar={<Toolbar title="Tasks" />}
+      state={COLLECTION_STATE.LOADING}
+      loadingLabel="Loading tasks"
+    />
   );
 }
 
@@ -206,22 +205,14 @@ function VersionHistoryLoading({
   return (
     <div className={`desktop-version-history ${PLACE_SPLIT}`}>
       <nav className={`version-log ${PLACE_LIST}`} aria-label="Versions" hidden={hidden.list}>
-        <ReplayUnmask>
-          {narrow ? (
-            <PhoneHead
-              place="version-log"
-              start={exit}
-              title="Version history"
-              titleReplayUnmasked
-              end={null}
-            />
-          ) : (
-            <>
-              <div className="desktop-drag-strip" />
-              {exit}
-            </>
-          )}
-        </ReplayUnmask>
+        {narrow ? (
+          <PhoneHead place="version-log" start={exit} title="Version history" end={null} />
+        ) : (
+          <>
+            <div className="desktop-drag-strip" />
+            {exit}
+          </>
+        )}
       </nav>
       <section className={`version-page ${PLACE_PAGE}`} aria-label="Version" hidden={hidden.item}>
         {narrow ? (
@@ -296,26 +287,23 @@ function SettingsLoading({
         aria-label="Settings pages"
         hidden={hidden.list}
       >
-        <ReplayUnmask>
-          {narrow ? (
-            <PhoneHead
-              place="settings-pages"
-              start={
-                <BackButton
-                  label="Back"
-                  place={place}
-                  command={APP_COMMAND.EXIT_SETTINGS}
-                  onBack={onExit}
-                />
-              }
-              title="Settings"
-              titleReplayUnmasked
-              end={null}
-            />
-          ) : (
-            <div className="desktop-drag-strip" />
-          )}
-        </ReplayUnmask>
+        {narrow ? (
+          <PhoneHead
+            place="settings-pages"
+            start={
+              <BackButton
+                label="Back"
+                place={place}
+                command={APP_COMMAND.EXIT_SETTINGS}
+                onBack={onExit}
+              />
+            }
+            title="Settings"
+            end={null}
+          />
+        ) : (
+          <div className="desktop-drag-strip" />
+        )}
       </nav>
       <section className={`settings-page ${PLACE_PAGE}`} aria-label="Settings" hidden={hidden.item}>
         <SettingsPageSkeleton
@@ -349,7 +337,7 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
   useAppCommand(APP_COMMAND.TOGGLE_SIDEBAR, sidebar.onToggle);
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDEBAR}>
+    <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDEBAR} fixedCopy>
       <IconButton
         icon={<SidebarIcon />}
         label={label}
@@ -471,6 +459,7 @@ function usePlaceCommands(
   const automations = useAutomationsDoor(tasks);
   const drafts = useDraftsDoor(tasks);
   const inbox = useInboxDoor(tasks);
+  const search = useSearchDoor(tasks);
 
   const overTasks = (door: () => void) =>
     tasks.placeLeave.arrive(door, () => onTabChange(APP_PANEL_TAB.TASKS));
@@ -500,23 +489,29 @@ function usePlaceCommands(
           })
       : undefined,
   );
+  const demo = useAppStateSlice(selectDemoRun) === true;
   useAppCommand(
     APP_COMMAND.SETTINGS,
-    pastGate ? () => onTabChange(APP_PANEL_TAB.SETTINGS) : undefined,
+    pastGate && !demo ? () => onTabChange(APP_PANEL_TAB.SETTINGS) : undefined,
   );
   useAppCommand(
     APP_COMMAND.HOME,
     pastGate && tasks.signedIn ? () => overTasks(openChief) : undefined,
   );
-  const inboxOn = useInboxOn();
   useAppCommand(
     APP_COMMAND.INBOX,
-    pastGate && tasks.signedIn && inboxOn ? () => overTasks(inbox.open) : undefined,
+    pastGate && tasks.signedIn ? () => overTasks(inbox.open) : undefined,
   );
   useAppCommand(
     APP_COMMAND.DRAFTS,
     pastGate && tasks.signedIn && tasks.workspace !== undefined
       ? () => overTasks(drafts.open)
+      : undefined,
+  );
+  useAppCommand(
+    APP_COMMAND.SEARCH,
+    pastGate && tasks.signedIn && tasks.workspace !== undefined
+      ? () => overTasks(search.reopen)
       : undefined,
   );
   useAppCommand(
@@ -609,6 +604,29 @@ function sameLook(a: readonly unknown[], b: readonly unknown[]): boolean {
   return a.length === b.length && a.every((each, at) => Object.is(each, b[at]));
 }
 
+function useCatchUpOnPress(
+  area: RefObject<HTMLDivElement | null>,
+  behind: boolean,
+  onPress: () => void,
+): void {
+  const press = useEffectEvent(onPress);
+
+  useLayoutEffect(() => {
+    const within = area.current;
+
+    if (!behind || within === null) return undefined;
+    const catchUp = () => flushSync(() => press());
+
+    within.addEventListener("pointerdown", catchUp, true);
+    window.addEventListener("keydown", catchUp, true);
+
+    return () => {
+      within.removeEventListener("pointerdown", catchUp, true);
+      window.removeEventListener("keydown", catchUp, true);
+    };
+  }, [area, behind]);
+}
+
 function KeptPage({
   shown,
   look,
@@ -641,20 +659,7 @@ function KeptPage({
   const behind = shown && held.current.page !== page;
   const area = useRef<HTMLDivElement | null>(null);
 
-  useLayoutEffect(() => {
-    const within = area.current;
-
-    if (!behind || within === null) return undefined;
-    const catchUp = () => flushSync(() => setPressed(true));
-
-    within.addEventListener("pointerdown", catchUp, true);
-    window.addEventListener("keydown", catchUp, true);
-
-    return () => {
-      within.removeEventListener("pointerdown", catchUp, true);
-      window.removeEventListener("keydown", catchUp, true);
-    };
-  }, [behind]);
+  useCatchUpOnPress(area, behind, () => setPressed(true));
 
   return (
     <Activity mode={shown ? "visible" : "hidden"}>
@@ -688,7 +693,10 @@ function useOwnAgentRouted(): string | undefined {
     .agentId;
 }
 
-function pooledTask(tasks: TasksControl, routed: boolean): string | undefined {
+function pooledTask(
+  tasks: Pick<TasksControl, "page" | "activeTaskId">,
+  routed: boolean,
+): string | undefined {
   return routed && tasks.page === TASKS_PAGE.TASK ? tasks.activeTaskId : undefined;
 }
 
@@ -839,23 +847,7 @@ function usePressedWhileBehind(
     setPressed(undefined);
   }
 
-  const kind = active?.kind;
-  const id = active?.id;
-
-  useLayoutEffect(() => {
-    const within = area.current;
-
-    if (!behind || within === null || kind === undefined || id === undefined) return undefined;
-    const catchUp = () => flushSync(() => setPressed({ kind, id }));
-
-    within.addEventListener("pointerdown", catchUp, true);
-    window.addEventListener("keydown", catchUp, true);
-
-    return () => {
-      within.removeEventListener("pointerdown", catchUp, true);
-      window.removeEventListener("keydown", catchUp, true);
-    };
-  }, [behind, kind, id, area]);
+  useCatchUpOnPress(area, behind, () => setPressed(active));
 
   return active !== undefined && samePlace(pressed, active);
 }
@@ -1062,21 +1054,6 @@ export function DesktopShell({
       ? region.task
       : undefined;
 
-  const columnTab = tasks.mainTabs.tab;
-
-  const columnAgent =
-    standingIn ||
-    tasks.history.open ||
-    tasks.sidePanel.fullScreen ||
-    columnTab === undefined ||
-    isOverviewTab(columnTab) ||
-    columnTab.kind !== STRIP_TAB_KIND.AGENT
-      ? undefined
-      : columnTab.agent;
-
-  const agentShown =
-    tab === APP_PANEL_TAB.TASKS ? (tasks.agentView.agentId ?? columnAgent) : undefined;
-
   const unreadTask = useNamedTask(
     tab === APP_PANEL_TAB.TASKS &&
       !standingIn &&
@@ -1132,6 +1109,7 @@ export function DesktopShell({
   }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 
   const { onSignOut } = settings;
+  const demo = useAppStateSlice(selectDemoRun) === true;
 
   const phoneAccount = useMemo(
     () =>
@@ -1139,11 +1117,11 @@ export function DesktopShell({
         <PhoneAccount
           tasks={tasks}
           account={account}
-          onSettings={() => onTabChange(APP_PANEL_TAB.SETTINGS)}
+          onSettings={demo ? undefined : () => onTabChange(APP_PANEL_TAB.SETTINGS)}
           onSignOut={onSignOut}
         />
       ) : null,
-    [room, tasks, account, onTabChange, onSignOut],
+    [room, tasks, account, onTabChange, onSignOut, demo],
   );
 
   const detailsShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
@@ -1180,21 +1158,19 @@ export function DesktopShell({
       <ScrollArea>
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
-          <ReplayUnmask>
-            <SignInGate
-              account={account}
-              {...(gates.signInWait ? { waiting: gates.signInWait } : undefined)}
-              {...(gates.signInFailure ? { failure: gates.signInFailure } : undefined)}
-              {...(gates.lastSignIn ? { lastUsed: gates.lastSignIn } : undefined)}
-              {...(macAppLink === undefined ? undefined : { macAppLink })}
-              onBegin={gates.onBeginSignIn}
-              onCancel={gates.onCancelSignIn}
-            />
-          </ReplayUnmask>
+
+          <SignInGate
+            account={account}
+            {...(gates.signInWait ? { waiting: gates.signInWait } : undefined)}
+            {...(gates.signInFailure ? { failure: gates.signInFailure } : undefined)}
+            {...(gates.lastSignIn ? { lastUsed: gates.lastSignIn } : undefined)}
+            {...(macAppLink === undefined ? undefined : { macAppLink })}
+            onBegin={gates.onBeginSignIn}
+            onCancel={gates.onCancelSignIn}
+          />
+
           <div className="title-bar-controls">
-            <ReplayUnmask>
-              <OfflineMark />
-            </ReplayUnmask>
+            <OfflineMark />
           </div>
         </div>
       </ScrollArea>
@@ -1246,9 +1222,7 @@ export function DesktopShell({
   return (
     <NewWorkspaceOpener value={newWorkspace.onOpen}>
       <ShellPlacesContext value={places}>
-        <CallAgentShown value={agentShown}>
-          <Outlet />
-        </CallAgentShown>
+        <Outlet />
       </ShellPlacesContext>
     </NewWorkspaceOpener>
   );
@@ -1339,11 +1313,7 @@ export function ShellPlaces(): React.JSX.Element {
     () => (
       <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
         <SidebarToggle sidebar={sidebar} />
-        {sidebar.collapsed ? (
-          <ReplayUnmask>
-            <OfflineMark />
-          </ReplayUnmask>
-        ) : null}
+        {sidebar.collapsed ? <OfflineMark /> : null}
       </PanePin>
     ),
     [keepOverlay, sidebar],
@@ -1415,8 +1385,8 @@ export function ShellPlaces(): React.JSX.Element {
               </KeptPage>
             ) : null}
           </main>
-          {barShown ? <MobileBar tasks={tasks} /> : null}
           <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
+          {barShown ? <MobileBar tasks={tasks} /> : null}
           {sidebar.overlay !== PANE_FLOAT.CLOSED && room === SHELL_ROOM.WIDE ? (
             <div className="sidebar-float-claim" />
           ) : null}
@@ -1475,18 +1445,15 @@ export function UnknownWorkspacePlace(): React.JSX.Element {
   const { room, tasks } = useShellPlaces();
 
   return (
-    <ReplayUnmask>
-      <NotFound
-        replayUnmasked
-        thing={NOT_FOUND_THING.WORKSPACE}
-        bar={
-          room === SHELL_ROOM.NARROW
-            ? phoneBar({ place: UNKNOWN_WORKSPACE_PHONE_PLACE, start: null, end: null })
-            : {}
-        }
-        action={{ label: BACK_TO_HOME, onClick: tasks.onLeaveRouted }}
-      />
-    </ReplayUnmask>
+    <NotFound
+      thing={NOT_FOUND_THING.WORKSPACE}
+      bar={
+        room === SHELL_ROOM.NARROW
+          ? phoneBar({ place: UNKNOWN_WORKSPACE_PHONE_PLACE, start: null, end: null })
+          : {}
+      }
+      action={{ label: BACK_TO_HOME, onClick: tasks.onLeaveRouted }}
+    />
   );
 }
 

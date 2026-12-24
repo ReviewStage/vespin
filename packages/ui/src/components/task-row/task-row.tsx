@@ -34,6 +34,7 @@ import type { ListSelection } from "../selection/list-selection.js";
 import { SelectionRegion } from "../selection/selection-region.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 import {
+  PlacedItem,
   reachInRun,
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowPlace,
@@ -302,6 +303,7 @@ function RowCells({
   flag,
   underMore,
   placed = false,
+  trail = true,
   statusFold,
 }: {
   cells: readonly TaskRowCell[];
@@ -309,6 +311,7 @@ function RowCells({
   flag?: ReactNode;
   underMore: AfterColumn | undefined;
   placed?: boolean;
+  trail?: boolean;
   statusFold?: ReactNode;
 }): React.JSX.Element {
   const drawn = inOrder(cells);
@@ -334,7 +337,7 @@ function RowCells({
         </RowCell>
       ))}
       {afterColumns(cells).map((column) =>
-        column === TRAIL ? (
+        column === TRAIL && !trail ? null : column === TRAIL ? (
           <RowCell
             key={column}
             column={column}
@@ -375,12 +378,16 @@ function RowCells({
 function RowItem({
   edges,
   placed = false,
+  motion,
   ...item
 }: Omit<ComponentPropsWithRef<"li">, "className"> & {
   edges: TaskRowEdges;
   placed?: boolean;
+  motion?: VirtualRowPlace["motion"];
 }): React.JSX.Element {
-  return <li {...item} className={placed ? PLACED_ROW[edges] : ROW[edges]} />;
+  return (
+    <PlacedItem {...item} motion={motion} className={placed ? PLACED_ROW[edges] : ROW[edges]} />
+  );
 }
 
 function rowStyle(depth: number, place: VirtualRowPlace | undefined): CSSProperties | undefined {
@@ -392,17 +399,22 @@ function rowStyle(depth: number, place: VirtualRowPlace | undefined): CSSPropert
 function NameCell({
   settled = false,
   depth = 0,
+  overTrail = false,
   children,
 }: {
   settled?: boolean | undefined;
   depth?: number | undefined;
+  overTrail?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <span
-      className={[NAME_CELL, settled ? NAME_INK.SETTLED : NAME_INK.REST, depth === 0 ? "" : NESTED]
-        .join(" ")
-        .trim()}
+      className={[
+        NAME_CELL,
+        settled ? NAME_INK.SETTLED : NAME_INK.REST,
+        ...(depth === 0 ? [] : [NESTED]),
+        ...(overTrail ? ["col-span-2"] : []),
+      ].join(" ")}
       data-cell="name"
     >
       {children}
@@ -459,8 +471,6 @@ export function TaskRow({
   note,
   menu,
   more = true,
-  edges: askedEdges,
-  choosable = true,
   disabled = false,
   onOpen,
   onOpenInTab,
@@ -487,8 +497,6 @@ export function TaskRow({
   note?: ReactNode;
   menu?: ListRowMenu | undefined;
   more?: boolean | undefined;
-  edges?: TaskRowEdges | undefined;
-  choosable?: boolean | undefined;
   disabled?: boolean | undefined;
   onOpen: () => void;
   onOpenInTab?: (() => void) | undefined;
@@ -505,8 +513,7 @@ export function TaskRow({
   drop?: ListRowDrop | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
-  const listEdges = useContext(ListEdges);
-  const edges = askedEdges ?? listEdges;
+  const edges = useContext(ListEdges);
   const own = useRef<HTMLButtonElement | null>(null);
   const press = pressRef ?? own;
   const nameId = useId();
@@ -559,7 +566,7 @@ export function TaskRow({
     <CardPress
       ref={press}
       disabled={disabled}
-      selectKey={choosable ? taskId : undefined}
+      selectKey={taskId}
       selectBox={edges === TASK_ROW_EDGES.LIST ? SELECT_BOX_PLACE.GUTTER : undefined}
       roving
       onKeyDown={fold === undefined ? undefined : foldKeys}
@@ -638,6 +645,40 @@ export function TaskRow({
       </span>
       {rowMenu.popup}
       {children}
+    </RowItem>
+  );
+}
+
+export function TaskRowLine({
+  cells,
+  content,
+  depth,
+  aside,
+  children,
+}: {
+  cells: readonly TaskRowCell[];
+  content: Partial<Record<LeadingCell | typeof TASK_ROW_CELL.UPDATED, ReactNode>>;
+  depth: number;
+  aside?: ReactNode;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <RowItem
+      edges={useContext(ListEdges)}
+      data-line="true"
+      data-depth={depth}
+      style={rowStyle(depth, undefined)}
+      {...nestedItem(depth, undefined)}
+    >
+      <NameCell settled depth={depth} overTrail>
+        <span className="flex min-w-0 items-center gap-block-gap">
+          <span className={`${PRESS} flex-1 ${NAME_WEIGHT.REST}`}>{children}</span>
+          <span className="flex flex-none items-center gap-icon-gap-compact text-caption empty:hidden">
+            {aside}
+          </span>
+        </span>
+      </NameCell>
+      <RowCells cells={cells} content={content} underMore={undefined} trail={false} />
     </RowItem>
   );
 }

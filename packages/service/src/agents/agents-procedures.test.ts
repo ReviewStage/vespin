@@ -21,11 +21,12 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, type Context, Effect, Layer, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import type { WebServices } from "../runtime.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { agentPortsProcedures } from "./agent-ports-procedures.js";
 import { agentsProcedures } from "./agents-procedures.js";
@@ -133,19 +134,6 @@ const openAgent = openAgentWith({ claimed: true });
 
 const ANALYTICS = recordingProductAnalytics();
 
-const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
-};
-
 const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<AgentSandbox>) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<SqlClient.SqlClient | Database>().pipe(
@@ -155,7 +143,7 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
           Layer.succeed(Database, yield* Database),
           ANALYTICS.layer,
           noNetwork,
-          Layer.succeed(HostedEnvironment, NO_KEYS),
+          Layer.succeed(HostedEnvironment, noHostedEnvironment),
         ),
       ),
     );

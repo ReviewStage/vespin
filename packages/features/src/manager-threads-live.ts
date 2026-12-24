@@ -243,18 +243,15 @@ export function managerChatPinsOf(
 export function withChatReplies(
   thread: ManagerThreadView,
   chat: readonly ManagerChatLiveMessage[] | undefined,
-  readerId: string | undefined,
 ): ManagerThreadView {
-  if (chat === undefined || readerId === undefined) return thread;
+  if (chat === undefined) return thread;
   const held = [thread.root, ...thread.askedEarlier, ...thread.replies];
   const newest = Math.max(...held.map((message) => message.seq));
 
   const laid = chat
     .filter(
       (message) =>
-        message.threadRoot === thread.rootId &&
-        message.authorUserId === readerId &&
-        message.seq > newest,
+        message.threadRoot === thread.rootId && message.settlesAsk !== true && message.seq > newest,
     )
     .toSorted((a, b) => a.seq - b.seq)
     .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));

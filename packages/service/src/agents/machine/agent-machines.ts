@@ -24,6 +24,7 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     recordRunner: (place, record) => of(place.machine).recordRunner(place, record),
     writeGitHubCredential: (place, credential) =>
       of(place.machine).writeGitHubCredential(place, credential),
+    wake: (found) => of(found.machine).wake(found),
     stop: (place) => of(place.machine).stop(place),
     discard: (found) => of(found.machine).discard(found),
     writeFiles: (place, files) => of(place.machine).writeFiles(place, files),
@@ -37,20 +38,10 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
       bySession(session, (machine) => machine.readFile(session, path, bound)),
     checkoutPath: (session) => bySession(session, (machine) => machine.checkoutPath(session)),
     writeFile: (session, file) => bySession(session, (machine) => machine.writeFile(session, file)),
-    restoreCheckout: (session, snapshot) =>
-      bySession(session, (machine) => machine.restoreCheckout(session, snapshot)),
     diffCheckout: (session, range) =>
       bySession(session, (machine) => machine.diffCheckout(session, range)),
-    phoneVideo: (session, path) =>
-      bySession(session, (machine) => machine.phoneVideo(session, path)),
-    phoneAudio: (session, path) =>
-      bySession(session, (machine) => machine.phoneAudio(session, path)),
-    burnedVideo: (session, path, marks) =>
-      bySession(session, (machine) => machine.burnedVideo(session, path, marks)),
     renderRecordingGif: (session, options) =>
       bySession(session, (machine) => machine.renderRecordingGif(session, options)),
-    burnedComparisonVideo: (session, options) =>
-      bySession(session, (machine) => machine.burnedComparisonVideo(session, options)),
     renderComparison: (session, options) =>
       bySession(session, (machine) => machine.renderComparison(session, options)),
     selfUpload: (session) => bySession(session, (machine) => machine.selfUpload(session)),

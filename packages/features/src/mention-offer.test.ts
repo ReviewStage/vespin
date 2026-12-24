@@ -278,6 +278,37 @@ describe("mentionOffer category order", () => {
     expect(rowsOf("agents:Release")).toEqual([{ title: "Agents", ids: ["agent"] }]);
   });
 
+  it("offers the best match first whatever its kind, so an app or machine named in full leads", () => {
+    const named = (kind: MentionCandidate["kind"], id: string, name: string, more = {}) => ({
+      ...row(kind, id),
+      name,
+      ...more,
+    });
+
+    const sources: MentionSources = {
+      ...allSources,
+      agents: [named(MENTION_OFFER_KIND.AGENT, "agent", "Dia notes")],
+      tasks: [named(MENTION_OFFER_KIND.TASK, "task", "Try Dia for research")],
+      apps: [named(MENTION_OFFER_KIND.APP, "dia", "Dia", { terms: ["company.thebrowser.dia"] })],
+      machines: [
+        named(MENTION_OFFER_KIND.MACHINE, "this-mac", "This Mac", {
+          written: "Studio MacBook Pro",
+          terms: ["Studio MacBook Pro", "Ada Lovelace", "macOS"],
+        }),
+      ],
+      people: [named(MENTION_OFFER_KIND.PERSON, "ada", "Ada Lovelace")],
+    };
+
+    const firstOf = (query: string) =>
+      mentionOffer(sources, query).groups.map((group) => ({
+        title: group.title,
+        ids: group.rows.flatMap((item) => ("id" in item ? [item.id] : [])),
+      }))[0];
+
+    expect(firstOf("Dia")).toEqual({ title: "Apps", ids: ["dia"] });
+    expect(firstOf("Studio MacBook")).toEqual({ title: "Machines", ids: ["this-mac"] });
+  });
+
   it("narrows connected integration servers with provider metadata for the crumb", () => {
     const offered = mentionOffer(
       {

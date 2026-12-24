@@ -498,7 +498,7 @@ const startCommand = Command.make(
     },
     {
       command:
-        "vespin agent start ACME-42 --model anthropic/claude-opus-5.5 --effort high --follow",
+        "vespin agent start ACME-42 --model anthropic/claude-opus-5.6 --effort high --follow",
       description: "Choose the model, and stream the turn",
     },
   ]),
@@ -552,7 +552,7 @@ const continueCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Continue an agent as a new one on its task, handed its brief and transcript, as the app's Continue does; the agent is stopped, and the new one runs as you, on your own plan. --at forks it at a message instead, and it goes on",
+    "Continue an agent as a new one on its task, handed its brief and transcript, as the app's Continue does; the agent is stopped and archived (one in a device's folder is only stopped), and the new one runs as you, on your own plan. --at forks it at a message instead, and it goes on",
   ),
   Command.withExamples([
     {
@@ -596,6 +596,7 @@ const viewCommand = Command.make("view", { agent: agentArgument }, ({ agent: id 
         `${agent.title ?? agent.model}`,
         ...columns([
           ["Status", agent.status],
+          ...(agent.isPrivate === true ? [["Visibility", "private"]] : []),
           ["Model", `${agent.model} (${agent.effort})`],
           ["Repository", agent.repository ?? "none"],
           ["Sandbox branch", agent.branch ?? "none"],
@@ -771,7 +772,7 @@ const sendCommand = Command.make(
         const answered = yield* askService(
           hosted.messages.queue,
           { params: { id }, body: { change: QUEUE_CHANGE.ADD, id: messageId, text } },
-          HOSTED_DEADLINE.USUAL,
+          HOSTED_DEADLINE.STEER,
           QUEUE_REFUSAL_WORDS,
         );
 
@@ -1544,7 +1545,7 @@ const updateCommand = Command.make(
   Command.withExamples([
     { command: 'vespin agent update <id> --title "Fix the login"', description: "Rename it" },
     {
-      command: "vespin agent update <id> --model anthropic/claude-opus-5.5 --effort high",
+      command: "vespin agent update <id> --model anthropic/claude-opus-5.6 --effort high",
       description: "Move it to another model from its next step",
     },
     {

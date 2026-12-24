@@ -4,6 +4,8 @@ import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { TaskSummary } from "@repo/features/task-wire";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import { APP_SETTING_DEFAULTS } from "@repo/settings";
 import { Duration, Effect, FiberSet, Queue, type Scope, Stream, SubscriptionRef } from "effect";
 import {
@@ -20,9 +22,10 @@ import {
   inboxAttentionSelect,
   memoizedSelect,
   selectInboxHoldings,
-  selectInboxOn,
   selectInboxReader,
 } from "../app-state-reads.js";
+import { defectReported } from "../defect-reported.js";
+import type { HostActTable } from "../host-acts.js";
 import type { HostOperator } from "../host-operator.js";
 import type { ListMove } from "../list-moves.js";
 import type { TaskListMoved } from "../task-list-moved.js";
@@ -40,22 +43,13 @@ const MACHINE_COMMAND_ASK_NOTICE = {
   body: "An agent is waiting for you to allow or deny a command.",
 } as const;
 
-type NoticeHost = Pick<
-  HostOperator,
-  | "agentAccountInboxFollow"
-  | "agentAccountInboxUnfollow"
-  | "managerThreadsHold"
-  | "managerThreadsUnhold"
-  | "laterHold"
-  | "laterUnhold"
-  | "onAccountInboxChanged"
-  | "onAccountChanged"
-  | "workspacesRefresh"
->;
+type NoticeHost = Pick<HostOperator, "on" | "workspacesRefresh">;
 
 export interface ClientNoticesDependencies {
   state: AppStateStore;
   host: NoticeHost;
+  acts: Pick<HostActTable, "AGENTS_MANAGER_THREADS_FOLLOW" | "LATER_FOLLOW">;
+  accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   taskList: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   presenter: NoticePresenter;
   onPanelFocusChanged: AgentNoticesDependencies["onPanelFocusChanged"];
@@ -67,24 +61,43 @@ function accountKey(account: AccountSnapshot): string | undefined {
   return account.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined;
 }
 
-function accountInboxOf(host: NoticeHost): Stream.Stream<AgentAccountInboxAnswerView> {
+function accountInboxOf({
+  host,
+  accountInboxFollow,
+}: Pick<
+  ClientNoticesDependencies,
+  "host" | "accountInboxFollow"
+>): Stream.Stream<AgentAccountInboxAnswerView> {
   return Stream.callback<AgentAccountInboxAnswerView>((queue) =>
     Effect.gen(function* () {
       yield* Effect.acquireRelease(
-        Effect.sync(() => host.onAccountInboxChanged((answer) => Queue.offerUnsafe(queue, answer))),
+        Effect.sync(() =>
+          host.on(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, (answer) =>
+            Queue.offerUnsafe(queue, answer),
+          ),
+        ),
         (unsubscribe) => Effect.sync(unsubscribe),
       );
-      yield* Effect.acquireRelease(host.agentAccountInboxFollow(), () =>
-        host.agentAccountInboxUnfollow(),
-      );
+      yield* accountInboxFollow;
     }),
+  );
+}
+
+function heldWhile(
+  wanted: Stream.Stream<boolean>,
+  hold: Effect.Effect<void, never, Scope.Scope>,
+): Effect.Effect<void> {
+  return Stream.runDrain(
+    Stream.switchMap(Stream.changes(wanted), (on) =>
+      on ? Stream.unwrap(Effect.as(hold, Stream.never)) : Stream.empty,
+    ),
   );
 }
 
 const NONE: readonly never[] = [];
 
 function selectFeedBadged(state: AppState): boolean {
-  return selectInboxReader(state) !== undefined && selectInboxOn(state);
+  return selectInboxReader(state) !== undefined;
 }
 
 function feedCountedSelect() {
@@ -181,14 +194,14 @@ function namedMove({ was, now }: ListMove<ListedAgent>): ListMove<ListedAgent>[]
 
 function observeList(
   moved: TaskListMoved,
-  names: Map<string, string>,
+  held: Map<string, TaskSummary>,
   notices: Pick<AgentNotices, "observeFollowed" | "observeFollowedMoved">,
 ): void {
   if (moved.whole) {
     const { tasks, taskAgents } = moved.drawn;
-    names.clear();
+    held.clear();
 
-    for (const task of tasks) names.set(task.id, task.name);
+    for (const task of tasks) held.set(task.id, task);
     notices.observeFollowed(
       taskAgents.filter((agent) => agent.archivedAt === undefined),
       tasks.map((task) => task.id),
@@ -198,8 +211,8 @@ function observeList(
   }
 
   for (const { was, now } of moved.tasks) {
-    if (now !== undefined) names.set(now.id, now.name);
-    else if (was !== undefined) names.delete(was.id);
+    if (now !== undefined) held.set(now.id, now);
+    else if (was !== undefined) held.delete(was.id);
   }
 
   notices.observeFollowedMoved(moved.agents.flatMap(namedMove), moved.tasks);
@@ -231,41 +244,32 @@ function observeTranscripts(
 export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNotices")(function* (
   dependencies: ClientNoticesDependencies,
 ): Effect.fn.Return<AgentNotices, never, Scope.Scope | AgentNoticeDoors> {
-  const { state, host, taskList, presenter, onPanelFocusChanged, report, remindsLater } =
+  const { state, host, acts, taskList, presenter, onPanelFocusChanged, report, remindsLater } =
     dependencies;
 
   const doors = yield* AgentNoticeDoors;
   const fork = yield* FiberSet.makeRuntime();
   let focused = false;
-  const names = new Map<string, string>();
+  const tasks = new Map<string, TaskSummary>();
 
   const forkReported = (refresh: Effect.Effect<void>, what: string): void => {
-    fork(
-      Effect.catchDefect(Effect.withErrorReporting(refresh, { defectsOnly: true }), (defect) =>
-        Effect.sync(() =>
-          report(`${what} failed: ${defect instanceof Error ? defect.message : String(defect)}`),
-        ),
-      ),
-    );
+    fork(defectReported(refresh, `${what} failed`, report));
   };
 
   const failed = new Map<string, ListedAgent>();
   const failedListed = yield* SubscriptionRef.make<readonly ListedAgent[]>(NONE);
   const failedAgents = Stream.changesWith(SubscriptionRef.changes(failedListed), sameAgents);
 
-  yield* Effect.acquireRelease(Effect.void, () => host.managerThreadsUnhold());
   yield* Effect.forkScoped(
-    Stream.runForEach(Stream.changes(Stream.map(state.changes, selectFeedBadged)), (badged) =>
-      badged ? host.managerThreadsHold() : host.managerThreadsUnhold(),
+    heldWhile(
+      Stream.map(state.changes, selectFeedBadged),
+      acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined),
     ),
   );
 
   if (remindsLater) {
-    yield* Effect.acquireRelease(Effect.void, () => host.laterUnhold());
     yield* Effect.forkScoped(
-      Stream.runForEach(Stream.changes(Stream.map(state.changes, selectNotifies)), (notifies) =>
-        notifies ? host.laterHold() : host.laterUnhold(),
-      ),
+      heldWhile(Stream.map(state.changes, selectNotifies), acts.LATER_FOLLOW.hold(undefined)),
     );
   }
 
@@ -284,8 +288,8 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
       return account.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
     },
     onAccountChanged: (listener) =>
-      host.onAccountChanged((account) => listener(accountKey(account))),
-    followAccountInbox: () => accountInboxOf(host),
+      host.on(GATEWAY_EVENT.ACCOUNT_CHANGED, (account) => listener(accountKey(account))),
+    followAccountInbox: () => accountInboxOf(dependencies),
     accounts: Stream.map(state.changes, (document) => accountKey(document.account)),
     onInboxChanged: (inbox) => state.update({ inbox }),
     inboxFeed: Stream.map(Stream.zipLatest(feedCounted, failedAgents), ([counted, agents]) =>
@@ -303,24 +307,20 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
       };
     },
     notify: () => selectNotifies(state.snapshot()),
-    taskName: (taskId) => names.get(taskId),
+    tasks,
     open: presenter.openPlace,
     report,
   });
 
   yield* Effect.forkScoped(
     Stream.runForEach(yield* taskList, (moved) =>
-      Effect.catchDefect(
+      defectReported(
         Effect.andThen(
-          Effect.sync(() => observeList(moved, names, notices)),
+          Effect.sync(() => observeList(moved, tasks, notices)),
           Effect.suspend(() => SubscriptionRef.set(failedListed, failedAgentsOf(moved, failed))),
         ),
-        (defect) =>
-          Effect.sync(() =>
-            report(
-              `the agents on tasks could not be noted: ${defect instanceof Error ? defect.message : String(defect)}`,
-            ),
-          ),
+        "the agents on tasks could not be noted",
+        report,
       ),
     ),
   );
@@ -329,14 +329,10 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     Stream.runForEach(
       Stream.changes(Stream.map(state.changes, (document) => document[LIVE_READ.TRANSCRIPT])),
       (held) =>
-        Effect.catchDefect(
+        defectReported(
           Effect.sync(() => observeTranscripts(held, noted, notices)),
-          (defect) =>
-            Effect.sync(() =>
-              report(
-                `the agents' transcripts could not be noted: ${defect instanceof Error ? defect.message : String(defect)}`,
-              ),
-            ),
+          "the agents' transcripts could not be noted",
+          report,
         ),
     ),
   );
@@ -348,7 +344,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
       const subject = { kind: NOTICE_KIND.MACHINE_COMMAND_ASK, askId } as const;
       notices.heard(subject);
 
-      if (focused) return;
+      if (focused || !selectNotifies(state.snapshot())) return;
       doors.post({
         ...MACHINE_COMMAND_ASK_NOTICE,
         subject,

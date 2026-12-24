@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   RUN_ACTION_WORDS,
@@ -16,6 +15,7 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
@@ -26,8 +26,8 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
-import { useFollowedAgent } from "./use-agent.js";
 
 const QUERY_ROOT = {
   SHELLS: "agent-shells",
@@ -59,16 +59,12 @@ function selectNothing(): undefined {
   return undefined;
 }
 
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
-
 export function useAgentRun(agentId: string | undefined): readonly OfferedRunAction[] {
   const acts = useHostActs();
   const write = useWrite();
   const queries = useQueryClient();
   const focused = useRef(false);
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
   const workspaceId = agent?.workspaceId;
 
   const { data: accountId } = useQuery({

@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { pipeline } from "node:stream";
 import { GATEWAY_ENV, RUNNER_ENV, RUNNER_GATEWAY } from "@repo/agent-runner/protocol";
@@ -47,6 +48,7 @@ class GatewayDeciderUnbound extends Data.TaggedError("GatewayDeciderUnbound")<{
 }> {}
 
 interface GatewayOrigin {
+  readonly authority: string;
   readonly host: string;
   readonly port: number;
 }
@@ -97,6 +99,7 @@ const originOf = (raw: string): GatewayOrigin => {
   const url = new URL(raw);
 
   return {
+    authority: url.host,
     host: url.hostname.replace(/^\[(.*)\]$/u, "$1"),
     port: url.port === "" ? HTTP_PORT : Number(url.port),
   };
@@ -112,22 +115,42 @@ const standInOf = (raw: string, origin: GatewayOrigin) => {
 
 const denied = (guest: Socket) => guest.end(Buffer.of(DECISION.DENY));
 
+const relayTo = (origin: GatewayOrigin) =>
+  createHttpServer({ keepAliveTimeout: 0, requestTimeout: 0, headersTimeout: 0 }, (asked, said) => {
+    const upstream = httpRequest(
+      {
+        agent: false,
+        host: origin.host,
+        port: origin.port,
+        method: asked.method,
+        path: asked.url,
+        headers: { ...asked.headers, host: origin.authority },
+      },
+      (answer) => {
+        said.writeHead(answer.statusCode ?? 502, answer.statusMessage, answer.headers);
+        said.flushHeaders();
+        pipeline(answer, said, () => undefined);
+      },
+    );
+
+    upstream.on("error", () => said.destroy());
+    said.once("close", () => upstream.destroy());
+    asked.pipe(upstream);
+  });
+
 const redirected = (guest: Socket, origin: GatewayOrigin, opening: Buffer) => {
-  const upstream = connect({ host: origin.host, port: origin.port, allowHalfOpen: true });
-  upstream.setTimeout(UPSTREAM_WITHIN_MS, () => {
-    upstream.destroy();
+  const reached = connect({ host: origin.host, port: origin.port });
+  reached.setTimeout(UPSTREAM_WITHIN_MS, () => {
+    reached.destroy();
     denied(guest);
   });
-  upstream.once("error", () => denied(guest));
-  upstream.once("connect", () => {
-    upstream.setTimeout(0);
+  reached.once("error", () => denied(guest));
+  reached.once("connect", () => {
+    reached.destroy();
     guest.setTimeout(0);
-    upstream.removeAllListeners("error");
     guest.write(Buffer.of(DECISION.REDIRECT));
-    upstream.write(opening);
-    const dropped = () => undefined;
-    pipeline(guest, upstream, dropped);
-    pipeline(upstream, guest, dropped);
+    guest.unshift(opening);
+    relayTo(origin).emit("connection", guest);
     guest.resume();
   });
 };

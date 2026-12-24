@@ -12,6 +12,7 @@ import {
   type InboxMessage,
   type InboxStatus,
 } from "@repo/features/inbox-wire";
+import { threadViewOf } from "@repo/host/thread-view";
 import { describe, expect, it } from "vitest";
 import { messageRow, THREADS_MANAGER, threadRow } from "../testing/manager-threads.js";
 import {
@@ -27,7 +28,6 @@ import {
   mailRuns,
   mailStep,
 } from "./inbox-mail-model.js";
-import { threadViewOf } from "./use-feed-threads.js";
 
 function threads(...keys: readonly string[]): readonly { readonly key: string }[] {
   return keys.map((key) => ({ key }));

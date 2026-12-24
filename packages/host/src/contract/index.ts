@@ -20,6 +20,7 @@ import {
 } from "./installed-skills.js";
 import { INTEGRATION_ACTS, INTEGRATION_FOLLOWS, integrationActsContract } from "./integrations.js";
 import type { PortActKind } from "./kinds.js";
+import type { AnyLiveFollow } from "./live-follow.js";
 import { macAppActsContract } from "./mac-apps.js";
 import { macPhotoActsContract } from "./mac-photos.js";
 import { macResourcesActsContract } from "./mac-resources.js";
@@ -84,6 +85,7 @@ export { INTEGRATION_ACTS, INTEGRATION_FOLLOWS } from "./integrations.js";
 export {
   ACCOUNT_ACT_KIND,
   ACCOUNT_ASK_ACT_KIND,
+  ACT_USE,
   AGENT_ACT_KIND,
   AGENT_INBOX_ACT_KIND,
   AUTOMATION_ACT_KIND,
@@ -103,6 +105,7 @@ export {
   POOL_ACT_KIND,
   type PortActKind,
   PULL_REQUEST_ACT_KIND,
+  portActUse,
   SETTINGS_ACT_KIND,
   TASKS_ACT_KIND,
   TERMINAL_ACT_KIND,
@@ -156,7 +159,7 @@ export { SETTINGS_ACTS, type SettingUpdatePayload } from "./settings.js";
 
 export { TASKS_ACTS, TASKS_FOLLOWS } from "./tasks.js";
 
-export { CONTACT_MAILTO } from "./window-surface.js";
+export { type CapturedScreen, CONTACT_MAILTO, type ScreenRect } from "./window-surface.js";
 
 export { WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./workspaces.js";
 
@@ -187,6 +190,14 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof TASKS_FOLLOWS &
   typeof WORKSPACE_ACTS &
   typeof WORKSPACE_FOLLOWS;
+
+type HostFollow = Extract<HostActs[keyof HostActs], AnyLiveFollow>;
+
+export type LiveFollowKind = HostFollow["kind"];
+
+export type LiveRetryKind<Follow extends LiveFollowKind> = NonNullable<
+  Extract<HostFollow, { readonly kind: Follow }>["retryKind"]
+>;
 
 export const HOST_ACTS: HostActs = {
   ...ACCOUNT_ACTS,
@@ -277,7 +288,10 @@ export const actPortContract: typeof actContract & typeof pushesContract = {
   ...pushesContract,
 };
 
+export const ACT_PRESS_HEADER = "act-press";
+
 export interface ActPortCallContext {
+  readonly press?: string | undefined;
   readonly trace?: SendTrace | undefined;
 }
 

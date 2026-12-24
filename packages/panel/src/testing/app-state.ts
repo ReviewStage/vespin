@@ -24,7 +24,6 @@ import {
   type AppRepositoryLists,
   type AppRepositoryPullRequestHeld,
   type AppRepositoryPullRequestParts,
-  type AppSlackChannels,
   type AppState,
   type AppStateDelivery,
   type AppStateSnapshot,
@@ -67,6 +66,10 @@ export type ListedAppState = Omit<AppStateSnapshot, "tasks"> & { tasks: WrittenT
 export type WrittenTasksView = TasksView & Partial<TaskListParts>;
 
 const DESKTOP_CAPABILITIES: readonly HostCapability[] = Object.values(HOST_CAPABILITY);
+
+function heldInCaseWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
+  return Object.fromEntries(CASE_WORKSPACES.map(({ id }) => [id, held]));
+}
 
 const CASE_WORKSPACES: readonly { readonly id: string; readonly slug?: string }[] = [
   { id: "workspace-personal", slug: "personal" },
@@ -253,7 +256,6 @@ export interface HostReadsHanded {
   readonly deliverRepositoryLists: (next: AppRepositoryLists) => void;
   readonly deliverMembers: (next: AppWorkspaceMembers) => void;
   readonly deliverIntegrations: (next: AppWorkspaceIntegrations) => void;
-  readonly deliverSlackChannels: (next: AppSlackChannels) => void;
   readonly deliverInvitations: (next: AppWorkspaceInvitations) => void;
   readonly deliverTokenRepositories: (next: AppTokenRepositories) => void;
   readonly deliverTranscripts: (next: AppTranscripts) => void;
@@ -313,16 +315,20 @@ export function handHostReads(first: {
         ...(first.tools === undefined ? undefined : { [LIVE_READ.INTEGRATION_TOOLS]: first.tools }),
         ...(first.keys === undefined
           ? undefined
-          : { [LIVE_READ.PROVIDER_KEYS]: { [account]: first.keys } }),
+          : { [LIVE_READ.PROVIDER_KEYS]: { [account]: heldInCaseWorkspaces(first.keys) } }),
         ...(first.allowedCommands === undefined
           ? undefined
           : { [LIVE_READ.ALLOWED_COMMANDS]: { [account]: first.allowedCommands } }),
         ...(first.preferences === undefined
           ? undefined
-          : { [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: first.preferences } }),
+          : {
+              [LIVE_READ.ACCOUNT_PREFERENCES]: {
+                [account]: heldInCaseWorkspaces(first.preferences),
+              },
+            }),
         ...(first.models === undefined
           ? undefined
-          : { [LIVE_READ.MODELS]: { [account]: first.models } }),
+          : { [LIVE_READ.MODELS]: { [account]: heldInCaseWorkspaces(first.models) } }),
         ...(first.members === undefined
           ? undefined
           : { [LIVE_READ.WORKSPACE_MEMBERS]: first.members }),
@@ -372,13 +378,15 @@ export function handHostReads(first: {
     deliverComments: (next) => deliver({ [LIVE_READ.DESCRIPTION_COMMENTS]: next }),
     deliverTools: (next) => deliver({ [LIVE_READ.INTEGRATION_TOOLS]: next }),
     deliverParts: (next) => deliver(next),
-    deliverKeys: (next) => deliver({ [LIVE_READ.PROVIDER_KEYS]: { [account]: next } }),
-    deliverModels: (next) => deliver({ [LIVE_READ.MODELS]: { [account]: next } }),
-    deliverPreferences: (next) => deliver({ [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: next } }),
+    deliverKeys: (next) =>
+      deliver({ [LIVE_READ.PROVIDER_KEYS]: { [account]: heldInCaseWorkspaces(next) } }),
+    deliverModels: (next) =>
+      deliver({ [LIVE_READ.MODELS]: { [account]: heldInCaseWorkspaces(next) } }),
+    deliverPreferences: (next) =>
+      deliver({ [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: heldInCaseWorkspaces(next) } }),
     deliverRepositoryLists: (next) => deliver({ [LIVE_READ.REPOSITORY_LISTS]: next }),
     deliverMembers: (next) => deliver({ [LIVE_READ.WORKSPACE_MEMBERS]: next }),
     deliverIntegrations: (next) => deliver({ [LIVE_READ.WORKSPACE_INTEGRATIONS]: next }),
-    deliverSlackChannels: (next) => deliver({ [LIVE_READ.SLACK_CHANNELS]: next }),
     deliverInvitations: (next) => deliver({ [LIVE_READ.WORKSPACE_INVITATIONS]: next }),
     deliverTokenRepositories: (next) => deliver({ [LIVE_READ.TOKEN_REPOSITORIES]: next }),
     deliverTranscripts: (next) => deliver({ [LIVE_READ.TRANSCRIPT]: next }),
@@ -538,20 +546,24 @@ export interface IntegrationsHeld {
   readonly retries: () => number;
 }
 
-function heldForAccount<Rows>(
+function heldForWorkspaces<Rows>(
   sliceOf: (held: Readonly<Record<string, AppHostRead<Rows>>>) => Partial<ListedAppState>,
   readOf: () => AppHostRead<Rows> | undefined,
 ): () => void {
   const handed = fakeAppBridgeCalls().requestAppState;
   const listening = fakeAppBridgeCalls().onAppState;
   const listeners = new Set<(delivery: AppStateDelivery) => void>();
-  let accountId = HELD_FOR_ACCOUNT_ID;
+  let workspaceIds: readonly string[] = [];
   let version = 0;
 
   const laid = () => {
     const read = readOf();
 
-    return sliceOf(read === undefined ? NO_KEYS_HELD : { [accountId]: read });
+    return sliceOf(
+      read === undefined
+        ? NO_KEYS_HELD
+        : Object.fromEntries(workspaceIds.map((workspaceId) => [workspaceId, read])),
+    );
   };
 
   fakeAppBridge({
@@ -562,9 +574,15 @@ function heldForAccount<Rows>(
       const { account } = snapshot;
 
       if (account.status !== ACCOUNT_STATUS.SIGNED_IN) return snapshot;
-      accountId = account.id ?? HELD_FOR_ACCOUNT_ID;
+      const tasks = withWorkspaceExperiments(snapshot.tasks, {}, true);
+      workspaceIds = tasks.workspaces.map(({ id }) => id);
 
-      return { ...snapshot, account: { ...account, id: accountId }, ...laid() };
+      return {
+        ...snapshot,
+        tasks,
+        account: { ...account, id: account.id ?? HELD_FOR_ACCOUNT_ID },
+        ...laid(),
+      };
     },
     onAppState: (listener: (delivery: AppStateDelivery) => void) => {
       listeners.add(listener);
@@ -591,7 +609,7 @@ export function holdIntegrations(
 ): IntegrationsHeld {
   let holds = 0;
   let retries = 0;
-  const lay = heldForAccount((held) => ({ [LIVE_READ.INTEGRATIONS]: held }), readOf);
+  const lay = heldForWorkspaces((held) => ({ [LIVE_READ.INTEGRATIONS]: held }), readOf);
   fakeActPort({
     ...fakeActPortCalls(),
     [INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW]: () => {

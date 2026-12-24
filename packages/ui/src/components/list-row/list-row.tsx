@@ -13,7 +13,6 @@ import {
   type RefObject,
   useCallback,
   useContext,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -23,8 +22,7 @@ import { cssCustomProperties } from "../../css.js";
 import { ChevronRightIcon, FoldChevronIcon } from "../../icons/lucide-glyphs.js";
 import { middleOpensTab, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
-import { ReplayWords } from "../../session-replay-marks.js";
-import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
+import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import type { StatusTone } from "../../status-tone.js";
 import { useClipped } from "../../use-clipped.js";
 import { BUTTON_SIZE } from "../button/button.js";
@@ -52,6 +50,7 @@ import { SELECT_BOX_PLACE, SelectBox } from "../selection/select-box.js";
 import { SwitchRoom } from "../switch/switch.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import {
+  PlacedItem,
   reachInRun,
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowMeasurements,
@@ -168,6 +167,42 @@ export function rowDropProps(drop: ListRowDrop | undefined): ListRowDropProps {
 export interface ListRowNest {
   readonly position: number;
   readonly size: number;
+  readonly rails?: readonly boolean[] | undefined;
+}
+
+const LINEAGE = {
+  ELBOW: "elbow",
+  THROUGH: "through",
+} as const;
+
+function LineageTree({
+  depth,
+  nest,
+}: {
+  depth: number;
+  nest: ListRowNest | undefined;
+}): React.JSX.Element | null {
+  if (depth === 0 || nest === undefined) return null;
+  const rails = nest.rails ?? [];
+  const last = nest.position >= nest.size;
+
+  const line = (back: number, look: (typeof LINEAGE)[keyof typeof LINEAGE], key?: number) => (
+    <span
+      key={key}
+      aria-hidden
+      className="ui-list-row-lineage"
+      data-lineage={look}
+      style={cssCustomProperties({ "--ui-list-row-lineage-back": back })}
+    />
+  );
+
+  return (
+    <>
+      {rails.map((through, at) => (through ? line(depth - at, LINEAGE.THROUGH, at) : null))}
+      {last ? null : line(1, LINEAGE.THROUGH)}
+      {line(1, LINEAGE.ELBOW)}
+    </>
+  );
 }
 
 type NestedItemResult = {
@@ -569,34 +604,29 @@ export function ListRow({
   actionsAt = LIST_ROW_ACTIONS.ALWAYS,
   shortcut,
   onPress,
-  onPoint,
   onOpenInTab,
   linkHref,
   current,
   unread,
   muted,
   tone,
-  latent = false,
   hint,
   density,
   ink = LIST_ROW_INK.TEXT,
   currentLook = LIST_ROW_CURRENT_LOOK.SHEET,
-  menuOpen = false,
   chevron = false,
-  checked,
   keepFocus = false,
   disabled = false,
   tabbable,
-  onTitleClipped,
   id,
   selectKey,
   selectBox = false,
   ref,
-  onKeyDown,
   menu,
   more = true,
   depth = 0,
   nest,
+  lineage = false,
   fold,
   describedAs,
   unreadWords,
@@ -625,34 +655,29 @@ export function ListRow({
   actionsAt?: ListRowActions;
   shortcut?: ListRowShortcut | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
-  onPoint?: ((over: boolean) => void) | undefined;
   onOpenInTab?: (() => void) | undefined;
   linkHref?: string | undefined;
   current?: ListRowCurrent | undefined;
   unread?: boolean | undefined;
   muted?: boolean | undefined;
   tone?: StatusTone | undefined;
-  latent?: boolean | undefined;
   hint?: { readonly Hint: ListRowHint; readonly label: string } | undefined;
   density?: ListDensity | undefined;
   ink?: ListRowInk | undefined;
   currentLook?: ListRowCurrentLook | undefined;
-  menuOpen?: boolean | undefined;
   chevron?: boolean | undefined;
-  checked?: boolean | undefined;
   keepFocus?: boolean | undefined;
   disabled?: boolean | undefined;
   tabbable?: boolean | undefined;
-  onTitleClipped?: ((clipped: boolean) => void) | undefined;
   id?: string | undefined;
   selectKey?: string | undefined;
   selectBox?: boolean | undefined;
   ref?: RefCallback<HTMLElement> | undefined;
-  onKeyDown?: ((event: KeyboardEvent<HTMLElement>) => void) | undefined;
   menu?: ListRowMenu | undefined;
   more?: boolean | undefined;
   depth?: number | undefined;
   nest?: ListRowNest | undefined;
+  lineage?: boolean | undefined;
   fold?: ListRowFold | undefined;
   describedAs?: string | undefined;
   unreadWords?: string | undefined;
@@ -663,21 +688,6 @@ export function ListRow({
   const linkAddress = useLinkAddress(linkHref);
   const pressElement = useRef<HTMLButtonElement | null>(null);
   const rowElement = useRef<HTMLElement | null>(null);
-  const pointed = useRef(false);
-  const steadyPoint = useRef(onPoint);
-  steadyPoint.current = onPoint;
-
-  const point = (over: boolean) => {
-    pointed.current = over;
-    onPoint?.(over);
-  };
-
-  useEffect(
-    () => () => {
-      if (pointed.current) steadyPoint.current?.(false);
-    },
-    [],
-  );
 
   const wordsRef = useCallback((element: HTMLDivElement | null) => {
     rowElement.current = element?.parentElement ?? null;
@@ -727,9 +737,6 @@ export function ListRow({
   const offered = rowMenu.offered;
   const moreDrawn = offered && (more || onPress === undefined);
   const [titleMeasured, titleClipped] = useClipped(plainWords(title));
-  useEffect(() => {
-    onTitleClipped?.(titleClipped);
-  }, [onTitleClipped, titleClipped]);
   const [descriptionMeasured, descriptionClipped] = useClipped(plainWords(description));
   const listDensity = useContext(ListDensityContext);
 
@@ -786,7 +793,7 @@ export function ListRow({
         <span
           ref={leadMeasured}
           id={leadId}
-          className="ui-list-row-lead-label min-w-0 overflow-hidden whitespace-nowrap"
+          className={`ui-list-row-lead-label ${REPLAY_PRIVATE} min-w-0 overflow-hidden whitespace-nowrap`}
           data-overflow={String(leadClipped)}
         >
           {lead.label}
@@ -818,18 +825,6 @@ export function ListRow({
           .filter((each) => each !== undefined)
           .join(" ");
 
-  const mark =
-    checked === undefined ? (
-      leading
-    ) : (
-      <ShadcnCheckbox
-        checked={checked}
-        tabIndex={-1}
-        aria-hidden="true"
-        onMouseDown={(event) => event.preventDefault()}
-      />
-    );
-
   const apart = metaPresses && metaPlace === LIST_ROW_META.MIDDLE && endParts !== null;
 
   const mainClass = apart ? MAIN_APART_CLASS : MAIN_CLASS;
@@ -843,12 +838,12 @@ export function ListRow({
 
   const face = (
     <>
-      {said(mark) ? (
+      {said(leading) ? (
         <span
           className={tone === undefined ? LEADING_CLASS : LEADING_TONED_CLASS}
-          aria-hidden={leadingControl && checked === undefined ? undefined : "true"}
+          aria-hidden={leadingControl ? undefined : "true"}
         >
-          {mark}
+          {leading}
         </span>
       ) : null}
       <span className="ui-list-row-text col-[text] min-w-0">
@@ -912,15 +907,12 @@ export function ListRow({
       ref={pressRef}
       type="button"
       className={apart ? MAIN_APART_BUTTON_CLASS : MAIN_BUTTON_CLASS}
-      {...(checked === undefined ? {} : { role: "checkbox", "aria-checked": checked })}
       aria-current={current}
       aria-keyshortcuts={shortcut?.keys}
       aria-labelledby={namedBy}
       aria-describedby={describedAs === undefined ? undefined : describedId}
       aria-description={chosen && describedAs === undefined ? SELECTION_WORDS.SELECTED : undefined}
       disabled={disabled}
-      onPointerEnter={onPoint === undefined ? undefined : () => point(true)}
-      onPointerLeave={onPoint === undefined ? undefined : () => point(false)}
       tabIndex={tabbable === false ? -1 : undefined}
       {...(tabbable === undefined ? rovingItem() : {})}
       {...(choosable ? selectableRow(selectKey) : {})}
@@ -936,10 +928,7 @@ export function ListRow({
         if (!choosable) selecting?.passOver(event);
         onPress(event);
       }}
-      onKeyDown={(event) => {
-        foldKeys(event);
-        onKeyDown?.(event);
-      }}
+      onKeyDown={foldKeys}
     >
       {face}
     </button>
@@ -1001,8 +990,8 @@ export function ListRow({
           aria-labelledby={titleId}
           className="ui-list-row-actions row-1 flex items-center gap-ui-4"
         >
-          {actions}
           {chord}
+          {actions}
         </div>
       ) : chord === null ? null : (
         <div className="ui-list-row-actions row-1 flex items-center gap-ui-4">{chord}</div>
@@ -1019,7 +1008,7 @@ export function ListRow({
     </>
   );
 
-  const { ref: placeRef, ...placed } = place ?? {};
+  const { ref: placeRef, motion, ...placed } = place ?? {};
   const opens = onPress !== undefined;
 
   const itemRef = useCallback(
@@ -1035,9 +1024,10 @@ export function ListRow({
 
   return (
     <>
-      <li
+      <PlacedItem
         id={id}
         {...placed}
+        motion={motion}
         {...nestedItem(depth, nest)}
         ref={place === undefined ? (onPress ? undefined : ref) : itemRef}
         className={ROW_CLASS}
@@ -1054,11 +1044,11 @@ export function ListRow({
         data-unread={unread === true ? "true" : undefined}
         data-muted={muted === true ? "true" : undefined}
         data-tone={tone}
-        data-latent={latent ? "true" : undefined}
         data-density={density}
         data-ink={ink}
-        data-menu-open={menuOpen || rowMenu.open ? "true" : undefined}
+        data-menu-open={rowMenu.open ? "true" : undefined}
         data-depth={depth === 0 ? undefined : depth}
+        data-lineage={lineage && depth > 0 ? "true" : undefined}
         data-opens={press === undefined ? undefined : "true"}
         data-acts={said(actions) || chord !== null ? "true" : undefined}
         data-more={moreDrawn ? "true" : undefined}
@@ -1073,11 +1063,12 @@ export function ListRow({
         {...withContextMenu(rowMenu.doors, {})}
         style={{ ...place?.style, ...rowProperties(depth) }}
       >
+        {lineage ? <LineageTree depth={depth} nest={nest} /> : null}
         {row}
         {boxed === undefined || selectKey === undefined ? null : (
           <SelectBox selectKey={selectKey} place={SELECT_BOX_PLACE.UNREAD_GUTTER} />
         )}
-      </li>
+      </PlacedItem>
       {rowMenu.popup}
     </>
   );

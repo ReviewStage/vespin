@@ -1,24 +1,24 @@
 ---
 title: "Ports and terminals"
-description: "Open a cloud agent's dev server, share it with your team, and open a terminal on its files"
+description: "Open and share a cloud agent's dev server, or open a shell on its files"
 ---
 
-A cloud agent's sandbox can run a dev server, and you can open a terminal on its files. Both are for cloud agents only, not yet for an agent in a VM on one of your machines. An agent that runs in a folder on a machine serves from that machine, where you reach its servers and files directly.
+A cloud agent's sandbox can run a dev server, and you can open a terminal on its files. Both work for cloud agents only, not yet for an agent in a VM on one of your machines. An agent that runs in a folder on a machine serves from that machine, so you reach its servers and files there directly.
 
 ## Ports
 
-The plug in a cloud agent's message box lists the ports its sandbox listens on. The plug shows a dot while a port is open on your Mac or shared.
+The plug in a cloud agent's message box lists the ports its sandbox listens on. A dot on the plug means a port is open on your Mac or shared.
 
 <Frame>
-  <img src="/images/ports.png" alt="A cloud agent's Ports popover over its message box: port 3000 served by next dev and 3001 by email dev, each with Open under This Mac and Share under Team link, and 3000 shared, with a stop button beside it" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/ports.5d815b879445.png" alt="A cloud agent's Ports popover over its message box: port 4983 served by drizzle-kit studio and 5173 by vite, each with Open under This Mac and Share under Team link, and 5173 shared, with a stop button beside it" />
 </Frame>
 
-- **This Mac**, in the Mac app: **Open** forwards the port to `localhost` on your Mac and opens it in your browser. If the port is taken on your Mac, a nearby one is used. One agent's ports are forwarded at a time.
-- **Team link**: **Share** makes a link and copies it. Only one port per agent is shared at a time, and sharing another moves the link.
+- **This Mac**, in the Mac app: **Open** forwards the port to `localhost` on your Mac and opens it in your browser. If the port is taken on your Mac, Vespin uses a nearby one. Only one agent's ports are forwarded at a time.
+- **Team link**: **Share** makes a link and copies it. Each agent shares one port at a time, and sharing another port moves the link.
 
 A team link opens only for signed-in members who can open the agent. It lasts until you stop sharing or archive the agent. If the sandbox has stopped, opening the link starts it again and reruns the server.
 
-The agent can share a port itself, such as to show you a page it built.
+The agent can share a port itself, for example to show you a page it built.
 
 ## Terminals
 

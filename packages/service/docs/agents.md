@@ -47,8 +47,12 @@ in its queue by id, and a tail of its transcript, as many entries as asked,
 to a bound; `message_agent`, which
 sends another agent of the workspace, on any task, a message by its id that
 lands in its conversation under the caller's name, opening with the caller's
-mention and closing with how to answer it, which the service writes, seen in
-those two transcripts alone, read by a running agent at its next step and
+mention and closing with how to answer it, which the service writes and
+leaves out where the receiver cannot message the caller back, such as a
+teammate's coding agent that a Chief of Staff messages (the caller's answer then
+says so in a `note`; a public Manager messages any member's Chief of Staff back
+by its whole id, and still reads nothing of it),
+seen in those two transcripts alone, read by a running agent at its next step and
 starting a turn of an idle one, and answered `accepted` once its session
 takes it, never itself, an archived agent, or one whose starter left the
 workspace (`src/agents/coder-host/agent-message.ts`); `start_agent`, which starts
@@ -91,7 +95,8 @@ menu's own path (`updateTask`, as `src/tasks/tasks-procedures.ts`'s PATCH runs i
 for that starter, never archiving the task the agent works on, stopping no
 agent, as the menu's archive stops none, and recording no reason, since a
 task's archive keeps only when it stands from; `list_automations`,
-`create_automation`, `update_automation`, `delete_automation`, and
+`save_automation` (with `create_automation` and `update_automation` still
+served as unlisted aliases), `delete_automation`, and
 `run_automation`
 (`src/agents/automation-tools.ts`), which list the workspace's automations
 the starter may read, or read one whole with its newest runs, and make,
@@ -175,8 +180,12 @@ for the active provider alone, keyed in Postgres's `base_snapshot` by the
 provider, the hash of the files `provision.sh` installs (never the runner,
 which every launch uploads), and the size. While a new hash builds, launches
 boot from the provider's newest ready one; only a provider with none ready
-waits for its first. A launch that finds its snapshot expired marks it so and
-asks for it to be built again. The runner starts as the `agent` user
+waits for its first. A Preview boots from production's ready one of the same
+hash and size, read from its database's copy of `base_snapshot`, and may only
+restore it; where it is gone the Preview builds its own. A turn whose first
+build outlasts one open's wait is delivered again for
+`TURN_DELIVERY.IMAGE_RETRIES_FOR`. A launch that finds its snapshot expired
+marks it so and asks for it to be built again. The runner starts as the `agent` user
 (`asUser`), whose environment the SDK writes on `sudo`'s
 command line, so the credentials in it are readable there by any process in
 the sandbox while it runs. As it opens, the agent's repository is
@@ -446,12 +455,12 @@ the head's check runs and commit statuses read together for the one word,
 and a head whose checks the App may not read reading as `none` with a
 warning rather than failing the answer. Every answer read is written on the
 agent's row (`agent.published`, the pull request or null), which is
-what the task list's `agents` reads. The answer is kept
-per agent for `CODER.PUBLISHED_TTL` (thirty seconds) in an Effect `Cache`
-built once with the routes, under a key that says whether the agent had
-ended, so the first read after a turn ends is fresh rather than the running
-turn's kept answer; a failed read is kept for no time. A tab reading beside
-every held page thus asks GitHub a few times a minute at most.
+what the task list's `agents` reads. A read answers from
+that row while it is at most `CODER.PUBLISHED_ROW_FRESH` old
+(`CODER.PUBLISHED_CLOSED_FRESH` once the agent has ended and its pull
+request is closed, for good once merged) and asks GitHub again after that;
+no instance keeps a copy of its own, so what GitHub's webhook writes on the
+row is what the next read answers.
 `GET /api/agents/{id}/changes` answers the agent's changes for its Changes
 tab: the files of the pull request that kept answer names, with its page,
 read from GitHub's `pulls/{n}/files` afresh on each ask on that same token

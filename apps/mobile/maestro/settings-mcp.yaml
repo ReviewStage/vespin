@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [integrations]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -15,7 +16,7 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Vespin MCP & CLI"
+    element: "MCP and CLI"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -25,7 +26,7 @@ env:
           end: "50%, 40%"
           duration: 600
       - waitForAnimationToEnd
-- tapOn: "Vespin MCP & CLI"
+- tapOn: "MCP and CLI"
 - waitForAnimationToEnd
 - assertVisible: "Claude Code"
 - assertVisible: "ChatGPT"

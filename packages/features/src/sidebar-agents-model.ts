@@ -101,6 +101,35 @@ function newestMovedFirst(a: GroupedAgent, b: GroupedAgent): number {
   return agentLastMovedAt(b) - agentLastMovedAt(a) || a.id.localeCompare(b.id);
 }
 
+function sameGroupedCoder(was: GroupedAgent, now: GroupedAgent): boolean {
+  return (
+    was.id === now.id &&
+    !isManager(was) &&
+    !isManager(now) &&
+    was.taskId === now.taskId &&
+    was.startedByAgentId === now.startedByAgentId &&
+    was.startedBy?.userId === now.startedBy?.userId &&
+    was.archivedAt === now.archivedAt &&
+    agentLastMovedAt(was) === agentLastMovedAt(now)
+  );
+}
+
+export function sameSidebarAgents<Agent extends GroupedAgent>(
+  was: readonly Agent[] | undefined,
+  now: readonly Agent[] | undefined,
+): boolean {
+  if (was === undefined || now === undefined) return was === now;
+
+  return (
+    was.length === now.length &&
+    was.every((agent, at) => {
+      const other = now[at];
+
+      return other !== undefined && (agent === other || sameGroupedCoder(agent, other));
+    })
+  );
+}
+
 function agentIsReaders(
   agent: GroupedAgent,
   taskById: ReadonlyMap<string, GroupedTask>,
@@ -277,17 +306,37 @@ export function shownUnderFold(input: {
   return undefined;
 }
 
+export interface RevealsHeld {
+  readonly shown: string | undefined;
+  readonly rows: ReadonlySet<string>;
+}
+
+export function withRevealsHeld(
+  held: RevealsHeld | undefined,
+  shown: string | undefined,
+  managerIds: readonly string[],
+): RevealsHeld {
+  return {
+    shown,
+    rows: new Set([
+      ...(held !== undefined && held.shown === shown ? held.rows : NONE),
+      ...managerIds,
+    ]),
+  };
+}
+
 export function managerDrawnOpen(input: {
+  readonly managerId: string;
   readonly stored: boolean;
   readonly nested: readonly Pick<AgentSummary, "id">[];
   readonly shown: string | undefined;
-  readonly revealHeld: string | undefined;
+  readonly held: RevealsHeld | undefined;
 }): boolean {
-  const { shown } = input;
+  const { shown, held, managerId } = input;
 
   if (input.stored) return true;
 
-  if (shown === undefined || shown === input.revealHeld) return false;
+  if (shown === undefined || (held?.shown === shown && held.rows.has(managerId))) return false;
 
   return input.nested.some((agent) => agent.id === shown);
 }

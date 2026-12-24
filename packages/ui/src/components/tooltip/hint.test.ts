@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+
+import { MOTION_DELAY_MS } from "@repo/brand";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { IconButton } from "../button/button.js";
+import { Tooltip } from "./hint.js";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+const roots: Root[] = [];
+
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+});
+
+function mount(element: React.ReactElement): void {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(element));
+}
+
+function onlyButton(): HTMLElement {
+  const found = document.querySelector<HTMLElement>("button");
+
+  if (found === null) throw new Error("no button drawn");
+
+  return found;
+}
+
+function hover(control: HTMLElement): HTMLElement {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  act(() => {
+    control.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+  });
+  const pill = document.querySelector<HTMLElement>("[role='tooltip']");
+
+  if (pill === null) throw new Error("no tooltip stood");
+
+  return pill;
+}
+
+test("a hint of fixed product copy shows its words and shortcut in a replay", () => {
+  mount(
+    createElement(Tooltip, {
+      label: "New task",
+      command: APP_COMMAND.NEW_TASK,
+      fixedCopy: true,
+      children: createElement(IconButton, { icon: null, label: "New task" }),
+    }),
+  );
+  const pill = hover(onlyButton());
+
+  expect(pill.textContent).toContain("New task");
+  expect(pill.querySelector(`.${REPLAY_PRIVATE}`)).toBeNull();
+  expect(pill.closest(`.${REPLAY_PRIVATE}`)).toBeNull();
+});
+
+test("a hint that is not marked fixed copy keeps its words masked in a replay, on its pill and in its spoken words", () => {
+  mount(
+    createElement(Tooltip, {
+      label: "Ada Lovelace's launch plan",
+      children: createElement(IconButton, { icon: null, label: "Open" }),
+    }),
+  );
+  const control = onlyButton();
+  const pill = hover(control);
+  const spoken = document.getElementById(control.getAttribute("aria-describedby") ?? "");
+
+  expect(pill.textContent).toBe("Ada Lovelace's launch plan");
+  expect(pill.querySelector(`.${REPLAY_PRIVATE}`)?.textContent).toBe("Ada Lovelace's launch plan");
+  expect(spoken?.textContent).toBe("Ada Lovelace's launch plan");
+  expect(spoken?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+});

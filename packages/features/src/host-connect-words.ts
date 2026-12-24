@@ -38,9 +38,11 @@ export function hostDeniedTitle(box: HostPairingAnswer): string {
 }
 
 export function hostBoxFacts(box: HostPairingAnswer): string {
-  return [DEVICE_PLATFORM_NAME[box.platform], box.arch, ...(box.ip === null ? [] : [box.ip])].join(
-    ", ",
-  );
+  return [
+    ...(box.platform === undefined ? [] : [DEVICE_PLATFORM_NAME[box.platform]]),
+    ...(box.arch === undefined ? [] : [box.arch]),
+    ...(box.ip === null ? [] : [box.ip]),
+  ].join(", ");
 }
 
 export function hostCodeExpiryText(at: number): string {

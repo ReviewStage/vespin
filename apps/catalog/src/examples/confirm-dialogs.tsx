@@ -62,11 +62,7 @@ function Asking({
   answer?: () => ActionResult;
   children?: React.ReactNode;
 }): React.JSX.Element {
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    useAnsweredAct(answer),
-    () => CATALOG_FAILURE,
-  );
+  const confirm = useConfirmDialog(useAnsweredAct(answer), () => CATALOG_FAILURE);
 
   return (
     <>
@@ -108,7 +104,6 @@ function Named(): React.JSX.Element {
   const field = useRef<HTMLInputElement | null>(null);
 
   const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     useAnsweredAct(() => (name.trim() === "" ? refused("Name the new owner.") : ACCEPTED)),
     () => CATALOG_FAILURE,
   );
@@ -158,7 +153,6 @@ function KeyInADialog(): React.JSX.Element {
   const [triedOnce, setTriedOnce] = useState(false);
 
   const removal = useConfirmDialog(
-    { subject: key, surfaceOpen: open },
     useAnsweredAct(() => {
       if (!triedOnce) {
         setTriedOnce(true);
@@ -171,6 +165,7 @@ function KeyInADialog(): React.JSX.Element {
       return ACCEPTED;
     }),
     () => CATALOG_FAILURE,
+    { subject: key, surfaceOpen: open },
   );
 
   return (
@@ -212,7 +207,7 @@ function KeyInADialog(): React.JSX.Element {
           confirm={removal}
           question={{
             title: "Delete your OpenAI API key?",
-            body: "Calls and dictation will be off until a key is saved again.",
+            body: "Calls will be off until a key is saved again.",
             verb: "Delete key",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,

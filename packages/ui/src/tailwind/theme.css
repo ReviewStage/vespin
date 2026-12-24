@@ -71,7 +71,6 @@
   --radius-control: var(--ui-control-radius);
   --radius-menu-row: var(--ui-menu-row-radius);
   --color-fill-strong: var(--ui-color-fill-strong);
-  --color-selection: var(--ui-color-selection);
   --color-fill-pressed: var(--ui-color-fill-pressed);
   --color-border-selected: var(--ui-color-border-selected);
   --color-accent-ink: var(--ui-color-accent-text);
@@ -269,7 +268,7 @@
   --spacing-control-gap: var(--ui-control-gap);
   --spacing-list-row-nest: calc(
     var(--ui-list-row-depth, 0) *
-    (var(--ui-control-icon) + var(--ui-icon-gap))
+    var(--ui-list-row-nest-step, (var(--ui-control-icon) + var(--ui-icon-gap)))
   );
   --spacing-task-row-nest: calc(
     var(--ui-list-row-depth, 0) *
@@ -478,8 +477,14 @@
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
   --spacing-banner-strip-block: var(--ui-space-2);
+  --spacing-button-prominent: calc(var(--ui-space-32) + var(--ui-space-4));
+  --spacing-button-prominent-inset: var(--ui-space-16);
+  --spacing-demo-bar-inset: var(--ui-space-8);
   --spacing-banner-strip-end: var(--ui-space-12);
   --spacing-banner-strip-start: var(--ui-space-20);
+  --spacing-banner-inset-end: var(--ui-space-8);
+  --spacing-banner-inset-start: calc(var(--ui-space-16) + 1px);
+  --spacing-banner-outline-end: calc(var(--ui-space-8) + 1px);
   --spacing-banner-card: var(--ui-space-12);
   --spacing-banner-card-start: var(--ui-space-16);
   --spacing-banner-disc: var(--ui-space-32);
@@ -499,6 +504,8 @@
   --spacing-spinner-region-inset: var(--ui-space-24);
   --spacing-progress-height: 3px;
   --spacing-progress-thin-height: var(--ui-space-2);
+  --spacing-progress-mark: var(--ui-space-8);
+  --spacing-progress-mark-width: var(--ui-space-2);
   --container-progress: 160px;
   --grid-template-columns-usage-meters: auto minmax(0, var(--container-progress)) auto auto;
   --grid-template-columns-usage-meters-fill: auto minmax(0, 1fr) auto auto;
@@ -532,7 +539,7 @@
   --spacing-chip-lead: calc(var(--ui-chip-inset) + 1px);
   --spacing-chip-inset-wide: var(--ui-space-12);
   --spacing-chip-tight: var(--ui-space-4);
-  --spacing-chip-compact: var(--ui-space-20);
+  --spacing-chip-compact: calc(var(--ui-type-caption-leading) + 2 * var(--ui-space-2));
   --spacing-chip-compact-inset: calc(var(--ui-chip-inset) - 1px);
   --spacing-title-floor: var(--ui-title-floor);
   --spacing-chip-chevron: var(--ui-space-12);
@@ -543,7 +550,7 @@
   --spacing-chip-min-field: min(var(--ui-select-field-width), 100%);
   --spacing-badge-block: var(--ui-space-2);
   --spacing-badge-inline: var(--ui-badge-inline);
-  --spacing-badge-glyph: var(--ui-space-12);
+  --spacing-badge-glyph: var(--ui-type-caption-size);
   --spacing-badge-swatch: var(--ui-space-8);
   --spacing-status-dot: 7px;
   --radius-badge: calc(var(--ui-type-caption-leading) / 2 + var(--ui-space-2));
@@ -564,6 +571,7 @@
   --spacing-channel-avatar: var(--spacing-avatar-card);
   --spacing-channel-text: calc(var(--spacing-channel-avatar) + var(--ui-space-8));
   --container-thread-replies: 600px;
+  --container-channel-card: calc(var(--container-thread-replies) - var(--ui-space-8));
   --spacing-avatar-page: var(--ui-space-48);
   --spacing-avatar-masthead: 56px;
   --spacing-avatar-portrait: var(--ui-space-64);
@@ -630,7 +638,6 @@
     auto-fill,
     minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
   );
-  --grid-template-columns-machine-cards: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
@@ -761,6 +768,8 @@
   --spacing-attachment-chip-check: 10px;
   --spacing-attachment-chip-meter: 2px;
   --spacing-attachment-ref-thumb: 1.25em;
+  --spacing-attachment-ref-play: 0.75em;
+  --spacing-attachment-ref-play-glyph: 0.5em;
   --spacing-attachment-ref-preview: 240px;
   --radius-attachment-chip-face: calc(var(--ui-radius-8) - 1px);
   --shadow-attachment-chip-disc: inset 0 0 0 1px var(--ui-color-border-strong);
@@ -827,10 +836,6 @@
   --z-index-public-page-banner: 40;
   --color-public-page-banner: color-mix(in srgb, var(--ui-color-ground) 85%, transparent);
   --blur-public-page-banner: 12px;
-  --spacing-public-media-reach: calc(50% - min(960px / 2, 50cqw - var(--ui-page-inset)));
-  --radius-public-media: var(--ui-radius-14);
-  --shadow-public-media:
-    0 20px 25px -5px var(--ui-color-shadow-soft), 0 8px 10px -6px var(--ui-color-shadow-soft);
   --container-auth-card: 430px;
   --shadow-auth-card: 0 24px 80px var(--ui-color-shadow-soft);
   --spacing-auth-ring: 56px;
@@ -959,7 +964,6 @@
   --spacing-picture-chat-tall: 300px;
   --spacing-picture-chat-wide: 480px;
   --spacing-picture-pair: min(720px, 100%);
-  --spacing-picture-pair-least: 160px;
   --spacing-picture-stand-in: 480px;
   --spacing-picture-failed-w: 240px;
   --spacing-picture-failed-h: 136px;
@@ -971,6 +975,7 @@
   --spacing-page-embed-stand-in: 240px;
   --spacing-page-embed: min(var(--page-embed-height), 20000px);
   --spacing-page-embed-fill: 640px;
+  --grid-template-columns-picture-row: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);

@@ -33,6 +33,7 @@ function service(code: string): { code: string; filename: string } {
 
 tester.run("sandbox-delete-in-one-place", sandboxDeleteInOnePlaceRule, {
   valid: [
+    service(`const api = yield* Sandbox;\napi[deleteSnapshot](id);`),
     service(`const api = yield* Sandbox;\nwaiting.delete(id);\ndb.delete(agent);`),
     { code: inGenerator("const api = yield* Sandbox;\napi.delete(name);"), filename: OWNER_FILE },
   ],

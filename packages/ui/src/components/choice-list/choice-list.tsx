@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../cn.js";
 import { ICON_STROKE_WIDTH } from "../../icons/icon-size.js";
 import { Check } from "../../icons/icons.js";
-import { ignoredByReplay, REPLAY_MASKED, ReplayWords } from "../../session-replay-marks.js";
+import { ignoredByReplay, REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import {
   ROVING_ORIENTATION,
@@ -14,6 +14,12 @@ import {
   rovingItem,
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
+import {
+  CHOICE_BOX_CORNER,
+  CHOICE_BOX_FRAME,
+  CHOICE_BOX_MARK,
+  CHOICE_BOX_MARK_INK,
+} from "./choice-box.js";
 
 export const CHOICE_SELECT = {
   ONE: "one",
@@ -65,14 +71,16 @@ const ROW_LOOK = {
   plain: "",
   marked: "",
   pill: "gap-icon-gap min-h-control py-1 px-3 rounded-[calc(var(--ui-control-height)/2)] text-caption leading-body",
-  card: "p-0 flex-auto",
+  card: "p-0 flex-auto after:absolute after:inset-0 after:rounded-control after:content-['']",
   rows: "p-0 flex-auto",
 } as const satisfies Record<ChoiceLook, string>;
 
 const ROW_ACROSS = "flex-[1_1_0] items-start";
 
-const CONTROL =
-  "ui-choice-control inline-grid flex-none place-items-center size-4 box-border border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
+const CONTROL = cn(
+  "ui-choice-control inline-grid flex-none place-items-center box-border border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit",
+  CHOICE_BOX_FRAME,
+);
 
 const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
 
@@ -80,15 +88,23 @@ const CONTROL_TONE_FILL = "border-tone-ink bg-tone-ink";
 
 const CONTROL_MARK = {
   radio: "after:size-1.5 after:rounded-[50%] after:content-['']",
-  box: "after:w-2 after:h-1 after:mt-[-2px] after:border-b-2 after:border-l-2 after:[transform:rotate(-45deg)] after:content-['']",
+  box: CHOICE_BOX_MARK,
 } as const;
 
 const CONTROL_INK = {
   radio: { accent: "after:bg-on-accent", toned: "after:bg-ground" },
-  box: { accent: "after:border-on-accent", toned: "after:border-ground" },
+  box: { accent: CHOICE_BOX_MARK_INK, toned: "after:border-ground" },
 } as const;
 
-const CARD = "ui-choice-card flex flex-col gap-2 p-3 rounded-control";
+const PILL_MARK =
+  "ui-choice-pill-mark inline-grid flex-none place-items-center size-3.5 box-border rounded-ui-full border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
+
+const PILL_MARK_STATE = {
+  rest: "border-muted-foreground",
+  picked: "border-accent-fill bg-accent-fill text-on-accent",
+} as const;
+
+const CARD = "ui-choice-card relative isolate flex flex-col gap-2 p-3 rounded-control";
 
 const ROWS_ROW = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-settings-row-block";
 
@@ -159,12 +175,31 @@ export interface ChoiceListSettled<Value extends string> extends ChoiceListBase<
 function PickedCheck({ className }: { className: string }): React.JSX.Element {
   return (
     <Check
-      className={cn("ui-choice-check size-3 align-[-1px]", className)}
+      className={cn("ui-choice-check size-caption-glyph align-[-0.125em]", className)}
       strokeWidth={ICON_STROKE_WIDTH}
       aria-hidden="true"
       focusable="false"
     />
   );
+}
+
+function PillMark({ checked }: { checked: boolean }): React.JSX.Element {
+  return (
+    <span
+      className={cn(PILL_MARK, checked ? PILL_MARK_STATE.picked : PILL_MARK_STATE.rest)}
+      aria-hidden="true"
+    >
+      {checked ? (
+        <Check className="size-2.5" strokeWidth={ICON_STROKE_WIDTH} focusable="false" />
+      ) : null}
+    </span>
+  );
+}
+
+function PillLead({ radio, checked }: { radio: boolean; checked: boolean }): React.JSX.Element {
+  if (!radio) return <PillMark checked={checked} />;
+
+  return <PickedCheck className={cn("flex-none m-0", checked ? "block" : "hidden")} />;
 }
 
 function afterPress<Value extends string>(
@@ -282,7 +317,7 @@ function ChoiceControl({
     <span
       className={cn(
         CONTROL,
-        radio ? "rounded-[50%]" : "rounded-choice-box",
+        radio ? "rounded-[50%]" : CHOICE_BOX_CORNER,
         inCard
           ? "mt-0 self-center [:disabled>&]:opacity-disabled"
           : "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",
@@ -316,16 +351,16 @@ function RowInside({
 }): React.JSX.Element {
   return (
     <>
-      {look === CHOICE_LOOK.PILL ? (
-        <PickedCheck className={cn("flex-none m-0", checked ? "block" : "hidden")} />
-      ) : null}
+      {look === CHOICE_LOOK.PILL ? <PillLead radio={radio} checked={checked} /> : null}
       {look === CHOICE_LOOK.MARKED || held(look) ? (
         <ChoiceControl radio={radio} checked={checked} tone={option.tone} inCard={held(look)} />
       ) : null}
       {option.mark === undefined ? null : (
         <span
-          className="ui-choice-mark inline-flex flex-none"
-          {...(option.replayMasked === true ? REPLAY_MASKED : undefined)}
+          className={cn(
+            "ui-choice-mark inline-flex flex-none",
+            option.replayMasked === true && REPLAY_PRIVATE,
+          )}
         >
           {option.mark}
         </span>
@@ -590,8 +625,10 @@ function SettledChoices<Value extends string>({
           <li key={option.value} className={ROW} data-picked={picked}>
             {option.mark === undefined ? null : (
               <span
-                className="ui-choice-mark inline-flex flex-none"
-                {...(option.replayMasked === true ? REPLAY_MASKED : undefined)}
+                className={cn(
+                  "ui-choice-mark inline-flex flex-none",
+                  option.replayMasked === true && REPLAY_PRIVATE,
+                )}
               >
                 {option.mark}
               </span>

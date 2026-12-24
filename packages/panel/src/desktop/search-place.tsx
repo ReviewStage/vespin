@@ -57,12 +57,12 @@ import {
 } from "@repo/ui";
 import { memberActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements, VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { useAppCommand } from "../app-commands.js";
+import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import {
   MessageHitAuthorIcon,
@@ -71,7 +71,6 @@ import {
   MessageSearchAgentGlyph,
 } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
-import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useRoutedMemory } from "../places/routed-exits.js";
 import { focusSearchField, Highlighted } from "../search-field.js";
@@ -208,7 +207,7 @@ function FromChip({
 }: {
   typed: string;
   chips: MessageSearchChips;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "signedIn" | "workspace">;
   onTyped: (typed: string) => void;
 }): React.JSX.Element {
   const directory = useMemberDirectory();
@@ -273,6 +272,7 @@ function FromChip({
       lit={lit}
       glyph={<GLYPH.PERSON />}
       words={messageSearchFromWords(chips)}
+      wordsReplayMasked={chips.from.length > 0}
       menu={{
         rows: picks.rows,
         value: chipValue(chips.from, chips.fromPick, picks.filters),
@@ -319,11 +319,10 @@ function InChip({
 }: {
   typed: string;
   chips: MessageSearchChips;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "signedIn" | "workspace">;
   places: readonly MessageHitPlace[];
   onTyped: (typed: string) => void;
 }): React.JSX.Element {
-  const inboxOn = useInboxOn();
   const managers = useManagerChoices(tasks.signedIn ? tasks.workspace?.id : undefined);
 
   const picks = picksOf<MessageSearchIn>(
@@ -332,15 +331,13 @@ function InChip({
       {
         heading: undefined,
         named: false,
-        choices: inboxOn
-          ? [
-              {
-                filter: { kind: MESSAGE_SEARCH_IN.INBOX },
-                label: WORDS.INBOX,
-                icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />,
-              },
-            ]
-          : [],
+        choices: [
+          {
+            filter: { kind: MESSAGE_SEARCH_IN.INBOX },
+            label: WORDS.INBOX,
+            icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />,
+          },
+        ],
       },
       {
         heading: WORDS.MANAGERS,
@@ -375,6 +372,7 @@ function InChip({
       lit={chips.in.length > 0}
       glyph={<GLYPH.SECTION />}
       words={messageSearchInWords(chips)}
+      wordsReplayMasked={chips.in.length > 0}
       menu={{
         rows: picks.rows,
         value: chipValue(chips.in, chips.inPick, picks.filters),
@@ -437,6 +435,7 @@ function SearchFilters({
   }, [fieldId]);
 
   useAppCommand(APP_COMMAND.FIND, () => focusSearchField(fieldId));
+  useAppCommand(APP_COMMAND.SEARCH, () => focusSearchField(fieldId), FOCUSED_OFFER);
 
   return (
     <>
@@ -452,18 +451,16 @@ function SearchFilters({
       />
       <FromChip typed={typed} chips={chips} tasks={tasks} onTyped={onTyped} />
       <InChip typed={typed} chips={chips} tasks={tasks} places={places} onTyped={onTyped} />
-      <ReplayUnmask>
-        <WhenChip typed={typed} chips={chips} onTyped={onTyped} />
-      </ReplayUnmask>
-      <ReplayUnmask>
-        <ChoiceBar<MessageSearchSort>
-          label={WORDS.SORT}
-          items={SORT_ITEMS}
-          value={sort}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          onChange={onSort}
-        />
-      </ReplayUnmask>
+
+      <WhenChip typed={typed} chips={chips} onTyped={onTyped} />
+
+      <ChoiceBar<MessageSearchSort>
+        label={WORDS.SORT}
+        items={SORT_ITEMS}
+        value={sort}
+        look={CHOICE_BAR_LOOK.SEGMENTED}
+        onChange={onSort}
+      />
     </>
   );
 }
@@ -476,20 +473,12 @@ function SearchHead({
   phoneStart: React.ReactNode;
 }): React.JSX.Element {
   if (room === SHELL_ROOM.NARROW) {
-    return (
-      <PhoneHead
-        place="search"
-        start={phoneStart}
-        title={WORDS.TITLE}
-        titleReplayUnmasked
-        end={null}
-      />
-    );
+    return <PhoneHead place="search" start={phoneStart} title={WORDS.TITLE} end={null} />;
   }
 
   return (
     <div className="flex-none">
-      <Toolbar title={WORDS.TITLE} titleReplayUnmasked />
+      <Toolbar title={WORDS.TITLE} />
     </div>
   );
 }
@@ -522,7 +511,7 @@ function HitRow({
       <ListGroupHead
         place={place}
         leading={<PlaceIcon place={row.place} />}
-        label={messageHitPlaceHeading(row.place, workspaceName)}
+        label={<ReplayPrivate>{messageHitPlaceHeading(row.place, workspaceName)}</ReplayPrivate>}
       />
     );
   }
@@ -535,11 +524,13 @@ function HitRow({
       placeKey={row.key}
       leading={<MessageHitAuthorIcon hit={hit} />}
       title={messageHitWho(hit)}
+      titleReplayMasked
       description={
         <ContextLines before={hit.context?.before} after={hit.context?.after}>
           <Highlighted text={hit.snippet} ranges={messageHitMarks(hit)} />
         </ContextLines>
       }
+      descriptionReplayMasked
       descriptionWraps
       meta={<Time at={hit.at} now={now} hint={false} />}
       onPress={() => onOpen(opening)}
@@ -565,33 +556,31 @@ function SearchRows({
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
 
   return (
-    <ReplayPrivate>
-      <List
-        label={WORDS.RESULTS}
-        inset={LIST_INSET.ROW}
-        run={{
-          scroller,
-          shiftedBy,
-          keys,
-          estimate: ROW_ESTIMATE_PX,
-          measurements,
-          onMeasurements,
-          row: (index, place) => {
-            const row = rows[index];
+    <List
+      label={WORDS.RESULTS}
+      inset={LIST_INSET.ROW}
+      run={{
+        scroller,
+        shiftedBy,
+        keys,
+        estimate: ROW_ESTIMATE_PX,
+        measurements,
+        onMeasurements,
+        row: (index, place) => {
+          const row = rows[index];
 
-            return row === undefined ? null : (
-              <HitRow
-                row={row}
-                place={place}
-                now={now}
-                workspaceName={workspaceName}
-                onOpen={onOpen}
-              />
-            );
-          },
-        }}
-      />
-    </ReplayPrivate>
+          return row === undefined ? null : (
+            <HitRow
+              row={row}
+              place={place}
+              now={now}
+              workspaceName={workspaceName}
+              onOpen={onOpen}
+            />
+          );
+        },
+      }}
+    />
   );
 }
 
@@ -721,11 +710,11 @@ function SearchPage({
       skeleton={<SearchRowsSkeleton />}
       empty={
         asked ? (
-          <EmptyState icon={<GLYPH.SEARCH />} title={WORDS.NONE} replayUnmasked>
+          <EmptyState icon={<GLYPH.SEARCH />} title={WORDS.NONE}>
             {WORDS.NONE_LINE}
           </EmptyState>
         ) : (
-          <EmptyState icon={<GLYPH.SEARCH />} title={WORDS.EMPTY} replayUnmasked>
+          <EmptyState icon={<GLYPH.SEARCH />} title={WORDS.EMPTY}>
             {WORDS.EMPTY_LINE}
           </EmptyState>
         )

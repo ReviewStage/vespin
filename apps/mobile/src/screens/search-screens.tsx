@@ -3,13 +3,7 @@ import { firingMark } from "@repo/features/automation-firing-mark";
 import { automationRunStanding, automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { AUTOMATION_PHONE_WORDS, automationLastRunWords } from "@repo/features/automation-words";
-import {
-  holderTask,
-  type InboxAnyHolder,
-  type InboxListed,
-  READING_INBOX,
-  SEARCHING_OLDER_INBOX,
-} from "@repo/features/inbox-list-model";
+import { holderTask, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import {
   IOS_TAB,
   iosAgentRoute,
@@ -35,6 +29,7 @@ import {
   scopedFound,
   searchMessagesForWords,
   searchPlaceholder,
+  searchReadingWords,
   searchTallyWords,
   sectionScope,
   showAllHeard,
@@ -56,27 +51,26 @@ import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-se
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { SettingsView } from "@repo/settings/settings-views";
 import {
-  AUTOMATION_ROW_LOOK,
   AutomationRow,
   EmptyState,
   firingLook,
   GLYPH,
   type Glyph,
+  HomeSections,
   LIST_LOOK,
   LinkRow,
   ListColumn,
   type ListFilter,
   type ListFilters,
   ListSection,
-  MEMBER_ROW_LOOK,
   MemberRow,
-  type MemberRowLook,
-  PartedSections,
   RowForEach,
   RowList,
   type RowSubmenu,
   Screen,
   SECTION_LOOK,
+  useMinute,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -106,14 +100,13 @@ import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useLaunchSettled } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useHeldRoute, useOnTabHeld } from "../inbox/use-held-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
-import { useAfterPushTransition } from "../push-stood.js";
+import { usePushStood } from "../push-stood.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
   type SearchFound,
@@ -124,10 +117,11 @@ import {
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab, useOwnTab } from "../tab-route.js";
-import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
+import { type TasksListing, useListingAsks } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
@@ -146,19 +140,7 @@ import {
 
 const SEARCH_TITLE = "Search";
 
-const READING_TASKS = loadingWords("your tasks");
-
 const READING_RECENT = loadingWords("your recent places");
-
-const READING_PEOPLE = loadingWords("the members");
-
-const READING_AUTOMATIONS = loadingWords("the automations");
-
-const READING_AGENTS = loadingWords("the agents");
-
-const READING_SETTINGS = loadingWords("settings");
-
-const READING_MESSAGES = loadingWords("the messages");
 
 const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.ALL,
@@ -170,16 +152,6 @@ const MESSAGES_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.MESSAGES,
 ]);
 
-const DETAIL_BEFORE_TYPED = {
-  TITLE: "Search",
-  DESCRIPTION: "Tasks, threads, messages, agents, people, and automations you find open here.",
-} as const;
-
-const DETAIL_NONE_PICKED = {
-  TITLE: "No result selected",
-  DESCRIPTION: "Pick a result to open it here, beside the results.",
-} as const;
-
 const SEARCH_ROOT_ROUTE = iosRouteOnTab("/search", IOS_TAB.SEARCH);
 
 const SEARCH_STAGE = {
@@ -190,8 +162,6 @@ const SEARCH_STAGE = {
 type SearchStage = (typeof SEARCH_STAGE)[keyof typeof SEARCH_STAGE];
 
 const SCOPES: readonly SearchScope[] = Object.values(SEARCH_SCOPE);
-
-const SCOPES_WITHOUT_INBOX = SCOPES.filter((each) => each !== SEARCH_SCOPE.INBOX);
 
 const GO_TO_PLACES: readonly GoTo[] = Object.values(GO_TO);
 
@@ -310,6 +280,19 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
   }
 }
 
+function closeBeside(router: ReturnType<typeof useRouter>, pick: SearchPicked["pick"]): void {
+  const root = searchRoot;
+
+  if (pendingPick !== null) {
+    pendingPick.stop();
+    pendingPick = null;
+  }
+
+  pick(undefined);
+
+  if (root !== null && root.getState().routes.length > 1) router.dismissTo(SEARCH_ROOT_ROUTE);
+}
+
 type SearchOpens = {
   readonly leave?: (() => void) | undefined;
   readonly beside?: SearchPicked | undefined;
@@ -347,6 +330,7 @@ function useGoTo(leave: (() => void) | undefined) {
   const router = useRouter();
   const onTab = useOnTab();
   const openSettings = useOpenSettings();
+  const appSidebar = useAppSidebar();
 
   const go = (place: GoTo) => {
     lowerKeyboard();
@@ -355,7 +339,7 @@ function useGoTo(leave: (() => void) | undefined) {
       case GO_TO.AUTOMATIONS:
         leave?.();
         router.navigate(
-          APP_SIDEBAR ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) : onTab(AUTOMATIONS_ROUTE),
+          appSidebar ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) : onTab(AUTOMATIONS_ROUTE),
         );
 
         return;
@@ -398,7 +382,7 @@ function GoToSection({
   const words = GO_TO_LOOK_WORDS[look];
 
   return (
-    <ListSection title={words.title} look={SECTION_LOOK.GROUP}>
+    <ListSection title={words.title} look={SECTION_LOOK.HOME}>
       {places.map((place) => (
         <LinkRow
           key={place}
@@ -409,43 +393,6 @@ function GoToSection({
       ))}
     </ListSection>
   );
-}
-
-function scopeReading(found: FoundHere, scope: SearchScope): string | undefined {
-  switch (scope) {
-    case SEARCH_SCOPE.PEOPLE:
-      return found.peopleReading ? READING_PEOPLE : undefined;
-    case SEARCH_SCOPE.AUTOMATIONS:
-      return found.automationsReading ? READING_AUTOMATIONS : undefined;
-    case SEARCH_SCOPE.INBOX:
-      return found.inboxReading
-        ? READING_INBOX
-        : found.inboxSearching
-          ? SEARCHING_OLDER_INBOX
-          : undefined;
-    case SEARCH_SCOPE.TASKS:
-      return found.tasksReading ? READING_TASKS : undefined;
-    case SEARCH_SCOPE.AGENTS:
-      return found.agentsReading ? READING_AGENTS : undefined;
-    case SEARCH_SCOPE.SETTINGS:
-      return found.settingsReading ? READING_SETTINGS : undefined;
-    case SEARCH_SCOPE.MESSAGES:
-      return found.messagesReading ? READING_MESSAGES : undefined;
-    case SEARCH_SCOPE.ALL:
-      return found.inboxReading
-        ? READING_INBOX
-        : found.tasksReading
-          ? READING_TASKS
-          : found.agentsReading
-            ? READING_AGENTS
-            : found.inboxSearching
-              ? SEARCHING_OLDER_INBOX
-              : found.settingsReading
-                ? READING_SETTINGS
-                : found.messagesReading
-                  ? READING_MESSAGES
-                  : undefined;
-  }
 }
 
 function scopeUnread(
@@ -490,12 +437,13 @@ function FoundAutomationRow({
   readonly beside: boolean;
   readonly onOpen: () => void;
 }) {
+  const now = useMinute();
+
   return (
     <AutomationRow
-      look={AUTOMATION_ROW_LOOK.LIST}
       id={beside ? automation.id : undefined}
       title={automation.name}
-      line={automationTriggerText(automation.trigger, automation.repositories ?? [])}
+      line={automationTriggerText(automation.trigger, automation.repositories ?? [], now)}
       standing={automationRunStanding(automation.lastRun)}
       standingWords={automationLastRunWords(automation)}
       {...firingLook(firingMark(automation.trigger))}
@@ -526,18 +474,17 @@ function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
 function FoundPersonRow({
   member,
   readerId,
-  look,
+  beside,
   onOpen,
 }: {
   readonly member: WorkspaceMember;
   readonly readerId: string | undefined;
-  readonly look: MemberRowLook;
+  readonly beside: boolean;
   readonly onOpen: () => void;
 }) {
   return (
     <MemberRow
-      look={look}
-      id={look === MEMBER_ROW_LOOK.BESIDE ? member.userId : undefined}
+      id={beside ? member.userId : undefined}
       name={member.name}
       line={member.userId === readerId ? MEMBER_WORDS.YOU : member.email}
       picture={member.pictureUrl}
@@ -625,6 +572,7 @@ function FoundList({
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands={picked === undefined}
       searched={query}
       filters={filters}
       selected={picked?.picked}
@@ -637,11 +585,11 @@ function FoundList({
       }}
       empty={empty}
     >
-      <PartedSections>
+      <HomeSections>
         {searchRow}
         {shown.agents.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
             count={found.agents.length}
             {...cut(SEARCH_SECTION.AGENTS)}
@@ -661,7 +609,7 @@ function FoundList({
         )}
         {shown.inbox.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.INBOX] : undefined}
             count={found.inbox.length}
             {...cut(SEARCH_SECTION.INBOX)}
@@ -689,7 +637,7 @@ function FoundList({
         )}
         {shown.settings.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
             count={found.settings.length}
             {...cut(SEARCH_SECTION.SETTINGS)}
@@ -701,7 +649,7 @@ function FoundList({
         )}
         {shown.automations.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS] : undefined}
             count={found.automations.length}
             {...cut(SEARCH_SECTION.AUTOMATIONS)}
@@ -718,7 +666,7 @@ function FoundList({
         )}
         {shown.tasks.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
             count={found.tasks.length}
             {...cut(SEARCH_SECTION.TASKS)}
@@ -728,7 +676,7 @@ function FoundList({
         )}
         {shown.people.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
             count={found.people.length}
             {...cut(SEARCH_SECTION.PEOPLE)}
@@ -738,14 +686,14 @@ function FoundList({
                 key={member.userId}
                 member={member}
                 readerId={found.readerId}
-                look={picked === undefined ? MEMBER_ROW_LOOK.LIST : MEMBER_ROW_LOOK.BESIDE}
+                beside={picked !== undefined}
                 onOpen={() => onOpen(member.userId)}
               />
             ))}
           </ListSection>
         )}
         {after}
-      </PartedSections>
+      </HomeSections>
     </RowList>
   );
 }
@@ -772,6 +720,7 @@ function useRecentScreen(opens: SearchOpens) {
   const results = (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands={opens.beside === undefined}
       selected={opens.beside?.picked}
       onSelect={open}
       onRefresh={async () => {
@@ -785,7 +734,7 @@ function useRecentScreen(opens: SearchOpens) {
         recent={
           recent.rows.length === 0 ? null : (
             <ListSection
-              look={SECTION_LOOK.GROUP}
+              look={SECTION_LOOK.HOME}
               title={RECENT_WORDS.TITLE}
               act={{
                 label: RECENT_WORDS.CLEAR,
@@ -847,10 +796,10 @@ function StartSections({
   readonly recent?: ReactNode;
 }) {
   return (
-    <PartedSections>
+    <HomeSections>
       {recent}
       {managers.length === 0 ? null : (
-        <ListSection title={GO_TO_WORDS.MANAGERS} look={SECTION_LOOK.GROUP}>
+        <ListSection title={GO_TO_WORDS.MANAGERS} look={SECTION_LOOK.HOME}>
           {managers.map((agent) => (
             <ManagerTaskRow
               key={agent.id}
@@ -862,7 +811,7 @@ function StartSections({
         </ListSection>
       )}
       <GoToSection places={goTo.reached} look={GO_TO_LOOK.PLACES} onGo={goTo.go} />
-    </PartedSections>
+    </HomeSections>
   );
 }
 
@@ -878,7 +827,7 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
 
   return (
     <Screen>
-      <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
+      <RowList look={LIST_LOOK.PLAIN} barStands onSelect={open}>
         <StartSections managers={managers} asking={asking} goTo={goTo} />
       </RowList>
     </Screen>
@@ -931,7 +880,6 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const scope = typing ? SEARCH_SCOPE.ALL : words.scope;
   const searched = !typing && MESSAGES_SEARCHED.has(scope);
   const found = useFoundHere(useSearchFound(query, sort, searched), scope);
-  const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
   const later = useLater();
@@ -940,7 +888,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const open = useOpenPicked(foundRoutes(shown), opens);
   const goTo = useGoTo(opens.leave);
   const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, found.answered) : [];
-  const reading = scopeReading(found, scope);
+  const reading = searchReadingWords(found, scope);
   const none = places.length === 0 && Object.values(shown).every((rows) => rows.length === 0);
   const unread = scopeUnread(found, scope);
 
@@ -949,7 +897,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
     set: scope !== SEARCH_SCOPE.ALL,
     menu: {
       label: SEARCH_TYPE_WORDS.TYPE,
-      choices: (inboxShown ? SCOPES : SCOPES_WITHOUT_INBOX).map((each) => ({
+      choices: SCOPES.map((each) => ({
         label: SEARCH_SCOPE_TITLE[each],
         on: each === scope,
         onPress: () => show(each),
@@ -971,7 +919,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const empty = !typing && none;
 
   const searchRow = !typing ? undefined : (
-    <ListSection>
+    <ListSection look={SECTION_LOOK.HOME}>
       <LinkRow
         symbol={GLYPH.SEARCH}
         label={searchMessagesForWords(query)}
@@ -1036,20 +984,22 @@ function SearchStackScreen(words: SearchWords) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
+  const rail = useSideRail();
   const router = useRouter();
   const pushed = useOwnTab() !== IOS_TAB.SEARCH;
   const focused = useIsFocused();
-  const ready = useAfterPushTransition();
+  const stood = usePushStood();
   const opened = useRef(false);
   const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
+  const appSidebar = useAppSidebar();
 
   useEffect(() => {
-    if (APP_SIDEBAR || !focused || !ready || opened.current) return;
+    if (appSidebar || !focused || !stood || opened.current) return;
     opened.current = true;
     field.focusOnce();
-  }, [field, focused, ready]);
+  }, [appSidebar, field, focused, stood]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;
@@ -1067,7 +1017,9 @@ function SearchStackScreen(words: SearchWords) {
       <Stack.Screen options={{ title: SEARCH_TITLE }}>
         <Stack.SearchBar
           ref={field}
-          {...(regular && { placement: "stacked" })}
+          {...(regular
+            ? { placement: "stacked" }
+            : { hideNavigationBar: false, ...(rail && { placement: "stacked" }) })}
           placeholder={placeholder}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}
           onSearchButtonPress={() => {
@@ -1108,7 +1060,26 @@ export function SearchListColumn() {
   return <SearchColumnRows {...held} />;
 }
 
-function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
+function SearchColumnRows({ picked, pick, ...held }: SearchHeld) {
+  const router = useRouter();
+  const close = () => closeBeside(router, pick);
+
+  const words: SearchWords = {
+    ...held,
+    setQuery: (typed) => {
+      close();
+      held.setQuery(typed);
+    },
+    show: (each) => {
+      close();
+      held.show(each);
+    },
+    retype: (typed) => {
+      close();
+      held.retype(typed);
+    },
+  };
+
   const { query, setQuery, scope } = words;
   const opens = { beside: { picked, pick } };
   const found = useSearchScreen(words, opens);
@@ -1137,11 +1108,10 @@ function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
   );
 }
 
-function SearchPageScreen({ query, pick }: SearchHeld) {
+function SearchPageScreen({ pick }: SearchHeld) {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
   const navigation = useNavigation<SearchRootNavigation>();
-  const words = query.trim() === "" ? DETAIL_BEFORE_TYPED : DETAIL_NONE_PICKED;
 
   useFocusEffect(useCallback(() => pick(undefined), [pick]));
 
@@ -1152,16 +1122,7 @@ function SearchPageScreen({ query, pick }: SearchHeld) {
 
   useListOverEmptyPage(true);
 
-  return (
-    <TabColumns
-      build={build}
-      sidebar={null}
-      detail={
-        <EmptyState title={words.TITLE} symbol={GLYPH.SEARCH} description={words.DESCRIPTION} />
-      }
-      detailBar={detailBar}
-    />
-  );
+  return <TabColumns build={build} sidebar={null} detail={null} detailBar={detailBar} />;
 }
 
 type SearchHeld = SearchWords & SearchPicked;
@@ -1170,13 +1131,11 @@ const SearchWordsContext = createContext<SearchHeld | undefined>(undefined);
 
 function useSearchWords(): SearchWords {
   const [query, setTyped] = useState("");
-  const [chosen, setScope] = useState<SearchScope>(SEARCH_SCOPE.ALL);
+  const [scope, setScope] = useState<SearchScope>(SEARCH_SCOPE.ALL);
   const [stage, setStage] = useState<SearchStage>(SEARCH_STAGE.TYPING);
   const [sort, setSort] = useState<MessageSearchSort>(MESSAGE_SEARCH_SORT.BEST);
   const [refilled, refill] = useState(0);
   const retyped = useRef<string | undefined>(undefined);
-  const inboxShown = useInboxShown();
-  const scope = inboxShown || chosen !== SEARCH_SCOPE.INBOX ? chosen : SEARCH_SCOPE.ALL;
 
   const setQuery = (typed: string) => {
     setTyped(typed);

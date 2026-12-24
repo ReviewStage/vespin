@@ -38,9 +38,6 @@ export type TerminalConnection = (typeof TERMINAL_CONNECTION)[keyof typeof TERMI
 
 const id = EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(64));
 
-const size = (maximum: number) =>
-  EffectSchema.Int.check(EffectSchema.isBetween({ minimum: 1, maximum }));
-
 export const TERMINAL_FLOW = {
   ACK_EVERY_BYTES: 5_000,
   PAUSE_ABOVE_BYTES: 100_000,
@@ -58,27 +55,9 @@ export const terminalConnectParamsSchema = EffectSchema.Struct({
   connectionId: id,
   agentId: id,
   terminalId: id,
-  cols: size(TERMINAL_FLOW.MAX_COLUMNS),
-  rows: size(TERMINAL_FLOW.MAX_ROWS),
 });
 
 export const terminalConnectionParamsSchema = EffectSchema.Struct({ connectionId: id });
-
-export const terminalInputParamsSchema = EffectSchema.Struct({
-  connectionId: id,
-  data: EffectSchema.String.check(EffectSchema.isMaxLength(TERMINAL_FLOW.MAX_INPUT_CHARS)),
-});
-
-export const terminalResizeParamsSchema = EffectSchema.Struct({
-  connectionId: id,
-  cols: size(TERMINAL_FLOW.MAX_COLUMNS),
-  rows: size(TERMINAL_FLOW.MAX_ROWS),
-});
-
-export const terminalAckParamsSchema = EffectSchema.Struct({
-  connectionId: id,
-  bytes: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
-});
 
 export const terminalsActAnswerSchema = answerView(agentsContract.renameTerminal, {
   as: TERMINAL_RENAMES,
@@ -102,5 +81,3 @@ export const terminalStateEventSchema = EffectSchema.Struct({
   state: EffectSchema.Literals(Object.values(TERMINAL_CONNECTION)),
   code: EffectSchema.optional(EffectSchema.Int),
 });
-
-export type TerminalStateEvent = typeof terminalStateEventSchema.Type;

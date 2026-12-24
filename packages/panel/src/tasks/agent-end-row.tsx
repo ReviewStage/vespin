@@ -11,7 +11,7 @@ import {
   FAILURE_SURFACE,
   type FailureAbout,
 } from "@repo/features/shown-failure";
-import { ANNOUNCE, BUTTON_VARIANT, Button, TurnEnd, useAnnounce } from "@repo/ui";
+import { ANNOUNCE, BUTTON_VARIANT, Button, HarnessMark, TurnEnd, useAnnounce } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { type ReactNode, useRef, useState } from "react";
@@ -29,6 +29,7 @@ const REFUSED_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.PLAN_UNREADABLE,
   AGENT_FAILURE.PLAN_UNREACHABLE,
   AGENT_FAILURE.PLAN_INELIGIBLE,
+  AGENT_FAILURE.MODEL_NOT_IN_PLAN,
   AGENT_FAILURE.CREDENTIAL_MISSING,
   AGENT_FAILURE.MACHINE_REMOVED,
   AGENT_FAILURE.MACHINE_AWAY,
@@ -72,7 +73,7 @@ export function AgentEndRow({
   centered?: boolean;
 }): React.JSX.Element {
   const remedy =
-    endReason === FAILURE_REASON.API_KEY
+    ended.failed && endReason === FAILURE_REASON.API_KEY
       ? remedyLabel({ reason: FAILURE_REASON.API_KEY, text: ended.words, provider: keyProvider })
       : undefined;
 
@@ -97,7 +98,11 @@ export function AgentEndRow({
         remedy === undefined ? (
           press
         ) : (
-          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpenApiKeys}>
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={keyProvider === undefined ? undefined : <HarnessMark provider={keyProvider} />}
+            onClick={onOpenApiKeys}
+          >
             {remedy}
           </Button>
         )

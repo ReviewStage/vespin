@@ -20,7 +20,7 @@ export interface VoiceSocket {
   readonly isOpen: Effect.Effect<boolean>;
 }
 
-export function frameBytes(frame: VoiceFrame): number {
+function frameBytes(frame: VoiceFrame): number {
   return "text" in frame ? Buffer.byteLength(frame.text, "utf8") : frame.bytes.byteLength;
 }
 

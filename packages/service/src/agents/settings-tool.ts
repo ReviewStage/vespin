@@ -309,14 +309,19 @@ function connected(reach: SettingReach, setting: TieredSetting) {
     );
   }
 
-  return Effect.map(hostedStoreOrUnavailable(readIntegrationConnections(reach.userId)), (rows) => {
-    const accounts = rows.filter((row) => row.provider === setting.key);
+  return Effect.map(
+    hostedStoreOrUnavailable(
+      readIntegrationConnections({ organizationId: reach.workspaceId, userId: reach.userId }),
+    ),
+    (rows) => {
+      const accounts = rows.filter((row) => row.provider === setting.key);
 
-    return (
-      accounts.length > 0 &&
-      accounts.every((row) => row.status === INTEGRATION_ROW_STATUS.CONNECTED)
-    );
-  });
+      return (
+        accounts.length > 0 &&
+        accounts.every((row) => row.status === INTEGRATION_ROW_STATUS.CONNECTED)
+      );
+    },
+  );
 }
 
 function changeTier(

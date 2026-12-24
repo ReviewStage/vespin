@@ -16,8 +16,8 @@ import {
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { updateTask } from "@repo/database/models/task-store";
-import { setWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { workspacePreference } from "@repo/database/schemas";
 import { organization, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, startTask, takeChatLine } from "@repo/database/testing";
@@ -169,6 +169,7 @@ const openManagersAgent = (installationId: number) =>
         ...start,
         idempotencyKey: "manager",
         prompt: "Run the invitations work.",
+        repository: null,
         kind: AGENT_KIND.MANAGER,
       }),
     ).agent;
@@ -187,7 +188,6 @@ const openManagersAgent = (installationId: number) =>
     const agent = Option.getOrThrow(yield* readAgent(owner, started.id));
     const managerAgent = Option.getOrThrow(yield* readAgent(owner, manager.id));
     assert.ok(hasRepository(agent));
-    assert.ok(hasRepository(managerAgent));
 
     return {
       installation,
@@ -213,6 +213,10 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
 
         assert.ok(result.status === ACTION_RESULT_STATUS.ACCEPTED);
         assert.equal(result.openedAs, "developer");
+        assert.equal(
+          result.mention,
+          `[@#12 ${INPUT.title}](https://github.com/${RELAY_FULL_NAME}/pull/12)`,
+        );
         assert.deepEqual(
           openings.map((sent) => sent.headers.get("authorization")),
           [`Bearer ${DEVELOPER_TOKEN}`],
@@ -221,26 +225,30 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
       }),
   );
 
-  it.effect("a workspace that turned the footer off gets the description as written", () =>
+  it.effect("a workspace that had turned the footer off still gets the footer", () =>
     Effect.gen(function* () {
       const managers = yield* openManagersAgent(53);
       const now = yield* Clock.currentTimeMillis;
+      const db = yield* Database;
 
-      yield* setWorkspacePullRequestFooter({
+      yield* db.insert(workspacePreference).values({
         organizationId: managers.agent.organizationId,
-        on: false,
+        pullRequestFooter: false,
         changedBy: managers.target.userId,
-        now: new Date(now),
+        updatedAt: new Date(now),
       });
 
       const { openings } = yield* open(managers, managers.target, opened);
 
-      assert.equal(JSON.parse(openings[0]?.body ?? "{}").body, INPUT.body);
+      const body: string = JSON.parse(openings[0]?.body ?? "{}").body;
+
+      expect(body.startsWith(`${INPUT.body}\n\n`)).toBe(true);
+      expect(body.length).toBeGreaterThan(`${INPUT.body}\n\n`.length);
     }),
   );
 
   it.effect(
-    "a Manager's agent ends its description with who asked, linked to the chat message or the Slack thread the line came from, and its own page",
+    "a Manager's agent ends its description with who asked, linked to the chat message or the Slack thread the line came from, and its own page, and on a private task links neither",
     () =>
       Effect.gen(function* () {
         const managers = yield* openManagersAgent(52);
@@ -310,6 +318,18 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         assert.equal(
           JSON.parse(fromSlack.openings[0]?.body ?? "{}").body,
           `${INPUT.body}\n\n${footer(SLACK_PERMALINK)}`,
+        );
+
+        const onPrivateTask = {
+          ...managers,
+          agent: { ...agent, isPrivate: true, privateManagerId: manager.agent.id },
+        };
+
+        const fromPrivate = yield* open(onPrivateTask, managers.target, opened);
+
+        assert.equal(
+          JSON.parse(fromPrivate.openings[0]?.body ?? "{}").body,
+          `${INPUT.body}\n\n${footer("").replace("[Requested by Dana Owner]()", "Requested by Dana Owner")}`,
         );
       }),
   );
@@ -416,7 +436,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
   );
 
   it.effect(
-    "a closing keyword before an open pull request refuses to open, while one before an issue, a closed pull request, or a failed lookup opens",
+    "a closing keyword before an open pull request refuses to open, while one before an issue or a closed pull request opens",
     () =>
       Effect.gen(function* () {
         const managers = yield* openManagersAgent(56);
@@ -434,11 +454,37 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         });
         expect(refused.openings).toEqual([]);
 
-        for (const body of ["Fixes #8", "Resolves: #9", "fixed #10", "See #7, a prefix #7"]) {
+        for (const body of ["Fixes #8", "Resolves: #9", "See #7, a prefix #7"]) {
           const { result } = yield* open(managers, managers.target, opened, { ...INPUT, body });
 
           expect(result.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
         }
+      }),
+  );
+
+  it.effect(
+    "a closing keyword GitHub cannot be read for refuses to open, while a body without one still opens",
+    () =>
+      Effect.gen(function* () {
+        const managers = yield* openManagersAgent(57);
+
+        const refused = yield* open(managers, managers.target, opened, {
+          ...INPUT,
+          body: "fixed #10",
+        });
+
+        expect(refused.result).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: "Not opened: GitHub could not be reached. The call may be made again.",
+        });
+        expect(refused.openings).toEqual([]);
+
+        const plain = yield* open(managers, managers.target, opened, {
+          ...INPUT,
+          body: "See #10",
+        });
+
+        expect(plain.result.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
       }),
   );
 });

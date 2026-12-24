@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
+import {
+  writeAccountPreferences,
+  writeMemberPreferences,
+} from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readAgent } from "@repo/database/models/agent-store";
 import { listAutomations } from "@repo/database/models/automation-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
+import { BUILT_IN_AUTOMATION } from "@repo/features/automation-presets";
 import { AUTOMATION_ACTION, AUTOMATION_TARGET } from "@repo/features/automation-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -27,6 +31,7 @@ import {
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { chiefOfStaffEnsured, resolvedChiefOfStaffCheckInPrompt } from "./chief-of-staff.js";
+import { CHECK_IN_LEARNING_LINES } from "./chief-of-staff-check-in.js";
 
 const REFUSING_CADENCE = {
   keep: () => Effect.fail(new AutomationCadenceUnavailable({ operation: "keep", code: "refused" })),
@@ -43,7 +48,7 @@ const madeChief = Effect.gen(function* () {
   return { userId, workspaceId };
 });
 
-const geminiPlanSaved = (userId: string) => {
+const geminiPlanSaved = (userId: string, workspaceId: string) => {
   const sealed = sealGeminiPlan(
     Result.getOrThrow(parseKeyRing(AGENT_KEY_RING)),
     userId,
@@ -54,6 +59,7 @@ const geminiPlanSaved = (userId: string) => {
   return Effect.as(
     saveProviderKey(
       userId,
+      workspaceId,
       PROVIDER_KEY_PROVIDER.GOOGLE,
       PROVIDER_KEY_KIND.GEMINI_PLAN,
       sealed,
@@ -127,11 +133,26 @@ it.layer(services)("a new Chief of Staff", (it) => {
       }),
   );
 
+  it.effect("runs a saved Sonnet 5.5 default on Sonnet 5.6, its successor", () =>
+    Effect.gen(function* () {
+      const { userId, workspaceId } = yield* madeChief;
+      yield* writeMemberPreferences(userId, workspaceId, {
+        agent: { model: "anthropic/claude-sonnet-5.5", effort: "high" },
+      });
+      yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
+
+      assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
+        model: "anthropic/claude-sonnet-5.6",
+        effort: "high",
+      });
+    }),
+  );
+
   it.effect("runs on Gemini 4 Neon at medium when its owner connected only Gemini", () =>
     Effect.gen(function* () {
       const { userId, workspaceId } = yield* madeChief;
 
-      yield* geminiPlanSaved(userId);
+      yield* geminiPlanSaved(userId, workspaceId);
 
       assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
         model: "google/gemini-4-neon",
@@ -145,13 +166,14 @@ it.layer(services)("a new Chief of Staff", (it) => {
     () =>
       Effect.gen(function* () {
         const { userId, workspaceId } = yield* madeChief;
-        yield* writeAccountPreferences(userId, {
+        yield* writeMemberPreferences(userId, workspaceId, {
           agent: { model: "google/gemini-4-neon", effort: "high" },
         });
         yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
-        const plan = yield* geminiPlanSaved(userId);
+        const plan = yield* geminiPlanSaved(userId, workspaceId);
         yield* setProviderKeyStatus(
           userId,
+          workspaceId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           plan.sealedKey,
           PROVIDER_KEY_STATUS.INVALID,
@@ -159,7 +181,7 @@ it.layer(services)("a new Chief of Staff", (it) => {
         );
 
         assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
-          model: "anthropic/claude-opus-5.5",
+          model: "anthropic/claude-opus-5.6",
           effort: "medium",
         });
       }),
@@ -196,20 +218,39 @@ it("serves the live weekday check-in prompt to existing Chiefs of Staff while ke
 
   const withRanking = [
     original,
-    `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`.`,
+    `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${RETIRED_TOOL.RANK_INBOX}\`.`,
   ].join("\n");
 
   const fromOriginal = resolvedChiefOfStaffCheckInPrompt(
-    { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: original } },
+    {
+      preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: original },
+    },
     { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
   );
 
   const fromRanking = resolvedChiefOfStaffCheckInPrompt(
-    { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking } },
+    {
+      preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking },
+    },
+    { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
+  );
+
+  const fromRankingAndLearning = resolvedChiefOfStaffCheckInPrompt(
+    {
+      preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+      action: {
+        kind: AUTOMATION_ACTION.AGENT,
+        prompt: [withRanking, ...CHECK_IN_LEARNING_LINES].join("\n"),
+      },
+    },
     { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
   );
 
   expect(fromOriginal).toBe(fromRanking);
+  expect(fromOriginal).toBe(fromRankingAndLearning);
+  expect(fromOriginal).not.toContain(RETIRED_TOOL.RANK_INBOX);
   expect(fromOriginal).toContain("workingStyle");
   expect(fromOriginal).toContain("last 6 invisible pull requests");
   expect(fromOriginal).toContain("Undo card");
@@ -218,14 +259,20 @@ it("serves the live weekday check-in prompt to existing Chiefs of Staff while ke
 
   expect(
     resolvedChiefOfStaffCheckInPrompt(
-      { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: custom } },
+      {
+        preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: custom },
+      },
       { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
     ),
   ).toBe(custom);
 
   expect(
     resolvedChiefOfStaffCheckInPrompt(
-      { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking } },
+      {
+        preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking },
+      },
       { managerRole: null },
     ),
   ).toBe(withRanking);

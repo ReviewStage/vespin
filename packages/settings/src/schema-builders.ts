@@ -6,7 +6,7 @@ import {
   type AppSettingKind,
   appToggleText,
 } from "@repo/wire/app-settings";
-import { Predicate, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import {
   type AppSettingReader,
   type AppSettingSchemaEntry,
@@ -16,31 +16,32 @@ import {
   type SettingGuardResult,
   type SettingOption,
   type SettingSection,
-  type SettingSideEffectId,
   type SettingsPage,
-  type SettingsResetScope,
   type SettingsVisibility,
   type SettingTier,
   type StoredSettingValue,
 } from "./schema-types.js";
 
-const valid = <Value>(value: Value): SettingGuardResult<Value> => ({ valid: true, value });
-const invalid = <Value>(value: Value): SettingGuardResult<Value> => ({ valid: false, value });
+type StoredSchema<Value> = Schema.ConstraintDecoder<Value>;
 
-export function optional<Value extends UnparsedWireValue>(
-  value: UnparsedWireValue,
-  guard: (candidate: UnparsedWireValue) => candidate is Value,
-): SettingGuardResult<Value | undefined> {
-  if (value === undefined) return valid(undefined);
+function guardOf<Value>(schema: StoredSchema<Value>, refused: Value) {
+  const decode = Schema.decodeUnknownOption(schema);
 
-  return guard(value) ? valid(value) : invalid(undefined);
+  return (value: UnparsedWireValue): SettingGuardResult<Value> =>
+    Option.match(decode(value), {
+      onNone: () => ({ valid: false, value: refused }),
+      onSome: (read) => ({ valid: true, value: read }),
+    });
 }
 
-function boolean(defaultValue: boolean) {
-  const isBoolean = Schema.is(Schema.Boolean);
+function optionalGuard<Value>(schema: StoredSchema<Value>) {
+  return guardOf<Value | undefined>(Schema.UndefinedOr(schema), undefined);
+}
 
-  return (value: UnparsedWireValue): SettingGuardResult<boolean> =>
-    isBoolean(value) ? valid(value) : invalid(defaultValue);
+function jsonText(json: StoredSchema<unknown>) {
+  const decode = Schema.decodeUnknownOption(json);
+
+  return Schema.String.check(Schema.makeFilter((text) => Option.isSome(decode(text))));
 }
 
 const toggleAnalytics = (value: StoredSettingValue): ProductSettingValue =>
@@ -57,9 +58,7 @@ interface RowSpec<Field extends string, Id extends AppSettingId> {
   page: SettingsPage;
   section?: SettingSection;
   order: number;
-  sideEffect: SettingSideEffectId;
   tier?: SettingTier;
-  resetScope?: SettingsResetScope;
   visible?: (view: SettingsVisibility) => boolean;
 }
 
@@ -82,25 +81,13 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
   value: (settings: AppSettingReader) => string,
 ): Pick<
   AppSettingSchemaEntry<Field, unknown, Id>,
-  | "field"
-  | "page"
-  | "section"
-  | "order"
-  | "resetScope"
-  | "sideEffect"
-  | "tier"
-  | "rows"
-  | "ids"
-  | "describe"
-  | "visible"
+  "field" | "page" | "section" | "order" | "tier" | "rows" | "ids" | "describe" | "visible"
 > {
   return {
     field: spec.field,
     page: spec.page,
     section: spec.section ?? SETTING_SECTION.MAIN,
     order: spec.order,
-    resetScope: spec.resetScope,
-    sideEffect: spec.sideEffect,
     tier: spec.tier,
     rows: SETTING_ROWS.SCHEMA,
     ids: [spec.id],
@@ -130,7 +117,7 @@ function toggleEntry<Field extends string, Id extends AppSettingId>(
 export function toggleSetting<Field extends string, Id extends AppSettingId>(
   spec: ToggleSpec<Field, Id>,
 ): AppSettingSchemaEntry<Field, boolean, Id, boolean> {
-  return { ...toggleEntry(spec), guard: boolean(spec.default) };
+  return { ...toggleEntry(spec), guard: guardOf(Schema.Boolean, spec.default) };
 }
 
 export function buildToggleSetting<Field extends string, Id extends AppSettingId>(
@@ -138,11 +125,9 @@ export function buildToggleSetting<Field extends string, Id extends AppSettingId
 ): AppSettingSchemaEntry<Field, boolean | undefined, Id, boolean> & {
   readonly unpackagedDefault: boolean;
 } {
-  const isBoolean = Schema.is(Schema.Boolean);
-
   return {
     ...toggleEntry(spec),
-    guard: (value: UnparsedWireValue) => optional(value, isBoolean),
+    guard: optionalGuard(Schema.Boolean),
     unpackagedDefault: spec.unpackagedDefault,
   };
 }
@@ -150,31 +135,23 @@ export function buildToggleSetting<Field extends string, Id extends AppSettingId
 export function accountToggleSetting<Field extends string, Id extends AppSettingId>(
   spec: ToggleSpec<Field, Id>,
 ): AppSettingSchemaEntry<Field, boolean | undefined, Id, boolean> {
-  const isBoolean = Schema.is(Schema.Boolean);
-
-  return { ...toggleEntry(spec), guard: (value: UnparsedWireValue) => optional(value, isBoolean) };
+  return { ...toggleEntry(spec), guard: optionalGuard(Schema.Boolean) };
 }
 
-export function hiddenSetting<
-  Field extends string,
-  Value extends string,
-  Id extends AppSettingId,
->(spec: {
+export function hiddenSetting<Field extends string, Id extends AppSettingId>(spec: {
   field: Field;
   id: Id;
   page: SettingsPage;
   order: number;
-  sideEffect: SettingSideEffectId;
-  guard: (value: UnparsedWireValue) => value is Value;
-}): AppSettingSchemaEntry<Field, Value | undefined, Id, undefined> {
+  json: StoredSchema<unknown>;
+}): AppSettingSchemaEntry<Field, string | undefined, Id, undefined> {
   return {
     field: spec.field,
     default: undefined,
-    guard: (value: UnparsedWireValue) => optional(value, spec.guard),
+    guard: optionalGuard(jsonText(spec.json)),
     page: spec.page,
     section: SETTING_SECTION.MAIN,
     order: spec.order,
-    sideEffect: spec.sideEffect,
     rows: SETTING_ROWS.SCHEMA,
     ids: [spec.id],
     describe: () => undefined,
@@ -190,6 +167,7 @@ export function choiceSetting<
 >(
   spec: RowSpec<Field, Id> & {
     values: readonly Value[];
+    retired?: readonly Value[];
     token: (value: Value) => string;
     optionLabel?: (value: Value) => string;
     optionHint?: (value: Value) => string;
@@ -197,9 +175,10 @@ export function choiceSetting<
     optionTag?: (value: Value) => string | undefined;
     default: Default;
     absent?: string;
-    guard: (value: UnparsedWireValue) => SettingGuardResult<Value | undefined>;
+    schema?: StoredSchema<Value>;
     control?: SettingControl<Value | undefined>;
     search?: string;
+    switch?: { readonly on: Value; readonly off: Value };
   },
 ): AppSettingSchemaEntry<Field, Value | undefined, Id, Default> {
   const optionLabel = spec.optionLabel ?? spec.token;
@@ -228,18 +207,24 @@ export function choiceSetting<
   const control: SettingControl<Value | undefined> = spec.control ?? {
     value: (stored) => tokenOf(stored),
     search: spec.search,
-    options: (): readonly SettingOption[] =>
-      spec.values.map((value) => {
+    ...(spec.switch === undefined
+      ? undefined
+      : { switch: { on: spec.token(spec.switch.on), off: spec.token(spec.switch.off) } }),
+    options: (_view, current): readonly SettingOption[] =>
+      spec.values.flatMap((value) => {
+        if (spec.retired?.includes(value) && spec.token(value) !== current) return [];
         const group = spec.optionGroup?.(value);
         const tag = spec.optionTag?.(value);
 
-        return {
-          value: spec.token(value),
-          label: optionLabel(value),
-          ...(spec.optionHint === undefined ? undefined : { hint: spec.optionHint(value) }),
-          ...(group === undefined ? undefined : { group }),
-          ...(tag === undefined ? undefined : { tag }),
-        };
+        return [
+          {
+            value: spec.token(value),
+            label: optionLabel(value),
+            ...(spec.optionHint === undefined ? undefined : { hint: spec.optionHint(value) }),
+            ...(group === undefined ? undefined : { group }),
+            ...(tag === undefined ? undefined : { tag }),
+          },
+        ];
       }),
     stored: (token) => byToken.get(token),
   };
@@ -247,8 +232,53 @@ export function choiceSetting<
   return {
     ...rowEntry(spec, APP_SETTING_KIND.CHOICE, (settings) => tokenOf(storedValue(settings))),
     default: spec.default,
-    guard: spec.guard,
+    guard: optionalGuard(spec.schema ?? Schema.Literals(spec.values)),
     control,
     analytics: { value: choiceAnalytics },
+  };
+}
+
+interface BooleanChoiceOption {
+  readonly label: string;
+  readonly hint?: string | undefined;
+}
+
+export function booleanChoiceSetting<Field extends string, Id extends AppSettingId>(
+  spec: ToggleSpec<Field, Id> & {
+    on: BooleanChoiceOption;
+    off: BooleanChoiceOption;
+  },
+): AppSettingSchemaEntry<Field, boolean, Id, boolean> {
+  const tokenOf = (value: boolean | undefined): string => String(value ?? spec.default);
+
+  const optionOf = (value: boolean): SettingOption => {
+    const option = value ? spec.on : spec.off;
+
+    return {
+      value: tokenOf(value),
+      label: option.label,
+      ...(option.hint === undefined ? undefined : { hint: option.hint }),
+    };
+  };
+
+  const byToken: Map<string, boolean> = new Map([
+    [tokenOf(true), true],
+    [tokenOf(false), false],
+  ]);
+
+  return {
+    ...rowEntry(spec, APP_SETTING_KIND.CHOICE, (settings) => {
+      const stored = settings(spec.field);
+
+      return tokenOf(Predicate.isBoolean(stored) ? stored : undefined);
+    }),
+    default: spec.default,
+    guard: guardOf(Schema.Boolean, spec.default),
+    control: {
+      value: tokenOf,
+      options: () => [optionOf(true), optionOf(false)],
+      stored: (token) => byToken.get(token),
+    },
+    analytics: { value: toggleAnalytics },
   };
 }

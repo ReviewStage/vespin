@@ -16,9 +16,13 @@ export * from "./agent-browser-tab.js";
 
 export * from "./agent-desktop-driver.js";
 
+export * from "./agent-environment-variable.js";
+
 export * from "./agent-follower.js";
 
 export * from "./agent-message-reaction.js";
+
+export * from "./agent-milestone.js";
 
 export * from "./agent-pin.js";
 
@@ -40,6 +44,8 @@ export * from "./agent-sandbox.js";
 
 export * from "./agent-session-sandbox.js";
 
+export * from "./agent-viewer.js";
+
 export * from "./agent-wakeup.js";
 
 export * from "./attachment.js";
@@ -51,6 +57,8 @@ export * from "./auth.js";
 export * from "./automation.js";
 
 export * from "./base-snapshot.js";
+
+export * from "./chief-of-staff-round.js";
 
 export * from "./claude-session-entry.js";
 
@@ -73,6 +81,8 @@ export * from "./device-agent.js";
 export * from "./device-login-limit.js";
 
 export * from "./favorite.js";
+
+export * from "./github-approval-request.js";
 
 export * from "./github-connect-intent.js";
 
@@ -132,6 +142,8 @@ export * from "./manager-chat-pin.js";
 
 export * from "./manager-chat-reaction.js";
 
+export * from "./manager-member.js";
+
 export * from "./memory.js";
 
 export * from "./message-quote.js";
@@ -145,6 +157,10 @@ export * from "./personal-workspace.js";
 export * from "./preferences.js";
 
 export * from "./presence.js";
+
+export * from "./preview-fork-scrub.js";
+
+export * from "./production-database.js";
 
 export * from "./pull-request-chapters.js";
 
@@ -161,6 +177,8 @@ export * from "./runner-line.js";
 export * from "./sandbox-namespace-record.js";
 
 export * from "./sandbox-owner.js";
+
+export * from "./sandbox-pool.js";
 
 export * from "./sandbox-release-tombstone.js";
 
@@ -214,7 +232,7 @@ export * from "./workspace-former-slug.js";
 
 export * from "./workspace-preference.js";
 
-export * from "./workspace-rule.js";
+export * from "./workspace-repository.js";
 
 export * from "./workspace-sandbox-provider.js";
 

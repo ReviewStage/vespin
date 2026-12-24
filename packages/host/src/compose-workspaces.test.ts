@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
   LIVE_POLL_URL,
   LIVE_READ,
@@ -20,7 +21,6 @@ import { WORKSPACE_NOT_PERMITTED_REFUSAL } from "./acts.js";
 import type {
   AppPersonMachines,
   AppPersonPages,
-  AppSlackChannels,
   AppWorkspaceBilling,
   AppWorkspaceBillingUsage,
   AppWorkspaceMembers,
@@ -74,8 +74,6 @@ function memberRow(member: WorkspaceMember, role: string = member.role) {
   };
 }
 
-const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
-
 const nextPoll = (turns: Effect.Effect<void>) =>
   Effect.andThen(turns, Effect.andThen(TestClock.adjust(Duration.millis(500)), turns));
 
@@ -97,6 +95,22 @@ it.effect(
       assert.deepEqual(last()?.workspaces, []);
       assert.equal(service.live.workspaces.held(), 0, "a sign-out lets their poll go");
     }),
+);
+
+it.effect("a refused workspace create carries its trace", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.editCause = {
+      _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+      status: 503,
+      traceId: "0af7651916cd43dd8448eb211c80319c",
+    };
+
+    const { workspaces } = yield* subject(service);
+    const refused = yield* Effect.flip(workspaces.acts.WORKSPACE_CREATE({ name: "Refused" }));
+
+    expect(refused).toMatchObject({ cause: service.editCause });
+  }),
 );
 
 it.effect(
@@ -191,69 +205,6 @@ it.effect(
       service.billingUsage = undefined;
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
       assert.deepEqual(yield* launch, { rows: { ...usage, days: [danaDay] }, kept: true });
-    }),
-);
-
-it.effect(
-  "a workspace's Slack channels are kept, drawn at once on its next launch, and a refusal says why and lets the copy go",
-  () =>
-    Effect.gen(function* () {
-      const store = memoryKept();
-      const service = fakeService([]);
-      service.memberships = [PERSONAL, ACME];
-      const general = { id: "C1", name: "general", private: false, member: true };
-
-      const launch = Effect.scoped(
-        Effect.gen(function* () {
-          const { call, workspaces, pushed, settled } = yield* subject(service, {
-            held: store,
-          });
-
-          yield* call("TASKS_REFRESH", undefined);
-          yield* settled;
-          yield* workspaces.acts.WORKSPACE_SLACK_CHANNELS_FOLLOW.hold({ workspaceId: ACME.id });
-          yield* settled;
-          const told = pushed.filter(([read]) => read === LIVE_READ.SLACK_CHANNELS).at(-1);
-          // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
-          const channels = told?.[1] as AppSlackChannels | undefined;
-          yield* TestClock.adjust(Duration.seconds(10));
-          yield* settled;
-
-          return channels?.[ACME.id];
-        }),
-      );
-
-      service.slackBotAnswer = {
-        ok: true,
-        answer: { configured: true, team: { id: "T1", name: "Acme" }, channels: [general] },
-      };
-      assert.deepEqual(yield* launch, { rows: [general] });
-
-      service.slackBotAnswer = UNANSWERED_WORKSPACE;
-      assert.deepEqual((yield* launch)?.rows, [general], "a Slack outage leaves the copy standing");
-
-      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
-      service.slackBotAnswer = {
-        ok: true,
-        answer: { configured: true, team: { id: "T1", name: "Acme" } },
-      };
-      const demoted = yield* launch;
-      assert.equal(demoted?.rows, undefined, "a demoted reader draws no channels");
-      assert.equal(demoted?.cause?.refusal, WORKSPACE_CALL_FAILURE.NOT_PERMITTED);
-
-      service.memberships = [PERSONAL, ACME];
-      service.slackBotAnswer = {
-        ok: true,
-        answer: { configured: true, team: { id: "T1", name: "Acme" }, channels: [general] },
-      };
-      yield* launch;
-      service.slackBotAnswer = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED };
-      const refused = yield* launch;
-      assert.equal(refused?.rows, undefined, "a refusal draws no channels");
-      assert.equal(refused?.cause?.refusal, WORKSPACE_CALL_FAILURE.NOT_PERMITTED);
-
-      service.slackBotAnswer = UNANSWERED_WORKSPACE;
-      assert.equal((yield* launch)?.rows, undefined, "nothing kept stands past the refusal");
     }),
 );
 
@@ -802,4 +753,23 @@ it.effect(
         { ...again, createdBy: { userId: DANA.userId, name: DANA.name } },
       ]);
     }),
+);
+
+it.effect("a workspace integrations read ends when the service refuses with not permitted", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
+    service.notPermitted = true;
+    const { workspaces, pushed, settled } = yield* subject(service);
+
+    yield* workspaces.acts.WORKSPACE_INTEGRATIONS_FOLLOW.hold({ workspaceId: ACME.id });
+    yield* settled;
+    yield* TestClock.adjust(Duration.minutes(1));
+    yield* settled;
+
+    expect(service.reads.filter((each) => each === `integrations-live:${ACME.id}`)).toHaveLength(1);
+    expect(
+      pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_INTEGRATIONS).at(-1)?.[1],
+    ).toEqual({ [ACME.id]: { failed: true } });
+  }),
 );

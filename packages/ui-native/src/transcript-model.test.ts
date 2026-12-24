@@ -1,4 +1,5 @@
-import { AGENT_BRIEF } from "@repo/features/agent-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_BRIEF, type AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -18,8 +19,10 @@ import { managerChatView } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
 import { MESSAGE_ROLE } from "@repo/wire";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
+  chatCardPictures,
   deliveredMessageLink,
   managerChatItems,
   managerThreadItems,
@@ -29,6 +32,7 @@ import {
   sentByAgentIds,
   shownMediaIds,
   TRANSCRIPT_ITEM,
+  TRANSCRIPT_NOTICE,
   type TranscriptItem,
   transcriptItems,
 } from "./transcript-model.js";
@@ -98,7 +102,13 @@ function answerOn(messageId: string): ChatThreadAsk<{ readonly id: string; reado
   };
 }
 
-function readerThreads(live: boolean, seq: number, count: number, askedOn: readonly string[] = []) {
+function readerThreads(
+  live: boolean,
+  seq: number,
+  count: number,
+  askedOn: readonly string[] = [],
+  unread = false,
+) {
   return {
     agentId: MANAGER_ID,
     live,
@@ -109,6 +119,7 @@ function readerThreads(live: boolean, seq: number, count: number, askedOn: reado
         latestSeq: 900,
         replyCount: count,
         lastActivityAt: 800_000,
+        unread,
         replies: [],
         askedEarlier: askedOn.map((id) => ({ id })),
       },
@@ -219,6 +230,18 @@ describe("a Manager's chat read by its own messages", () => {
     expect(thread?.repliers.map(({ name }) => name)).toEqual([TEAMMATE.name, ANSWERER.name]);
   });
 
+  it("marks only the thread the reader's live threads hold unread, and none from threads a launch kept or with no replies", () => {
+    const messages = [said(400, 2), said(390, 3), said(380)];
+
+    const unread = (threads: Parameters<typeof rowsOf>[2]) =>
+      [400, 390, 380].map((seq) => threadOf(rowsOf(messages, [], threads), seq)?.unread);
+
+    expect(unread(readerThreads(true, 400, 2, [], true))).toEqual([true, false, false]);
+    expect(unread(readerThreads(true, 400, 2))).toEqual([false, false, false]);
+    expect(unread(readerThreads(false, 400, 2, [], true))).toEqual([false, false, false]);
+    expect(unread(readerThreads(true, 380, 0, [], true))).toEqual([false, false, false]);
+  });
+
   it("keeps a newest page's row as the chat's live read says it, whatever the reader's threads count", () => {
     const messages = CHIEF_THREAD_REPLIES.map((count, at) => said(400 - at * 10, count));
 
@@ -307,6 +330,18 @@ describe("the Slack chip on a Manager's chat message", () => {
       { address: posted },
       { address: undefined },
     ]);
+  });
+});
+
+describe("a Manager's picture on a thread card", () => {
+  it("keeps its caption and where it stands in the words", () => {
+    const { pictures } = chatCardPictures({
+      ...said(12),
+      text: "Before.\n\nAfter.",
+      attachments: [{ id: "picture-1", mediaType: "image/png", caption: "The list", at: 7 }],
+    });
+
+    expect(pictures).toMatchObject([{ key: "picture-1", caption: "The list", at: 7 }]);
   });
 });
 
@@ -525,6 +560,57 @@ describe("a message another agent sent into an agent's transcript", () => {
       harness: MODEL_PROVIDER.ANTHROPIC,
     });
     expect(sentByAgentIds(items)).toEqual([sender]);
+  });
+});
+
+describe("a usage limit in an agent's transcript", () => {
+  const noticeFor = (part: AgentTranscriptMessage["parts"][number]) =>
+    transcriptItems(
+      [
+        {
+          id: "turn-1",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [part],
+          startedAt: 1_000,
+          finishedAt: 2_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 2_000,
+        pullRequests: [],
+      },
+    ).find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE)?.notice;
+
+  it("is the agent's own line whether it carried on or stopped, and a worker's own words where a worker stopped", () => {
+    const stopped = { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null };
+
+    expect(
+      noticeFor({
+        type: USAGE_LIMIT_PART,
+        data: { ...stopped, moved: { from: "Ultra", to: "API key" } },
+      }),
+    ).toMatchObject({
+      kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+      words: "Ultra hit its limit. Continued on API key.",
+      stopped: false,
+    });
+    expect(noticeFor({ type: USAGE_LIMIT_PART, data: stopped })).toMatchObject({
+      kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+      words: "Claude plan hit its limit. Send a message to continue.",
+      stopped: true,
+    });
+    expect(
+      noticeFor({
+        type: `tool-${AGENT_TOOL.DELEGATE}`,
+        toolCallId: "call-1",
+        state: "output-available",
+        input: { description: "Check the columns", task: "List the columns." },
+        output: { usageLimit: stopped },
+      }),
+    ).toEqual({ kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: "Claude usage limit reached" });
   });
 });
 
@@ -921,5 +1007,46 @@ describe("a persistent agent's working line", () => {
 
   it("still reads ∞ Sleeping once a member steers the sleeping agent", () => {
     expect(workingLine({ startedAt: 60_000 }, steered)?.words).toBe("∞ Sleeping");
+  });
+});
+
+describe("a reaction's row", () => {
+  const reactionItem = (name: string) =>
+    transcriptItems(
+      [
+        {
+          id: "turn-1",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            {
+              type: "tool-react_to_agent",
+              toolCallId: "call-1",
+              state: "output-available",
+              input: { agentId: MANAGER_ID, name },
+              output: { status: "accepted" },
+            },
+          ],
+          startedAt: 60_000,
+          finishedAt: 61_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 180_000,
+        pullRequests: [],
+      },
+    ).find((item) => item.kind === TRANSCRIPT_ITEM.CALL);
+
+  it("carries the emoji it names, and the name only where no emoji has it", () => {
+    expect(reactionItem("tada")).toMatchObject({
+      emoji: "🎉",
+      line: { verb: "Reacted to the agent's message", subject: undefined },
+    });
+    expect(reactionItem("party-parrot")).toMatchObject({
+      emoji: undefined,
+      line: { verb: "Reacted to the agent's message:", subject: "party-parrot" },
+    });
   });
 });

@@ -1,10 +1,10 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
   readAgent,
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { writeReceiptUndone } from "@repo/database/models/write-receipts";
 import type { LineSender, StoreWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -22,6 +22,7 @@ import {
   inboxAnswersReply,
   inboxHeardMessage,
   inboxTodoTicks,
+  threadLineNoted,
 } from "@repo/features/inbox-wire";
 import { setupAnsweredWords } from "@repo/features/setup-card-model";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
@@ -97,6 +98,16 @@ export function waiterRefreshedAround<A, E, R>(
   });
 }
 
+export function undeliveredUndone<A, R>(
+  itemId: string,
+  withdraw: Effect.Effect<A, StoreFailure, R>,
+): Effect.Effect<void, never, R | DatabaseServices> {
+  return waiterRefreshedAround(itemId, withdraw).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.ignore,
+  );
+}
+
 export function threadLine(event: ThreadLineMetadata["event"], itemId: string): ThreadLineMetadata {
   return {
     channel: MESSAGE_CHANNEL.THREAD,
@@ -123,6 +134,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly text: string;
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
+    readonly wroteNow: boolean;
     readonly sender?: LineSender | undefined;
     readonly pressedBy?: string | undefined;
   },
@@ -131,7 +143,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   heardFrom?: HeardFrom,
   settled: AnswerSettled = ANSWER_SETTLED.UNDONE_ON_REFUSAL,
 ) {
-  const { text, clientKey, attachments } = message;
+  const { text, clientKey, attachments, wroteNow } = message;
   const { id: itemId, agentId } = item;
 
   const handedOver = Effect.gen(function* () {
@@ -167,10 +179,12 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
         }),
       )
     : Effect.onError(handed, () =>
-        waiterRefreshedAround(
-          itemId,
-          withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
-        ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+        wroteNow
+          ? undeliveredUndone(
+              itemId,
+              withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
+            )
+          : Effect.void,
       );
   yield* counted;
   yield* settledForAgent(agentId, itemId);
@@ -234,23 +248,24 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     return { item, outcome, ...(refusal === undefined ? undefined : { refusal }), ...writtenIn };
   }
 
-  const counted =
-    outcome === INBOX_ASK_ANSWER.TAKEN
-      ? Effect.andThen(
-          recordServerEventIn(
-            SERVER_EVENT.INBOX_ANSWER_SEND,
-            userId,
-            readVisibleAgentWorkspace(userId, item.agentId),
-            {},
-          ),
-          recordServerEventIn(
-            SERVER_EVENT.THREAD_POST,
-            userId,
-            readVisibleAgentWorkspace(userId, item.agentId),
-            { answered_ask: true, has_media: attachments.length > 0 },
-          ),
-        )
-      : Effect.void;
+  const wroteNow = outcome === INBOX_ASK_ANSWER.TAKEN;
+
+  const counted = wroteNow
+    ? Effect.andThen(
+        recordServerEventIn(
+          SERVER_EVENT.INBOX_ANSWER_SEND,
+          userId,
+          readVisibleAgentWorkspace(userId, item.agentId),
+          {},
+        ),
+        recordServerEventIn(
+          SERVER_EVENT.THREAD_POST,
+          userId,
+          readVisibleAgentWorkspace(userId, item.agentId),
+          { answered_ask: true, has_media: attachments.length > 0 },
+        ),
+      )
+    : Effect.void;
 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
@@ -278,6 +293,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
         text: yield* setupHeard(userId, item, asked, reply),
         clientKey,
         attachments,
+        wroteNow,
         sender: { kind: MESSAGE_SENDER.APP },
         pressedBy: userId,
       },
@@ -299,7 +315,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     writer,
     userId,
     item,
-    { text: message, clientKey, attachments },
+    { text: message, clientKey, attachments, wroteNow },
     counted,
     asChat,
     heardFrom,
@@ -318,15 +334,11 @@ const setupHeard = (
   reply: InboxReply,
 ) =>
   Effect.map(
-    readAccountNames([userId]).pipe(
+    readAccountName(userId).pipe(
       Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed(() => new Map<string, string>()),
+      Effect.orElseSucceed(() => undefined),
     ),
-    (names) =>
-      inboxHeardMessage(
-        item,
-        setupAnsweredWords(ask, reply.reply, names.get(userId) ?? FORMER_MEMBER),
-      ),
+    (name) => inboxHeardMessage(item, setupAnsweredWords(ask, reply.reply, name ?? FORMER_MEMBER)),
   );
 
 export const answeredAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -364,7 +376,9 @@ export const heardAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (line.askKey === undefined) return { text: line.text };
 
-  return { text: `${line.text}${yield* chatThreadNote(agent, line.askKey)}` };
+  const note = yield* chatThreadNote(agent, line.askKey);
+
+  return { text: threadLineNoted(line.text, line.askKey, note) };
 });
 
 export function replyChatOf(

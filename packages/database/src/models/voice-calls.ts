@@ -4,6 +4,7 @@ import { and, asc, eq, exists, isNotNull, isNull, not, or, sql } from "drizzle-o
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRow, findRowOption, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
@@ -20,19 +21,11 @@ import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const VoiceCallRowSchema = Schema.Struct({
-  id: Schema.String,
-  liveSessionId: Schema.String,
-  callerId: Schema.String,
-  agentId: Schema.String,
-  voice: Schema.String,
-  startedAt: InstantColumnSchema,
-  leaseEpoch: Schema.Number,
-  leaseUntil: InstantColumnSchema,
+const VOICE_CALL_ROW_DECODERS = {
   toldSeq: Schema.NullOr(EpochMillisColumnSchema),
-});
+};
 
-export type VoiceCallRow = typeof VoiceCallRowSchema.Type;
+export type VoiceCallRow = RowOf<typeof insertOne>;
 
 const StandingVoiceCallSchema = Schema.Struct({
   id: Schema.String,
@@ -61,9 +54,10 @@ const voiceCallColumns = {
   leaseEpoch: voiceCallTable.leaseEpoch,
   leaseUntil: voiceCallTable.leaseUntil,
   toldSeq: voiceCallTable.toldSeq,
+  pausedAt: voiceCallTable.pausedAt,
 };
 
-const insertOne = SqlSchema.findOne({
+const insertOne = findRow({
   Request: Schema.Struct({
     liveSessionId: Schema.String,
     callerId: Schema.String,
@@ -72,14 +66,14 @@ const insertOne = SqlSchema.findOne({
     startedAt: Schema.Date,
     leaseUntil: Schema.Date,
   }),
-  Result: VoiceCallRowSchema,
+  decode: VOICE_CALL_ROW_DECODERS,
   execute: (opened) =>
     Database.use((db) => db.insert(voiceCallTable).values(opened).returning(voiceCallColumns)),
 });
 
-const findOfCaller = SqlSchema.findOneOption({
+const findOfCaller = findRowOption({
   Request: Schema.Struct({ callerId: Schema.String, id: Schema.String }),
-  Result: VoiceCallRowSchema,
+  decode: VOICE_CALL_ROW_DECODERS,
   execute: ({ callerId, id }) =>
     Database.use((db) =>
       db
@@ -107,13 +101,13 @@ const findStandingOnAgent = SqlSchema.findAll({
     ),
 });
 
-const claimOne = SqlSchema.findOneOption({
+const claimOne = findRowOption({
   Request: Schema.Struct({
     id: Schema.String,
     epoch: Schema.Number,
     leaseUntil: Schema.Date,
   }),
-  Result: VoiceCallRowSchema,
+  decode: VOICE_CALL_ROW_DECODERS,
   execute: ({ id, epoch, leaseUntil }) =>
     Database.use((db) =>
       db
@@ -128,14 +122,15 @@ const saveOne = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
     epoch: Schema.Number,
-    toldSeq: Schema.Number,
+    toldSeq: Schema.optionalKey(Schema.Number),
+    pausedAt: Schema.optionalKey(Schema.NullOr(Schema.Date)),
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ id, epoch, toldSeq }) =>
+  execute: ({ id, epoch, ...state }) =>
     Database.use((db) =>
       db
         .update(voiceCallTable)
-        .set({ toldSeq })
+        .set(state)
         .where(and(eq(voiceCallTable.id, id), eq(voiceCallTable.leaseEpoch, epoch)))
         .returning({ id: voiceCallTable.id }),
     ),
@@ -353,7 +348,7 @@ export function claimVoiceCallLease(
 export function saveVoiceCallState(
   id: string,
   epoch: number,
-  state: { readonly toldSeq: number },
+  state: { readonly toldSeq: number } | { readonly pausedAt: Date | null },
 ): VoiceCallEffect<boolean> {
   return Effect.map(saveOne({ id, epoch, ...state }), (rows) => rows.length > 0);
 }

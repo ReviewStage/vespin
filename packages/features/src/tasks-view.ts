@@ -52,12 +52,7 @@ import {
   workspaceSentryDisconnectRequestSchema,
 } from "./sentry-install-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
-import {
-  workspaceSlackBotAnswerSchema,
-  workspaceSlackBotChannelRequestSchema,
-  workspaceSlackBotNotificationsRequestSchema,
-  workspaceSlackBotRepositoryRequestSchema,
-} from "./slack-bot-wire.js";
+import { workspaceSlackBotAnswerSchema } from "./slack-bot-wire.js";
 import { TASK_SEARCH_QUERY_MAX_CHARS } from "./task-list-live.js";
 import { taskSectionsAnswerSchema, taskSectionWriteSchema } from "./task-section-wire.js";
 import {
@@ -92,11 +87,12 @@ import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import {
   workspaceInvitationCancelSchema,
   workspaceInvitationSchema,
+  workspaceInviteBatchRequestSchema,
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
-  workspaceAppRepositoryRequestSchema,
+  workspaceAppRepositoriesRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -110,7 +106,7 @@ import {
   workspaceRenameRequestSchema,
   workspaceSchema,
   workspaceSlugSetRequestSchema,
-  workspaceTokenRepositoryRequestSchema,
+  workspaceTokenRepositoriesRequestSchema,
   workspaceTransferSchema,
 } from "./workspace-wire.js";
 
@@ -479,7 +475,10 @@ export type FollowerCallFailure = (typeof FOLLOWER_CALL_FAILURES)[number];
 
 export const tasksFollowersAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ followers: EffectSchema.Array(taskFollowerSchema) }),
-  EffectSchema.Struct({ failure: EffectSchema.Literals(FOLLOWER_CALL_FAILURES) }),
+  EffectSchema.Struct({
+    failure: EffectSchema.Literals(FOLLOWER_CALL_FAILURES),
+    cause: EffectSchema.optionalKey(failureFactsSchema),
+  }),
 ]);
 
 export type TasksFollowersAnswer = typeof tasksFollowersAnswerSchema.Type;
@@ -810,6 +809,7 @@ export type TasksPageSourceAnswer = typeof tasksPageSourceAnswerSchema.Type;
 
 const workspaceCallFailureSchema = EffectSchema.Struct({
   failure: EffectSchema.Literals(Object.values(WORKSPACE_CALL_FAILURE)),
+  cause: EffectSchema.optionalKey(failureFactsSchema),
 });
 
 export const tasksWorkspaceCreateParamsSchema = workspaceCreateRequestSchema;
@@ -876,23 +876,6 @@ const tasksWorkspaceSlackBotAnswerSchema = EffectSchema.Union([
 
 export type TasksWorkspaceSlackBotAnswer = typeof tasksWorkspaceSlackBotAnswerSchema.Type;
 
-export const tasksWorkspaceSlackBotNotificationsParamsSchema =
-  workspaceSlackBotNotificationsRequestSchema;
-
-export type TasksWorkspaceSlackBotNotificationsParams =
-  typeof tasksWorkspaceSlackBotNotificationsParamsSchema.Type;
-
-export const tasksWorkspaceSlackBotRepositoryParamsSchema =
-  workspaceSlackBotRepositoryRequestSchema;
-
-export type TasksWorkspaceSlackBotRepositoryParams =
-  typeof tasksWorkspaceSlackBotRepositoryParamsSchema.Type;
-
-export const tasksWorkspaceSlackBotChannelParamsSchema = workspaceSlackBotChannelRequestSchema;
-
-export type TasksWorkspaceSlackBotChannelParams =
-  typeof tasksWorkspaceSlackBotChannelParamsSchema.Type;
-
 export const tasksWorkspaceMemberRemoveParamsSchema = workspaceMemberRemovalSchema;
 
 export type TasksWorkspaceMemberRemoveParams = typeof tasksWorkspaceMemberRemoveParamsSchema.Type;
@@ -917,15 +900,16 @@ export const workspacePeopleFollowSchema = EffectSchema.Struct({ workspaceId: wo
 
 export const tasksWorkspaceTokenRepositoriesParamsSchema = workspaceLeaveRequestSchema;
 
-export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenRepositoryRequestSchema;
+export const tasksWorkspaceTokenRepositoriesSetParamsSchema =
+  workspaceTokenRepositoriesRequestSchema;
 
-export type TasksWorkspaceTokenRepositorySetParams =
-  typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
+export type TasksWorkspaceTokenRepositoriesSetParams =
+  typeof tasksWorkspaceTokenRepositoriesSetParamsSchema.Type;
 
-export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
+export const tasksWorkspaceAppRepositoriesSetParamsSchema = workspaceAppRepositoriesRequestSchema;
 
-export type TasksWorkspaceAppRepositorySetParams =
-  typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
+export type TasksWorkspaceAppRepositoriesSetParams =
+  typeof tasksWorkspaceAppRepositoriesSetParamsSchema.Type;
 
 const tasksWorkspaceTokenRepositoriesAnswerSchema = EffectSchema.Union([
   workspaceTokenRepositoriesAnswerSchema,
@@ -942,6 +926,10 @@ export const tasksWorkspaceDeleteParamsSchema = workspaceDeleteRequestSchema;
 export const tasksWorkspaceInviteParamsSchema = workspaceInviteRequestSchema;
 
 export type TasksWorkspaceInviteParams = typeof tasksWorkspaceInviteParamsSchema.Type;
+
+export const tasksWorkspaceInviteBatchParamsSchema = workspaceInviteBatchRequestSchema;
+
+export type TasksWorkspaceInviteBatchParams = typeof tasksWorkspaceInviteBatchParamsSchema.Type;
 
 export const tasksWorkspaceInvitationCancelParamsSchema = workspaceInvitationCancelSchema;
 
@@ -1014,7 +1002,10 @@ export const tasksMediaCommentCountsParamsSchema = mediaCommentCountsRequestSche
 
 export const tasksMediaCommentCountsAnswerSchema = EffectSchema.Union([
   descriptionCommentMediaCountsAnswerSchema,
-  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
+  EffectSchema.Struct({
+    failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED),
+    cause: EffectSchema.optionalKey(failureFactsSchema),
+  }),
 ]);
 
 export type TasksMediaCommentCountsAnswer = typeof tasksMediaCommentCountsAnswerSchema.Type;

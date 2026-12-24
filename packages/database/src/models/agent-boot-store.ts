@@ -15,6 +15,7 @@ import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import {
@@ -50,15 +51,9 @@ export interface AgentBootRow {
   readonly step: BootStep | undefined;
 }
 
-const BootRowSchema = Schema.Struct({
-  agentId: Schema.String,
-  attempt: Schema.Number,
-  phase: Schema.Literals(PHASES),
-  phaseAt: Schema.Date,
-  deadlineAt: Schema.Date,
+const BOOT_ROW_DECODERS = {
   failure: Schema.NullOr(literalsReadingUnknown(FAILURES, BOOT_FAILURE.MACHINE_UNAVAILABLE)),
-  step: Schema.NullOr(Schema.Literals(BOOT_STEPS)),
-});
+};
 
 export const BootPhaseColumnSchema = Schema.NullOr(Schema.Literals(PHASES));
 
@@ -72,7 +67,7 @@ const BOOT_COLUMNS = {
   step: agentBootTable.step,
 };
 
-function bootOf(row: typeof BootRowSchema.Type): AgentBootRow {
+function bootOf(row: RowOf<typeof findBoots>): AgentBootRow {
   return {
     ...row,
     failure: row.failure ?? undefined,
@@ -92,9 +87,9 @@ const armedIfMoved = (moved: Option.Option<AgentBootRow>) =>
 
 const movedSince = (now: Date) => new Date(now.getTime() - BOOT_BOUNDS.DEADLINE_MS);
 
-const findBoots = SqlSchema.findAll({
+const findBoots = findRows({
   Request: Schema.Struct({ agentIds: Schema.Array(Schema.String) }),
-  Result: BootRowSchema,
+  decode: BOOT_ROW_DECODERS,
   execute: ({ agentIds }) =>
     Database.use((db) =>
       db.select(BOOT_COLUMNS).from(agentBootTable).where(inArray(agentBootTable.agentId, agentIds)),
@@ -117,7 +112,7 @@ const upsertStarting = SqlSchema.void({
     ),
 });
 
-const updatePhase = SqlSchema.findAll({
+const updatePhase = findRows({
   Request: Schema.Struct({
     agentId: Schema.String,
     attempt: Schema.NullOr(Schema.Number),
@@ -128,7 +123,7 @@ const updatePhase = SqlSchema.findAll({
     nextAttempt: Schema.Boolean,
     keepsPhaseAt: Schema.Boolean,
   }),
-  Result: BootRowSchema,
+  decode: BOOT_ROW_DECODERS,
   execute: ({ agentId, attempt, from, to, at, failure, nextAttempt, keepsPhaseAt }) =>
     Database.use((db) =>
       db
@@ -186,9 +181,9 @@ function lapsedAt(now: Date) {
   );
 }
 
-const findLapsed = SqlSchema.findAll({
+const findLapsed = findRows({
   Request: Schema.Struct({ now: Schema.Date, limit: Schema.Number }),
-  Result: BootRowSchema,
+  decode: BOOT_ROW_DECODERS,
   execute: ({ now, limit }) =>
     Database.use((db) =>
       db
@@ -200,9 +195,9 @@ const findLapsed = SqlSchema.findAll({
     ),
 });
 
-const findLapsedOf = SqlSchema.findOneOption({
+const findLapsedOf = findRowOption({
   Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
-  Result: BootRowSchema,
+  decode: BOOT_ROW_DECODERS,
   execute: ({ agentId, now }) =>
     Database.use((db) =>
       db
@@ -312,7 +307,38 @@ export function agentBootRunnerUp(
   );
 }
 
-export function agentBootHandedOff(agentId: string, at: Date): AgentBootEffect<void> {
+export function agentBootHandedOff(
+  agentId: string,
+  at: Date,
+  sentId: string,
+): AgentBootEffect<boolean> {
+  return underAgentQueueLock(
+    agentId,
+    Effect.gen(function* () {
+      const boot = yield* agentBootOf(agentId);
+
+      if (Option.getOrUndefined(boot)?.phase !== BOOT_PHASE.HANDING_OFF) return false;
+      const queue = yield* agentQueueNow(agentId);
+      const next = queue.messages.find((message) => message.id !== sentId);
+
+      if (
+        queue.paused === undefined &&
+        next !== undefined &&
+        !next.editing &&
+        next.sendKey !== undefined
+      ) {
+        return true;
+      }
+
+      yield* moved(agentId, { from: [BOOT_PHASE.HANDING_OFF], to: BOOT_PHASE.READY, at });
+
+      return false;
+    }),
+    () => false,
+  );
+}
+
+export function agentBootReady(agentId: string, at: Date): AgentBootEffect<void> {
   return Effect.asVoid(
     underAgentQueueLock(
       agentId,

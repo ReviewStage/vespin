@@ -8,7 +8,7 @@ import type {
   PortShareAnswer,
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
-import { SANDBOX_CAPABILITY, type SandboxError, type SandboxRegistry } from "@repo/sandbox";
+import type { SandboxError, SandboxRegistry } from "@repo/sandbox";
 import { Data, Effect, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -18,7 +18,7 @@ import {
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
 import { withPlacedRecordedSandbox, withRecordedSandbox } from "./agent-sandbox-open.js";
-import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm } from "./machine/in-sandbox.js";
 import { isSandboxServicePort } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
@@ -45,7 +45,7 @@ const routedSession = (userId: string, id: string) =>
   Effect.gen(function* () {
     const reached = yield* reachedAgentSession(userId, id);
 
-    if (sandboxLacks(reached.agent, SANDBOX_CAPABILITY.PORTS)) {
+    if (runsOnHostVm(reached.agent)) {
       return yield* new PortsUnrouted();
     }
 

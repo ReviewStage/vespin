@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -18,7 +19,7 @@ import {
   text,
 } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
-import { user } from "./auth.js";
+import { member, user } from "./auth.js";
 
 export interface StoredUsageWindow {
   readonly usedPercent: number;
@@ -36,6 +37,7 @@ export const accountProviderKey = pgTable(
   "account_provider_key",
   {
     id: text("id").primaryKey().default(sql`gen_random_uuid()::text`),
+    organizationId: text("organization_id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -58,6 +60,7 @@ export const accountProviderKey = pgTable(
     usageHeardAt: timestamptz("usage_heard_at"),
     usageAskedAt: timestamptz("usage_asked_at"),
     resetCredits: jsonb("reset_credits").$type<StoredResetCredits>(),
+    stopAtPercent: integer("stop_at_percent"),
     position: integer("position").notNull().default(0),
     label: text("label"),
     accountEmail: text("account_email"),
@@ -66,30 +69,48 @@ export const accountProviderKey = pgTable(
   },
   (table) => [
     index("account_provider_key_order").on(
+      table.organizationId,
       table.userId,
       table.provider,
       table.kind,
       table.position,
     ),
+    foreignKey({
+      name: "account_provider_key_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
   ],
 );
 
-export const accountChatGptDeviceLogin = pgTable("account_chatgpt_device_login", {
-  loginId: text("login_id").primaryKey(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  adds: boolean("adds").notNull().default(false),
-  sealedCodes: text("sealed_codes"),
-  outcome: text("outcome").$type<ChatGptDeviceSettled>(),
-  expiresAt: timestamptz("expires_at").notNull(),
-  createdAt: timestamptz("created_at").notNull(),
-});
+export const accountChatGptDeviceLogin = pgTable(
+  "account_chatgpt_device_login",
+  {
+    loginId: text("login_id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    adds: boolean("adds").notNull().default(false),
+    sealedCodes: text("sealed_codes"),
+    outcome: text("outcome").$type<ChatGptDeviceSettled>(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "account_chatgpt_device_login_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+  ],
+);
 
 export const accountGeminiPlanLogin = pgTable(
   "account_gemini_plan_login",
   {
     loginId: text("login_id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -102,5 +123,12 @@ export const accountGeminiPlanLogin = pgTable(
     expiresAt: timestamptz("expires_at").notNull(),
     createdAt: timestamptz("created_at").notNull(),
   },
-  (table) => [index("account_gemini_plan_login_user").on(table.userId)],
+  (table) => [
+    index("account_gemini_plan_login_user").on(table.userId),
+    foreignKey({
+      name: "account_gemini_plan_login_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+  ],
 );

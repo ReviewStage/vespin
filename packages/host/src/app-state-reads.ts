@@ -39,7 +39,6 @@ import {
   type HostCapability,
   NO_EXPERIMENTS,
   NO_WORKSPACE_EXPERIMENTS,
-  newAgentServersOffFrom,
   type WorkspaceExperiment,
   type WorkspaceExperimentChoices,
   workspaceExperimentChoicesFrom,
@@ -57,6 +56,7 @@ import {
   type AppManagerChatThread,
   type AppMemories,
   type AppMessageSends,
+  type AppProviderKeyList,
   type AppQueuedMessageSend,
   type AppRefusedMessageSend,
   type AppState,
@@ -75,7 +75,14 @@ import {
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { PooledMessage } from "./messages-pool.js";
-import { POOL_INDEX, POOL_KIND, type PoolRow, UNSEQUENCED } from "./pool-rows.js";
+import {
+  POOL_INDEX,
+  POOL_KIND,
+  type PoolKind,
+  type PoolKindRows,
+  type PoolRow,
+  UNSEQUENCED,
+} from "./pool-rows.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -204,7 +211,6 @@ export const selectTasks = (state: AppStateSnapshot) => state.tasks;
 export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
 export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
-export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedRuns;
 
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
@@ -238,6 +244,23 @@ export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissi
 
 export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_THREADS][accountId];
+
+export const selectManagerChatPins = (agentId: string) => (state: AppStateSnapshot) =>
+  state[LIVE_READ.MANAGER_CHAT_PINS][agentId];
+
+type RowsRead<Kind extends PoolKind> = AppHostRead<readonly PoolKindRows[Kind][]>;
+
+export const selectPinnedMessages = (agentId: string) => (state: AppStateSnapshot) =>
+  // SAFETY: the pool lays a message key's rows from that kind alone (`heldPoolRows`).
+  state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.PINNED]?.[agentId] as
+    | RowsRead<typeof POOL_KIND.MESSAGE>
+    | undefined;
+
+export const selectListedThreads = (accountId: string) => (state: AppStateSnapshot) =>
+  // SAFETY: the pool lays a thread key's rows from that kind alone (`heldPoolRows`).
+  state[LIVE_READ.POOL_ROWS][POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[accountId] as
+    | RowsRead<typeof POOL_KIND.MANAGER_THREAD>
+    | undefined;
 
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
@@ -281,22 +304,14 @@ export const selectTaskListListed = (state: AppStateSnapshot): boolean =>
 
 export const selectWorkspaces = (state: AppStateSnapshot) => state.tasks.workspaces;
 
-export const selectSettingsHeld = (state: AppStateSnapshot): boolean =>
-  state.settings !== undefined;
-
 export const selectAppSettingsView = (state: AppStateSnapshot): AppSettingsView | undefined =>
   state.settings === undefined ? undefined : appSettingsView(state.settings);
 
 export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefined =>
   sharesUsageData(state);
 
-export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
-
 export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
   state.settings?.stored.developerMode === true;
-
-export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
-  newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
@@ -317,7 +332,7 @@ export const selectAdminAccessPending = (state: AppStateSnapshot): boolean =>
 export interface SupportAccessStanding {
   readonly granted: boolean;
   readonly grantable: boolean;
-  readonly words: string;
+  readonly words: string | undefined;
 }
 
 export function supportAccessStanding(
@@ -335,7 +350,7 @@ export function supportAccessStanding(
     grantable: !granted && !impersonated && state.access.pending !== true,
     words: granted
       ? `The ${PRODUCT_NAME} team can sign in as you until ${formatInstant(until)}.`
-      : `Let the ${PRODUCT_NAME} team sign in as you to help.`,
+      : undefined,
   };
 }
 
@@ -844,7 +859,7 @@ export function inboxHoldingsWithOlder<Item extends InboxFields & OrderedItem = 
 
 const namedAgents = new WeakMap<ListedAgent, InboxHolderAgent>();
 
-function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
+export function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
   const kept = namedAgents.get(agent);
 
   if (kept !== undefined) return kept;
@@ -857,6 +872,7 @@ function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
     repository: agent.repository,
     ...(agent.kind === undefined ? undefined : { kind: agent.kind }),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
+    ...(agent.isPrivate === true ? { isPrivate: true } : undefined),
   };
 
   namedAgents.set(agent, named);
@@ -1035,18 +1051,35 @@ export function selectPoolThread(
   return (state) => state[LIVE_READ.POOL_THREAD][agentId]?.[root];
 }
 
-export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {
-  const accountId = signedInAccountId(state.account);
+export function selectModels(
+  workspaceId: string | undefined,
+): (state: AppStateSnapshot) => AppHostRead<ModelsAnswer> | undefined {
+  return (state) => {
+    const accountId = signedInAccountId(state.account);
 
-  return accountId === undefined ? undefined : state[LIVE_READ.MODELS][accountId];
+    return accountId === undefined || workspaceId === undefined
+      ? undefined
+      : state[LIVE_READ.MODELS][accountId]?.[workspaceId];
+  };
+}
+
+export function selectProviderKeys(
+  workspaceId: string | undefined,
+): (state: AppStateSnapshot) => AppHostRead<AppProviderKeyList> | undefined {
+  return (state) => {
+    const accountId = signedInAccountId(state.account);
+
+    return accountId === undefined || workspaceId === undefined
+      ? undefined
+      : state[LIVE_READ.PROVIDER_KEYS][accountId]?.[workspaceId];
+  };
 }
 
 export function selectIntegrations(
-  state: AppStateSnapshot,
-): AppHostRead<IntegrationStatusesAnswer> | undefined {
-  const accountId = signedInAccountId(state.account);
-
-  return accountId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][accountId];
+  workspaceId: string | undefined,
+): (state: AppStateSnapshot) => AppHostRead<IntegrationStatusesAnswer> | undefined {
+  return (state) =>
+    workspaceId === undefined ? undefined : state[LIVE_READ.INTEGRATIONS][workspaceId];
 }
 
 export function selectWorkspaceAutomations(
@@ -1100,15 +1133,22 @@ export function selectAgentPinned(agentId: string): (state: AppStateSnapshot) =>
   return (state) => (state.tasks.taskAgentPins ?? []).some((pin) => pin.agentId === agentId);
 }
 
-export function selectAgentDefault(state: AppStateSnapshot): ModelChoice | undefined {
-  const accountId = signedInAccountId(state.account);
+export function selectAgentDefault(
+  workspaceId: string | undefined,
+): (state: AppStateSnapshot) => ModelChoice | undefined {
+  return (state) => {
+    const accountId = signedInAccountId(state.account);
 
-  if (accountId === undefined) return undefined;
-  const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId];
+    if (accountId === undefined || workspaceId === undefined) return undefined;
+    const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.[workspaceId];
 
-  if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
+    if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
-  return agentDefaultOf(preferences?.rows?.agent, state[LIVE_READ.MODELS][accountId] ?? {});
+    return agentDefaultOf(
+      preferences?.rows?.agent,
+      state[LIVE_READ.MODELS][accountId]?.[workspaceId] ?? {},
+    );
+  };
 }
 
 export function selectRepositoryList(

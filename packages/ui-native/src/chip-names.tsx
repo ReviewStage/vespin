@@ -1,3 +1,4 @@
+import type { ChipReach } from "@repo/features/chip-reach";
 import type { Entity, KnownNames } from "@repo/features/entity-kind";
 import { createContext, type ReactNode, useContext } from "react";
 import type { ChipMark } from "./chip-mark-model.js";
@@ -6,6 +7,7 @@ export interface ChipNamed {
   readonly names: KnownNames | undefined;
   readonly foundTaskId: string | undefined;
   readonly mark?: ChipMark | undefined;
+  readonly reach?: ChipReach | undefined;
 }
 
 export type UseChipNames = (entity: Entity | undefined, workspace: string | undefined) => ChipNamed;

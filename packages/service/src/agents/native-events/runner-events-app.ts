@@ -5,7 +5,11 @@ import {
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { RUNNER_LOST_DETAIL, settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import {
+  RUNNER_LOST_DETAIL,
+  RUNNER_REPLACED_DETAIL,
+  settleRunnerLostTurns,
+} from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
   readAgentOfConversation,
@@ -30,6 +34,8 @@ import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
 import { progressTurns, queuedTurnOf, supersededTurnsOf } from "@repo/database/models/turn-state";
 import {
   type ConversationTarget,
+  type PausedAgentTurn,
+  PausedTurnListener,
   type QueuedAgentTurn,
   QueuedTurnListener,
   type SettledAgentTurn,
@@ -98,7 +104,7 @@ import {
 import { isDataException, logStoreFailure, storeFailureWords } from "../../http/store-failure.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
-import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
+import { reopenTaskForWork } from "../../tasks/task-finish.js";
 import { turnAccountNames } from "../agent-runtime/servers.js";
 import { withPlacedRecordedSandbox } from "../agent-sandbox-open.js";
 import {
@@ -128,6 +134,7 @@ import {
 } from "./native-moments.js";
 import {
   heldProjection,
+  limitResetOrder,
   NATIVE_WRITE,
   type NativeProjection,
   type NativeWrite,
@@ -180,20 +187,24 @@ function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness
     : runtime;
 }
 
-interface Applying {
+interface Posting {
   readonly target: ConversationTarget;
   readonly agentId: string;
+  readonly workspaceId: string;
   readonly model: string;
   readonly harness: PostingHarness;
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
-  readonly payer: AgentPayer | undefined;
-  readonly subscriptionId: string | undefined;
   readonly brief: string;
   readonly machine: AgentMachineKind | undefined;
   readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
+}
+
+interface Applying extends Posting {
+  readonly payer: AgentPayer | undefined;
+  readonly subscriptionId: string | undefined;
 }
 
 const PLAN_ROW: Partial<
@@ -483,15 +494,6 @@ function landWrite(
           writer.takeAwaitingLine(target, {
             clientId: write.clientId,
             turnId: write.turnId,
-            ...(write.snapshot === undefined
-              ? undefined
-              : {
-                  snapshot: {
-                    commit: write.snapshot.commit,
-                    head: write.snapshot.head ?? null,
-                    branch: write.snapshot.branch ?? null,
-                  },
-                }),
           }),
         ),
         (result) => reportRefused("a line's taking", result),
@@ -649,7 +651,7 @@ function supersededDropped(
       applying.writer,
       conversationId,
       now,
-      RUNNER_LOST_DETAIL,
+      RUNNER_REPLACED_DETAIL,
       new Set(superseded),
       TURN_FAILURE.RUNNER_LOST,
     );
@@ -696,7 +698,7 @@ function limitResetOf(
     }
   }
 
-  return named ?? quota ?? documented;
+  return limitResetOrder({ named, quota, documented });
 }
 
 function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined) {
@@ -711,6 +713,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
       return yield* machineRoomAfterLimit(
         applying.target.userId,
+        applying.workspaceId,
         applying.deviceId,
         provider,
         cutShort,
@@ -731,12 +734,18 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
     }
 
     const { userId } = applying.target;
-    const moved = yield* roomAfterLimit(userId, provider, applying.subscriptionId);
+    const { workspaceId } = applying;
+    const moved = yield* roomAfterLimit(userId, workspaceId, provider, applying.subscriptionId);
 
     if (moved !== undefined) return { moved } satisfies AfterLimit;
 
     return {
-      resetsBeside: yield* soonestResetBeside(userId, provider, applying.subscriptionId),
+      resetsBeside: yield* soonestResetBeside(
+        userId,
+        workspaceId,
+        provider,
+        applying.subscriptionId,
+      ),
     } satisfies AfterLimit;
   });
 }
@@ -749,7 +758,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     let state: NativeProjection = yield* supersededDropped(
       applying,
-      heldProjection(held.projection),
+      yield* heldProjection(held.projection),
       held.launch,
       now,
     );
@@ -779,7 +788,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       };
 
       if (state.turn === undefined && opening === undefined) {
-        opening = yield* turnAccountNames(applying.target.userId).pipe(
+        opening = yield* turnAccountNames(applying.target).pipe(
           Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => ({})),
         );
@@ -891,9 +900,11 @@ type BatchResult = Effect.Success<ReturnType<typeof applyBatch>>["result"];
 
 interface Landed {
   readonly result: BatchResult;
+  readonly payer: AgentPayer | undefined;
   readonly started: readonly StartedAgentTurn[];
   readonly settled: readonly SettledAgentTurn[];
   readonly queued: readonly QueuedAgentTurn[];
+  readonly paused: readonly PausedAgentTurn[];
 }
 
 const MESSAGE_TYPE_PATTERN = /^[A-Za-z_]{1,64}$/;
@@ -919,10 +930,11 @@ function landedNothing(sequence: number | null): BatchResult {
 }
 
 function landInOne<R>(
-  applying: Applying,
+  posting: Posting,
   bearerDigest: string,
   launch: number,
   apply: (
+    applying: Applying,
     held: NativeProjectionRow,
   ) => Effect.Effect<NativeProjectionApplied<BatchResult>, StoreFailure, R>,
 ) {
@@ -930,6 +942,7 @@ function landInOne<R>(
     const started: StartedAgentTurn[] = [];
     const settled: SettledAgentTurn[] = [];
     const queued: QueuedAgentTurn[] = [];
+    const paused: PausedAgentTurn[] = [];
 
     const hearing = Layer.mergeAll(
       Layer.succeed(StartedTurnListener, {
@@ -941,13 +954,30 @@ function landInOne<R>(
       Layer.succeed(QueuedTurnListener, {
         heard: (turn) => Effect.sync(() => void queued.push(turn)),
       }),
+      Layer.succeed(PausedTurnListener, {
+        heard: (turn) => Effect.sync(() => void paused.push(turn)),
+      }),
     );
 
-    const applied = yield* withNativeProjection(applying.target, bearerDigest, apply, launch).pipe(
-      Effect.provide(hearing),
-    );
+    const applied = yield* withNativeProjection(
+      posting.target,
+      bearerDigest,
+      (held) => {
+        const payer = held.payer ?? undefined;
+        const subscriptionId = held.subscriptionId ?? undefined;
 
-    return Option.map(applied, (result): Landed => ({ result, started, settled, queued }));
+        return Effect.map(apply({ ...posting, payer, subscriptionId }, held), (landed) => ({
+          ...landed,
+          result: { result: landed.result, payer },
+        }));
+      },
+      launch,
+    ).pipe(Effect.provide(hearing));
+
+    return Option.map(
+      applied,
+      (landed): Landed => ({ ...landed, started, settled, queued, paused }),
+    );
   });
 }
 
@@ -955,6 +985,7 @@ function joined(before: Landed, after: Landed): Landed {
   const ends = [...before.result.ends, ...after.result.ends];
 
   return {
+    payer: after.payer,
     result: {
       applied: {
         applied: before.result.applied.applied + after.result.applied.applied,
@@ -974,11 +1005,12 @@ function joined(before: Landed, after: Landed): Landed {
     started: [...before.started, ...after.started],
     settled: [...before.settled, ...after.settled],
     queued: [...before.queued, ...after.queued],
+    paused: [...before.paused, ...after.paused],
   };
 }
 
 function sayPassedOver(
-  applying: Applying,
+  posting: Posting,
   event: RunnerEventBatch["events"][number],
   failure: StoreFailure,
 ) {
@@ -986,8 +1018,8 @@ function sayPassedOver(
   const type = Predicate.isObject(message) && "type" in message ? message.type : undefined;
 
   const attributes = {
-    agentId: applying.agentId,
-    conversationId: applying.target.conversationId,
+    agentId: posting.agentId,
+    conversationId: posting.target.conversationId,
     sequence: String(event.sequence),
     type: Predicate.isString(type) && MESSAGE_TYPE_PATTERN.test(type) ? type : UNKNOWN_MESSAGE_TYPE,
     failure: storeFailureWords(failure),
@@ -1009,7 +1041,7 @@ function sayPassedOver(
 }
 
 function passOver(
-  applying: Applying,
+  posting: Posting,
   bearerDigest: string,
   launch: number,
   event: RunnerEventBatch["events"][number],
@@ -1018,29 +1050,30 @@ function passOver(
   return Effect.gen(function* () {
     let moved = false;
 
-    const passed = yield* landInOne(applying, bearerDigest, launch, (held) =>
-      Effect.sync(() => {
+    const passed = yield* landInOne(posting, bearerDigest, launch, (_applying, held) =>
+      Effect.gen(function* () {
         if (held.sequence !== null && event.sequence <= held.sequence) {
           return { result: landedNothing(held.sequence) };
         }
 
+        const projection = yield* heldProjection(held.projection);
         moved = true;
 
         return {
           result: landedNothing(event.sequence),
-          saved: { sequence: event.sequence, projection: heldProjection(held.projection) },
+          saved: { sequence: event.sequence, projection },
         };
       }),
     );
 
-    if (moved) yield* sayPassedOver(applying, event, failure);
+    if (moved) yield* sayPassedOver(posting, event, failure);
 
     return passed;
   });
 }
 
 function landEventByEvent(
-  applying: Applying,
+  posting: Posting,
   batch: RunnerEventBatch,
   bearerDigest: string,
   launch: number,
@@ -1049,11 +1082,11 @@ function landEventByEvent(
     let landed: Landed | undefined;
 
     for (const event of unapplied(batch, null)) {
-      const each = yield* landInOne(applying, bearerDigest, launch, (held) =>
+      const each = yield* landInOne(posting, bearerDigest, launch, (applying, held) =>
         applyBatch(applying, { events: [event] }, held),
       ).pipe(
         Effect.catchIf(isDataException, (failure) =>
-          passOver(applying, bearerDigest, launch, event, failure),
+          passOver(posting, bearerDigest, launch, event, failure),
         ),
       );
 
@@ -1066,17 +1099,17 @@ function landEventByEvent(
 }
 
 function landBatch(
-  applying: Applying,
+  posting: Posting,
   batch: RunnerEventBatch,
   bearerDigest: string,
   launch: number,
 ) {
-  return landInOne(applying, bearerDigest, launch, (held) =>
+  return landInOne(posting, bearerDigest, launch, (applying, held) =>
     applyBatch(applying, batch, held),
   ).pipe(
     Effect.catchIf(
       (failure) => batch.events.length > 0 && isDataException(failure),
-      () => landEventByEvent(applying, batch, bearerDigest, launch),
+      () => landEventByEvent(posting, batch, bearerDigest, launch),
     ),
   );
 }
@@ -1161,16 +1194,15 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
-  const applying: Applying = {
+  const posting: Posting = {
     target,
     agentId: agent.value.id,
+    workspaceId: agent.value.organizationId,
     model: agent.value.model,
     harness,
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
-    payer: Option.getOrUndefined(routing)?.payer ?? undefined,
-    subscriptionId: Option.getOrUndefined(routing)?.subscriptionId ?? undefined,
     brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
     machine: agent.value.machine,
     sandboxProvider: agent.value.sandboxProvider,
@@ -1178,11 +1210,11 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   };
 
   const landed = yield* hostedStoreOrUnavailable(
-    landBatch(applying, storable(batch.value), runnerTokenDigest(bearer), runner.launch),
+    landBatch(posting, storable(batch.value), runnerTokenDigest(bearer), runner.launch),
   );
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
-  const { started, settled, queued, result: applied } = landed.value;
+  const { started, settled, queued, paused, payer, result: applied } = landed.value;
 
   const starting = yield* Effect.serviceOption(StartedTurnListener);
 
@@ -1192,10 +1224,22 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   if (started.length > 0 && turnStarted !== undefined) yield* turnStarted(agent.value);
 
+  const { taskId } = agent.value;
+
+  if (applied.turns.started && taskId !== null) {
+    yield* reopenTaskForWork(target.userId, taskId);
+  }
+
   const listener = yield* Effect.serviceOption(SettledTurnListener);
 
   if (Option.isSome(listener)) {
     yield* Effect.forEach(settled, listener.value.heard, { discard: true });
+  }
+
+  const pausing = yield* Effect.serviceOption(PausedTurnListener);
+
+  if (Option.isSome(pausing)) {
+    yield* Effect.forEach(paused, pausing.value.heard, { discard: true });
   }
 
   const queuing = yield* Effect.serviceOption(QueuedTurnListener);
@@ -1204,11 +1248,10 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     yield* Effect.forEach(queued, queuing.value.heard, { discard: true });
   }
 
-  const { taskId } = agent.value;
   const { runtimeSessionId } = runner;
 
   for (const failed of applied.failed) {
-    yield* sayTurnFailed(failed, harness, applying.payer, {
+    yield* sayTurnFailed(failed, harness, payer, {
       agentId: agent.value.id,
       conversationId: target.conversationId,
       ...(taskId === null ? undefined : { taskId }),
@@ -1253,14 +1296,6 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
         }),
       ),
     );
-  }
-
-  if (applied.turns.started && taskId !== null) {
-    yield* reopenTaskForWork(target.userId, taskId);
-  }
-
-  if (applied.turns.ended && taskId !== null) {
-    yield* settleTaskAfterTurn(target.userId, taskId, agent.value.id);
   }
 
   if (title !== undefined && (applied.turns.started || applied.turns.ended)) {

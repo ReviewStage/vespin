@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-or
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { TXID_RETURNING } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -41,7 +42,11 @@ export interface MessagePinWrite {
 }
 
 export type ManagerChatPinOutcome =
-  | { readonly status: typeof MANAGER_CHAT_PIN_OUTCOME.DONE; readonly changed: boolean }
+  | {
+      readonly status: typeof MANAGER_CHAT_PIN_OUTCOME.DONE;
+      readonly changed: boolean;
+      readonly txid?: string;
+    }
   | { readonly status: typeof MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE };
 
 const ManagerChatPinGivenSchema = Schema.Struct({
@@ -54,7 +59,7 @@ const ManagerChatPinGivenSchema = Schema.Struct({
 
 export type ManagerChatPinGiven = typeof ManagerChatPinGivenSchema.Type;
 
-const PinnedSchema = Schema.Struct({ id: Schema.String });
+const PinnedSchema = Schema.Struct({ id: Schema.String, txid: Schema.String });
 
 function pinOfMessage(): SQL {
   return sql`(${managerChatPin.inboxMessageId} = ${inboxMessage.id} or (${managerChatPin.agentId} = ${inboxMessage.agentId} and ${managerChatPin.messageId} = ${inboxMessage.chatId}))`;
@@ -73,7 +78,7 @@ function insertPin(held: HeldMessage, by: ManagerChatAuthor, userId: string, now
         pinnedAt: now,
       })
       .onConflictDoNothing()
-      .returning({ id: sql<string>`${managerChatPin.id}::text` }),
+      .returning({ id: sql<string>`${managerChatPin.id}::text`, ...TXID_RETURNING }),
   );
 }
 
@@ -92,7 +97,7 @@ function deletePin(held: HeldMessage) {
               ),
         ),
       )
-      .returning({ id: sql<string>`${managerChatPin.id}::text` }),
+      .returning({ id: sql<string>`${managerChatPin.id}::text`, ...TXID_RETURNING }),
   );
 }
 
@@ -169,9 +174,10 @@ function pinWritten(
     return Effect.succeed({ status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE } as const);
   }
 
-  return Effect.map(
-    writePin({ userId, held, ...write }),
-    (written) => ({ status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: written.length > 0 }) as const,
+  return Effect.map(writePin({ userId, held, ...write }), ([written]) =>
+    written === undefined
+      ? ({ status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: false } as const)
+      : ({ status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: true, txid: written.txid } as const),
   );
 }
 

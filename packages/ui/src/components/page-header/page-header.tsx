@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { said } from "../../said.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
@@ -21,6 +21,7 @@ export function PageHeader({
   titleId,
   description,
   actions,
+  actionsSlot,
   end = PAGE_HEADER_END.BOX,
   look = PAGE_HEADER_LOOK.PAGE,
 }: {
@@ -28,6 +29,7 @@ export function PageHeader({
   titleId?: string | undefined;
   description?: ReactNode;
   actions?: ReactNode;
+  actionsSlot?: Ref<HTMLDivElement> | undefined;
   end?: PageHeaderEnd | undefined;
   look?: PageHeaderLook | undefined;
 }): React.JSX.Element {
@@ -44,6 +46,9 @@ export function PageHeader({
         {said(description) ? <Text tone={TEXT_TONE.MUTED}>{description}</Text> : null}
       </div>
       {said(actions) ? <div className="ui-page-header-actions">{actions}</div> : null}
+      {actionsSlot === undefined ? null : (
+        <div ref={actionsSlot} className="ui-page-header-actions" data-boxed="true" />
+      )}
     </header>
   );
 }

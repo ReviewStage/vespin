@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type KeyRing,
   openWorkspaceVariable,
+  type SealedWorkspaceVariable,
   sealWorkspaceVariable,
 } from "@repo/database/models/provider-key-seal";
 import {
@@ -26,17 +27,21 @@ export interface WorkspaceVariableRef {
   readonly name: string;
 }
 
-function wireVariable(
+type VariableOpened = (
+  ring: KeyRing,
+  name: string,
+  sealed: SealedWorkspaceVariable,
+) => ReturnType<typeof openWorkspaceVariable>;
+
+export function wireVariable(
   ring: KeyRing | undefined,
-  organizationId: string,
   row: ListedWorkspaceVariable,
+  open: VariableOpened,
 ): WorkspaceVariable {
   const opened =
     ring === undefined || row.config === undefined
       ? undefined
-      : Result.getOrUndefined(
-          openWorkspaceVariable(ring, { organizationId, name: row.name }, row.config),
-        );
+      : Result.getOrUndefined(open(ring, row.name, row.config));
 
   const wire: Types.Mutable<WorkspaceVariable> = {
     name: row.name,
@@ -60,7 +65,13 @@ const environmentAnswer = Effect.fn("web/workspaceEnvironmentAnswer")(function* 
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
   const listed = yield* hostedStoreOrUnavailable(listWorkspaceVariables(workspaceId));
 
-  return { variables: listed.map((row) => wireVariable(ring, workspaceId, row)) };
+  return {
+    variables: listed.map((row) =>
+      wireVariable(ring, row, (held, name, sealed) =>
+        openWorkspaceVariable(held, { organizationId: workspaceId, name }, sealed),
+      ),
+    ),
+  };
 });
 
 export const listWorkspaceEnvironment = Effect.fn("web/listWorkspaceEnvironment")(function* (

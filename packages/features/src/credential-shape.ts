@@ -1,5 +1,6 @@
-const CREDENTIAL_PATTERNS: readonly RegExp[] = [
+export const PROVIDER_CREDENTIAL_PATTERNS: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/u,
+  /\bsk_live_[A-Za-z0-9]{24,}/u,
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/u,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/u,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/u,
@@ -9,6 +10,10 @@ const CREDENTIAL_PATTERNS: readonly RegExp[] = [
   /\bAIza[A-Za-z0-9_-]{30,}/u,
   /\bnpm_[A-Za-z0-9]{30,}/u,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/u,
+];
+
+const CREDENTIAL_PATTERNS: readonly RegExp[] = [
+  ...PROVIDER_CREDENTIAL_PATTERNS,
   /[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/iu,
   /\b(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)\b\s*[:=]\s*\S{6,}/iu,
 ];

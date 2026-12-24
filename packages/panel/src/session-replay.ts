@@ -1,6 +1,10 @@
-import type { ProductPlatform } from "@repo/features/analytics";
+import {
+  PRODUCT_RELEASE_ENVIRONMENT,
+  type ProductEvent,
+  type ProductPlatform,
+} from "@repo/features/analytics";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
-import { opensWithheldSheet, showsInReplay } from "@repo/ui/session-replay-marks";
+import { opensWithheldSheet, REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { isRecord, isWireArray, text, type UnparsedWireValue, type WireValue } from "@repo/wire";
 import type { PostHog, Properties } from "posthog-js/dist/module.no-external";
 import type { BundleImporter } from "./bundle-loader.js";
@@ -8,177 +12,96 @@ import { sessionRecorderLoaded } from "./session-recorder/contract.js";
 
 const WORKSPACE_GROUP_TYPE = "workspace";
 
-const LAYOUT_DATA = `
-  above action actions actions-shown active aligned arrival at axis band
-  brightens busy capture carried cell chart closable columns corner current
-  current-look cut default denied density detail disabled disclosure done
-  dot dragging drop-after drop-before drop-target dropping edge editing
-  empty enabled end expanding extent fade fade-inset fill finger-tall fixed
-  fold folded folds font frame full full-screen gap-control glide gone
-  ground gutter-buffer height held here hold hover hug icon-only idle image
-  inbox-shown indent indeterminate indicators inherit ink
-  inset issue-state item-section item-selected keyboard kind labels-control
-  landed late layer layout lead leaving legible level lifted lights line
-  lines lit loaded look marked measure menu-open meta min-width mobile-bar
-  mode motion move moves muted name narrow narrowest nudge numbered open
-  opened orientation overflow page pane-beside pane-over panel-open
-  panel-toggle pending picked place placed placement playing pointer-opens
-  preview primary priority pull-request-state pulse rail-beside reach
-  read-only refused removable repeat review-state risk roll room ruled
-  sections selected separator shown side sidebar-collapsed sidebar-overlay
-  single size slot stand start state status style submit surface swiped
-  thumb tone truncate-container truncate-group-container turn turned type
-  ui-density ui-profile ui-room ui-theme under under-more
-  unread variant whole wide width worded wrap-heading
-  wrapped zoom
-`
-  .trim()
-  .split(/\s+/u)
-  .map((name) => `data-${name}`);
+const MASKED_TEXT = [
+  `.${REPLAY_PRIVATE}`,
+  "pre",
+  "code",
+  "title",
+  "textarea",
+  '[contenteditable]:not([contenteditable="false"])',
+].join(", ");
 
-const LAYOUT = new Set([
-  "class",
-  "style",
-  "type",
-  "role",
-  "dir",
-  "rel",
-  "media",
-  "tabindex",
-  "contenteditable",
-  "draggable",
-  "width",
-  "height",
-  "colspan",
-  "rowspan",
-  "span",
-  "cols",
-  "rows",
-  "size",
-  "aria-busy",
-  "aria-checked",
-  "aria-current",
-  "aria-disabled",
-  "aria-expanded",
-  "aria-haspopup",
-  "aria-invalid",
-  "aria-pressed",
-  "aria-selected",
-  ...LAYOUT_DATA,
-  "viewbox",
-  "preserveaspectratio",
-  "xmlns",
-  "d",
-  "x",
-  "y",
-  "x1",
-  "y1",
-  "x2",
-  "y2",
-  "cx",
-  "cy",
-  "r",
-  "rx",
-  "ry",
-  "fx",
-  "fy",
-  "points",
-  "pathlength",
-  "transform",
-  "transform-origin",
-  "offset",
-  "gradientunits",
-  "gradienttransform",
-  "spreadmethod",
-  "clippathunits",
-  "maskunits",
-  "patternunits",
-  "fill",
-  "fill-opacity",
-  "fill-rule",
-  "stroke",
-  "stroke-width",
-  "stroke-linecap",
-  "stroke-linejoin",
-  "stroke-miterlimit",
-  "stroke-dasharray",
-  "stroke-dashoffset",
-  "stroke-opacity",
-  "stop-color",
-  "stop-opacity",
-  "opacity",
-  "clip-path",
-  "clip-rule",
-  "mask",
-  "filter",
-  "marker-start",
-  "marker-mid",
-  "marker-end",
-  "vector-effect",
-  "shape-rendering",
-  "overflow",
-  "visibility",
-  "display",
-  "color",
-  "font-size",
-  "font-weight",
-  "text-anchor",
-  "dominant-baseline",
-  "_csstext",
-  "rr_width",
-  "rr_height",
-  "rr_left",
-  "rr_top",
-  "rr_position",
-  "rr_transform",
-  "rr_display",
-  "rr_mediastate",
-  "rr_open_mode",
+const WORDED_ATTRIBUTES = new Set([
+  "title",
+  "alt",
+  "value",
+  "content",
+  "download",
+  "aria-label",
+  "aria-description",
+  "aria-placeholder",
+  "aria-roledescription",
+  "aria-valuetext",
+  "src",
+  "srcset",
+  "srcdoc",
+  "poster",
+  "data",
+  "action",
+  "formaction",
+  "rr_src",
+  "rr_dataurl",
+  "data-value",
+  "data-file",
+  "data-letter",
+  "data-inbox-field-label",
 ]);
+
+const ADDRESSES = new Set(["href", "xlink:href"]);
+
+const SVG_REFERENCES = new Set(["link", "use"]);
+
+const NAMING_ATTRIBUTES = new Set([
+  "id",
+  "name",
+  "for",
+  "aria-activedescendant",
+  "aria-controls",
+  "aria-describedby",
+  "aria-labelledby",
+  "aria-owns",
+  "placeholder",
+  "data-placeholder",
+]);
+
+const RECORD_ATTRIBUTES = new Set([
+  "data-entry",
+  "data-pending",
+  "data-row-drop",
+  "data-source",
+  "data-thread",
+  "data-threads",
+]);
+
+const RECORD_ATTRIBUTE = /^data-.*-(?:id|key)$/;
 
 const MASKED_ATTRIBUTE_MOST = 16;
 
-const LAYOUT_HREFS = new Set(["link", "use"]);
+function attributeMasked(name: string, element: Element | undefined): boolean {
+  if (WORDED_ATTRIBUTES.has(name) || RECORD_ATTRIBUTES.has(name)) return true;
 
-const SVG_RESOURCES = new Set([
-  "symbol",
-  "lineargradient",
-  "radialgradient",
-  "clippath",
-  "mask",
-  "pattern",
-  "filter",
-  "marker",
-]);
+  if (RECORD_ATTRIBUTE.test(name)) return true;
 
-const MOUNT_ID = "root";
+  if (ADDRESSES.has(name)) {
+    return !SVG_REFERENCES.has(element?.localName.toLowerCase() ?? "");
+  }
 
-function laysOut(name: string, value: string, element: Element | undefined): boolean {
-  const tag = element?.localName.toLowerCase() ?? "";
-
-  if (name === "href") return LAYOUT_HREFS.has(tag);
-
-  if (name === "id") return value === MOUNT_ID || SVG_RESOURCES.has(tag);
-
-  return LAYOUT.has(name);
+  return NAMING_ATTRIBUTES.has(name) && element?.closest(`.${REPLAY_PRIVATE}`) != null;
 }
 
-const SESSION_REPLAY_MASKING = {
+const SESSION_REPLAY_PRIVACY = {
   autocapture: false,
   capture_dead_clicks: false,
   capture_performance: false,
   enable_recording_console_log: false,
-  mask_all_text: true,
   session_recording: {
     captureCanvas: { recordCanvas: false },
     maskAllInputs: true,
-    maskTextSelector: "*",
-    maskTextFn: (text: string, element?: HTMLElement | null): string =>
-      showsInReplay(element) ? text : text.replace(/\S/g, "*"),
+    maskTextSelector: MASKED_TEXT,
     maskAttributeFn: (name: string, value: string, element?: Element): string =>
-      laysOut(name.toLowerCase(), value, element)
-        ? value
-        : "*".repeat(Math.min(value.length, MASKED_ATTRIBUTE_MOST)),
+      attributeMasked(name.toLowerCase(), element)
+        ? "*".repeat(Math.min(value.length, MASKED_ATTRIBUTE_MOST))
+        : value,
     slimDOMOptions: { comment: true },
     recordHeaders: false,
     recordBody: false,
@@ -198,11 +121,11 @@ type ReplayClient = {
   readonly init: (...args: Parameters<PostHog["init"]>) => void;
 } & Pick<
   PostHog,
+  | "capture"
   | "group"
   | "identify"
   | "opt_in_capturing"
   | "opt_out_capturing"
-  | "register"
   | "reset"
   | "resetGroups"
   | "setPersonProperties"
@@ -219,7 +142,7 @@ export interface SessionReplayShell {
   readonly namesOwnAddress: (value: string) => boolean;
   readonly importRecorder: BundleImporter<unknown>;
   readonly importClient?: BundleImporter<ReplayClient>;
-  readonly storage?: { readonly persistence: string; readonly consent: string };
+  readonly consentName?: string;
 }
 
 type SignedInBootstrap = SessionReplayWord & { accountId: string };
@@ -236,6 +159,15 @@ export type ApplySessionReplay = (
   bootstrap: SessionReplayWord,
   importRecorder?: BundleImporter<unknown>,
 ) => void;
+
+type CaptureProductEvent = (event: ProductEvent) => void;
+
+export interface SessionReplay {
+  readonly apply: ApplySessionReplay;
+  readonly capture: CaptureProductEvent;
+}
+
+const WAITING_EVENTS_MOST = 200;
 
 function withoutOwnAddress(
   value: UnparsedWireValue,
@@ -312,17 +244,17 @@ function optIn(posthog: ReplayClient): void {
   posthog.opt_in_capturing({ captureEventName: false });
 }
 
-function registerBuild(
-  posthog: ReplayClient,
-  bootstrap: SessionReplayBootstrap,
+function buildProperties(
+  bootstrap: SessionReplayBootstrap | undefined,
   platform: ProductPlatform,
-): void {
-  posthog.register({
+): Properties {
+  return {
     app_name: platform,
-    app_version: bootstrap.appVersion,
-    packaged: bootstrap.packaged,
+    app_version: bootstrap?.appVersion,
+    environment: PRODUCT_RELEASE_ENVIRONMENT,
+    packaged: bootstrap?.packaged,
     platform,
-  });
+  };
 }
 
 function personProperties(
@@ -336,7 +268,7 @@ function personProperties(
   };
 }
 
-export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
+export function sessionReplay(shell: SessionReplayShell): SessionReplay {
   let started = false;
   let initialized = false;
   let loading = false;
@@ -344,6 +276,9 @@ export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
   let latest: SignedInBootstrap | undefined;
   let identified: SignedInBootstrap | undefined;
   let grouped: string | undefined;
+  let sharing = true;
+  let waiting: ProductEvent[] = [];
+  let waitingUnder: string | undefined;
 
   const importClient =
     shell.importClient ??
@@ -373,7 +308,6 @@ export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
     if (before !== undefined) {
       posthog.reset();
       grouped = undefined;
-      registerBuild(posthog, bootstrap, shell.platform);
     }
 
     posthog.identify(bootstrap.accountId, personProperties(bootstrap, shell.platform));
@@ -384,11 +318,22 @@ export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
     followWorkspace(posthog, bootstrap.workspaceId);
   };
 
+  const send = (posthog: ReplayClient, { name, at, properties }: ProductEvent): void => {
+    posthog.capture(name, { ...properties, $geoip_disable: true }, { timestamp: new Date(at) });
+  };
+
+  const sendWaiting = (posthog: ReplayClient): void => {
+    const held = waiting;
+    waiting = [];
+
+    for (const event of held) send(posthog, event);
+  };
+
   const record = (posthog: ReplayClient, key: string, bootstrap: SignedInBootstrap): void => {
     if (initialized) {
       optIn(posthog);
-      registerBuild(posthog, bootstrap, shell.platform);
       follow(posthog, bootstrap);
+      sendWaiting(posthog);
       posthog.startSessionRecording();
 
       return;
@@ -405,15 +350,11 @@ export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
       capture_exceptions: false,
       save_campaign_params: false,
       save_referrer: false,
-      ...SESSION_REPLAY_MASKING,
+      ...SESSION_REPLAY_PRIVACY,
       person_profiles: "always",
-      persistence: "localStorage",
-      ...(shell.storage
-        ? {
-            persistence_name: shell.storage.persistence,
-            consent_persistence_name: shell.storage.consent,
-          }
-        : undefined),
+      ...(shell.consentName === undefined
+        ? undefined
+        : { consent_persistence_name: shell.consentName }),
       debug: false,
       get_current_url: () => shell.address,
       before_send: (event) => {
@@ -421,7 +362,10 @@ export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
 
         return {
           ...event,
-          properties: scrubbedProperties(event.properties, shell),
+          properties: {
+            ...scrubbedProperties(event.properties, shell),
+            ...buildProperties(latest, shell.platform),
+          },
           ...(event.$set ? { $set: scrubbedProperties(event.$set, shell) } : undefined),
           ...(event.$set_once
             ? { $set_once: scrubbedProperties(event.$set_once, shell) }
@@ -430,8 +374,8 @@ export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
       },
     });
     optIn(posthog);
-    registerBuild(posthog, bootstrap, shell.platform);
     follow(posthog, bootstrap);
+    sendWaiting(posthog);
   };
 
   const loadRecording = (key: string, importRecorder: BundleImporter<unknown>): void => {
@@ -483,7 +427,13 @@ export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
     posthog.opt_out_capturing();
   };
 
-  return (bootstrap, importRecorder = shell.importRecorder) => {
+  const apply: ApplySessionReplay = (bootstrap, importRecorder = shell.importRecorder) => {
+    sharing = bootstrap.permitted;
+
+    const leftAccount = waitingUnder !== undefined && waitingUnder !== bootstrap.accountId;
+    waitingUnder = bootstrap.accountId;
+
+    if (!sharing || leftAccount) waiting = [];
     const wanted = bootstrap.permitted ? signedIn(bootstrap) : undefined;
 
     if (wanted === undefined) {
@@ -502,4 +452,13 @@ export function sessionReplay(shell: SessionReplayShell): ApplySessionReplay {
 
     if (initialized && client !== undefined) follow(client, wanted);
   };
+
+  const capture: CaptureProductEvent = (event) => {
+    if (!sharing) return;
+
+    if (started && initialized && client !== undefined) send(client, event);
+    else if (waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
+  };
+
+  return { apply, capture };
 }

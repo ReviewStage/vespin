@@ -31,11 +31,11 @@ test("Back from a page turned in Settings stands the page Settings opened on, on
     act(() => route?.open(listed === true ? { page, listed } : { page }));
 
   press(SETTINGS_VIEW.ACCOUNT, true);
-  press(SETTINGS_VIEW.APPEARANCE);
+  press(SETTINGS_VIEW.PREFERENCES);
   const { href } = window.history.location;
   act(() => window.history.replace(href, { step: { place: routedPlace(href), index: 2 } }));
-  press(SETTINGS_VIEW.APPEARANCE);
-  assert.deepEqual(window.addresses(), ["/app", "/app/settings", "/app/settings/appearance"]);
+  press(SETTINGS_VIEW.PREFERENCES);
+  assert.deepEqual(window.addresses(), ["/app", "/app/settings", "/app/settings/preferences"]);
 
   act(() => window.history.back());
   assert.equal(route?.view, SETTINGS_VIEW.ACCOUNT);

@@ -1,9 +1,10 @@
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { and, asc, desc, eq, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
@@ -13,7 +14,6 @@ import { integrationConnection } from "../schemas/integration.js";
 import { accountPreference } from "../schemas/preferences.js";
 import {
   slackAgentThread,
-  slackChannelRepository,
   slackChatMessage,
   slackHeardMessage,
   slackInstallation,
@@ -23,7 +23,9 @@ import { SLACK_THREAD_ORIGIN, type SlackThreadOrigin } from "../storage-vocabula
 import {
   type KeyRing,
   openSlackBotToken as openSealedBotToken,
+  openSlackMemberToken as openSealedMemberToken,
   sealSlackBotToken,
+  sealSlackMemberToken,
 } from "./provider-key-seal.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
@@ -38,12 +40,7 @@ export interface SlackInstallationToLink {
   readonly userId: string;
 }
 
-const SlackInstallationRowSchema = Schema.Struct({
-  teamId: Schema.String,
-  teamName: Schema.String,
-});
-
-export type SlackInstallation = typeof SlackInstallationRowSchema.Type;
+export type SlackInstallation = RowOf<typeof findInstallation>;
 
 const SlackBotFieldsSchema = Schema.Struct({
   botUserId: Schema.String,
@@ -65,32 +62,11 @@ export interface SlackBot extends Schema.Schema.Type<typeof SlackBotFieldsSchema
   readonly token: Redacted.Redacted<string>;
 }
 
-const SlackBotRowSchema = Schema.Struct({
-  teamId: Schema.String,
-  keyVersion: Schema.Int,
-  sealedDataKey: Schema.String,
-  sealedToken: Schema.String,
-  ...SlackBotFieldsSchema.fields,
-});
+const SLACK_BOT_ROW_DECODERS = {
+  scopes: Schema.Array(Schema.String),
+};
 
-const SlackMemberRowSchema = Schema.Struct({
-  slackUserId: Schema.NullOr(Schema.String),
-  lookedUpAt: Schema.Date,
-});
-
-export type SlackMemberLookup = typeof SlackMemberRowSchema.Type;
-
-const findNotifications = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ on: Schema.NullOr(Schema.Boolean) }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db
-        .select({ on: accountPreference.slackNotifications })
-        .from(accountPreference)
-        .where(eq(accountPreference.userId, userId)),
-    ),
-});
+export type SlackMemberLookup = RowOf<typeof findMember>;
 
 const upsertNotifications = SqlSchema.findOne({
   Request: Schema.Struct({ userId: Schema.String, on: Schema.Boolean }),
@@ -157,9 +133,8 @@ const upsertInstallation = SqlSchema.findOne({
     ),
 });
 
-const findInstallation = SqlSchema.findOneOption({
+const findInstallation = findRowOption({
   Request: Schema.String,
-  Result: SlackInstallationRowSchema,
   execute: (organizationId) =>
     Database.use((db) =>
       db
@@ -236,9 +211,9 @@ const writeBotToken = SqlSchema.findAll({
     ),
 });
 
-const findBot = SqlSchema.findOneOption({
+const findBot = findRowOption({
   Request: Schema.String,
-  Result: SlackBotRowSchema,
+  decode: SLACK_BOT_ROW_DECODERS,
   execute: (organizationId) =>
     Database.use((db) =>
       db
@@ -264,9 +239,8 @@ const findBot = SqlSchema.findOneOption({
     ),
 });
 
-const findMember = SqlSchema.findOneOption({
+const findMember = findRowOption({
   Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
-  Result: SlackMemberRowSchema,
   execute: ({ organizationId, userId }) =>
     Database.use((db) =>
       db
@@ -358,6 +332,7 @@ const findUnresolvedConnections = SqlSchema.findAll({
         .innerJoin(
           integrationConnection,
           and(
+            eq(integrationConnection.organizationId, member.organizationId),
             eq(integrationConnection.userId, member.userId),
             eq(integrationConnection.provider, INTEGRATION_PROVIDER.SLACK),
             eq(integrationConnection.status, INTEGRATION_ROW_STATUS.CONNECTED),
@@ -635,7 +610,11 @@ const SlackPostSchema = Schema.Struct({
   direct: Schema.Boolean,
 });
 
-const PostedSlackPostSchema = Schema.Struct({ ...SlackPostSchema.fields, postedAt: Schema.Date });
+const PostedSlackPostSchema = Schema.Struct({
+  ...SlackPostSchema.fields,
+  asMember: Schema.Boolean,
+  postedAt: Schema.Date,
+});
 
 export type SlackPost = typeof PostedSlackPostSchema.Type;
 
@@ -643,6 +622,7 @@ const insertChatMessage = SqlSchema.void({
   Request: Schema.Struct({
     ...ChatMessageKeySchema.fields,
     ...SlackPostSchema.fields,
+    asMember: Schema.Boolean,
     now: Schema.Date,
   }),
   execute: ({ now, ...row }) =>
@@ -666,6 +646,7 @@ const findChatMessage = SqlSchema.findOneOption({
           ts: slackChatMessage.ts,
           managerApp: slackChatMessage.managerApp,
           direct: slackChatMessage.direct,
+          asMember: slackChatMessage.asMember,
           postedAt: slackChatMessage.createdAt,
         })
         .from(slackChatMessage)
@@ -806,104 +787,6 @@ const setChatRoot = SqlSchema.findOneOption({
     ),
 });
 
-const findDefaultRepository = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ repository: Schema.NullOr(Schema.String) }),
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({ repository: slackInstallation.defaultRepository })
-        .from(slackInstallation)
-        .where(eq(slackInstallation.organizationId, organizationId)),
-    ),
-});
-
-const updateDefaultRepository = SqlSchema.findAll({
-  Request: Schema.Struct({
-    organizationId: Schema.String,
-    repository: Schema.NullOr(Schema.String),
-    now: Schema.Date,
-  }),
-  Result: TxidRowSchema,
-  execute: ({ organizationId, repository, now }) =>
-    Database.use((db) =>
-      db
-        .update(slackInstallation)
-        .set({ defaultRepository: repository, updatedAt: now })
-        .where(eq(slackInstallation.organizationId, organizationId))
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const ChannelRepositorySchema = Schema.Struct({
-  channelId: Schema.String,
-  repository: Schema.String,
-});
-
-export type SlackChannelRepository = typeof ChannelRepositorySchema.Type;
-
-const findChannelRepositories = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: ChannelRepositorySchema,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({
-          channelId: slackChannelRepository.channelId,
-          repository: slackChannelRepository.repository,
-        })
-        .from(slackChannelRepository)
-        .where(eq(slackChannelRepository.organizationId, organizationId))
-        .orderBy(asc(slackChannelRepository.channelId)),
-    ),
-});
-
-const upsertChannelRepository = SqlSchema.findAll({
-  Request: Schema.Struct({
-    organizationId: Schema.String,
-    channelId: Schema.String,
-    repository: Schema.String,
-    now: Schema.Date,
-  }),
-  Result: TxidRowSchema,
-  execute: (row) =>
-    Database.use((db) =>
-      db
-        .insert(slackChannelRepository)
-        .values({
-          organizationId: row.organizationId,
-          channelId: row.channelId,
-          repository: row.repository,
-          updatedAt: row.now,
-        })
-        .onConflictDoUpdate({
-          target: [slackChannelRepository.organizationId, slackChannelRepository.channelId],
-          set: {
-            repository: sql`excluded.repository`,
-            updatedAt: sql`excluded.updated_at`,
-          },
-        })
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const deleteChannelRepository = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, channelId: Schema.String }),
-  Result: TxidRowSchema,
-  execute: ({ organizationId, channelId }) =>
-    Database.use((db) =>
-      db
-        .delete(slackChannelRepository)
-        .where(
-          and(
-            eq(slackChannelRepository.organizationId, organizationId),
-            eq(slackChannelRepository.channelId, channelId),
-          ),
-        )
-        .returning(TXID_RETURNING),
-    ),
-});
-
 const upsertMember = SqlSchema.void({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -924,12 +807,363 @@ const upsertMember = SqlSchema.void({
         .onConflictDoUpdate({
           target: [slackMember.organizationId, slackMember.userId],
           set: {
-            slackUserId: sql`excluded.slack_user_id`,
+            slackUserId: sql`case when ${slackMember.sealedUserToken} is null then excluded.slack_user_id else ${slackMember.slackUserId} end`,
             lookedUpAt: sql`excluded.looked_up_at`,
           },
         }),
     ),
 });
+
+const MemberKeySchema = Schema.Struct({ organizationId: Schema.String, userId: Schema.String });
+
+const slackIdHolder = alias(slackMember, "slack_id_holder");
+
+const upsertMemberToken = SqlSchema.findAll({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    userId: Schema.String,
+    teamId: Schema.String,
+    slackUserId: Schema.String,
+    sealedUserToken: Schema.String,
+    userScopes: Schema.Array(Schema.String),
+    now: Schema.Date,
+  }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .insert(slackMember)
+        .select(
+          db
+            .select({
+              organizationId: slackInstallation.organizationId,
+              userId: sql<string>`${row.userId}`.as("user_id"),
+              slackUserId: sql<string>`${row.slackUserId}`.as("slack_user_id"),
+              lookedUpAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("looked_up_at"),
+              sealedUserToken: sql<string>`${row.sealedUserToken}`.as("sealed_user_token"),
+              userScopes: sql<string[]>`string_to_array(${row.userScopes.join(",")}, ',')`.as(
+                "user_scopes",
+              ),
+            })
+            .from(slackInstallation)
+            .innerJoin(
+              member,
+              and(
+                eq(member.organizationId, slackInstallation.organizationId),
+                eq(member.userId, row.userId),
+              ),
+            )
+            .where(
+              and(
+                eq(slackInstallation.organizationId, row.organizationId),
+                eq(slackInstallation.teamId, row.teamId),
+                notExists(
+                  db
+                    .select({ userId: slackIdHolder.userId })
+                    .from(slackIdHolder)
+                    .where(
+                      and(
+                        eq(slackIdHolder.organizationId, row.organizationId),
+                        eq(slackIdHolder.slackUserId, row.slackUserId),
+                        ne(slackIdHolder.userId, row.userId),
+                      ),
+                    ),
+                ),
+              ),
+            ),
+        )
+        .onConflictDoUpdate({
+          target: [slackMember.organizationId, slackMember.userId],
+          set: {
+            slackUserId: sql`excluded.slack_user_id`,
+            lookedUpAt: sql`excluded.looked_up_at`,
+            sealedUserToken: sql`excluded.sealed_user_token`,
+            userScopes: sql`excluded.user_scopes`,
+          },
+        })
+        .returning({ userId: slackMember.userId }),
+    ),
+});
+
+const MEMBER_TOKEN_ROW_DECODERS = {
+  userScopes: Schema.Array(Schema.String),
+};
+
+const findMemberToken = findRowOption({
+  Request: MemberKeySchema,
+  decode: MEMBER_TOKEN_ROW_DECODERS,
+  execute: ({ organizationId, userId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          teamId: slackInstallation.teamId,
+          slackUserId: sql<string>`${slackMember.slackUserId}`,
+          sealedUserToken: sql<string>`${slackMember.sealedUserToken}`,
+          userScopes: sql<string[]>`${slackMember.userScopes}`,
+        })
+        .from(slackMember)
+        .innerJoin(
+          slackInstallation,
+          eq(slackInstallation.organizationId, slackMember.organizationId),
+        )
+        .where(
+          and(
+            eq(slackMember.organizationId, organizationId),
+            eq(slackMember.userId, userId),
+            isNotNull(slackMember.sealedUserToken),
+          ),
+        )
+        .for("update", { of: slackMember }),
+    ),
+});
+
+const findMemberTokenSaved = SqlSchema.findAll({
+  Request: MemberKeySchema,
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ organizationId, userId }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: slackMember.userId })
+        .from(slackMember)
+        .where(
+          and(
+            eq(slackMember.organizationId, organizationId),
+            eq(slackMember.userId, userId),
+            isNotNull(slackMember.sealedUserToken),
+          ),
+        ),
+    ),
+});
+
+const clearMemberToken = SqlSchema.findAll({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    userId: Schema.String,
+    grant: Schema.String,
+  }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ organizationId, userId, grant }) =>
+    Database.use((db) =>
+      db
+        .update(slackMember)
+        .set({ sealedUserToken: null, userScopes: null })
+        .where(
+          and(
+            eq(slackMember.organizationId, organizationId),
+            eq(slackMember.userId, userId),
+            eq(slackMember.sealedUserToken, grant),
+          ),
+        )
+        .returning({ userId: slackMember.userId }),
+    ),
+});
+
+const waitOnMemberPosts = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, slackUserId: Schema.String }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ organizationId, slackUserId }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: slackMember.userId })
+        .from(slackMember)
+        .where(
+          and(
+            eq(slackMember.organizationId, organizationId),
+            eq(slackMember.slackUserId, slackUserId),
+          ),
+        )
+        .for("share"),
+    ),
+});
+
+const findSlackIdHolders = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, slackUserId: Schema.String }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ organizationId, slackUserId }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: slackMember.userId })
+        .from(slackMember)
+        .innerJoin(
+          member,
+          and(
+            eq(member.organizationId, slackMember.organizationId),
+            eq(member.userId, slackMember.userId),
+          ),
+        )
+        .where(
+          and(
+            eq(slackMember.organizationId, organizationId),
+            eq(slackMember.slackUserId, slackUserId),
+          ),
+        ),
+    ),
+});
+
+const lockMemberAs = SqlSchema.findAll({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    userId: Schema.String,
+    slackUserId: Schema.String,
+  }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ organizationId, userId, slackUserId }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: slackMember.userId })
+        .from(slackMember)
+        .where(
+          and(
+            eq(slackMember.organizationId, organizationId),
+            eq(slackMember.userId, userId),
+            eq(slackMember.slackUserId, slackUserId),
+          ),
+        )
+        .for("update"),
+    ),
+});
+
+export interface SlackMemberTokenToSave {
+  readonly organizationId: string;
+  readonly userId: string;
+  readonly teamId: string;
+  readonly slackUserId: string;
+  readonly token: Redacted.Redacted<string>;
+  readonly scopes: readonly string[];
+}
+
+export interface SlackMemberToken {
+  readonly grant: string;
+  readonly slackUserId: string;
+  readonly scopes: readonly string[];
+  readonly token: Redacted.Redacted<string>;
+}
+
+export function saveSlackMemberToken(
+  ring: KeyRing,
+  saved: SlackMemberTokenToSave,
+): TaskStoreEffect<boolean> {
+  const save = Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const { organizationId, userId, teamId } = saved;
+
+    if (yield* slackIdHeldByAnother(organizationId, userId, saved.slackUserId)) return false;
+
+    const written = yield* upsertMemberToken({
+      organizationId,
+      userId,
+      teamId,
+      slackUserId: saved.slackUserId,
+      sealedUserToken: sealSlackMemberToken(ring, { organizationId, userId, teamId }, saved.token),
+      userScopes: saved.scopes,
+      now,
+    });
+
+    return written.length > 0;
+  });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(save));
+}
+
+export function heldSlackMemberToken(
+  ring: KeyRing,
+  organizationId: string,
+  userId: string,
+): TaskStoreEffect<Option.Option<SlackMemberToken>> {
+  return Effect.gen(function* () {
+    const found = yield* findMemberToken({ organizationId, userId });
+
+    if (Option.isNone(found)) return Option.none();
+    const row = found.value;
+    const owner = { organizationId, userId, teamId: row.teamId };
+    const token = openSealedMemberToken(ring, owner, row.sealedUserToken);
+
+    if (Result.isFailure(token)) {
+      yield* Effect.logWarning(`The Slack token of member ${userId} cannot be opened.`);
+
+      return Option.none();
+    }
+
+    return Option.some({
+      grant: row.sealedUserToken,
+      slackUserId: row.slackUserId,
+      scopes: row.userScopes,
+      token: token.success,
+    });
+  });
+}
+
+const SLACK_ID_LOCK_SEED = 67;
+
+function slackIdHeldByAnother(
+  organizationId: string,
+  userId: string,
+  slackUserId: string,
+): TaskStoreEffect<boolean> {
+  return Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+    yield* client`select pg_advisory_xact_lock(hashtextextended(${slackUserId}, ${SLACK_ID_LOCK_SEED}))`;
+    const holders = yield* findSlackIdHolders({ organizationId, slackUserId });
+
+    return holders.some((holder) => holder.userId !== userId);
+  });
+}
+
+export function slackIdFreeFor(
+  organizationId: string,
+  userId: string,
+  slackUserId: string,
+): TaskStoreEffect<boolean> {
+  return Effect.map(findSlackIdHolders({ organizationId, slackUserId }), (holders) =>
+    holders.every((holder) => holder.userId === userId),
+  );
+}
+
+export function lockSlackMemberAs(
+  organizationId: string,
+  userId: string,
+  slackUserId: string,
+): TaskStoreEffect<boolean> {
+  const claim = Effect.gen(function* () {
+    if (yield* slackIdHeldByAnother(organizationId, userId, slackUserId)) return false;
+    yield* recordSlackMemberLookup(organizationId, userId, slackUserId);
+
+    return (yield* lockMemberAs({ organizationId, userId, slackUserId })).length > 0;
+  });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(claim));
+}
+
+export function slackMemberTokenSaved(
+  organizationId: string,
+  userId: string,
+): TaskStoreEffect<boolean> {
+  return Effect.map(findMemberTokenSaved({ organizationId, userId }), (rows) => rows.length > 0);
+}
+
+export function removeSlackMemberToken(
+  organizationId: string,
+  userId: string,
+  grant: string,
+): TaskStoreEffect<boolean> {
+  return Effect.map(clearMemberToken({ organizationId, userId, grant }), (rows) => rows.length > 0);
+}
+
+export function slackMessagePostedAs(
+  organizationId: string,
+  slackUserId: string,
+  channelId: string,
+  ts: string,
+): TaskStoreEffect<boolean> {
+  return Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+    yield* client`select pg_advisory_xact_lock_shared(hashtextextended(${slackUserId}, ${SLACK_ID_LOCK_SEED}))`;
+    yield* waitOnMemberPosts({ organizationId, slackUserId });
+    const posted = yield* findChatMessagesAt({ organizationId, channelId, ts });
+
+    return posted.length > 0;
+  });
+}
 
 export function linkSlackInstallation(link: SlackInstallationToLink): TaskStoreEffect<string> {
   return Effect.gen(function* () {
@@ -1052,13 +1286,6 @@ export function recordSlackMemberLookup(
   );
 }
 
-export function slackNotificationsOn(userId: string): TaskStoreEffect<boolean> {
-  return Effect.map(
-    findNotifications(userId),
-    Option.match({ onNone: () => true, onSome: ({ on }) => on !== false }),
-  );
-}
-
 export function writeSlackNotifications(userId: string, on: boolean): TaskStoreEffect<string> {
   return upsertNotifications({ userId, on }).pipe(
     Effect.map(({ txid }) => txid),
@@ -1146,9 +1373,12 @@ export function slackThreadOfChatRoot(
 }
 
 export function recordSlackChatMessage(
-  message: typeof ChatMessageKeySchema.Type & typeof SlackPostSchema.Type,
+  message: typeof ChatMessageKeySchema.Type &
+    typeof SlackPostSchema.Type & { readonly asMember?: boolean },
 ): TaskStoreEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => insertChatMessage({ ...message, now }));
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    insertChatMessage({ ...message, asMember: message.asMember ?? false, now }),
+  );
 }
 
 export function slackPostOfChatMessage(
@@ -1199,43 +1429,4 @@ export function claimSlackThreadChatRoot(
 
     return Option.map(yield* findChatRoot(thread), (row) => row.chatRoot);
   });
-}
-
-export function slackStartRepositories(organizationId: string): TaskStoreEffect<{
-  readonly defaultRepository: string | null;
-  readonly channels: readonly SlackChannelRepository[];
-}> {
-  return Effect.gen(function* () {
-    const found = yield* findDefaultRepository(organizationId);
-    const channels = yield* findChannelRepositories(organizationId);
-
-    const defaultRepository = Option.getOrNull(
-      Option.flatMapNullishOr(found, (row) => row.repository),
-    );
-
-    return { defaultRepository, channels };
-  });
-}
-
-export function writeSlackDefaultRepository(
-  organizationId: string,
-  repository: string | null,
-): TaskStoreEffect<Option.Option<string>> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(updateDefaultRepository({ organizationId, repository, now }), txidOf),
-  );
-}
-
-export function writeSlackChannelRepository(
-  organizationId: string,
-  channelId: string,
-  repository: string | null,
-): TaskStoreEffect<Option.Option<string>> {
-  if (repository === null) {
-    return Effect.map(deleteChannelRepository({ organizationId, channelId }), txidOf);
-  }
-
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(upsertChannelRepository({ organizationId, channelId, repository, now }), txidOf),
-  );
 }

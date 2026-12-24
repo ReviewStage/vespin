@@ -80,12 +80,8 @@ function turnMentionsOf(
   admitted: AdmittedConversation,
 ): Effect.Effect<readonly string[], never, DatabaseServices> {
   return readNativeProjection(admitted.target).pipe(
-    Effect.map(
-      Option.match({
-        onNone: (): readonly string[] => [],
-        onSome: (saved) => turnServersOf(heldProjection(saved)),
-      }),
-    ),
+    Effect.flatMap((saved) => heldProjection(Option.getOrNull(saved))),
+    Effect.map(turnServersOf),
     Effect.catchCause((cause) =>
       Effect.as(
         Effect.logWarning(`a native turn's mentioned servers were not read: ${causeKind(cause)}`),
@@ -299,6 +295,26 @@ export function nativeAgentConnections(
   return Effect.map(handedServers(admitted), ({ connections, customServers }) => [
     ...connections.map((each) => each.connectionName),
     ...customServers.map((each) => each.connectionName),
+  ]);
+}
+
+export interface HandedServerNote {
+  readonly name: string;
+  readonly instructions: string;
+}
+
+export function handedServerNotes(
+  admitted: AdmittedConversation,
+): Effect.Effect<readonly HandedServerNote[], never, ConnectionDoorServices> {
+  return Effect.map(handedServers(admitted), ({ connections, customServers }) => [
+    ...connections.map((each) => ({
+      name: each.connectionName,
+      instructions: integrationInstructions(each.provider, each.accountNote),
+    })),
+    ...customServers.map((each) => ({
+      name: each.connectionName,
+      instructions: customServerInstructions(each.connectionName, each.url),
+    })),
   ]);
 }
 

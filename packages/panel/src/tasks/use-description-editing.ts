@@ -75,7 +75,7 @@ function mark<Key>(marks: Store<readonly Key[]>, key: Key, unsaved: boolean): vo
 }
 
 const LEFT_UNSAVED = {
-  WORDS: "Your description edits could not be saved.",
+  WORDS: "Couldn't save your description edits.",
   KEEP_MINE,
 } as const;
 
@@ -132,7 +132,7 @@ function keepLeft(left: LeftTask, now: DocumentEditor, saving: symbol, cause?: u
   };
 
   left.toast({
-    replayUnmasked: !conflict,
+    replayMasked: conflict,
     words: LEFT_UNSAVED.WORDS,
     ...(conflict && { detail: conflictWords(state.by, left.place).note }),
     tone: STATUS_TONE.DANGER,
@@ -140,7 +140,6 @@ function keepLeft(left: LeftTask, now: DocumentEditor, saving: symbol, cause?: u
     persists: true,
     action: {
       label: conflict ? LEFT_UNSAVED.KEEP_MINE : VERB.TRY_AGAIN,
-      replayUnmasked: true,
       onPress: press,
     },
     failure: conflict

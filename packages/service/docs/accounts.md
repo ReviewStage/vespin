@@ -14,7 +14,7 @@ the one place that hands the procedures a real user table and a real preferences
 store, which `apps/web/server/orpc-route.ts` hands the router; the reads and the writes themselves are
 `packages/database/src/models/account-store.ts`'s effects over the ambient `SqlClient`,
 handed to the procedures as the effects they are rather than run at the seam, and
-that store names no database and reaches no auth session, so `apps/web/tests/hosted-account-store.test.ts`
+that store names no database and reaches no auth session, so `packages/database/src/models/__tests__/hosted-account-store.test.ts`
 exercises the snapshot's replacement against a real dialect. The erasure itself is Better Auth's own `/delete-user`, which the
 Mac and the browser call under their Better Auth session; its `beforeDelete`
 and `afterDelete` run the erasure's own steps (`src/accounts/account-deletion.ts`)
@@ -40,12 +40,12 @@ commits, `agentPermissionMode`, the mode a new Claude Code agent starts on
 finished setup after sign-in (null reads as not yet), `setupPlace`, where
 it stands in setup as its JSON (null until setup starts), `soundWhen`, when a
 sound plays as an agent finishes (`off`, `background`, or `always`, null
-reads as off), `completionSound`, which sound (null reads as `chime`),
+reads as background), `completionSound`, which sound (null reads as `chime`),
 `askSound`, which sound plays as something new needs the account (null
 reads as `knock`),
 `voice`, which voice a call speaks with (null reads as `marin`),
 `turnNotifications`, whether a notification is posted then (null reads as
-off), and `onboardingSurvey`, what the account answered in setup's survey as
+on), and `onboardingSurvey`, what the account answered in setup's survey as
 its JSON (null until it answers), are synced settings kept as parts of their
 own (`link_open`, `pull_request_open`, `agent_enter`, `commit_author`, `agent_permission_mode`, `setup_finished`,
 `setup_place`, `sound_when`, `completion_sound`, `ask_sound`, `voice`, `turn_notifications`,
@@ -55,7 +55,7 @@ refuses the snapshot nor clears them by writing `preferences` back whole.
 what a click on Start runs on — as `{ model, effort }` in AI Gateway's catalog
 spelling, and until the account chooses, the fallback a Start naming no
 model runs on (`accountModelChoices`), which follows the provider whose
-credential pays: `anthropic/claude-opus-5.5` at `high` for Anthropic's,
+credential pays: `anthropic/claude-opus-5.6` at `medium` for Anthropic's,
 with `contextWindow: "standard"` beside them where the smaller context window
 of a model offering two was chosen (absent is the model's whole window).
 Settings › Agents and the Start menu's chevron both write it, as one
@@ -201,28 +201,37 @@ vercel env add PROVIDER_KEY_ENCRYPTION_KEYS preview      # value: 1:<another key
 
 A Preview's database is copied from production's, so every key in it is
 sealed under production's ring and reads `unreadable` there. A Preview may
-hold a stand-in API key per provider, `PREVIEW_ANTHROPIC_API_KEY` and
-`PREVIEW_OPENAI_API_KEY`, read through `HostedEnvironment`'s
-`previewApiKeys` only where `VERCEL_ENV` is `preview`, so production and a
-local run never spend one, set or not. Only a Vespin admin's account (the
-`admin` role, `src/admin/admin-access.ts`) spends it, read only where the
-Preview holds one; every other account is left on its own keys, as in
-production. Wherever an admin's own API key for that provider is missing
-or does not open, the stand-in pays instead (`src/accounts/own-api-key.ts`):
-Start counts it as an API key, a Claude Code or Codex cloud agent on an
-API key launches on it, in its runner's environment as an account's key is,
-and the calls beside an agent (chapters, a replay's summary, dictation)
-spend it. It never reaches a member's Mac, in a host VM or a folder: Start
-and launch read one key environment for the agent's place
-(`keyEnvironmentOn`), so a host VM Start whose only API key is the stand-in
-is refused as missing a credential, and one whose saved key does not open
-here as unreadable, before anything starts. The account's own key still wins
-wherever it opens, and a plan is untouched. Give it a key of its own with a
-low spending limit, never a member's:
+hold a stand-in API key per provider, `PREVIEW_ANTHROPIC_API_KEY`,
+`PREVIEW_OPENAI_API_KEY`, `PREVIEW_GOOGLE_API_KEY`, and
+`PREVIEW_CURSOR_API_KEY`, read through `HostedEnvironment`'s
+`previewApiKeys` only where `VERCEL_ENV` is `preview` (its `onPreview`), so
+production and a local run never spend one, set or not, and pay exactly as
+described above. Only a Vespin admin's account (the `admin` role,
+`src/admin/admin-access.ts`) spends a stand-in, read only where the Preview
+holds one.
+
+On a Preview, a cloud agent or Manager on Anthropic, OpenAI, or Gemini pays
+with that provider's stand-in alone (`agent-runtime-choice.ts`): Start,
+a model switch, and every launch count it as the agent's API key ahead of
+any plan (`claude setup-token`, ChatGPT, Gemini) or saved API key, and it
+reaches the runner's environment as an account's key does. Where the Preview
+holds no stand-in for that provider, or the account is no admin, it fails
+closed: Start and a switch refuse as missing a credential, and a launch is
+refused naming the missing variable, never falling back to the account's
+plan or saved key. A stand-in never reaches a member's Mac, in a host VM or
+a folder: Start and launch read one key environment for the agent's place
+(`keyEnvironmentOn`), so on a Preview a host VM agent on those providers is
+refused as missing a credential, while a folder agent on a Mac keeps the
+Mac's own sign-in. Cursor agents and the calls beside an agent (chapters, a
+replay's summary, dictation) may still pay with an account's own key there,
+and spend an admin's stand-in as `src/accounts/own-api-key.ts` and
+`account-keys.ts` read it. Give
+each stand-in a key of its own with a low spending limit, never a member's:
 
 ```
 vercel env add PREVIEW_ANTHROPIC_API_KEY preview
 vercel env add PREVIEW_OPENAI_API_KEY preview
+vercel env add PREVIEW_GOOGLE_API_KEY preview
 ```
 
 A rotation is two steps. First put a new version at the head of the list,
@@ -250,10 +259,11 @@ move; no release since `20261204204105_sandbox_firewall_undeclare` writes or
 reads one, and a row is a stopped session's a day and an hour after its last
 write. The rewrap
 does not move a workspace's environment variables (`workspace_environment_variable`)
-either, and its counts leave them out: before dropping a version, check that
+or a private Manager's (`agent_environment_variable`) either, and its counts
+leave them out: before dropping a version, check that
 `select count(*) from workspace_environment_variable where key_version = <old>`
-answers none, and keep the version until each one it counts is set again or
-removed, since dropping it leaves their values unopenable. A row counted unreadable reads
+answers none, and the same of `agent_environment_variable`, and keep the
+version until each one they count is set again or removed, since dropping it leaves their values unopenable. A row counted unreadable reads
 `unreadable` to its account, which is told to replace it. It is not a
 migration, since a migration holds no key and runs before the deployment
 whose ring it would need.
@@ -373,7 +383,7 @@ offered model at an effort it lists, keeping the standard window only for a
 model that offers two, and `providerModelOf`, which turns a
 catalog id into the id the provider's own API takes — model calls go to
 Anthropic and OpenAI directly on the account's own keys, or Vespin's for a title, never through the gateway — so
-`anthropic/claude-opus-5.5` is `claude-opus-5-5` and an OpenAI id is the
+`anthropic/claude-opus-5.6` is `claude-opus-5-6` and an OpenAI id is the
 catalog's after its prefix. `src/providers/model-catalog.test.ts` reads the catalog
 through a scripted gateway and the test clock.
 

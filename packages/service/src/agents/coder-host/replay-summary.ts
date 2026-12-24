@@ -1,5 +1,6 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
+import type { Harness } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   newestStepsWithin,
@@ -15,6 +16,7 @@ import {
   base64Bytes,
   isInlinedText,
 } from "@repo/features/agent-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { MODEL_API_PROVIDERS, type ModelApiProvider } from "@repo/features/provider-key-wire";
@@ -76,6 +78,7 @@ const OTHER_PROVIDER_SUMMARY_WINDOW_TOKENS = 200_000;
 
 export type SummaryModelOf = (
   userId: string,
+  workspaceId: string,
   choice: ModelChoice,
   effort: string,
 ) => Effect.Effect<SummaryModel | undefined, never, DatabaseServices>;
@@ -100,6 +103,14 @@ export function fromEveEstimate(tokens: number): number {
 export interface MeasuredContext {
   readonly inputTokens: number;
   readonly compacted: boolean;
+}
+
+export function replayWindowTokens(windowTokens: number, harness: Harness | undefined): number {
+  const messageBytes = harness === undefined ? undefined : HARNESS_SPEC[harness].messageBytes;
+
+  return messageBytes === undefined
+    ? windowTokens
+    : Math.min(windowTokens, Math.floor(messageBytes / BYTES_PER_TOKEN));
 }
 
 export function replayBudgetBytes(
@@ -345,6 +356,7 @@ export function withinWindow(
 
 export const productionSummaryModel = (
   userId: string,
+  workspaceId: string,
   choice: ModelChoice,
   effort: string,
   fetch?: typeof globalThis.fetch,
@@ -359,7 +371,7 @@ export const productionSummaryModel = (
       MODEL_API_PROVIDERS.find((provider) => provider === named.provider) ??
       MODEL_PROVIDER.ANTHROPIC;
 
-    const own = yield* ownKeyOf(userId, preferred, environment).pipe(
+    const own = yield* ownKeyOf(userId, workspaceId, preferred, environment).pipe(
       Effect.catch((failure) =>
         Effect.as(
           Effect.logWarning(`a replay summary's key could not be read: ${failureKind(failure)}`),

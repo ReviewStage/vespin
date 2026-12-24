@@ -1,9 +1,11 @@
+import { LIVED_IN_ME, refOf } from "@repo/demo/people";
 import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type ListedAgent,
 } from "@repo/features/agent-wire";
+import type { AutomationRunsDailyParams } from "@repo/features/automation-view";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -13,11 +15,14 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  type AutomationRunDailyAnswer,
+  type AutomationRunDailyDay,
   type AutomationRunSummary,
   type AutomationSummary,
   type AutomationWorkspaceRun,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { dayOf, dayStart, lastDays, rangeDays } from "@repo/features/day-range";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -33,7 +38,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-const ACCOUNT_ID = "user-ada";
+const ACCOUNT_ID = LIVED_IN_ME.userId;
 
 function uuid(series: string, n: number): string {
   return `${series}-${String(n).padStart(12, "0")}`;
@@ -81,9 +86,9 @@ function manager(
     status: AGENT_STATUS.COMPLETED,
     turnId: null,
     runStartedAt: NOW - agoDays * DAY,
-    startedBy: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
+    startedBy: refOf("DEAN"),
     runtime: AGENT_RUNTIME.CLAUDE_CODE,
-    repository: "ada/relay",
+    repository: "ReviewStage/vespin",
     settledAt: NOW - agoDays * DAY,
   };
 }
@@ -154,7 +159,7 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
     {
       kind: AUTOMATION_FIRING.GITHUB,
       event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-      repository: "ada/relay",
+      repository: "ReviewStage/vespin",
       number: 118,
       title: "Accept an invite from its link",
     },
@@ -172,7 +177,7 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
     {
       kind: AUTOMATION_FIRING.GITHUB,
       event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-      repository: "ada/ledger",
+      repository: "ReviewStage/ledger",
       number: 64,
       title: "Export invoices as CSV",
     },
@@ -291,7 +296,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: DEPLOY_RUNS[0] ?? null,
       createdAt: NOW - 9 * DAY,
       scope: AUTOMATION_SCOPE.PERSONAL,
-      repositories: ["ada/relay"],
+      repositories: ["ReviewStage/vespin"],
       webhookUrl: `https://vespin.dev/api/automations/webhook?id=${AUTOMATION_ID.DEPLOY}`,
       mine: true,
       creatorId: ACCOUNT_ID,
@@ -315,7 +320,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.REVIEW },
       createdAt: NOW - 16 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ada/relay", "ada/ledger"],
+      repositories: ["ReviewStage/vespin", "ReviewStage/ledger"],
       mine: true,
       creatorId: ACCOUNT_ID,
     },
@@ -338,9 +343,9 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.RELEASE },
       createdAt: NOW - 30 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ada/relay"],
+      repositories: ["ReviewStage/vespin"],
       mine: false,
-      creatorId: "user-maya",
+      creatorId: refOf("CHARLES").userId,
     },
     {
       ...common,
@@ -357,7 +362,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: SMOKE_RUNS[0] ?? null,
       createdAt: NOW - 6 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ada/relay"],
+      repositories: ["ReviewStage/vespin"],
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.RELEASE },
       mine: true,
       creatorId: ACCOUNT_ID,
@@ -377,7 +382,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: CUTOVER_RUNS[0] ?? null,
       createdAt: NOW - 11 * DAY,
       scope: AUTOMATION_SCOPE.PERSONAL,
-      repositories: ["ada/relay"],
+      repositories: ["ReviewStage/vespin"],
       mine: true,
       creatorId: ACCOUNT_ID,
     },
@@ -449,6 +454,142 @@ export function automationsTasksView(profile: string, list: ListedTasksView): Li
 
 export function automationsLaunchPlace(profile: string): AutomationsPlace | undefined {
   return AUTOMATIONS_PLACES.get(profile);
+}
+
+interface FixtureDailyCounts {
+  readonly succeeded: number;
+  readonly failed: number;
+  readonly skipped: number;
+  readonly inProgress: number;
+}
+
+const DAILY_PATTERNS: ReadonlyMap<string, readonly FixtureDailyCounts[]> = new Map([
+  [
+    AUTOMATION_ID.DEPLOY,
+    [
+      { succeeded: 4, failed: 1, skipped: 0, inProgress: 1 },
+      { succeeded: 5, failed: 0, skipped: 1, inProgress: 0 },
+      { succeeded: 3, failed: 1, skipped: 0, inProgress: 0 },
+      { succeeded: 6, failed: 0, skipped: 1, inProgress: 0 },
+      { succeeded: 4, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 2, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 1, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 5, failed: 2, skipped: 1, inProgress: 0 },
+      { succeeded: 4, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 7, failed: 1, skipped: 0, inProgress: 0 },
+      { succeeded: 3, failed: 0, skipped: 2, inProgress: 0 },
+      { succeeded: 5, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 1, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 2, failed: 0, skipped: 0, inProgress: 0 },
+    ],
+  ],
+  [
+    AUTOMATION_ID.SWEEP,
+    [
+      { succeeded: 1, failed: 0, skipped: 0, inProgress: 1 },
+      { succeeded: 2, failed: 0, skipped: 1, inProgress: 0 },
+      { succeeded: 1, failed: 1, skipped: 0, inProgress: 0 },
+      { succeeded: 2, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 1, failed: 0, skipped: 1, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 2, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 1, failed: 1, skipped: 0, inProgress: 0 },
+      { succeeded: 2, failed: 0, skipped: 1, inProgress: 0 },
+      { succeeded: 1, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 2, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+    ],
+  ],
+  [
+    AUTOMATION_ID.REVIEW,
+    [
+      { succeeded: 6, failed: 0, skipped: 1, inProgress: 1 },
+      { succeeded: 8, failed: 1, skipped: 0, inProgress: 0 },
+      { succeeded: 5, failed: 0, skipped: 2, inProgress: 0 },
+      { succeeded: 7, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 4, failed: 1, skipped: 1, inProgress: 0 },
+      { succeeded: 1, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+    ],
+  ],
+  [
+    AUTOMATION_ID.SMOKE,
+    [
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 1, failed: 0, skipped: 0, inProgress: 0 },
+    ],
+  ],
+  [
+    AUTOMATION_ID.CUTOVER,
+    [
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 0, failed: 0, skipped: 0, inProgress: 0 },
+      { succeeded: 1, failed: 0, skipped: 0, inProgress: 0 },
+    ],
+  ],
+]);
+
+export function stagedAutomationRunsDaily(
+  asked: AutomationRunsDailyParams,
+): AutomationRunDailyAnswer {
+  const today = dayOf(new Date());
+
+  const range =
+    asked.from !== undefined && asked.to !== undefined
+      ? { from: asked.from, to: asked.to }
+      : lastDays(today, 30);
+
+  const pattern = DAILY_PATTERNS.get(asked.automationId);
+  const allDays = rangeDays(range);
+  const lastIndex = allDays.length - 1;
+
+  const days: AutomationRunDailyDay[] =
+    pattern === undefined || pattern.length === 0
+      ? []
+      : allDays.flatMap((day, index) => {
+          const offsetFromEnd = lastIndex - index;
+
+          const entry =
+            asked.automationId === AUTOMATION_ID.SMOKE ||
+            asked.automationId === AUTOMATION_ID.CUTOVER
+              ? pattern[offsetFromEnd]
+              : pattern[offsetFromEnd % pattern.length];
+
+          if (entry === undefined) return [];
+
+          const inProgress = offsetFromEnd === 0 ? entry.inProgress : 0;
+
+          if (entry.succeeded + entry.failed + entry.skipped + inProgress === 0) return [];
+
+          return [
+            {
+              day,
+              succeeded: entry.succeeded,
+              failed: entry.failed,
+              skipped: entry.skipped,
+              inProgress,
+            },
+          ];
+        });
+
+  return {
+    from: range.from,
+    to: range.to,
+    generatedAt: dayStart(today).getTime() + 9 * HOUR,
+    days,
+  };
 }
 
 function stagedReads(workspaceIds: readonly string[]): AppAutomationReads {

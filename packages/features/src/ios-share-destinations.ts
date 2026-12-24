@@ -144,10 +144,15 @@ function newest(rows: readonly ShareDestination[], bound: number): readonly Shar
   return rows.toSorted(newestFirst).slice(0, bound);
 }
 
-export function shareDestinationsOf(source: ShareDestinationSource): ShareDestinations {
+type ShareDestinationBounds = Readonly<Record<"MANAGERS" | "THREADS" | "AGENTS", number>>;
+
+export function shareDestinationsOf(
+  source: ShareDestinationSource,
+  bounds: ShareDestinationBounds = SHARE_DESTINATION_BOUNDS,
+): ShareDestinations {
   const own = source.tasks.filter((task) => task.workspaceId === source.workspaceId);
   const tasks = new Map(own.map((task) => [task.id, task]));
-  const { MANAGERS, THREADS, AGENTS } = SHARE_DESTINATION_BOUNDS;
+  const { MANAGERS, THREADS, AGENTS } = bounds;
   const chief = chiefOf(source);
 
   return {

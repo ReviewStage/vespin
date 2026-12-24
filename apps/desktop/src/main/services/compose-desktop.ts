@@ -35,10 +35,10 @@ import {
 } from "@repo/host/quit";
 import { effectServiceLayer, serviceLayer } from "@repo/host/service-layer";
 import type { ColorCode } from "@repo/host/task-code-remote";
-import { APP_SETTING_SCHEMA, HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
+import { APP_SETTING_SCHEMA, HOST_CAPABILITY } from "@repo/settings";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { app, BrowserWindow, net, type WebContents } from "electron";
+import { app, BrowserWindow, net, systemPreferences, type WebContents } from "electron";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
 import { takeQuietRelaunch } from "../quiet-relaunch";
@@ -112,11 +112,7 @@ const launchSteps = (services: DesktopServices): Layer.Layer<HostTag, never, Hos
           windows.applyAppearance(),
           Effect.sync(() => {
             windows.publishAppState();
-            const held = state.snapshot();
-            config.showMenuBar({
-              experiments: held.settings?.experiments ?? NO_EXPERIMENTS,
-              capabilities: held.run.capabilities,
-            });
+            config.showMenuBar({ capabilities: state.snapshot().run.capabilities });
           }),
         ),
       report,
@@ -189,8 +185,6 @@ export function composeDesktop(
         report: config.report,
         gateway: host.gateway,
         acts: host.acts,
-        nodes: host.nodes,
-        node: native.capabilities,
         state,
       });
 
@@ -209,6 +203,9 @@ export function composeDesktop(
         run,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
+        screenRecording: () =>
+          config.platform !== "darwin" ||
+          systemPreferences.getMediaAccessStatus("screen") === "granted",
         quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
       });
 
@@ -276,6 +273,8 @@ export function composeDesktop(
       const notices = yield* linkClientNotices({
         state,
         host: operator.host,
+        acts: operator.acts,
+        accountInboxFollow: host.accountInboxFollow,
         taskList: host.taskListMoves,
         presenter: {
           openMachineCommandAsk: () => windows.panels.focusExpanded(),

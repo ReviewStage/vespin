@@ -5,3 +5,11 @@ export const AUTOMATION_PRESET = {
 } as const;
 
 export type AutomationPresetName = (typeof AUTOMATION_PRESET)[keyof typeof AUTOMATION_PRESET];
+
+export const BUILT_IN_AUTOMATION = {
+  CHIEF_OF_STAFF_CHECK_IN: "chief-of-staff-check-in",
+} as const;
+
+export type StoredAutomationPreset =
+  | AutomationPresetName
+  | (typeof BUILT_IN_AUTOMATION)[keyof typeof BUILT_IN_AUTOMATION];

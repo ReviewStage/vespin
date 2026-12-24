@@ -9,14 +9,17 @@ import {
 import type { CloudSetupScriptRun } from "./workspace-sandbox-setup-wire.js";
 
 export const CLOUD_ENVIRONMENT_HEAD = {
+  PAGE: "Cloud environment",
   SANDBOX: "Sandbox",
-  VARIABLES: "Variables",
-  INSTALL: "Install software",
+  VARIABLES: "Environment variables",
+  INSTALL: "Install script",
   SETUP: "Setup scripts",
+  REPOSITORIES: "Repositories",
+  REPOSITORY_SETUP: "Setup script",
+  ACTIONS: "Actions",
 } as const;
 
 export const SANDBOX_SIZE_WORDS = {
-  CAPTION: "Running cloud agents switch to a new size the next time they start.",
   SIZE: "Size",
   LOCKED: "Only an owner or admin can change this",
   READ_FAILED: "Couldn't load the sandbox size.",
@@ -25,7 +28,6 @@ export const SANDBOX_SIZE_WORDS = {
 const VARIABLE: Noun = { one: "variable", many: "variables" };
 
 export const VARIABLE_WORDS = {
-  CAPTION: "Cloud agents, setup scripts, and run actions start with these.",
   NONE: noneYetWords(VARIABLE),
   READ_FAILED: "Couldn't load the variables.",
   ADDED: "Added",
@@ -45,11 +47,10 @@ export const SECRET_VARIABLE_WORDS = {
 } as const;
 
 export const CLOUD_SCRIPT_WORDS = {
-  INSTALL_CAPTION: "Installs tools in every new cloud sandbox. Runs with sudo.",
+  INSTALL_CAPTION: "Install tools in every new cloud sandbox, runs with sudo.",
   INSTALL_NONE: "No install script yet",
-  INSTALL_NAME: "Install script",
-  SETUP_CAPTION: "Run in each new cloud sandbox after its repository is checked out.",
   SETUP_NONE: "No setup scripts yet",
+  REPOSITORY_SETUP_NONE: "No setup script yet",
   READ_FAILED: "Couldn't load the scripts.",
   NOT_RUN_SINCE: "Hasn't run since it was saved.",
 } as const;

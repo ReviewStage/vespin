@@ -134,6 +134,8 @@ const MessageUsageSchema = Schema.Struct({
 const readAssistant = Schema.decodeUnknownOption(
   Schema.Struct({
     error: Schema.optionalKey(Schema.String),
+    api_error_status: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+    api_error_type: Schema.optionalKey(Schema.NullOr(Schema.String)),
     message: Schema.Struct({
       id: Schema.optionalKey(Schema.String),
       content: Schema.Array(WireValueSchema),
@@ -281,6 +283,12 @@ type AssistantError = NonNullable<Extract<ClaudeCodeMessage, { type: "assistant"
 
 const CREDENTIAL_REFUSED = "authentication_failed" satisfies AssistantError;
 
+const HTTP_FORBIDDEN = 403;
+
+const HTTP_NOT_FOUND = 404;
+
+const PROVIDER_FORBIDDEN = "permission_error";
+
 const SUBSCRIPTION_REFUSED_BY_ORG = "oauth_org_not_allowed" satisfies AssistantError;
 
 const BILLING_REFUSED = "billing_error";
@@ -376,9 +384,12 @@ function assistantMoments(message: WireValue): readonly NativeMoment[] {
     moments.push({ kind: NATIVE_MOMENT.CONTEXT, usage: contextOf(usage) });
   }
 
-  const { error } = read.value;
+  const { error, api_error_status, api_error_type } = read.value;
 
-  if (error === CREDENTIAL_REFUSED) {
+  const forbiddenOnTheWay =
+    api_error_status === HTTP_FORBIDDEN && api_error_type !== PROVIDER_FORBIDDEN;
+
+  if (error === CREDENTIAL_REFUSED && !forbiddenOnTheWay) {
     moments.push({ kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INVALID });
   }
 
@@ -535,7 +546,7 @@ function resultMoments(message: WireValue): readonly NativeMoment[] {
   const read = readResult(message);
 
   if (Option.isNone(read)) return [{ kind: NATIVE_MOMENT.RESULT }];
-  const { is_error, usage } = read.value;
+  const { is_error, usage, api_error_status } = read.value;
   const moments: NativeMoment[] = [];
 
   if (usage !== undefined) {
@@ -556,7 +567,12 @@ function resultMoments(message: WireValue): readonly NativeMoment[] {
   const failed = is_error === true;
   moments.push(
     failed
-      ? { kind: NATIVE_MOMENT.RESULT, failure: failureOf(read.value) }
+      ? {
+          kind: NATIVE_MOMENT.RESULT,
+          failure: failureOf(read.value),
+          ...(api_error_status === HTTP_FORBIDDEN ? { forbidden: true } : undefined),
+          ...(api_error_status === HTTP_NOT_FOUND ? { planExcludesModel: true } : undefined),
+        }
       : { kind: NATIVE_MOMENT.RESULT },
   );
 

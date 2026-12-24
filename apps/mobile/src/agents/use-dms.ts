@@ -28,11 +28,12 @@ import {
 } from "react";
 import { useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
 import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import { useAgentWindowRead, useTaskRowsOf } from "../tasks/task-windows.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useListRead } from "../tasks/use-list-read.js";
-import { useTasksWorkspace, useWaiting } from "../tasks/use-tasks.js";
 import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
 import { useWithPendingManagers } from "./pending-managers.js";
@@ -171,7 +172,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
 
   const tasks = useTaskRowsOf(taskIds);
   const pins = useDrawnAgentPins();
-  const { byAgent } = useWaiting(workspaceId);
+  const { byAgent } = useInboxWaiting(workspaceId);
   const sorting = useSteadySorting(workspaceId);
   const folds = useAgentListFolds();
   const { sort } = sorting;
@@ -258,4 +259,12 @@ function useAgentListStore(): HeldValue<DmsShown> {
 
 export function useDms(): DmsShown {
   return useHeldValue(useAgentListStore());
+}
+
+export function useDmsOf<S>(select: (dms: DmsShown) => S): S {
+  return useHeldValue(useAgentListStore(), select);
+}
+
+export function useDmsNow(): () => DmsShown {
+  return useAgentListStore().read;
 }

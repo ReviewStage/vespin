@@ -25,7 +25,6 @@ export interface ListRowMenu {
   readonly subject?: MenuSubject | undefined;
   readonly footer?: ReactNode;
   readonly shown?: boolean | undefined;
-  readonly replayUnmasked?: boolean | undefined;
   readonly openRequest?: RowMenuRequest | undefined;
 }
 
@@ -106,7 +105,6 @@ export function useRowMenu(
         groups={live.groups}
         openOn={openOn}
         onClose={state.close}
-        replayUnmasked={live.replayUnmasked}
       />
     ) : null;
 

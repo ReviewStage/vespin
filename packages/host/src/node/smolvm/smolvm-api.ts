@@ -786,13 +786,13 @@ export const make = (
         ),
     )
   const withResponse = <Config extends OperationConfig>(config: Config | undefined) => (
-    f: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<any, any>,
+    f: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<unknown, unknown>,
   ): (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<any, any> => {
-    const withOptionalResponse = (
+    const withOptionalResponse: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<unknown, unknown> = (
       config?.includeResponse
         ? (response: HttpClientResponse.HttpClientResponse) => Effect.map(f(response), (a) => [a, response])
         : (response: HttpClientResponse.HttpClientResponse) => f(response)
-    ) as any
+    )
     return options?.transformClient
       ? (request) =>
           Effect.flatMap(
@@ -911,7 +911,7 @@ export const make = (
   ),
     "execInteractive": (id, options: Parameters<SmolvmApi["execInteractive"]>[1]) => __makePathRequest(HttpClientRequest.get, [id], () => "/api/v1/machines/" + __encodePathParam(id) + "/exec/interactive").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "cmd": options?.params?.["cmd"] as any, "arg": options?.params?.["arg"] as any, "tty": options?.params?.["tty"] as any }),
+      HttpClientRequest.setUrlParams({ "cmd": options?.params?.["cmd"], "arg": options?.params?.["arg"], "tty": options?.params?.["tty"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "400": decodeError("ExecInteractive400", ExecInteractive400),
       "404": decodeError("ExecInteractive404", ExecInteractive404),
@@ -956,7 +956,7 @@ export const make = (
   ),
     "readExecSession": (id, exec, options: Parameters<SmolvmApi["readExecSession"]>[2]) => __makePathRequest(HttpClientRequest.get, [id, exec], () => "/api/v1/machines/" + __encodePathParam(id) + "/execs/" + __encodePathParam(exec) + "").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "after": options?.params?.["after"] as any, "wait": options?.params?.["wait"] as any, "max": options?.params?.["max"] as any }),
+      HttpClientRequest.setUrlParams({ "after": options?.params?.["after"], "wait": options?.params?.["wait"], "max": options?.params?.["max"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(ReadExecSession200),
       "400": decodeError("ReadExecSession400", ReadExecSession400),
@@ -976,7 +976,7 @@ export const make = (
   ),
     "attachExecSession": (id, exec, options: Parameters<SmolvmApi["attachExecSession"]>[2]) => __makePathRequest(HttpClientRequest.get, [id, exec], () => "/api/v1/machines/" + __encodePathParam(id) + "/execs/" + __encodePathParam(exec) + "/attach").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "after": options?.params?.["after"] as any }),
+      HttpClientRequest.setUrlParams({ "after": options?.params?.["after"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "400": decodeError("AttachExecSession400", AttachExecSession400),
       "404": decodeError("AttachExecSession404", AttachExecSession404),
@@ -1021,7 +1021,7 @@ export const make = (
   ),
     "uploadFile": (id, path, options: Parameters<SmolvmApi["uploadFile"]>[2]) => __makePathRequest(HttpClientRequest.put, [id, path], () => "/api/v1/machines/" + __encodePathParam(id) + "/files/" + __encodePathParam(path) + "").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "mode": options?.params?.["mode"] as any, "uid": options?.params?.["uid"] as any, "gid": options?.params?.["gid"] as any }),
+      HttpClientRequest.setUrlParams({ "mode": options?.params?.["mode"], "uid": options?.params?.["uid"], "gid": options?.params?.["gid"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(UploadFile200),
       "400": decodeVoidError("400"),
@@ -1054,7 +1054,7 @@ export const make = (
   ),
     "streamLogs": (id, options: Parameters<SmolvmApi["streamLogs"]>[1]) => __makePathRequest(HttpClientRequest.get, [id], () => "/api/v1/machines/" + __encodePathParam(id) + "/logs").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "follow": options?.params?.["follow"] as any, "tail": options?.params?.["tail"] as any, "source": options?.params?.["source"] as any }),
+      HttpClientRequest.setUrlParams({ "follow": options?.params?.["follow"], "tail": options?.params?.["tail"], "source": options?.params?.["source"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "404": decodeError("StreamLogs404", StreamLogs404),
       orElse: unexpectedStatus
@@ -1084,7 +1084,7 @@ export const make = (
   ),
     "deleteMachine": (name, options: Parameters<SmolvmApi["deleteMachine"]>[1]) => __makePathRequest(HttpClientRequest.delete, [name], () => "/api/v1/machines/" + __encodePathParam(name) + "").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "cascade": options?.params?.["cascade"] as any, "force": options?.params?.["force"] as any }),
+      HttpClientRequest.setUrlParams({ "cascade": options?.params?.["cascade"], "force": options?.params?.["force"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(DeleteMachine200),
       "404": decodeError("DeleteMachine404", DeleteMachine404),
@@ -1220,7 +1220,7 @@ export const make = (
   ),
     "getMachineEgressEvents": (name, options: Parameters<SmolvmApi["getMachineEgressEvents"]>[1]) => __makePathRequest(HttpClientRequest.get, [name], () => "/api/v1/machines/" + __encodePathParam(name) + "/egress-events").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "limit": options?.params?.["limit"] as any }),
+      HttpClientRequest.setUrlParams({ "limit": options?.params?.["limit"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(GetMachineEgressEvents200),
       "404": decodeError("GetMachineEgressEvents404", GetMachineEgressEvents404),
@@ -1317,7 +1317,7 @@ export const make = (
   ),
     "getMachineMediationEvents": (name, options: Parameters<SmolvmApi["getMachineMediationEvents"]>[1]) => __makePathRequest(HttpClientRequest.get, [name], () => "/api/v1/machines/" + __encodePathParam(name) + "/mediation-events").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "limit": options?.params?.["limit"] as any }),
+      HttpClientRequest.setUrlParams({ "limit": options?.params?.["limit"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(GetMachineMediationEvents200),
       "404": decodeError("GetMachineMediationEvents404", GetMachineMediationEvents404),
@@ -1357,7 +1357,7 @@ export const make = (
   ),
     "detachMount": (name, options: Parameters<SmolvmApi["detachMount"]>[1]) => __makePathRequest(HttpClientRequest.delete, [name], () => "/api/v1/machines/" + __encodePathParam(name) + "/mounts").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "target": options.params["target"] as any }),
+      HttpClientRequest.setUrlParams({ "target": options.params["target"] }),
       withResponse(options.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(DetachMount200),
       "400": decodeError("DetachMount400", DetachMount400),
@@ -1439,7 +1439,7 @@ export const make = (
   ),
     "startMachine": (name, options: Parameters<SmolvmApi["startMachine"]>[1]) => __makePathRequest(HttpClientRequest.post, [name], () => "/api/v1/machines/" + __encodePathParam(name) + "/start").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "forkable": options.params?.["forkable"] as any, "forkPoolSize": options.params?.["forkPoolSize"] as any, "cudaVramLimitMib": options.params?.["cudaVramLimitMib"] as any }),
+      HttpClientRequest.setUrlParams({ "forkable": options.params?.["forkable"], "forkPoolSize": options.params?.["forkPoolSize"], "cudaVramLimitMib": options.params?.["cudaVramLimitMib"] }),
       HttpClientRequest.bodyJsonUnsafe(options.payload),
       withResponse(options.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(StartMachine200),
@@ -1453,7 +1453,7 @@ export const make = (
   ),
     "stopMachine": (name, options: Parameters<SmolvmApi["stopMachine"]>[1]) => __makePathRequest(HttpClientRequest.post, [name], () => "/api/v1/machines/" + __encodePathParam(name) + "/stop").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "timeout": options?.params?.["timeout"] as any }),
+      HttpClientRequest.setUrlParams({ "timeout": options?.params?.["timeout"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(StopMachine200),
       "404": decodeError("StopMachine404", StopMachine404),
@@ -1499,7 +1499,7 @@ export const make = (
   ),
     "deletePool": (name, options: Parameters<SmolvmApi["deletePool"]>[1]) => __makePathRequest(HttpClientRequest.delete, [name], () => "/api/v1/pools/" + __encodePathParam(name) + "").pipe(
     Effect.flatMap((request) => request.pipe(
-      HttpClientRequest.setUrlParams({ "force": options?.params?.["force"] as any }),
+      HttpClientRequest.setUrlParams({ "force": options?.params?.["force"] }),
       withResponse(options?.config)(HttpClientResponse.matchStatus({
       "2xx": decodeSuccess(DeletePool200),
       "404": decodeError("DeletePool404", DeletePool404),
@@ -2319,9 +2319,9 @@ export interface SmolvmApiError<Tag extends string, E> {
   readonly cause: E
 }
 
-class SmolvmApiErrorImpl extends Data.Error<{
-  _tag: string
-  cause: any
+class SmolvmApiErrorImpl<Tag extends string, E> extends Data.Error<{
+  _tag: Tag
+  cause: E
   request: HttpClientRequest.HttpClientRequest
   response: HttpClientResponse.HttpClientResponse
 }> {}
@@ -2336,6 +2336,6 @@ export const SmolvmApiError = <Tag extends string, E>(
     cause,
     response,
     request: response.request,
-  }) as any
+  })
 
 export const SMOLVM_API_VERSION: typeof import("@repo/agent-runner/pins").SMOLVM_VERSION = "1.41.3";

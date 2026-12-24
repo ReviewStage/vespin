@@ -13,9 +13,9 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "assets:upload": "tsx scripts/upload-public-asset.ts",
     "build": "pnpm --recursive --if-present run build",
     "check": "node scripts/check.mjs",
-    "check:affected": "./scripts/check.sh --affected",
     "db:generate": "pnpm --filter @repo/database db:generate",
     "format": "biome format --write .",
     "knip": "node scripts/knip.mjs",
@@ -27,10 +27,13 @@
     "prepare": "husky",
     "probe:claude-code": "pnpm --filter @repo/claude-code-probe probe",
     "release:macos": "./scripts/release-macos.sh",
+    "demo": "./scripts/run.sh --instance demo --fixture lived-in",
+    "demo:check": "tsx tools/polish/demo-check.ts",
     "see": "tsx tools/polish/see.ts",
     "tips:clips": "tsx tools/polish/tip-clips.ts",
     "start": "pnpm --filter @repo/desktop start",
     "test": "node scripts/turbo.mjs run test:vitest --concurrency=1",
+    "test:e2e": "pnpm --filter @repo/web test:e2e",
     "typecheck": "pnpm --recursive --if-present run typecheck"
   },
   "lint-staged": {
@@ -39,11 +42,12 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@oxlint/plugins": "1.95.0",
-    "@withturnstile/select": "0.1.16",
+    "@vercel/blob": "catalog:",
+    "@withturnstile/select": "0.1.17",
     "effect": "catalog:",
     "husky": "9.1.7",
     "knip": "6.48.0",
-    "lint-staged": "17.7.0",
+    "lint-staged": "17.7.1",
     "oxlint": "1.95.0",
     "tsx": "catalog:",
     "turbo": "2.11.17",

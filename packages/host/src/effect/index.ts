@@ -41,6 +41,7 @@ export { openTerminalSocketOver } from "../web-socket-terminal.js";
 export { layersInOrder } from "./composer.js";
 
 export {
+  type HostAssembly,
   HostAssemblyTag,
   HostOpeningTag,
   HostTag,
@@ -55,12 +56,14 @@ export {
   AppIdentity,
   ComputerUseHelper,
   Environment,
+  ExternalOpener,
   type HostReporter,
   IdSource,
   type LocalAgentRunner,
   LoopbackListener,
   type LoopStallsSeam,
   MirrorPlatform,
+  PlatformEventCapture,
   PlatformLoopStalls,
   PlatformMemoryWarnings,
   PlatformRenewalWindow,

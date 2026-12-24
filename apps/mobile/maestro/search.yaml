@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [search]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 onFlowComplete:
@@ -88,9 +89,9 @@ onFlowComplete:
     commands:
       - tapOn: "rounding"
 - eraseText
-- inputText: "grace"
+- inputText: "charles"
 - assertVisible: "People"
-- assertVisible: "Grace Hopper"
+- assertVisible: "Charles Pan"
 - takeScreenshot: search-people
 - eraseText
 - inputText: "deploy"
@@ -149,7 +150,6 @@ onFlowComplete:
       text: "Ledger rounding"
       id: "task-row"
     direction: DOWN
-    centerElement: true
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -166,7 +166,7 @@ onFlowComplete:
 - tapOn:
     text: "Ledger rounding"
     id: "task-row"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - takeScreenshot: search-opened
 - runFlow:
     when:
@@ -182,7 +182,7 @@ onFlowComplete:
           while:
             notVisible:
               text: "Fix ledger rounding"
-              leftOf: "Created by .*"
+              leftOf: "Created"
           commands:
             - swipe:
                 start: "41%, 45%"
@@ -191,7 +191,7 @@ onFlowComplete:
             - waitForAnimationToEnd
       - tapOn:
           text: "Fix ledger rounding"
-          leftOf: "Created by .*"
+          leftOf: "Created"
       - waitForAnimationToEnd
       - assertVisible: "Ledger rounding"
       - assertNotVisible:
@@ -199,18 +199,18 @@ onFlowComplete:
       - takeScreenshot: search-opened-agent
       - tapOn: "rounding"
       - eraseText
-      - inputText: "grace"
-      - assertVisible: "Grace Hopper"
+      - inputText: "charles"
+      - assertVisible: "Charles Pan"
       - swipe:
           start: "41%, 45%"
           end: "41%, 20%"
           duration: 1200
       - waitForAnimationToEnd
-      - tapOn: "Grace Hopper"
+      - tapOn: "Charles Pan"
       - waitForAnimationToEnd
       - assertVisible: "People"
       - takeScreenshot: search-opened-person
-      - tapOn: "grace"
+      - tapOn: "charles"
       - eraseText
       - inputText: "rounding"
       - assertVisible: "Fix ledger rounding"
@@ -289,7 +289,7 @@ onFlowComplete:
 - takeScreenshot: search-settings-found
 - tapOn: "Your machines"
 - extendedWaitUntil:
-    visible: "Ada's MacBook Pro"
+    visible: "Dean's MacBook Pro"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: search-settings-page

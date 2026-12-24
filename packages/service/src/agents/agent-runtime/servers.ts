@@ -1,10 +1,14 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
+  type Agent,
+  readAgentHeaderOfConversation,
   readAgentOfConversation,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
 import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
+import { readManagerServers } from "@repo/database/models/manager-member-store";
+import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   callAccountNames,
   INTEGRATION_GRANT,
@@ -29,6 +33,7 @@ import {
   type IntegrationConnectionRow,
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
+import { onPrivateSide } from "../answer-reach.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
@@ -131,21 +136,39 @@ function providerConnections(
   }));
 }
 
+const NO_ROWS: readonly IntegrationConnectionRow[] = [];
+
 export function turnAccountNames(
-  userId: string,
+  target: ConversationTarget,
 ): Effect.Effect<Readonly<Record<string, string>>, StoreFailure, DatabaseServices> {
-  return Effect.map(readIntegrationConnections(userId), (rows) =>
-    Object.fromEntries(
-      callAccountNames(
-        rows.filter(handedRow).map((row) => ({
-          provider: row.provider,
-          connection: row.connectionName,
-          label: row.label,
-        })),
+  return Effect.gen(function* () {
+    const agent = yield* readAgentHeaderOfConversation(target.userId, target.conversationId);
+
+    if (Option.isNone(agent)) return NO_ROWS;
+
+    return yield* readIntegrationConnections({
+      organizationId: agent.value.organizationId,
+      userId: target.userId,
+    });
+  }).pipe(
+    Effect.map((rows) =>
+      Object.fromEntries(
+        callAccountNames(
+          rows.filter(handedRow).map((row) => ({
+            provider: row.provider,
+            connection: row.connectionName,
+            label: row.label,
+          })),
+        ),
       ),
     ),
   );
 }
+
+const allowanceOf = (agent: Agent) =>
+  onPrivateSide(agent) && agent.privateManagerId !== null
+    ? readManagerServers(agent.privateManagerId)
+    : Effect.succeedNone;
 
 export function turnServers(
   admitted: AdmittedConversation,
@@ -164,7 +187,15 @@ export function turnServers(
         : connect[provider].configured,
     );
 
-    const rows = yield* readIntegrationConnections(caller);
+    const agent = yield* readAgentOfConversation(userId, conversationId);
+
+    if (Option.isNone(agent)) return SERVERS_OFF;
+
+    const rows = yield* readIntegrationConnections({
+      organizationId: agent.value.organizationId,
+      userId: caller,
+    });
+
     const handed = offered.flatMap((provider) => providerConnections(provider, rows, caller));
 
     const unconnected = offered.filter(
@@ -181,9 +212,13 @@ export function turnServers(
       } as const;
     }
 
-    const agent = yield* readAgentOfConversation(userId, conversationId);
+    const allowance = yield* allowanceOf(agent.value);
 
-    if (Option.isNone(agent)) return SERVERS_OFF;
+    if (onPrivateSide(agent.value) && Option.isNone(allowance)) return SERVERS_OFF;
+
+    const allowed = (connectionName: string) =>
+      Option.isNone(allowance) || allowance.value.includes(connectionName);
+
     const { disabledServers } = agent.value;
     const mentioned = [...turnMentions, ...(yield* takenMentions(policy, userId, conversationId))];
 
@@ -195,11 +230,11 @@ export function turnServers(
     return {
       on: true,
       account: userId,
-      connections: handed.filter(switchedOn),
+      connections: handed.filter((each) => switchedOn(each) && allowed(each.connectionName)),
       customServers: custom
         .map((row) => ({ connectionName: row.name, url: row.url }))
-        .filter(switchedOn),
-      unconnected,
+        .filter((each) => switchedOn(each) && allowed(each.connectionName)),
+      unconnected: unconnected.filter((provider) => allowed(provider)),
     } as const;
   }).pipe(
     Effect.catchCause((cause) =>

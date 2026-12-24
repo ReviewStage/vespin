@@ -117,6 +117,7 @@ interface OpenAsk {
 
 const UNREADABLE_ID = "00000009";
 const UNANSWERED_ID = "00000011";
+const AGENT_LINE_ID = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
 const UNREADABLE_URL = `https://vespin.dev/stage/agent/${SOURCE_ID}/message/${UNREADABLE_ID}`;
 
 async function openAsk(text: string, chat: Chat = MANAGER_CHAT): Promise<OpenAsk> {
@@ -128,7 +129,10 @@ async function openAsk(text: string, chat: Chat = MANAGER_CHAT): Promise<OpenAsk
           ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
           : messageId === UNANSWERED_ID
             ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
-            : { preview: PREVIEW },
+            : {
+                preview:
+                  messageId === AGENT_LINE_ID ? { ...PREVIEW, authorAgentId: SOURCE_ID } : PREVIEW,
+              },
       ),
   });
 
@@ -190,6 +194,17 @@ test("the send ask draws no quote for a link past the three a sent message keeps
 
 test("a message linking only to messages the sender can't open sends as link only without asking", async () => {
   const asked = await openAsk(`Found this: ${UNREADABLE_URL}`);
+
+  expect({
+    answer: asked.answer(),
+    dialog: document.querySelector('[role="alertdialog"]'),
+  }).toEqual({ answer: false, dialog: null });
+});
+
+test("a message linking only to an agent's message, which no sent message keeps a copy of, sends as link only without asking", async () => {
+  const asked = await openAsk(
+    `See https://vespin.dev/stage/agent/${SOURCE_ID}/message/${AGENT_LINE_ID}`,
+  );
 
   expect({
     answer: asked.answer(),

@@ -2,7 +2,11 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { isDue, type LaterThread, laterItemMessage } from "@repo/features/later-model";
-import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
+import {
+  LATER_SUBJECT,
+  type LaterKnownSubject,
+  type LaterSubject,
+} from "@repo/features/later-wire";
 import { LATER_WORDS, laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { VERB } from "@repo/features/words";
@@ -12,7 +16,6 @@ import { selectAccount } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
 import {
   GLYPH,
-  type LaterKnownSubject,
   type LongPressGroup,
   MESSAGE_MARK_LOOK,
   type MessageReminded,
@@ -26,6 +29,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { type LaterMenu, useLaterPick } from "../screens/inbox-remind.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
@@ -73,6 +77,7 @@ export interface Later {
   readonly retry: () => Promise<void>;
   readonly later: (subject: LaterSubject, until: number | null) => void;
   readonly remove: (subject: LaterSubject) => void;
+  readonly pick: (subject: LaterSubject) => void;
   readonly holds: (subject: LaterSubject) => boolean;
   readonly messageGroup: (
     subject: LaterSubject,
@@ -109,7 +114,7 @@ export function useLater(): Later {
   const acts = useHostActs();
   const write = useWrite();
   const now = useMinute();
-  const { menuOf, sheet } = useLaterPick();
+  const { menuOf, pickOf, sheet } = useLaterPick();
   const held = useAccountLater();
   const all = heldValue(held);
   const rows = useMemo(() => all?.filter(knownRow) ?? NO_ROWS, [all]);
@@ -211,7 +216,7 @@ export function useLater(): Later {
       retry: () =>
         acts[ACT_KIND.LATER_RETRY]().then(
           () => undefined,
-          () => undefined,
+          logRefused("Reading the later list again"),
         ),
       later: laterOn,
       remove: (subject) => {
@@ -219,6 +224,11 @@ export function useLater(): Later {
 
         if (row !== undefined) removeRow(row);
       },
+      pick: (subject) =>
+        pickOf({
+          onLater: (until) => laterOn(subject, until),
+          standing: on(subject)?.remindAt ?? undefined,
+        }),
       holds: (subject) => on(subject) !== undefined,
       messageGroup: (subject, onSet) =>
         standingHolds(held.standing) ? [laterMenu(subject, on(subject), onSet)] : [],
@@ -274,5 +284,17 @@ export function useLater(): Later {
       }),
       sheet,
     };
-  }, [rows, held.standing, acts, laterOn, laterMenu, rowTimes, removeRow, removeAct, now, sheet]);
+  }, [
+    rows,
+    held.standing,
+    acts,
+    laterOn,
+    pickOf,
+    laterMenu,
+    rowTimes,
+    removeRow,
+    removeAct,
+    now,
+    sheet,
+  ]);
 }

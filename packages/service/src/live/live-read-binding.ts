@@ -47,6 +47,8 @@ export const WithheldHealedAt = Context.Reference<number>("@repo/service/Withhel
 
 export const WATCHED_LOOK = Duration.seconds(1);
 
+export const QUIET_LOOK = Duration.seconds(10);
+
 type LiveColumns = Readonly<Record<string, SQLWrapper>>;
 
 type NoInstants = Readonly<Record<never, SQLWrapper>>;
@@ -88,7 +90,7 @@ type RowTie<Part extends AnyLiveRows, Columns, Instants> = [
         string}`;
     };
 
-interface Orderable {
+export interface Orderable {
   orderBy(...columns: SQL[]): LiveSelect;
 }
 

@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [media]
 env:
   MEDIA_ORIGIN: ${MEDIA_ORIGIN || ''}
 ---
@@ -26,6 +27,44 @@ env:
 - takeScreenshot: video-at-rest
 - tapOn:
     id: "video-player"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-video"
+    timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-play"
+- assertVisible:
+    id: "picture-viewer-timeline"
+- assertVisible:
+    id: "picture-viewer-mute"
 - takeScreenshot: video-full-screen
+- tapOn:
+    point: "50%, 25%"
+- assertNotVisible:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-play"
+- assertNotVisible:
+    id: "picture-viewer-timeline"
+- assertNotVisible:
+    id: "picture-viewer-mute"
+- takeScreenshot: video-chrome-hidden
+- tapOn:
+    point: "50%, 25%"
+- assertVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-play"
+- assertVisible:
+    id: "picture-viewer-timeline"
+- assertVisible:
+    id: "picture-viewer-mute"
+- takeScreenshot: video-chrome-shown
+- tapOn:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-video"

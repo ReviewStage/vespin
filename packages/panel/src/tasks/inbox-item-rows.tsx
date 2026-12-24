@@ -1,8 +1,8 @@
 import type { InboxAnyHolder, InboxListed } from "@repo/features/inbox-list-model";
 import { LIST_INSET, List, usePageScroll } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type RefObject, useMemo, useState } from "react";
-import { useInboxRowDrafts } from "../composer-drafts.js";
+import { inboxRowDraftOf, useInboxRowDrafts } from "../composer-drafts.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -71,7 +71,7 @@ export function InboxItemRows({
 
   return (
     <>
-      <ReplayMask>
+      <ReplayPrivate>
         <List
           label={label}
           inset={LIST_INSET.ROW}
@@ -93,7 +93,7 @@ export function InboxItemRows({
                   place={place}
                   listed={each}
                   chosen={false}
-                  {...inboxRowDraft(drafts.get(each.item.id), each.item, false)}
+                  {...inboxRowDraft(inboxRowDraftOf(drafts, each.item), each.item, false)}
                   models={tasks.agents.models}
                   readerId={tasks.me}
                   needsYouShown={needsYouShown}
@@ -104,7 +104,7 @@ export function InboxItemRows({
             },
           }}
         />
-      </ReplayMask>
+      </ReplayPrivate>
       {acts.layers}
     </>
   );

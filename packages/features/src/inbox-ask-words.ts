@@ -95,10 +95,16 @@ export const STEP_WORDS = {
   SELECT_ALL: "Select all",
 } as const;
 
-export function stepsDoneWords(ticked: Iterable<number>, total: number): string {
-  const done = new Set([...ticked].filter((at) => at >= 0 && at < total)).size;
+function stepsDone(ticked: Iterable<number>, total: number): number {
+  return new Set([...ticked].filter((at) => at >= 0 && at < total)).size;
+}
 
-  return `${done} of ${total} done`;
+export function stepsDoneWords(ticked: Iterable<number>, total: number): string {
+  return `${stepsDone(ticked, total)} of ${total} done`;
+}
+
+export function stepsTallyWords(ticked: Iterable<number>, total: number): string {
+  return `${stepsDone(ticked, total)}/${total} done`;
 }
 
 export const INBOX_BOX_WORDS = {

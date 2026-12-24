@@ -1,61 +1,65 @@
 ---
 title: "Managers"
-description: "Long-lived agents that hand work to other agents and talk with your team in a chat"
+description: "Create Managers, work with them in chat, and choose who can use them and their machines"
 ---
 
-A Manager is an agent that owns an area of work, such as releases or the backend, and hands that work to coding agents. It remembers what it learns about its area, so you don't explain it twice. It works on no task and in no repository of its own, and it stays in the sidebar under **Managers** until you archive it.
+A Manager is a long-lived agent that owns an area of work, such as releases or the backend, and hands that work to coding agents. It remembers what it learns about its area, so you explain things once. A Manager isn't tied to a task or a repository, and it stays in the sidebar under your Chief of Staff until you archive it.
+
+<Frame>
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/managers-dark.2f17faa8868b.png" alt="The Product Manager's Overview: one decision waiting on you, its five agents with their pull requests, its five open tasks, and the two tasks done this week" />
+</Frame>
 
 ## Create a Manager
 
-Click **New Manager** beside **Managers** in the sidebar. Start from a template, such as **Backend Engineer** or **QA / Test Engineer**, or **Start from scratch**. Then give it:
+Choose **New Manager** from your Chief of Staff's menu in the sidebar. Pick a template, such as **Backend Engineer** or **QA / Test Engineer**, or **Start from scratch**. Then set:
 
-- **Name**: how it's shown in Vespin and in Slack.
-- **Face**: a character and a color, with an emoji or an icon in the character's place. If you don't choose one, it gets one no other Manager in the workspace wears.
+- **Name**: shown in Vespin and in Slack.
+- **Face**: a character and a color, with an emoji or an icon in the character's place. Skip it and Vespin picks a face no other Manager in the workspace has.
 - **Machine**, under **Advanced**: **Cloud**, or one of your [machines](/machines).
-- **Model**, under **Advanced**
+- **Model**, under **Advanced**.
 
-You can change each of these later in the Manager's **Settings**, beside its **Instructions**: what it owns, how it works, and who to ask. It follows them on every turn. A Manager can also create another Manager when a member asks it to, in the cloud and owned by that member.
+Change any of these later in the Manager's **Settings**. Its **Instructions** live there too: what it owns, how it works, and who to ask. The Manager follows them on every turn.
 
 ## Chief of Staff
 
-Every member gets their own Manager named **Chief of Staff** in each workspace. It sets up the team's Managers, hands work to them, and checks in on how things are going. Only you see yours. Press <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser) to message it, or <kbd>⇧⌘H</kbd> to open it.
+Every member gets a private Manager named **Chief of Staff** in each workspace. It sets up your team's Managers, hands work to them, and checks in on progress. Press <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser) to message it, or <kbd>⇧⌘H</kbd> to open it.
 
-Its check-in is an automation named **Weekday check-in**, made with it: every weekday at 9:00 in your time zone, it looks over its tasks and agents, and messages you only when something changed or needs your call. Edit it or turn it off under **Automations** in its settings, or on the **Automations** page. A Chief of Staff made before the check-in existed has none; ask it to make one.
+It checks in through an automation named **Weekday check-in**. Every weekday at 9:00 in your time zone, it reviews its tasks and agents and messages you only when something changed or needs your call. It pauses after 7 days without you in Vespin, and resumes when you return. Edit or turn it off under **Automations** in its settings.
 
 You can't rename, archive, or delete your Chief of Staff.
 
 ## What a Manager does
 
-- **Starts agents.** To start work, it makes a task and starts a coding agent on it. That task, and every sub-task under it, has the Manager in its **Manager** field. Group the Tasks page by **Manager** to see each Manager's work.
-- **Manages its agents.** It lists, messages, and stops them. An agent it started reaches people only through it, so that agent's questions and reports come to the Manager, not to your Inbox.
-- **Talks in its chat.** The Manager's **Messages** view is one chat that everyone who can open the Manager shares. Its work on each turn is behind **Show work**. **Pin message** in a message's **⋯** menu keeps it in the **Pinned** tab for everyone, marked with who pinned it.
-- **Asks you.** When it needs a decision, it asks you on a message in its chat. The ask also stands in your Inbox, and your reply in its thread reaches the Manager. The Manager's **Inbox** view lists its open threads.
-- **Keeps memories.** It keeps workspace memories as every agent does, and memories of its own that only it recalls. See [Memory](/memory#managers).
-- **Runs on your machines.** Its `run_on_mac` commands reach the machines of its followers, as [Followers and machines](#followers-and-machines) explains.
-- **Posts to Slack under its own name and face.** With the Vespin bot connected, the Manager's Slack messages show its name and face in the bot's place. Slack still marks them as the app's. A Manager named like a member of the workspace shows with "(Vespin)" after its name. See [Slack](/slack).
+- **Starts agents.** It creates a task and starts a coding agent on it. That task and its sub-tasks show the Manager in their **Manager** field. Group the Tasks page by **Manager** to see each Manager's work.
+- **Manages its agents.** It lists, messages, and stops them. Its agents report to the Manager instead of your Inbox, so their questions and updates go through it.
+- **Talks in its chat.** One chat in its **Messages** view, shared by everyone who can open the Manager. **Show work** reveals what it did on each turn.
+- **Asks you.** It asks for decisions in its chat, and the ask also shows up in your Inbox. Answer in either place.
+- **Keeps memories.** It saves workspace memories like any agent, plus private memories only it recalls. See [Memory](/memory#managers).
+- **Runs commands on your machines.** See [Followers and machines](#followers-and-machines).
+- **Posts to Slack as itself.** With the Vespin bot connected, its Slack messages show its name and face. See [Slack](/slack).
 
-To change your answer to its ask, choose **Edit** on your answer in its chat. The ask's options or fields open with what you sent, and **Save** sends the new answer. The Manager is told what changed.
+To change an answer, choose **Edit** on it in the Manager's chat, then **Save**. The Manager is told what changed.
 
 ## Automations
 
-An automation whose **Runner** is a Manager sends each run's prompt to that Manager as a message. Under **Automations** in the Manager's settings, **Sent to this Manager** lists them, and **Add automation** makes a new one. If the Manager is archived, a run starts a new agent instead. See [Automations](/automations).
+A Manager only acts when a message, an automation, or a wakeup starts its turn. When it takes on something to watch, such as a pull request or a routine check, it creates the automation that wakes it.
 
-A Manager acts only when a message, an automation, or a wakeup starts its turn. When it takes on something to watch, such as a pull request or a routine check, it makes the automation that wakes it.
+An automation whose **Runner** is a Manager sends each run's prompt to that Manager as a message. The Manager's settings list them under **Automations**. If the Manager is archived, a run starts a new agent instead. See [Automations](/automations).
 
 ## Followers and machines
 
-Under **People** in the Manager's settings, **Followers** lists who follows it. The member who created it is its owner and always follows it. Any member who can see the Manager can add or remove a follower.
+**People** in the Manager's settings lists its **Followers**. The member who created the Manager is its owner and always follows it. Any member who can see the Manager can add or remove followers.
 
-Each follower turns **Let agents here use my machines** on or off for themselves. With it on, the Manager and its agents may send their terminal commands to that follower's machines. The owner's switch is always on.
+Each follower decides for themselves with **Let agents here use my machines**. When it's on, the Manager and its agents can run terminal commands on that follower's machines. The owner's switch is always on.
 
-When the Manager names no machine, a command goes to the default machine of the member whose message it is working on, if they lend theirs. Otherwise it goes to the owner's default machine. Your **Terminal commands** setting still applies. See [Terminal commands](/machines#terminal-commands).
+If the Manager doesn't name a machine, a command runs on the default machine of the member whose message it's working on, if that member shares theirs. Otherwise it runs on the owner's default machine. Your **Terminal commands** setting still applies. See [Terminal commands](/machines#terminal-commands).
 
 ## Who can see and use a Manager
 
-Every member of the workspace sees every Manager in the sidebar, except a Chief of Staff, which only its member sees.
+Every member sees every Manager in the sidebar, except other members' Chiefs of Staff.
 
-Any member can message a Manager that runs in the cloud. Only the owner can message one that runs on their own machine.
+Any member can message a Manager that runs in the cloud. Only the owner can message a Manager that runs on their own machine.
 
-A Manager runs on its owner's subscriptions. An agent it starts for you runs on yours, and is yours.
+A Manager runs on its owner's subscriptions. An agent it starts for you runs on your subscriptions and belongs to you.
 
-Under **General** in the Manager's settings, **Archive** stops the Manager and takes it out of the sidebar, and **Unarchive** brings it back. **Permanently delete** deletes it and its conversation for good. Any member who can see a Manager can archive or delete it. When the owner leaves the workspace, their Managers are archived.
+**Archive**, under **General** in the Manager's settings, stops it and removes it from the sidebar. **Permanently delete** deletes it and its conversation for good. Any member who can see a Manager can archive or delete it. When the owner leaves the workspace, their Managers are archived.

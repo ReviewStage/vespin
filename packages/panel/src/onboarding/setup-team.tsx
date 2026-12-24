@@ -16,7 +16,7 @@ import {
   TextField,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type Ref, useEffect, useRef, useState } from "react";
@@ -145,7 +145,8 @@ export function useTeamForm({
     setPressed(made === undefined ? PRESS.CREATE : PRESS.SAVE);
     setPickRefusal(undefined);
     removing.clear();
-    void creating.run(async () => {
+
+    const save = async () => {
       let workspaceId = made?.id;
 
       if (workspaceId === undefined) {
@@ -156,7 +157,14 @@ export function useTeamForm({
       }
 
       return write(workspaceId, pending);
-    });
+    };
+
+    void creating.run(() =>
+      save().catch((why: Error) => {
+        onDone([rejectionWords(why)]);
+        throw why;
+      }),
+    );
   };
 
   return {
@@ -235,7 +243,7 @@ export function TeamForm({
       </FormField>
       <FormField label={NEW_WORKSPACE_WORDS.INVITE} optional>
         {(control) => (
-          <ReplayMask>
+          <ReplayPrivate>
             <EmailChipsField
               field={control}
               chips={form.invitees.chips}
@@ -247,7 +255,7 @@ export function TeamForm({
               onRemove={form.invitees.remove}
               onSubmit={form.create}
             />
-          </ReplayMask>
+          </ReplayPrivate>
         )}
       </FormField>
       <ErrorLine

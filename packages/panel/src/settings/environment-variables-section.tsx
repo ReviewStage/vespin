@@ -84,24 +84,20 @@ import {
   GLYPH,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useRef, useState } from "react";
-import { type ActVariables, actFailureWords } from "../act.js";
+import { actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import {
-  useHeld,
-  workspaceEnvironmentQuery,
-  workspaceEnvironmentRetryMutation,
-} from "../live-reads.js";
+import { useLiveRead, workspaceEnvironmentQuery } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { parseDotenv } from "./dotenv.js";
@@ -129,7 +125,6 @@ const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 const WORDS = {
   NAMED_TWICE: "This name is used twice.",
-  CAPTION: VARIABLE_WORDS.CAPTION,
   ADD: "Add variables",
   ADD_ANOTHER: "Add another",
   IMPORT: "Import .env",
@@ -142,7 +137,6 @@ const WORDS = {
   NO_MATCH: "No variables match",
   KIND: "Type",
   MAKE_SECRET: "Make secret",
-  SAVED: "Saved. Agents pick it up from their next message.",
   NAME_SPELLING: VARIABLE_WORDS.NAME_SPELLING,
   SEALS_CONFIG: "Choose Config to replace its value, or make it secret from its row.",
   MASKED: "••••••••",
@@ -151,12 +145,42 @@ const WORDS = {
 
 const SAVED_TOAST = "workspace-variables-saved";
 
-function showSaved(): void {
+export interface VariablesWords {
+  readonly saved: string;
+  readonly secretDetail: string;
+  readonly configDetail: string;
+  readonly sealBody: string;
+}
+
+const WORKSPACE_VARIABLES_WORDS: VariablesWords = {
+  saved: "Saved. Agents pick it up from their next message.",
+  secretDetail: SECRET_VARIABLE_WORDS.DETAIL,
+  configDetail: "Its value stays visible to everyone in the workspace.",
+  sealBody:
+    "Its value will be hidden from everyone in the workspace, for good. Agents still get it.",
+};
+
+interface VariablesSaveRequest {
+  readonly secret: boolean;
+  readonly variables: readonly { readonly name: string; readonly value: string }[];
+}
+
+export interface VariablesSource {
+  readonly variables: readonly AppWorkspaceVariable[] | undefined;
+  readonly failure: { readonly error: unknown; readonly retry: () => void } | undefined;
+  readonly manages: boolean;
+  readonly words: VariablesWords;
+  readonly save: (request: VariablesSaveRequest, landed: () => void) => Promise<ActionResult>;
+  readonly remove: (name: string) => Promise<ActionResult>;
+}
+
+type VariablesWrites = Pick<VariablesSource, "save" | "remove" | "words">;
+
+function showSaved(words: string): void {
   showToast({
-    words: WORDS.SAVED,
+    words,
     tone: STATUS_TONE.COMPLETE,
     subject: SAVED_TOAST,
-    replayUnmasked: true,
   });
 }
 
@@ -165,15 +189,9 @@ const KIND = { SECRET: "secret", CONFIG: "config" } as const;
 type Kind = (typeof KIND)[keyof typeof KIND];
 
 const KIND_SHOWN = {
-  [KIND.SECRET]: {
-    label: SECRET_VARIABLE_WORDS.LABEL,
-    detail: SECRET_VARIABLE_WORDS.DETAIL,
-  },
-  [KIND.CONFIG]: {
-    label: "Config",
-    detail: "Its value stays visible to everyone in the workspace.",
-  },
-} as const satisfies Record<Kind, { label: string; detail: string }>;
+  [KIND.SECRET]: { label: SECRET_VARIABLE_WORDS.LABEL, detail: "secretDetail" },
+  [KIND.CONFIG]: { label: "Config", detail: "configDetail" },
+} as const satisfies Record<Kind, { label: string; detail: keyof VariablesWords }>;
 
 const ORDER = { NAME: "name", UPDATED: "updated", CREATED: "created" } as const;
 
@@ -191,7 +209,7 @@ function rejected(cause: unknown): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason: actFailureWords(cause) };
 }
 
-function useVariablesWrites(workspaceId: string) {
+function useWorkspaceVariablesWrites(workspaceId: string): VariablesWrites {
   const savedRefusal = useRefusalToast(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE);
   const deletedRefusal = useRefusalToast(FAILURE_SURFACE.WORKSPACE_VARIABLE_DELETE);
 
@@ -214,9 +232,10 @@ function useVariablesWrites(workspaceId: string) {
   };
 
   return {
-    save: (request: ActVariables<typeof ACT_KIND.WORKSPACE_ENVIRONMENT_SAVE>, landed: () => void) =>
-      written(() => saveVariables(request), landed, savedRefusal),
-    remove: (name: string) =>
+    words: WORKSPACE_VARIABLES_WORDS,
+    save: (request, landed) =>
+      written(() => saveVariables({ workspaceId, ...request }), landed, savedRefusal),
+    remove: (name) =>
       written(
         () => deleteVariable({ workspaceId, name }),
         () => undefined,
@@ -327,14 +346,14 @@ function useSameVariable(variable: WorkspaceVariable) {
 }
 
 function VariableRow({
-  workspaceId,
+  writes,
   variable,
   actor,
   manages,
   landed,
   onWritten,
 }: {
-  workspaceId: string;
+  writes: VariablesWrites;
   variable: AppWorkspaceVariable;
   actor: Actor | undefined;
   manages: boolean;
@@ -343,44 +362,37 @@ function VariableRow({
 }): React.JSX.Element {
   const { name, value } = variable;
   const awaitingValue = variable.secret === false && value === undefined;
-  const writes = useVariablesWrites(workspaceId);
-  const edit = useEditDialog(workspaceId, variable, onWritten);
+  const edit = useEditDialog(writes, variable, onWritten);
   const asked = useSameVariable(variable);
 
   const deleting = useMutation({ mutationFn: () => writes.remove(name) });
 
   const deleteAct = useConfirmAct(deleting, {
     send: () => deleting.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
   const deletion = useConfirmDialog(
-    { subject: asked.same, surfaceOpen: true },
     deleteAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_DELETE),
+    { subject: asked.same },
   );
 
   const sealing = useMutation({
     mutationFn: () =>
       value === undefined
         ? Promise.resolve(ACCEPTED)
-        : writes.save({ workspaceId, secret: true, variables: [{ name, value }] }, () =>
-            onWritten([name]),
-          ),
+        : writes.save({ secret: true, variables: [{ name, value }] }, () => onWritten([name])),
   });
 
   const sealAct = useConfirmAct(sealing, {
     send: () => sealing.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const seal = useConfirmDialog(
-    { subject: asked.same && value !== undefined, surfaceOpen: true },
-    sealAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const seal = useConfirmDialog(sealAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE), {
+    subject: asked.same && value !== undefined,
+  });
 
   const copyName: MenuAction = {
     label: "Copy name",
@@ -465,12 +477,11 @@ function VariableRow({
             confirm={seal}
             question={{
               title: `Make ${name} secret?`,
-              body: "Its value will be hidden from everyone in the workspace, for good. Agents still get it.",
+              body: writes.words.sealBody,
               verb: WORDS.MAKE_SECRET,
               running: "Saving",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
-              replayUnmasked: true,
-              titleReplayPrivate: true,
+              titleReplayMasked: true,
             }}
           />
           <ConfirmDialog
@@ -481,8 +492,7 @@ function VariableRow({
               verb: VARIABLE_WORDS.DELETE,
               running: "Deleting",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
-              replayUnmasked: true,
-              titleReplayPrivate: true,
+              titleReplayMasked: true,
             }}
           />
         </>
@@ -492,11 +502,10 @@ function VariableRow({
 }
 
 function useEditDialog(
-  workspaceId: string,
+  writes: VariablesWrites,
   variable: WorkspaceVariable,
   onWritten: (names: readonly string[]) => void,
 ) {
-  const writes = useVariablesWrites(workspaceId);
   const wasSecret = variable.secret !== false;
   const [value, setValue] = useState(variable.value ?? "");
   const valueChanged = wasSecret ? value !== "" : value !== (variable.value ?? "");
@@ -506,26 +515,18 @@ function useEditDialog(
 
   const editing = useMutation({
     mutationFn: () =>
-      writes.save(
-        { workspaceId, secret: wasSecret, variables: [{ name: variable.name, value }] },
-        () => {
-          onWritten([variable.name]);
-          showSaved();
-        },
-      ),
+      writes.save({ secret: wasSecret, variables: [{ name: variable.name, value }] }, () => {
+        onWritten([variable.name]);
+        showSaved(writes.words.saved);
+      }),
   });
 
   const act = useConfirmAct(editing, {
     send: () => editing.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE));
 
   const form = useFormDialog(
     confirm,
@@ -539,8 +540,7 @@ function useEditDialog(
       open={form.open}
       size={DIALOG_SIZE.CONFIRM}
       title={`Edit ${variable.name}`}
-      replayUnmasked
-      titleReplayPrivate
+      titleReplayMasked
       initialFocus={multiline ? lines : line}
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -568,7 +568,7 @@ function useEditDialog(
         ) : (
           <FormField label="Value" error={replayMaskedError(form.refusal)}>
             {(control) => (
-              <ReplayMask>
+              <ReplayPrivate>
                 {multiline ? (
                   <TextArea
                     ref={lines}
@@ -594,7 +594,7 @@ function useEditDialog(
                     onEnter={form.submit}
                   />
                 )}
-              </ReplayMask>
+              </ReplayPrivate>
             )}
           </FormField>
         )}
@@ -620,11 +620,10 @@ let draftCount = 0;
 const blankDraft = (): Draft => ({ key: `draft-${draftCount++}`, name: "", value: "" });
 
 function useAddDialog(
-  workspaceId: string,
+  writes: VariablesWrites,
   existing: readonly WorkspaceVariable[],
   onWritten: (names: readonly string[]) => void,
 ) {
-  const writes = useVariablesWrites(workspaceId);
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => [blankDraft()]);
   const [kind, setKind] = useState<Kind>(KIND.SECRET);
   const firstName = useRef<HTMLInputElement | null>(null);
@@ -668,13 +667,12 @@ function useAddDialog(
 
       return writes.save(
         {
-          workspaceId,
           secret,
           variables: filled.map((draft) => ({ name: draft.name.trim(), value: draft.value })),
         },
         () => {
           onWritten(names);
-          showSaved();
+          showSaved(writes.words.saved);
         },
       );
     },
@@ -682,15 +680,10 @@ function useAddDialog(
 
   const act = useConfirmAct(saving, {
     send: () => saving.mutateAsync(),
-    answered: sameAnswer,
     failed: rejected,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE));
 
   const form = useFormDialog(confirm, ready);
 
@@ -725,7 +718,6 @@ function useAddDialog(
       open={form.open}
       size={DIALOG_SIZE.WIDE}
       title={WORDS.ADD}
-      replayUnmasked
       initialFocus={firstName}
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -775,10 +767,10 @@ function useAddDialog(
             />
           </div>
           <Text as="span" variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {KIND_SHOWN[kind].detail}
+            {writes.words[KIND_SHOWN[kind].detail]}
           </Text>
         </Stack>
-        <ReplayMask>
+        <ReplayPrivate>
           <NameValueRows
             rows={rows}
             secret={secret}
@@ -790,7 +782,7 @@ function useAddDialog(
             onRemove={(key) => setDrafts((now) => now.filter((draft) => draft.key !== key))}
             onPasteLines={spread}
           />
-        </ReplayMask>
+        </ReplayPrivate>
         <div>
           <Button
             variant={BUTTON_VARIANT.OUTLINE}
@@ -827,7 +819,7 @@ function ViewOptions({
 
   return (
     <>
-      <Tooltip label={WORDS.VIEW_OPTIONS}>
+      <Tooltip label={WORDS.VIEW_OPTIONS} fixedCopy>
         <IconButton
           icon={<SlidersHorizontalIcon />}
           label={WORDS.VIEW_OPTIONS}
@@ -840,7 +832,6 @@ function ViewOptions({
           menu={menu.drawn}
           heading={WORDS.ORDER_BY}
           groups={[rows]}
-          replayUnmasked
           onClose={menu.close}
         />
       )}
@@ -855,14 +846,14 @@ interface ShownVariable {
 }
 
 function VariableList({
-  workspaceId,
+  writes,
   variables,
   manages,
   readerId,
   landed,
   onWritten,
 }: {
-  workspaceId: string;
+  writes: VariablesWrites;
   variables: readonly AppWorkspaceVariable[];
   manages: boolean;
   readerId: string | undefined;
@@ -921,7 +912,7 @@ function VariableList({
         ).map((variable) => (
           <VariableRow
             key={variable.name}
-            workspaceId={workspaceId}
+            writes={writes}
             variable={variable}
             actor={byName.get(variable.name)?.actor}
             manages={manages}
@@ -934,25 +925,66 @@ function VariableList({
   );
 }
 
-interface VariablesRead {
-  readonly variables: readonly AppWorkspaceVariable[] | undefined;
-  readonly failure: { readonly error: unknown; readonly retry: () => void } | undefined;
-}
+type VariablesRead = Pick<VariablesSource, "variables" | "failure">;
 
 function useFollowedVariables(workspaceId: string): VariablesRead {
-  const read = useHeld(workspaceEnvironmentQuery(workspaceId));
-  const { mutate: retry } = useMutation(workspaceEnvironmentRetryMutation());
+  const { held: read, retry } = useLiveRead(workspaceEnvironmentQuery(workspaceId));
 
   if (read.standing === HELD_STANDING.NEVER) return { variables: undefined, failure: undefined };
 
   if (read.standing === HELD_STANDING.NEVER_FAILED) {
     return {
       variables: undefined,
-      failure: { error: read.cause, retry: () => retry({ workspaceId }) },
+      failure: { error: read.cause, retry },
     };
   }
 
   return { variables: read.value, failure: undefined };
+}
+
+export function useVariablesSection(
+  source: VariablesSource,
+  workspace: Workspace | undefined,
+  readerId: string | undefined,
+) {
+  const { variables, failure, manages } = source;
+  const { landed, land } = useLanded();
+  const add = useAddDialog(source, variables ?? [], land);
+
+  const action = manages ? (
+    <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} onClick={add.ask}>
+      {WORDS.ADD}
+    </Button>
+  ) : undefined;
+
+  const list =
+    failure !== undefined ? (
+      <SettingsSection>
+        <ReadFailed
+          line={VARIABLE_WORDS.READ_FAILED}
+          surface={FAILURE_SURFACE.WORKSPACE_ENVIRONMENT_READ}
+          error={failure.error}
+          onRetry={failure.retry}
+        />
+      </SettingsSection>
+    ) : variables === undefined ? (
+      <SettingsRowsSkeleton label={loadingWords("the variables")} rows={[VARIABLE_ROW_SKELETON]} />
+    ) : variables.length === 0 ? (
+      <SettingsSection empty={WORDS.NONE} />
+    ) : (
+      <MemberDirectory workspace={workspace} readerId={readerId}>
+        <VariableList
+          writes={source}
+          variables={variables}
+          manages={manages}
+          readerId={readerId}
+          landed={landed}
+          onWritten={land}
+        />
+      </MemberDirectory>
+    );
+
+  return { action, list, dialog: manages ? add.dialog : null };
 }
 
 export function EnvironmentVariablesSection({
@@ -962,55 +994,25 @@ export function EnvironmentVariablesSection({
   workspace: Workspace;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const manages = managesWorkspace(workspace);
-  const { landed, land } = useLanded();
-  const { variables, failure } = useFollowedVariables(workspace.id);
-  const add = useAddDialog(workspace.id, variables ?? [], land);
+  const read = useFollowedVariables(workspace.id);
+  const writes = useWorkspaceVariablesWrites(workspace.id);
+
+  const section = useVariablesSection(
+    { ...read, ...writes, manages: managesWorkspace(workspace) },
+    workspace,
+    readerId,
+  );
 
   return (
     <>
       <SettingsSection
         {...settingsSectionHead(SECTION.ENVIRONMENT_VARIABLES)}
-        caption={WORDS.CAPTION}
         frame={SETTINGS_SECTION_FRAME.NONE}
-        action={
-          manages ? (
-            <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} onClick={add.ask}>
-              {WORDS.ADD}
-            </Button>
-          ) : undefined
-        }
+        action={section.action}
       >
-        {failure !== undefined ? (
-          <SettingsSection>
-            <ReadFailed
-              line={VARIABLE_WORDS.READ_FAILED}
-              surface={FAILURE_SURFACE.WORKSPACE_ENVIRONMENT_READ}
-              error={failure.error}
-              onRetry={failure.retry}
-            />
-          </SettingsSection>
-        ) : variables === undefined ? (
-          <SettingsRowsSkeleton
-            label={loadingWords("the variables")}
-            rows={[VARIABLE_ROW_SKELETON]}
-          />
-        ) : variables.length === 0 ? (
-          <SettingsSection empty={WORDS.NONE} />
-        ) : (
-          <MemberDirectory workspace={workspace} readerId={readerId}>
-            <VariableList
-              workspaceId={workspace.id}
-              variables={variables}
-              manages={manages}
-              readerId={readerId}
-              landed={landed}
-              onWritten={land}
-            />
-          </MemberDirectory>
-        )}
+        {section.list}
       </SettingsSection>
-      {manages ? add.dialog : null}
+      {section.dialog}
     </>
   );
 }

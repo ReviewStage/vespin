@@ -7,7 +7,15 @@ describe("a choice stored on a model off the supported list", () => {
   it.each([
     {
       stored: { model: "anthropic/claude-opus-4.8-fast", effort: "none" },
-      current: { model: "anthropic/claude-opus-5.5-fast", effort: "medium" },
+      current: { model: "anthropic/claude-opus-5.6", effort: "medium" },
+    },
+    {
+      stored: { model: "anthropic/claude-opus-5.5-fast", effort: "medium" },
+      current: { model: "anthropic/claude-opus-5.6", effort: "medium" },
+    },
+    {
+      stored: { model: "anthropic/claude-sonnet-5.5", effort: "low" },
+      current: { model: "anthropic/claude-sonnet-5.6", effort: "low" },
     },
     {
       stored: { model: "openai/gpt-5.3-codex", effort: "medium" },
@@ -24,13 +32,12 @@ describe("a choice stored on a model off the supported list", () => {
 
 describe("a stored default the member's list does not offer", () => {
   it("moves to its family's current model in that list, the speed dropped where it is not offered", () => {
-    const offered = SUPPORTED_MODELS.filter(
-      (model) => model.id !== "anthropic/claude-opus-5.5-fast",
-    );
-
     expect(
-      defaultChoiceIn(offered, { model: "anthropic/claude-opus-4.8-fast", effort: "none" }),
-    ).toEqual({ model: "anthropic/claude-opus-5.5", effort: "medium" });
+      defaultChoiceIn(SUPPORTED_MODELS, {
+        model: "anthropic/claude-opus-5.5-fast",
+        effort: "none",
+      }),
+    ).toEqual({ model: "anthropic/claude-opus-5.6", effort: "medium" });
   });
 });
 

@@ -2,8 +2,10 @@ import { queryBuilder } from "@repo/database/core/query";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_COLUMNS,
-  automationReadableBy,
+  automationReachedBy,
   readAutomation,
+  servedRunSettledAt,
+  servedRunStatus,
 } from "@repo/database/models/automation-store";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -18,8 +20,13 @@ import {
   automationRunSync,
   automationSync,
   conversationsSync,
+  githubPersonalTokenSync,
+  githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   messagesSync,
+  originLinkSync,
+  taskSync,
   turnsSync,
 } from "@repo/database/sync/tables";
 import type { AgentFailure } from "@repo/features/agent-wire";
@@ -28,8 +35,8 @@ import {
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
 } from "@repo/features/automation-live";
-import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
-import { MESSAGE_CHANNEL, TURN_OPEN } from "@repo/wire";
+import { AUTOMATION_BOUNDS, type AutomationRunStatus } from "@repo/features/automation-wire";
+import { MESSAGE_CHANNEL, TURN_UNFINISHED } from "@repo/wire";
 import { HOST_MINTED_ID_NAMESPACE, SENT_KIND } from "@repo/wire/host-ids";
 import {
   and,
@@ -50,7 +57,7 @@ import { CARRY_ON } from "../../agents/coder-host/carry-on.js";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { sessionEndedOf } from "../agent-standing.js";
-import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
 
 export const AUTOMATION_RUNS_HELD = AUTOMATION_BOUNDS.RUNS_PAGE;
 
@@ -67,13 +74,18 @@ const AUTOMATION_READS = [
   messagesSync,
   conversationsSync,
   memberSync,
+  managerMemberSync,
+  githubPersonalTokenSync,
+  githubRepositoryReadSync,
+  taskSync,
+  originLinkSync,
 ];
 
 const runChild = alias(agentTable, "run_child");
 
 const openTurn = (status: SQLWrapper) =>
   sql`${status} in (${sql.join(
-    TURN_OPEN.map((each) => sql`${each}`),
+    TURN_UNFINISHED.map((each) => sql`${each}`),
     sql`, `,
   )})`;
 
@@ -152,6 +164,8 @@ function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
       settledAt: turns.settledAt,
       leaseUntil: turns.leaseUntil,
       waitsUntil: turns.waitsUntil,
+      waitsOnCap: turns.waitsOnCap,
+      waitsOnDevice: turns.waitsOnDevice,
     })
     .from(turns)
     .where(
@@ -209,6 +223,7 @@ function runAgentColumns(userId: string, latest: ReturnType<typeof runTurnOf>) {
 
 export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
   reads: AUTOMATION_READS,
+  look: QUIET_LOOK,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
   statements: ({ userId, workspaceId }) => {
     const lastRun = queryBuilder
@@ -220,6 +235,7 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
         agentId: automationRun.agentId,
         firedAt: automationRun.firedAt,
         settledAt: automationRun.settledAt,
+        claimedAt: automationRun.claimedAt,
       })
       .from(automationRun)
       .where(eq(automationRun.automationId, automation.id))
@@ -228,7 +244,14 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
       .as("last_run");
 
     const latest = runTurnOf(userId, lastRun.id, "run_turn");
-    const { nextRunAt, createdAt, updatedAt, ...columns } = AUTOMATION_COLUMNS;
+
+    const {
+      nextRunAt,
+      createdAt,
+      updatedAt,
+      privateManagerId: _side,
+      ...columns
+    } = AUTOMATION_COLUMNS;
 
     const own = {
       columns: {
@@ -247,10 +270,13 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
       columns: {
         runId: outerJoined(lastRun.id),
         runFiring: outerJoined(lastRun.firing),
-        runStatus: outerJoined(lastRun.status),
+        runStatus: sql<AutomationRunStatus | null>`${servedRunStatus(lastRun)}`,
         runReason: lastRun.reason,
       },
-      instants: { runFiredAt: outerJoined(lastRun.firedAt), runSettledAt: lastRun.settledAt },
+      instants: {
+        runFiredAt: outerJoined(lastRun.firedAt),
+        runSettledAt: servedRunSettledAt(lastRun),
+      },
     };
 
     const agent = runAgentColumns(userId, latest);
@@ -268,10 +294,10 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
             .select(inGroupOrder(selection, [own, run, agent]))
             .from(automation)
             .leftJoinLateral(lastRun, sql`true`)
-            .leftJoin(agentTable, eq(agentTable.id, lastRun.agentId))
+            .leftJoin(agentTable, and(eq(agentTable.id, lastRun.agentId), agentVisibleTo(userId)))
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
-            .where(and(automationReadableBy(userId), eq(automation.organizationId, workspaceId))),
+            .where(and(automationReachedBy(userId), eq(automation.organizationId, workspaceId))),
       ),
     };
   },
@@ -283,7 +309,7 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
   reads: AUTOMATION_READS,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
   statements: ({ userId, workspaceId }) => {
-    const readable = and(automationReadableBy(userId), eq(automation.organizationId, workspaceId));
+    const readable = and(automationReachedBy(userId), eq(automation.organizationId, workspaceId));
 
     const newest = queryBuilder
       .select({ id: automationRun.id })
@@ -299,12 +325,12 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
       columns: {
         id: automationRun.id,
         firing: automationRun.firing,
-        status: automationRun.status,
+        status: servedRunStatus(automationRun),
         reason: automationRun.reason,
         automationId: automation.id,
         automationName: automation.name,
       },
-      instants: { firedAt: automationRun.firedAt, settledAt: automationRun.settledAt },
+      instants: { firedAt: automationRun.firedAt, settledAt: servedRunSettledAt(automationRun) },
     };
 
     const agent = runAgentColumns(userId, latest);
@@ -322,7 +348,10 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
             .select(inGroupOrder(selection, [own, agent]))
             .from(automationRun)
             .innerJoin(automation, eq(automation.id, automationRun.automationId))
-            .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+            .leftJoin(
+              agentTable,
+              and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)),
+            )
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(and(readable, inArray(automationRun.id, newest))),
@@ -350,10 +379,10 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
       columns: {
         id: automationRun.id,
         firing: automationRun.firing,
-        status: automationRun.status,
+        status: servedRunStatus(automationRun),
         reason: automationRun.reason,
       },
-      instants: { firedAt: automationRun.firedAt, settledAt: automationRun.settledAt },
+      instants: { firedAt: automationRun.firedAt, settledAt: servedRunSettledAt(automationRun) },
     };
 
     const agent = runAgentColumns(userId, latest);
@@ -371,13 +400,16 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
             .select(inGroupOrder(selection, [own, agent]))
             .from(automationRun)
             .innerJoin(automation, eq(automation.id, automationRun.automationId))
-            .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+            .leftJoin(
+              agentTable,
+              and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)),
+            )
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(
               and(
                 eq(automation.id, id),
-                automationReadableBy(userId),
+                automationReachedBy(userId),
                 inArray(automationRun.id, newest),
               ),
             ),

@@ -1,10 +1,18 @@
 import type { SentrySendSpan } from "@repo/features/sentry-tracing";
-import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE, type FailureSurface, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind, SettingUpdatePayload } from "@repo/host/contract";
 import type { AppSettingField, AppSettingValue } from "@repo/settings";
 import { mutationOptions } from "@tanstack/react-query";
-import { type ActResult, type ActVariables, sendAct, toastActFailure } from "./act.js";
+import { Predicate } from "effect";
+import {
+  type ActResult,
+  type ActVariables,
+  actFailureWords,
+  sendAct,
+  toastActFailure,
+  toastFailure,
+} from "./act.js";
 import { tracedSend } from "./send-traces.js";
 
 export function actMutation<Kind extends PortActKind>(kind: Kind) {
@@ -25,16 +33,41 @@ export function sendMutation<Kind extends PortActKind>(
   });
 }
 
-export function pressMutation<Kind extends PortActKind>(kind: Kind) {
+type RefusedAnswer<Kind extends PortActKind> = Extract<
+  ActResult<Kind>,
+  { readonly failure: unknown }
+>;
+
+interface PressRefusal<Kind extends PortActKind> {
+  readonly words?: (answer: RefusedAnswer<Kind>, variables: ActVariables<Kind>) => string;
+  readonly surface?: FailureSurface;
+}
+
+function isRefusedAnswer<Kind extends PortActKind>(
+  answer: ActResult<Kind>,
+): answer is RefusedAnswer<Kind> {
+  return Predicate.hasProperty(answer, "failure");
+}
+
+export function pressMutation<Kind extends PortActKind>(
+  kind: Kind,
+  { words = actFailureWords, surface = FAILURE_SURFACE.ACT }: PressRefusal<Kind> = {},
+) {
   return mutationOptions<ActResult<Kind>, Error, ActVariables<Kind>>({
     ...actMutation(kind),
-    onError: (cause, variables) =>
-      toastActFailure({
-        surface: FAILURE_SURFACE.ACT,
+    onSuccess: (answer, variables) => {
+      if (!isRefusedAnswer(answer)) return;
+
+      toastFailure({
+        words: words(answer, variables),
+        surface,
         act: kind,
-        cause,
+        cause: answer,
         about: failureAboutOf(variables),
-      }),
+      });
+    },
+    onError: (cause, variables) =>
+      toastActFailure({ surface, act: kind, cause, about: failureAboutOf(variables) }),
   });
 }
 

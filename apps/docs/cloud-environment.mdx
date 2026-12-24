@@ -1,27 +1,25 @@
 ---
 title: "Cloud environment"
-description: "Variables, software, setup scripts, and run actions for your cloud agents"
+description: "Set the variables and scripts every cloud sandbox starts with"
 ---
 
-Each cloud agent works in its own sandbox: a Linux machine with a checkout of the task's repository. **Settings › Cloud environment** sets up what every sandbox in the workspace starts with. Owners and admins edit it. Members can read the scripts, the variable names, and the values of config variables.
+Each cloud agent works in its own sandbox: a Linux machine with a checkout of the task's repository. **Settings › Cloud environment** sets what every sandbox in the workspace starts with. Owners and admins edit it. Members can read the scripts, the variable names, and the values of config variables.
 
 <Frame>
-  <img src="/images/cloud-environment.png" alt="Settings, Cloud environment, beside Workspace machines, Your machines, and Connected accounts in the sidebar: Set up with agent, the sandbox at 2 vCPUs and 4 GB, five variables with who added each, and the start of the install script" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/cloud-environment.756904570d82.png" alt="Settings, Cloud environment, beside Workspace, Memory, and Usage in the sidebar: Set up with agent, five variables with who changed each, the install script, and the repositories" />
 </Frame>
-
-## Sandbox size
-
-Every cloud agent in the workspace runs at one size, which owners and admins choose under **Sandbox**: 2 vCPUs and 4 GB of memory, 4 vCPUs and 8 GB, or 8 vCPUs and 16 GB. New agents use it right away, and existing ones the next time they start. A workspace starts at 2 vCPUs.
 
 ## Variables
 
-Variables are set in every cloud agent's sandbox, in every repository. Use them for the keys your tests and dev server need. A **Secret** is hidden once it's saved. A **Config** stays visible to everyone in the workspace. To change a value, choose **Edit** from the variable's **⋯** menu.
+Variables are set in every cloud sandbox, in every repository. A **Secret** is hidden once you save it. A **Config** stays visible to everyone in the workspace. To change a value, choose **Edit** from the variable's **⋯** menu.
 
-The agent can read a variable's value, so anything it prints may reach its model and transcript. Agents on a Mac don't get these variables; they use the Mac's own environment.
+The agent can read every value, so anything it prints can reach its model and transcript. Agents on a Mac don't get these variables. They use the Mac's own environment.
 
 ## Install software
 
-The install script runs as root each time a sandbox boots, including when a stopped one starts again, before the repository's setup script. If it fails, the setup script is skipped. A stopped sandbox starts again on a fresh machine that keeps only `/workspace`, so anything installed outside it, such as system packages or Playwright's system libraries, belongs here, not in the setup script, which runs once per checkout. Use it for system packages:
+The install script runs as root in every new sandbox, before the repository's setup script. If the install script fails, the setup script is skipped.
+
+If Vespin has to rebuild a sandbox's machine, the install script runs again, but the setup script runs only once per checkout. Install anything that lives outside `/workspace` here, such as system packages or Playwright's system libraries:
 
 ```sh
 apt-get install -y postgresql-client
@@ -29,33 +27,33 @@ apt-get install -y postgresql-client
 
 ## Setup scripts
 
-A repository's setup script runs once in each agent's checkout, after it's cloned, with the workspace's variables. Use it to install dependencies:
+A repository's setup script runs once in each agent's checkout, after the clone, with the workspace's variables set. Use it to install dependencies:
 
 ```sh
 pnpm install
 cp .env.example .env
 ```
 
-The agent starts while the script runs. Its output goes to `/tmp/vespin-setup.log`, which ends with `--- exit N` when it finishes, and the agent reads that log before relying on the setup. A script that fails stops at the failed command and runs again the next time the sandbox is made.
+The agent starts while the script runs. The output goes to `/tmp/vespin-setup.log`, which ends with `--- exit N` when the script finishes. The agent reads that log before it relies on the setup. A failed script stops at the failing command and runs again the next time the sandbox is made.
 
 ## Run actions
 
-A run action is a named command for a repository, such as a dev server or a test suite. It runs from the **Run** button at the end of the agent's tab row, which runs the default action, or stops it while it runs. <kbd>⌘K</kbd> lists every action too. In the Mac app, <kbd>⌥⌘R</kbd> runs the default.
+A run action is a named command for a repository, such as a dev server or a test suite. The **Run** button at the end of the agent's tab row runs the default action, or stops it while it runs. <kbd>⌘K</kbd> lists every action. In the Mac app, <kbd>⌥⌘R</kbd> runs the default.
 
 <Frame>
-  <img src="/images/run-actions.png" alt="The Run button reading Dev server, its menu open: Dev server marked Default with ⌥⌘R, Members tests, Seed pending invites, Email previews, each with its command, and Edit run actions… at the foot" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/run-actions.b1aa0f106724.png" alt="The Run button reading Dev server, its menu open: Dev server marked Default with ⌥⌘R, Tests, Web fixture, Database studio, each with its command, and Edit run actions… at the foot" />
 </Frame>
 
-An action's output shows in a read-only Terminal tab beside the agent. Each action can run for cloud agents, agents on a Mac, or both. A repository holds up to 20.
+An action's output shows in a read-only Terminal tab beside the agent. Each action runs for cloud agents, agents on a Mac, or both. A repository holds up to 20 actions.
 
 ## The sandbox
 
 | | |
 | --- | --- |
-| Size | The workspace's [sandbox size](#sandbox-size): 2 vCPUs and 4 GB of memory by default, up to 8 vCPUs and 16 GB |
-| Base | Ubuntu with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
+| Base | Debian with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
 | Network | Open internet |
+| Size | 4 vCPUs and 8 GB of memory, unless **Settings › Cloud environment** offers a **Size** to choose |
 | Stops | After 5 minutes idle, or 24 hours after it starts. The next message starts it again, with the checkout and any unpushed work as they were. |
 | Deleted | After 7 days unused, with its checkout. Push work you want to keep. |
 
-From a terminal, `vespin env` manages variables and `vespin setup` manages setup scripts and run actions. See [Workspace](/cli/workspace).
+From a terminal, `vespin env` manages variables, and `vespin setup` manages setup scripts and run actions. See [Workspace](/cli/workspace).

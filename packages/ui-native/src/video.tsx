@@ -1,4 +1,9 @@
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
+import {
+  activeStepIndex,
+  groupRecordingMarks,
+  recordingSteps,
+} from "@repo/features/recording-marks";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { playheadText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
@@ -6,11 +11,17 @@ import { Predicate } from "effect";
 import { useEvent } from "expo";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, type VideoPlayer, type VideoSource, VideoView } from "expo-video";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
-import { HeldMenu, useKeptActs } from "./held-menu.js";
+import {
+  HeldMenu,
+  useKeptActs,
+  useMediaView,
+  VIEWED_KIND,
+  type ViewedSource,
+} from "./held-menu.js";
 import { KEPT_KIND } from "./keep-model.js";
 import { MediaBox } from "./media-box.js";
 import { MediaFailed } from "./media-failed.js";
@@ -24,6 +35,7 @@ import {
   usePictureRef,
 } from "./picture-source.js";
 import { Press } from "./press.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -36,13 +48,12 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
-import {
-  activeNativeStepIndex,
-  groupNativeRecordingMarks,
-  nativeRecordingSteps,
-} from "./video-marks-model.js";
 
 const CANNOT_PLAY = "This video can't play here.";
+
+function chapterText(chapter: { readonly text: string }): string {
+  return chapter.text;
+}
 
 const VIDEO_PLAYER_ID = "video-player";
 
@@ -120,6 +131,16 @@ function playerSource(source: PictureSource | null | undefined): VideoSource {
   return { uri: source.uri, headers: { ...source.headers }, useCaching: true };
 }
 
+function useViewedVideo(source: PictureSource | null | undefined): ViewedSource | undefined {
+  const uri = source == null ? undefined : Predicate.isString(source) ? source : source.uri;
+  const headers = source == null || Predicate.isString(source) ? undefined : source.headers;
+
+  return useMemo(
+    () => (uri === undefined ? undefined : { kind: VIEWED_KIND.VIDEO, source: uri, headers }),
+    [uri, headers],
+  );
+}
+
 function useRefusedOnce(source: PictureSource | null | undefined, failed: boolean): void {
   const events = usePictureEvents();
   const told = useRef<string | undefined>(undefined);
@@ -154,9 +175,9 @@ function VideoStepList({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const steps = useMemo(() => nativeRecordingSteps(marks), [marks]);
-  const groups = useMemo(() => groupNativeRecordingMarks(marks), [marks]);
-  const active = activeNativeStepIndex(steps, currentTimeMs);
+  const steps = useMemo(() => recordingSteps(marks), [marks]);
+  const groups = useMemo(() => groupRecordingMarks(marks, chapterText), [marks]);
+  const active = activeStepIndex(steps, currentTimeMs);
   const [closedChapters, setClosedChapters] = useState<ReadonlySet<string>>(() => new Set());
 
   const toggleChapter = (key: string) => {
@@ -332,6 +353,7 @@ function PlayingVideo({
   });
 
   const view = useRef<VideoView>(null);
+  const drawn = useRef<ComponentRef<typeof View>>(null);
   const [full, setFull] = useState(false);
   const floating = useRef(false);
   const { status } = useEvent(player, "statusChange", { status: player.status });
@@ -357,6 +379,8 @@ function PlayingVideo({
       ? undefined
       : { kind: KEPT_KIND.VIDEO, source, name: label, plays: status === "readyToPlay" },
   );
+
+  const viewAmong = useMediaView(useViewedVideo(failed ? null : source), label, drawn);
 
   if (source === null) {
     return (
@@ -427,7 +451,14 @@ function PlayingVideo({
   }
 
   const runs = length === undefined ? undefined : playheadText(length * 1000);
-  const open = () => void view.current?.enterFullscreen();
+
+  const open =
+    viewAmong === undefined
+      ? () => void view.current?.enterFullscreen()
+      : () => {
+          player.pause();
+          viewAmong();
+        };
 
   const closeFullScreen = () => {
     if (!floating.current) player.pause();
@@ -452,6 +483,7 @@ function PlayingVideo({
     <HeldMenu acts={acts}>
       <Press onPress={open} accessible={false}>
         <View
+          ref={drawn}
           style={[styles.frame, tiled]}
           accessible
           accessibilityLabel={runs === undefined ? label : `${label}, ${runs}`}
@@ -486,21 +518,19 @@ function PlayingVideo({
     </HeldMenu>
   );
 
-  if (!hasMarks) {
-    return <MediaBox frame={frame}>{playerBlock}</MediaBox>;
-  }
-
   return (
     <MediaBox frame={frame}>
-      <View style={styles.stack}>
+      <ReplayPrivate style={styles.stack}>
         {playerBlock}
-        <VideoStepList
-          marks={marks}
-          currentTimeMs={currentTime * MS_PER_SECOND}
-          ready={ready}
-          onSeek={seekTo}
-        />
-      </View>
+        {hasMarks ? (
+          <VideoStepList
+            marks={marks}
+            currentTimeMs={currentTime * MS_PER_SECOND}
+            ready={ready}
+            onSeek={seekTo}
+          />
+        ) : null}
+      </ReplayPrivate>
     </MediaBox>
   );
 }

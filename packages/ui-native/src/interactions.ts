@@ -10,7 +10,6 @@ import { ROW_INSET } from "./tokens/space.js";
 const MODIFIER = {
   CELL_FOCUS_RING_OFF: "vespinCellFocusRingOff",
   PROMINENT_INK: "vespinProminentInk",
-  FILL_OFF_PROMINENCE: "vespinFillOffProminence",
   COLUMN_SUBTITLE: "vespinColumnSubtitle",
   STACK_SUBTITLE: "vespinStackSubtitle",
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
@@ -32,6 +31,9 @@ const MODIFIER = {
   WORKING_BREATH: "vespinWorkingBreath",
   DICTATION_WAVE: "vespinDictationWave",
   SPARED_MARKS: "vespinSparedMarks",
+  CORNER_DOT: "vespinCornerDot",
+  REPLAY_PRIVATE: "vespinReplayPrivate",
+  REPLAY_SHOWN_GLYPH: "vespinReplayShownGlyph",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -75,6 +77,27 @@ export function sparedMarks(options: SparedMarksOptions): ModifierConfig {
   });
 }
 
+export interface CornerDotOptions {
+  readonly color: string;
+  readonly size: number;
+  readonly gap: number;
+}
+
+export function cornerDot(options: CornerDotOptions): ModifierConfig {
+  return createModifier(MODIFIER.CORNER_DOT, { ...options });
+}
+
+export function replayPrivate(): ModifierConfig {
+  return createModifier(MODIFIER.REPLAY_PRIVATE, {});
+}
+
+export function replayShownGlyph(
+  image: { readonly assetName: string } | { readonly systemName: string },
+  color: string,
+): ModifierConfig {
+  return createModifier(MODIFIER.REPLAY_SHOWN_GLYPH, { ...image, color });
+}
+
 export function cellFocusRingOff(): ModifierConfig {
   return createModifier(MODIFIER.CELL_FOCUS_RING_OFF, {});
 }
@@ -86,10 +109,6 @@ export function prominentInk(
   { tint = false }: { readonly tint?: boolean } = {},
 ): ModifierConfig {
   return createModifier(MODIFIER.PROMINENT_INK, { ...own, tint });
-}
-
-export function fillOffProminence(color: string): ModifierConfig {
-  return createModifier(MODIFIER.FILL_OFF_PROMINENCE, { color });
 }
 
 export function barSubtitle(
@@ -210,9 +229,14 @@ const decodeHeaderMenuEvent = Schema.decodeUnknownOption(HeaderMenuEventSchema);
 const decodeDroppedPictures = Schema.decodeUnknownOption(DroppedPicturesSchema);
 const decodeDroppedLink = Schema.decodeUnknownOption(DroppedLinkSchema);
 
-export function dropPictures(
-  onDrop: (uris: readonly string[], unreadable: number) => void,
-): ModifierConfig {
+export interface DroppedPictures {
+  readonly uris: readonly string[];
+  readonly unreadable: number;
+}
+
+export type TakeDroppedPictures = (pictures: DroppedPictures | Promise<DroppedPictures>) => void;
+
+export function dropPictures(onDrop: (pictures: DroppedPictures) => void): ModifierConfig {
   return createModifierWithEventListener(
     MODIFIER.DROP_PICTURES,
     flow(
@@ -222,7 +246,7 @@ export function dropPictures(
         onSome: ({ uris, dropped }) => {
           const unreadable = Math.max(0, (dropped ?? uris.length) - uris.length);
 
-          if (uris.length + unreadable > 0) onDrop(uris, unreadable);
+          if (uris.length + unreadable > 0) onDrop({ uris, unreadable });
         },
       }),
     ),

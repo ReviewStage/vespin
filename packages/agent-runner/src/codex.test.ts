@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Logger, Match, Queue, Stream } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { CODEX_BUNDLED_MODELS_JSON } from "./codex-protocol/bundled-models.js";
 import {
@@ -363,6 +364,25 @@ it.effect(
     }),
 );
 
+it.effect("skips an item app-server tells without its item and still ends the turn", () =>
+  Effect.gen(function* () {
+    const service = fakeService("What exact line");
+    const malformed = { method: "item/started", params: { threadId: THREAD } };
+
+    const turn: Exchange = { ...RESUMED_TURN, reply: [malformed, ...RESUMED_TURN.reply] };
+    const { write, run, logged } = yield* launch([{ exchanges: [...RESUME, turn] }], service);
+
+    yield* write({ ...CONFIG, threadId: THREAD });
+    yield* write(message("What exact line did you first write to PROBE.md?", LINE.FIRST));
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.TURN_ENDED);
+    expect(
+      logged.filter((line) => line.includes("skipped app-server's item/started")),
+    ).toHaveLength(1);
+    expect(service.applied.map((each) => each.message)).not.toContainEqual(malformed);
+  }),
+);
+
 it.effect("ends the launch as failed when app-server exits, its secrets taken out of why", () =>
   Effect.gen(function* () {
     const service = fakeService();
@@ -380,6 +400,63 @@ it.effect("ends the launch as failed when app-server exits, its secrets taken ou
       type: RUNNER_EVENT.END,
       reason: RUNNER_END.FAILED,
       detail: "app-server exited: panic: bad token [redacted]",
+    });
+  }),
+);
+
+const passed = Effect.fn(function* (seconds: number, run: Fiber.Fiber<unknown, unknown>) {
+  for (let second = 0; second < seconds && run.pollUnsafe() === undefined; second += 1) {
+    yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+    yield* TestClock.adjust("1 second");
+  }
+});
+
+it.effect("runs the turn when a cold sandbox takes a minute to load app-server", () =>
+  Effect.gen(function* () {
+    const service = fakeService("What exact line");
+    const cold: Exchange = { ...exchange(RESUMED, 0), holdAnswer: Effect.sleep("1 minute") };
+
+    const { write, run } = yield* launch(
+      [{ exchanges: [cold, ...RESUME.slice(1), RESUMED_TURN] }],
+      service,
+    );
+
+    yield* write({ ...CONFIG, threadId: THREAD });
+    yield* write(message("What exact line did you first write to PROBE.md?", LINE.FIRST));
+    yield* passed(90, run);
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.TURN_ENDED);
+  }),
+);
+
+it.effect.each([
+  {
+    ending: "never answers initialize",
+    script: { stderr: "waiting on the state database" },
+    detail: "initialize: app-server did not answer in time: waiting on the state database",
+  },
+  {
+    ending: "exits before it answers initialize",
+    script: { exitWith: "panic: config.toml is unreadable" },
+    detail: "initialize: app-server exited: panic: config.toml is unreadable",
+  },
+])("says what app-server wrote to stderr when it $ending", ({ script, detail }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const { write, run } = yield* launch(
+      [{ exchanges: [{ method: "initialize", reply: [] }], ...script }],
+      service,
+    );
+
+    yield* write(CONFIG);
+    yield* passed(150, run);
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+    expect(service.applied.at(-1)?.message).toEqual({
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      detail,
     });
   }),
 );
@@ -413,6 +490,39 @@ const REFRESH_REQUEST: RecordedMessage = {
   method: "account/chatgptAuthTokens/refresh",
   params: { reason: "unauthorized", previousAccountId: WORKSPACE },
 };
+
+it.effect("a plan token app-server writes to stderr is taken out of why its launch failed", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const route = fakeTokenRoute(WORKSPACE);
+
+    const http = fakeHttpClientLayer((url, init) =>
+      url === TOKEN_URL ? route.respond(url, init) : service.respond(url, init),
+    );
+
+    const { write, run } = yield* launch(
+      [
+        {
+          exchanges: [...OPEN.slice(0, 2), { method: "account/login/start", reply: [] }],
+          stderr: "signing in with plan-token-1",
+        },
+      ],
+      service,
+      SANDBOX_ENV,
+      { http },
+    );
+
+    yield* write(CONFIG);
+    yield* passed(60, run);
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+    expect(service.applied.at(-1)?.message).toEqual({
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      detail: "account/login/start: app-server did not answer in time: signing in with [redacted]",
+    });
+  }),
+);
 
 it.effect(
   "in a sandbox, app-server is signed in on the service's host-supplied tokens before the thread opens, its ask after a 401 is answered with fresh ones, and no token reaches argv, its environment, an event, or a log",

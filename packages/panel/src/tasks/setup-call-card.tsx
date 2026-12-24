@@ -1,5 +1,10 @@
 import { SETUP_SCRIPT_TARGET } from "@repo/features/workspace-sandbox-setup-wire";
-import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
+import {
+  isRepositorySubPage,
+  SETTINGS_SECTION,
+  SETTINGS_VIEW,
+  type SettingsLink,
+} from "@repo/settings/settings-views";
 import { SetupChangeCard, SetupChangeChip, SetupRepositoryChip } from "@repo/ui";
 import { PlayIcon, ScrollTextIcon } from "@repo/ui/icons";
 import type { UnparsedWireValue } from "@repo/wire";
@@ -39,11 +44,6 @@ const RUN_ACTION_ASKED = {
 
 const DIFF_CLASS =
   "diff-view setup-call-diff flex-none overflow-y-visible bg-card-code select-text";
-
-const SCRIPT_SECTION = {
-  [SETUP_SCRIPT_TARGET.INSTALL]: SETTINGS_SECTION.ENVIRONMENT_INSTALL,
-  [SETUP_SCRIPT_TARGET.SETUP]: SETTINGS_SECTION.ENVIRONMENT_SETUP,
-} as const;
 
 function SetupCallDiff({ diff }: { diff: SetupDiff }): ReactNode {
   const look = useDiffLook(false);
@@ -117,6 +117,18 @@ function RunActionCard({
   );
 }
 
+function setupSettingsLink(card: SetupScriptCard | SetupRunActionCard): SettingsLink {
+  if (card.kind === SETUP_CARD_KIND.SCRIPT && card.target === SETUP_SCRIPT_TARGET.INSTALL) {
+    return { page: SETTINGS_VIEW.ENVIRONMENT, section: SETTINGS_SECTION.ENVIRONMENT_INSTALL };
+  }
+
+  if (card.repository !== undefined && isRepositorySubPage(card.repository)) {
+    return { page: SETTINGS_VIEW.ENVIRONMENT, sub: card.repository };
+  }
+
+  return { page: SETTINGS_VIEW.ENVIRONMENT, section: SETTINGS_SECTION.ENVIRONMENT_REPOSITORIES };
+}
+
 export function SetupCallCard({
   tool,
   input,
@@ -131,12 +143,7 @@ export function SetupCallCard({
 
   if (card === undefined) return null;
 
-  const section =
-    card.kind === SETUP_CARD_KIND.SCRIPT
-      ? SCRIPT_SECTION[card.target]
-      : SETTINGS_SECTION.ENVIRONMENT_RUN_ACTIONS;
-
-  const onSettings = () => openSettings({ page: SETTINGS_VIEW.ENVIRONMENT, section });
+  const onSettings = () => openSettings(setupSettingsLink(card));
 
   return (
     <div className="mt-list-gap mr-0 mb-item-gap ml-transcript-gutter">

@@ -28,7 +28,7 @@ import {
 } from "@repo/ui";
 import { CornerLeftUpIcon, GLYPH, HandIcon, NetworkIcon, OctagonMinusIcon } from "@repo/ui/icons";
 import { useDisclosure } from "@repo/ui/use-disclosure";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useWorkspaceTasksWhileOpen } from "../task-list-collections.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 
@@ -53,14 +53,9 @@ export interface TaskRelationDoor {
   readonly onSetParent?: ((taskId: string, parentTaskId: string | null) => void) | undefined;
 }
 
-export interface TaskRelationAsk {
-  readonly kind: TaskRelationKind;
-  readonly request: number;
-}
-
 export interface TaskRelationsDoor extends TaskRelationDoor {
-  readonly ask?: TaskRelationAsk | undefined;
-  readonly onAsked?: ((request: number) => void) | undefined;
+  readonly openKind?: TaskRelationKind | undefined;
+  readonly onClose?: (() => void) | undefined;
 }
 
 function kindSent(door: TaskRelationDoor, kind: TaskRelationKind): boolean {
@@ -251,40 +246,38 @@ export function taskRelationMenuPanel(
 export function TaskRelationAsked({
   task,
   door,
-  ask,
-  onAsked,
+  kind,
+  onClose,
 }: {
   task: TaskRelationSubject;
   door: TaskRelationDoor;
-  ask: TaskRelationAsk | undefined;
-  onAsked?: ((request: number) => void) | undefined;
+  kind: TaskRelationKind | undefined;
+  onClose?: (() => void) | undefined;
 }): React.JSX.Element | null {
-  const [open, setOpen] = useState<TaskRelationAsk | undefined>(undefined);
-  const [shown, setShown] = useState<TaskRelationAsk | undefined>(undefined);
-  const drawn = useDisclosure(open !== undefined);
+  const [shown, setShown] = useState<TaskRelationKind | undefined>(kind);
+  const drawn = useDisclosure(kind !== undefined);
   const menuId = useId();
   const box = useRef<HTMLSpanElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const answered = useRef<number | undefined>(undefined);
+  const wasOpen = useRef(false);
+  const isOpen = kind !== undefined;
   const [forTask, setForTask] = useState(task.id);
+
+  if (isOpen && !wasOpen.current) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  wasOpen.current = isOpen;
 
   if (forTask !== task.id) {
     setForTask(task.id);
-    setOpen(undefined);
-    setShown(undefined);
+    setShown(kind);
+  } else if (kind !== undefined && shown !== kind) {
+    setShown(kind);
   }
 
-  useEffect(() => {
-    if (ask === undefined || ask.request === answered.current) return;
-    answered.current = ask.request;
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setOpen(ask);
-    setShown(ask);
-    onAsked?.(ask.request);
-  }, [ask, onAsked]);
-
   const close = () => {
-    setOpen(undefined);
+    onClose?.();
     opener.current?.focus();
   };
 
@@ -293,16 +286,16 @@ export function TaskRelationAsked({
   return (
     <span className="task-relation-asked relative inline-flex" ref={box}>
       <TaskRelationMenu
-        key={shown.request}
+        key={shown}
         id={menuId}
         task={task}
         door={door}
-        kind={shown.kind}
+        kind={shown}
         leaving={drawn.leaving}
         menuRef={drawn.ref}
         onClose={close}
         onLeave={(left) => {
-          if (!(left instanceof Node && box.current?.contains(left))) close();
+          if (!(left instanceof Node && box.current?.contains(left))) onClose?.();
         }}
       />
     </span>

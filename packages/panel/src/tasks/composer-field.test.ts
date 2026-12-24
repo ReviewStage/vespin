@@ -2,13 +2,14 @@
 
 import assert from "node:assert/strict";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
-import { Selection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import { Activity, act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   COMPOSER_INPUT,
   type ComposerEditorHandle,
+  type ComposerTrigger,
   type DescriptionEditorHandle,
 } from "../description-editor/contract.js";
 import { descriptionEditor } from "../description-editor/index.js";
@@ -33,6 +34,8 @@ let root: Root | undefined;
 
 let focusing = false;
 
+let onMentionTrigger: ((trigger: ComposerTrigger | undefined) => void) | undefined;
+
 let mountedDocument: DescriptionEditorHandle | undefined;
 
 afterEach(() => {
@@ -41,6 +44,7 @@ afterEach(() => {
   mountedDocument?.destroy();
   mountedDocument = undefined;
   focusing = false;
+  onMentionTrigger = undefined;
   disabled.clear();
   vi.useRealTimers();
 
@@ -104,6 +108,14 @@ function Field({ owner }: { owner: string }): React.JSX.Element {
     onEnter: () => undefined,
     onPasteFiles: () => false,
     onTrigger: () => undefined,
+    mentions:
+      onMentionTrigger === undefined
+        ? undefined
+        : {
+            onTrigger: onMentionTrigger,
+            chip: () => null,
+            pasted: () => undefined,
+          },
     chip: () => null,
     takesFocus: focusing,
     owner,
@@ -328,4 +340,112 @@ test("composer keeps inline code inside bold, italic, strike, and link without r
   expect(field?.querySelector("s code")?.textContent).toBe("bar");
   expect(field?.querySelector("a code")?.textContent).toBe("store.ts");
   expect(draftOf(REVIEWER).get()).toBe(`> ${line}\n\n`);
+});
+
+test.each([
+  {
+    selected: "one line",
+    draft: "Retry the upload",
+    from: "Retry",
+    to: "Retry",
+    quoted: "> Retry the upload",
+    back: "Retry the upload",
+  },
+  {
+    selected: "several lines",
+    draft: "Retry the upload\nCap it at five\nThen ship",
+    from: "Retry",
+    to: "Cap",
+    quoted: "> Retry the upload\n> Cap it at five\n\nThen ship",
+    back: "Retry the upload\nCap it at five\nThen ship",
+  },
+  {
+    selected: "a quote and the line under it",
+    draft: "> Retry the upload\n\nCap it at five",
+    from: "Retry",
+    to: "Cap",
+    quoted: "> Retry the upload\n> Cap it at five",
+    back: "Retry the upload\nCap it at five",
+  },
+])("the Quote button quotes and unquotes $selected", ({ draft, from, to, quoted: want, back }) => {
+  installEditorLayout();
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  focusing = true;
+  draftOf(REVIEWER).set(draft);
+  shown(REVIEWER);
+  const { editor } = editorIn(host);
+  expect.assert(editor);
+
+  const placeOf = (word: string) => {
+    let place = 0;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text?.startsWith(word) === true) place = pos;
+    });
+
+    return place;
+  };
+
+  act(() => {
+    editor.view.focus();
+    editor.view.dispatch(
+      editor.state.tr.setSelection(
+        TextSelection.create(editor.state.doc, placeOf(from), placeOf(to) + to.length),
+      ),
+    );
+  });
+
+  const button = () => {
+    const found = document.querySelector<HTMLButtonElement>(
+      '[role="toolbar"] button[aria-label="Quote"]',
+    );
+
+    expect.assert(found);
+
+    return found;
+  };
+
+  expect(button().getAttribute("aria-pressed")).toBe("false");
+  act(() => button().click());
+  expect(draftOf(REVIEWER).get()).toBe(want);
+  expect(button().getAttribute("aria-pressed")).toBe("true");
+  act(() => button().click());
+  expect(draftOf(REVIEWER).get()).toBe(back);
+  expect(button().getAttribute("aria-pressed")).toBe("false");
+});
+
+test.each([
+  { place: "plain text", draft: "Ask @foo", query: "foo" },
+  { place: "an indented code block", draft: "    @foo", query: undefined },
+  { place: "a code span wrapping a line", draft: "`foo\n@bar`", query: undefined },
+])("mention trigger in $place", ({ draft, query }) => {
+  installEditorLayout();
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  let seen: ComposerTrigger | undefined;
+  onMentionTrigger = (trigger) => {
+    seen = trigger;
+  };
+
+  draftOf(REVIEWER).set(draft);
+  shown(REVIEWER);
+  const { editor } = editorIn(host);
+  expect.assert(editor);
+  vi.spyOn(editor.view, "hasFocus").mockReturnValue(true);
+
+  const word = draft.includes("@bar") ? "@bar" : "@foo";
+  let caret = 0;
+  editor.state.doc.descendants((node, pos) => {
+    const offset = node.isText ? (node.text?.indexOf(word) ?? -1) : -1;
+
+    if (offset !== -1) caret = pos + offset + word.length;
+  });
+
+  act(() => {
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, caret)),
+    );
+  });
+
+  expect(seen?.query).toBe(query);
 });

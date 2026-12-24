@@ -99,10 +99,10 @@ interface ToastBodyProps {
   readonly glyph?: (() => React.JSX.Element) | undefined;
   readonly mark?: MarkProvider | undefined;
   readonly words: string;
+  readonly replayMasked?: boolean | undefined;
   readonly chip?: ToastChip | undefined;
   readonly afterChip?: string | undefined;
   readonly detail?: string | undefined;
-  readonly replayUnmasked?: boolean | undefined;
   readonly actions: ReactNode;
 }
 
@@ -111,10 +111,10 @@ const ToastBody = memo(function ToastBody({
   glyph,
   mark,
   words,
+  replayMasked,
   chip,
   afterChip,
   detail,
-  replayUnmasked = false,
   actions,
 }: ToastBodyProps): React.JSX.Element {
   const Lead = glyph;
@@ -137,7 +137,7 @@ const ToastBody = memo(function ToastBody({
         <span className={TOAST_TEXT}>
           <BaseToast.Title render={<span className={wordsClass(chip !== undefined)} />}>
             <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
-              <ReplayWords unmasked={replayUnmasked}>{words}</ReplayWords>
+              <ReplayWords masked={replayMasked}>{words}</ReplayWords>
               {chip === undefined ? null : (
                 <>
                   {" "}
@@ -154,9 +154,7 @@ const ToastBody = memo(function ToastBody({
                   </ReplayPrivate>
                 </>
               )}
-              {afterChip === undefined ? null : (
-                <ReplayWords unmasked={replayUnmasked}>{` ${afterChip}`}</ReplayWords>
-              )}
+              {afterChip === undefined ? null : ` ${afterChip}`}
             </Text>
           </BaseToast.Title>
           {detail === undefined ? null : (
@@ -164,7 +162,7 @@ const ToastBody = memo(function ToastBody({
               render={<span className="ui-toast-detail line-clamp-2 wrap-anywhere" />}
             >
               <Text variant={TEXT_VARIANT.CAPTION} as={TEXT_ELEMENT.SPAN} tone={TEXT_TONE.MUTED}>
-                <ReplayWords unmasked={replayUnmasked}>{detail}</ReplayWords>
+                <ReplayWords masked={replayMasked}>{detail}</ReplayWords>
               </Text>
             </BaseToast.Description>
           )}

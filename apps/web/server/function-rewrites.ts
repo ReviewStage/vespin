@@ -9,7 +9,7 @@ import { AUTH_SERVER_METADATA_PATHS } from "@repo/service/auth/auth-app";
 import { MEMBER_MCP_METADATA_PATHS, MEMBER_MCP_METADATA_ROUTE } from "@repo/service/member-mcp/app";
 import { isRecord, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { Schema } from "effect";
-import { functionAliasPath, HAND_WRITTEN_FUNCTIONS } from "./build-output.js";
+import { functionAliasPath } from "./build-output.js";
 import { DISPATCH_QUERY, ORPC_ROUTE_KEY } from "./function-dispatch.js";
 import type { FunctionDefinition } from "./function-durations.js";
 import { functionPublicPath, webFunctions } from "./function-layout.js";
@@ -92,6 +92,11 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
   },
   { src: "/api/agents/mcp", route: "agents/mcp", query: `${DISPATCH_QUERY.PATH}=agents/mcp` },
   {
+    src: "/api/agents/mcp/connections",
+    route: "agents/mcp",
+    query: `${DISPATCH_QUERY.PATH}=agents/mcp/connections`,
+  },
+  {
     src: "/api/agents/mcp/integrations/([^/]+)",
     route: "agents/mcp",
     query: `${DISPATCH_QUERY.PATH}=agents/mcp/integrations/$1`,
@@ -165,14 +170,11 @@ function dest(definition: FunctionDefinition, route: string, query?: string): st
 }
 
 function passThroughPaths(definitions: readonly FunctionDefinition[]): readonly string[] {
-  const own = [
-    ...definitions.flatMap((definition) =>
-      !definition.dispatches && definition.queueTopic === undefined
-        ? [functionPublicPath(definition)]
-        : [],
-    ),
-    ...HAND_WRITTEN_FUNCTIONS.map((fn) => fn.path),
-  ];
+  const own = definitions.flatMap((definition) =>
+    !definition.dispatches && definition.queueTopic === undefined
+      ? [functionPublicPath(definition)]
+      : [],
+  );
 
   return own.flatMap((path) => [`/${functionAliasPath(path)}`, `/${path}`]).sort();
 }

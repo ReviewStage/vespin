@@ -1,26 +1,34 @@
 ---
 title: "CLI"
-description: "Work with tasks, agents, and your Inbox from a terminal"
+description: "Install, sign in, and script Vespin from any shell"
 ---
 
-`vespin` is Vespin's command-line tool. It does what the app does from a shell: create tasks, start and follow agents, check out their branches, and answer your Inbox. It prints JSON for scripts and for coding agents that call it.
+`vespin` is Vespin's command-line tool. From a shell, you create tasks, start and follow agents, check out their branches, and answer your Inbox, with JSON output for scripts and coding agents.
 
 ## Install
 
-On a Mac with the app, open **Settings › Vespin MCP & CLI** and click **Install**. Anywhere else, use one of these:
+On a Mac with the app, open **Settings › MCP and CLI** and click **Install**. Anywhere else, pick one:
 
-```sh
+<CodeGroup>
+
+```sh npm
 # Node 20 or later
 npm i -g vespin
+```
 
+```sh curl
 # Bundles its own Node; macOS on Apple silicon, or Linux on x64 or arm64
 curl -fsSL https://vespin.dev/install.sh | sh -s cli
+```
 
+```sh npx
 # Run once without installing
 npx vespin --help
 ```
 
-The curl install puts `vespin` in `~/.local/bin`, which must be on your `PATH`. `vespin version` prints the version and how it was installed. `vespin update` updates a curl install in place, and prints the command to run for npm, pnpm, yarn, bun, or npx.
+</CodeGroup>
+
+The curl install puts `vespin` in `~/.local/bin`, which must be on your `PATH`. `vespin version` prints the version and how you installed it. `vespin update` updates a curl install in place. For npm, pnpm, yarn, bun, or npx, it prints the command to run instead.
 
 ## Sign in
 
@@ -28,24 +36,24 @@ The curl install puts `vespin` in `~/.local/bin`, which must be on your `PATH`. 
 vespin login
 ```
 
-It opens your browser. On a machine with no browser, such as one you reach over SSH, run `vespin login --no-browser` and paste back the address your browser lands on. `vespin whoami` shows the account and its workspaces.
+It opens your browser. On a machine with no browser, such as one you reach over SSH, run `vespin login --no-browser` and paste back the address your browser lands on. `vespin whoami` shows your account and its workspaces.
 
-On a Mac the sign-in is kept in the login Keychain. Elsewhere it's kept in `~/.config/vespin/credentials.json`, readable only by you. `vespin logout` signs this machine out. **Sign out everywhere**, in the **CLI** section of Settings › Vespin MCP & CLI, signs out every machine.
+On a Mac, the sign-in lives in the login Keychain. Elsewhere it lives in `~/.config/vespin/credentials.json`, readable only by you. `vespin logout` signs this machine out. **Sign out everywhere**, in the **CLI** section of **Settings › MCP and CLI**, signs out every machine.
 
 ## Choose a workspace
 
-A command acts in one workspace, chosen in this order:
+Each command acts in one workspace, chosen in this order:
 
 1. `-w` or `--workspace <slug>` on the command.
 2. The `VESPIN_WORKSPACE` environment variable.
 3. The default you set with `vespin workspace use <slug>`.
 4. Your only workspace, if you're in one.
 
-If none of these settles it, the command lists your workspaces and exits with code 2.
+If none of these applies, the command lists your workspaces and exits with code 2.
 
 ## Work from a repository
 
-`vespin task create` reads the repository from the folder's `origin` unless you pass `-R owner/name`.
+`vespin task create` reads the repository from the folder's `origin`. Pass `-R owner/name` to pick another.
 
 ```sh
 # Create a task here, with an agent on it
@@ -90,7 +98,7 @@ Output is text at a terminal, and JSON when piped or with `--json`. `-q` (`--qui
 
 A command that asks for confirmation needs `-y` (`--yes`) when stdin isn't a terminal. It never reads a `y` from stdin.
 
-The exit code says how a command ended:
+The exit code says how the command ended:
 
 | Code | Meaning |
 | --- | --- |
@@ -108,13 +116,20 @@ The exit code says how a command ended:
 | `VESPIN_URL` | The service to use, as `--url` sets it |
 | `VESPIN_TOKEN` | A bearer token used before the stored sign-in, never renewed or stored |
 
-The npm package ships a skill, `skills/vespin/SKILL.md`, that teaches a coding agent the commands, `--json`, and these codes. For Claude Code, copy the `skills/vespin` folder into `~/.claude/skills/`. For Codex and Cursor, add the skill's text to your `AGENTS.md`. To connect an agent to Vespin without a shell, use [Vespin MCP](/vespin-mcp) instead.
+The npm package ships a skill, `skills/vespin/SKILL.md`, that teaches a coding agent the commands, `--json`, and these codes:
+
+- **Claude Code**: copy the `skills/vespin` folder into `~/.claude/skills/`.
+- **Codex** and **Cursor**: add the skill's text to your `AGENTS.md`.
+
+To connect an agent to Vespin without a shell, use [Vespin MCP](/vespin-mcp) instead.
 
 ## Reference
 
 Every command, with its flags and examples:
 
-- [Account](/cli/account): `login`, `logout`, `whoami`, `feedback`, `version`, `update`
+{/* Everything below is generated by apps/cli/scripts/cli-docs.ts. Run `pnpm --filter @repo/vespin-cli docs:cli` after changing its pages. */}
+
+- [Account and install](/cli/account): `login`, `logout`, `whoami`, `feedback`, `version`, `update`
 - [Tasks](/cli/tasks): `task`, `section`, `page`, `comment`
 - [Description](/cli/description): `description`
 - [Agents](/cli/agents): `agent`

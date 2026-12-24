@@ -35,7 +35,8 @@ import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { PickOption as PickedOption, PickedValue } from "./glyph-label.js";
 import { useHeldSelection } from "./held-selection.js";
-import { dropPictures } from "./interactions.js";
+import { dropPictures, type TakeDroppedPictures } from "./interactions.js";
+import { replayPrivate } from "./replay-private.js";
 import { type ChoiceLook, MENU_ICON, markLook } from "./row-menu-model.js";
 import type { PickOption } from "./settings-form.js";
 import { toneColor, useColors } from "./tokens/colors.js";
@@ -126,7 +127,7 @@ export function WordsField({
         placeholder={placeholder}
         autoFocus={autoFocus}
         onTextChange={type}
-        modifiers={[...marks, listRowBackground(colors.RAISED)]}
+        modifiers={[replayPrivate(), ...marks, listRowBackground(colors.RAISED)]}
       />
     );
   }
@@ -148,6 +149,7 @@ export function WordsField({
       autoFocus={autoFocus}
       onTextChange={type}
       modifiers={[
+        replayPrivate(),
         ...marks,
         ...bounds,
         ...(verbatim ? [autocorrectionDisabled(), textInputAutocapitalization("never")] : []),
@@ -161,7 +163,7 @@ type AttachRowProps = {
   readonly onAdd: () => void;
   readonly onDetach: (id: string) => void;
   readonly testId?: string | undefined;
-  readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
+  readonly onDropPictures?: TakeDroppedPictures | undefined;
 };
 
 export function AttachRow({ pictures, onAdd, onDetach, testId, onDropPictures }: AttachRowProps) {

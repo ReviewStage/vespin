@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings]
 ---
 - launchApp:
     clearState: true
@@ -16,16 +17,16 @@ appId: dev.vespin.ios
     id: "settings-cloud-environment"
 - waitForAnimationToEnd
 - assertVisible: "Sandbox"
-- assertVisible: "Variables"
+- assertVisible: "Environment variables"
 - assertVisible: "DATABASE_URL"
 - takeScreenshot: settings-cloud-environment
 - scrollUntilVisible:
     element: "Setup scripts"
-- assertVisible: "Install software"
-- assertVisible: "ada/relay"
+- assertVisible: "Install script"
+- assertVisible: "ReviewStage/vespin"
 - takeScreenshot: settings-cloud-environment-scripts
 - scrollUntilVisible:
-    element: "Variables"
+    element: "Environment variables"
     direction: UP
 - swipe:
     start: "50%, 30%"
@@ -42,4 +43,4 @@ appId: dev.vespin.ios
 - takeScreenshot: settings-cloud-environment-value
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- assertVisible: "Variables"
+- assertVisible: "Environment variables"

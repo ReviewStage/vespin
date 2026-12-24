@@ -1,7 +1,6 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { SERVED_EXPERIMENT_ROWS } from "@repo/database/models/workspace-experiment-store";
-import { WORKSPACE_PULL_REQUEST_FOOTER } from "@repo/database/models/workspace-preference-store";
 import {
   FORMER_SLUGS,
   INVITED_BY_NAME,
@@ -10,9 +9,11 @@ import {
   WORKSPACE_OWNER_IMAGE,
 } from "@repo/database/models/workspace-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
+import { githubApprovalRequest } from "@repo/database/schemas/github-approval-request";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import {
+  githubApprovalRequestSync,
   githubInstallationSync,
   invitationSync,
   memberSync,
@@ -21,12 +22,11 @@ import {
   userSync,
   workspaceExperimentSync,
   workspaceFormerSlugSync,
-  workspacePreferenceSync,
 } from "@repo/database/sync/tables";
 import { WORKSPACES_READ } from "@repo/features/workspace-live";
 import { and, eq, sql } from "drizzle-orm";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
 
 export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
   reads: [
@@ -34,12 +34,13 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
     organizationSync,
     personalWorkspaceSync,
     userSync,
+    githubApprovalRequestSync,
     githubInstallationSync,
     workspaceFormerSlugSync,
     workspaceExperimentSync,
-    workspacePreferenceSync,
     invitationSync,
   ],
+  look: QUIET_LOOK,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   statements: ({ userId }) => ({
     workspaces: liveRowsStatement(
@@ -58,8 +59,9 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           ownerImage: WORKSPACE_OWNER_IMAGE,
           formerSlugs: FORMER_SLUGS,
           inviterName: INVITED_BY_NAME,
-          pullRequestFooter: WORKSPACE_PULL_REQUEST_FOOTER,
+          pullRequestFooter: sql<boolean>`true`,
         },
+        instants: { githubApprovalRequestedAt: outerJoined(githubApprovalRequest.requestedAt) },
       },
       (selection) =>
         queryBuilder
@@ -72,6 +74,10 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
               eq(personalWorkspace.organizationId, organization.id),
               eq(personalWorkspace.userId, userId),
             ),
+          )
+          .leftJoin(
+            githubApprovalRequest,
+            eq(githubApprovalRequest.organizationId, organization.id),
           )
           .where(eq(member.userId, userId)),
     ),

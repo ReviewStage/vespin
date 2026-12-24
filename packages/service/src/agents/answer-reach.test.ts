@@ -12,6 +12,8 @@ import {
   answersWhere,
   type GitHubReached,
   REACHED_ROW,
+  sharedAbroad,
+  writesSide,
 } from "./answer-reach.js";
 
 const OWN_AGENT = randomUUID();
@@ -23,6 +25,9 @@ const REACH: AnswerReach = {
   ownTaskId: OWN_TASK,
   scope: { ownerId: "owner", repository: "acme/web" },
   soleReader: undefined,
+  seesPrivate: false,
+  onPrivateSide: false,
+  privateManagerId: null,
 };
 
 const ON_APP: AnswerReach = {
@@ -30,9 +35,18 @@ const ON_APP: AnswerReach = {
   ownTaskId: null,
   scope: undefined,
   soleReader: undefined,
+  seesPrivate: false,
+  onPrivateSide: false,
+  privateManagerId: null,
 };
 
-const OWNER_ALONE: AnswerReach = { ...ON_APP, soleReader: "owner" };
+const OWNER_ALONE: AnswerReach = { ...ON_APP, soleReader: "owner", seesPrivate: true };
+
+const SIDE = randomUUID();
+const OTHER_SIDE = randomUUID();
+
+const PRIVATE: AnswerReach = { ...ON_APP, onPrivateSide: true, privateManagerId: SIDE };
+const ORPHAN: AnswerReach = { ...ON_APP, onPrivateSide: true };
 
 const theirs = (ownerId: string | null, repository: string | null): GitHubReached => ({
   kind: REACHED_ROW.TASK,
@@ -40,6 +54,24 @@ const theirs = (ownerId: string | null, repository: string | null): GitHubReache
   githubAccess: GITHUB_ACCESS.TOKEN,
   ownerId,
   repository,
+  isPrivate: false,
+  privateManagerId: null,
+});
+
+const onApp = (kind: GitHubReached["kind"], id: string): GitHubReached => ({
+  kind,
+  id,
+  githubAccess: GITHUB_ACCESS.APP,
+  ownerId: "owner",
+  repository: null,
+  isPrivate: true,
+  privateManagerId: null,
+});
+
+const under = (privateManagerId: string | null): GitHubReached => ({
+  ...onApp(REACHED_ROW.TASK, OTHER),
+  isPrivate: privateManagerId !== null,
+  privateManagerId,
 });
 
 const CASES: ReadonlyArray<readonly [string, AnswerReach, GitHubReached, boolean]> = [
@@ -52,8 +84,25 @@ const CASES: ReadonlyArray<readonly [string, AnswerReach, GitHubReached, boolean
       githubAccess: GITHUB_ACCESS.APP,
       ownerId: null,
       repository: null,
+      isPrivate: false,
+      privateManagerId: null,
     },
     true,
+  ],
+  ["its own private agent", REACH, onApp(REACHED_ROW.AGENT, OWN_AGENT), true],
+  ["its own private task", REACH, onApp(REACHED_ROW.TASK, OWN_TASK), true],
+  ["another private agent of its owner's", REACH, onApp(REACHED_ROW.AGENT, OTHER), false],
+  ["a private Manager's task, to a Chief of Staff", OWNER_ALONE, under(SIDE), true],
+  ["a private Manager's task, shared abroad", sharedAbroad(OWNER_ALONE), under(SIDE), false],
+  ["its own private Manager's task", PRIVATE, under(SIDE), true],
+  ["another private Manager's task", PRIVATE, under(OTHER_SIDE), false],
+  ["a public task, to a private Manager", PRIVATE, under(null), true],
+  ["an orphaned private task, to an orphan", ORPHAN, onApp(REACHED_ROW.TASK, OTHER), false],
+  [
+    "a private task on its own token scope",
+    REACH,
+    { ...theirs("owner", "acme/web"), isPrivate: true },
+    false,
   ],
   [
     "its own agent",
@@ -103,6 +152,8 @@ const answeredInSql = (reach: AnswerReach, row: GitHubReached) =>
       githubAccess: sql`${row.githubAccess}::text`,
       ownerId: sql`${row.ownerId}::text`,
       repository: sql`${row.repository}::text`,
+      isPrivate: sql`${row.isPrivate}::boolean`,
+      privateManagerId: sql`${row.privateManagerId}::text`,
     });
 
     const [answered] = yield* db
@@ -119,4 +170,17 @@ it.layer(getTestDB())("answer reach", (it) => {
       assert.equal(yield* answeredInSql(reach, row), expected);
     }),
   );
+
+  it.each([
+    ["a public agent on a public task", ON_APP, under(null), true],
+    ["a public agent on a private task", ON_APP, under(SIDE), false],
+    ["a private agent on a public task", PRIVATE, under(null), false],
+    ["a private agent on its own Manager's task", PRIVATE, under(SIDE), true],
+    ["a private agent on another private Manager's task", PRIVATE, under(OTHER_SIDE), false],
+    ["an orphan on a public task", ORPHAN, under(null), false],
+    ["a Chief of Staff on a public task", OWNER_ALONE, under(null), true],
+    ["a Chief of Staff on a private task", OWNER_ALONE, under(SIDE), true],
+  ] as const)("writes %s only on its own side", (_name, reach, row, expected) => {
+    assert.equal(writesSide(reach, row), expected);
+  });
 });

@@ -49,9 +49,7 @@ import { taskKey } from "@repo/features/workspace-key";
 import {
   AVATAR_SIZE,
   CARD_PRESS_SELECTOR,
-  COLLECTION_STATE,
   CollectionPage,
-  type CollectionState,
   cssCustomProperties,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -84,7 +82,7 @@ import {
 } from "@repo/ui";
 import { actorName, creatorActor, DELETED_ACCOUNT_ACTOR } from "@repo/ui/actor-model";
 import { GLYPH, ListTodoIcon, PinIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   useVirtualRuns,
   VIRTUAL_ROW_KEY_ATTRIBUTE,
@@ -133,6 +131,7 @@ import type { NamedManager } from "./tasks-page-managers.js";
 import {
   assigneeFor,
   assigneeWords,
+  collectionState,
   creatorWords,
   NO_CREATOR,
   OlderCompleted,
@@ -269,9 +268,9 @@ function groupKey(head: TasksGroupHead): string {
     case TASKS_GROUP.REPOSITORY:
       return head.repository ?? NO_REPOSITORY;
     case TASKS_GROUP.ASSIGNEE:
-      return head.assigneeId ?? NO_ASSIGNEE_WORDS;
+      return head.assigneeId ?? DROP_ZONE.NO_ASSIGNEE;
     case TASKS_GROUP.MANAGER:
-      return head.managerAgentId ?? NO_MANAGER_WORDS;
+      return head.managerAgentId ?? DROP_ZONE.NO_MANAGER;
     case TASKS_GROUP.CREATOR:
       return head.creatorId ?? NO_CREATOR;
     default:
@@ -280,16 +279,6 @@ function groupKey(head: TasksGroupHead): string {
 }
 
 type ListTasks = TasksControl & Pins;
-
-function listState(tasks: TasksControl, empty: boolean): CollectionState {
-  if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
-
-  if (!tasks.listRead && !tasks.listFailed) {
-    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
-  }
-
-  return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
-}
 
 function listSections(tasks: ListTasks): readonly TasksSection[] {
   const workspaceId = tasks.workspace?.id;
@@ -334,7 +323,7 @@ function groupHead(
       return {
         icon:
           section?.icon?.kind === TASK_SECTION_ICON_KIND.EMOJI ? (
-            <ReplayMask>{glyph}</ReplayMask>
+            <ReplayPrivate>{glyph}</ReplayPrivate>
           ) : (
             glyph
           ),
@@ -372,7 +361,7 @@ function groupHead(
       return head.assigneeId === null
         ? { icon: <UnassignedMark size={ACTOR_SIZE.MARK} decorative />, name: NO_ASSIGNEE_WORDS }
         : {
-            icon: <ReplayMask>{people.assigneeMark(head.assigneeId)}</ReplayMask>,
+            icon: <ReplayPrivate>{people.assigneeMark(head.assigneeId)}</ReplayPrivate>,
             name: people.assigneeName(head.assigneeId),
             masked: true,
           };
@@ -396,7 +385,7 @@ function groupHead(
             name: NO_CREATOR,
           }
         : {
-            icon: <ReplayMask>{people.creatorMark(head.creatorId)}</ReplayMask>,
+            icon: <ReplayPrivate>{people.creatorMark(head.creatorId)}</ReplayPrivate>,
             name: people.creatorName(head.creatorId),
             masked: true,
           };
@@ -632,7 +621,7 @@ const TasksPageRow = memo(function TasksPageRow({
                 truncate
                 className="tasks-list-maker max-w-tasks-list-maker"
               >
-                <ReplayMask>{actorName(maker.actor)}</ReplayMask>
+                <ReplayPrivate>{actorName(maker.actor)}</ReplayPrivate>
               </Text>
             )}
             <CreatorFace task={task} onOpen={onOpen} />
@@ -765,7 +754,7 @@ function TasksListGroup({
     >
       {titled ? (
         <GroupHeader
-          label={head.masked === true ? <ReplayMask>{head.name}</ReplayMask> : head.name}
+          label={head.masked === true ? <ReplayPrivate>{head.name}</ReplayPrivate> : head.name}
           glyph={head.icon}
           tooltip={head.hint === head.name ? undefined : head.hint}
           fold={sidebarFold(folded, onToggle)}
@@ -980,7 +969,7 @@ export function TasksList({
       toolbar={frame.toolbar}
       scrollRef={scroller}
       filters={frame.chips}
-      state={listState(tasks, listed.length === 0)}
+      state={collectionState(tasks, listed.length === 0)}
       loadingLabel={READING_LINE}
       empty={<TasksEmpty icon={<ListTodoIcon />} />}
       error={

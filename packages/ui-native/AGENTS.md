@@ -38,7 +38,7 @@ composes, so no screen builds a control of its own.
 | `ChoiceList`, `StepList`, `AnswerFields`, `AskActs`, `HeadedAsk`, `AskNote` | An ask's options, steps, fields and presses |
 | `SettingsForm`, `PickRows`, `ToggleRow`, `WordsField`, `ProblemLine` | Grouped forms, choices, switches, text fields, and an inline error |
 | `Button`, `Chip`, `FieldChip`, `StatusChip`, `ScopePicker` | Buttons, capsules, a task field's chip and menu, and a list's scopes |
-| `ConfirmAsk`, `askForWords`, `askForName`, `PermissionAsk` | The system's action sheet and alerts, and an in-place permission request |
+| `ConfirmAsk`, `askForWords`, `askForName` | The system's action sheet and alerts |
 | `FailureNoticeProvider` | The app's one banner for a write that did not go through |
 | `GlassBar`, `GlassDock`, `InlineHost`, `HeldMenu`, `LongPressMenu` | Glass bars, a docked foot over the keyboard, SwiftUI inside React Native views, and long-press menus |
 | `Card` | The one card look, in SwiftUI (`Card`, `cardLook`) and React Native (`useCardStyle`) |

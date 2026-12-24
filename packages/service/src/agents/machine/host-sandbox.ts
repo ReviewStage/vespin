@@ -23,6 +23,7 @@ import {
   reopenHostSandboxIdleClaim,
 } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
+import { hostWorkspaceSeed } from "@repo/database/models/host-workspace-seeds";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   queueSandboxRequest,
@@ -56,6 +57,7 @@ import {
   type NetworkPolicy,
   type OpenedSandbox,
   PUT_AWAY,
+  redactedTail,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_GIT_CREDENTIAL,
@@ -78,6 +80,7 @@ import {
   type SandboxTarget,
   SandboxUnavailable,
   SandboxUnsupported,
+  sandboxNameOf,
   type TouchBound,
 } from "@repo/sandbox";
 import { DEVICE_ARCH, SANDBOX_PROVIDER } from "@repo/wire";
@@ -189,10 +192,6 @@ const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 
 const DEFAULT_USER = { name: AGENT_USER, homeFolders: [CODEX_PIN.HOME] } as const;
 
-const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
-
-const REDACTED_DETAIL = "[redacted]";
-
 type AnswerOf<K extends SandboxRequestKind> = Extract<SandboxAnswer, { readonly kind: K }>;
 
 type RequestOf<K extends SandboxRequestKind> = Extract<SandboxRequest, { readonly kind: K }>;
@@ -243,6 +242,7 @@ interface HostSandboxCreate extends SandboxCreate {
 }
 
 export interface HostSandboxService extends SandboxService {
+  readonly pinnedImage: Effect.Effect<Option.Option<string>>;
   readonly create: (ask: HostSandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly ownDriveStands: (name: string) => Effect.Effect<boolean, SandboxError>;
   readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
@@ -277,10 +277,6 @@ function unsupported(call: SandboxCall, capability: SandboxCapability): SandboxU
   return new SandboxUnsupported({ call, capability, provider: SANDBOX_PROVIDER.HOST });
 }
 
-function nameOf(target: SandboxTarget): string {
-  return Predicate.isString(target) ? target : target.name;
-}
-
 function answered<K extends SandboxRequestKind>(
   answer: SandboxAnswer,
   kind: K,
@@ -294,12 +290,16 @@ function seedOf(drive: HostSandboxCreate["drive"]): SandboxSeed | undefined {
   return { base: drive.fork.base, mountPath: drive.at };
 }
 
-function pinnedDigestOf(pinned: string): string | undefined {
+function pinnedDigestOf(file: string): Option.Option<string> {
+  const pinned = file.trim();
   const at = pinned.lastIndexOf("@");
+  const digest = pinned.slice(at + 1);
 
-  if (pinned.slice(0, at) !== SANDBOX_IMAGE_REPOSITORY) return undefined;
+  if (pinned.slice(0, at) !== SANDBOX_IMAGE_REPOSITORY) return Option.none();
 
-  return pinned.slice(at + 1);
+  return IMAGE_DIGEST.test(digest) && digest !== PLACEHOLDER_DIGEST
+    ? Option.some(digest)
+    : Option.none();
 }
 
 function runningOf(row: HostSandboxRow): string {
@@ -392,18 +392,6 @@ function writeBatchesOf(sent: readonly SentFile[]): readonly (readonly SandboxRe
   }
 
   return [...batches, open].flatMap((batch) => (batch.files.length > 0 ? [batch.files] : []));
-}
-
-function stderrTail(stderr: string, secrets: readonly string[]): string {
-  const named = secrets
-    .filter((secret) => secret.length > 0)
-    .reduce((said, secret) => said.split(secret).join(REDACTED_DETAIL), stderr);
-
-  const said = named.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim();
-
-  return said.length > HOST_SANDBOX.STDERR_TAIL_CHARS
-    ? `…${said.slice(-HOST_SANDBOX.STDERR_TAIL_CHARS)}`
-    : said;
 }
 
 function requestSecrets(request: SandboxRequest): readonly string[] {
@@ -587,7 +575,11 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
             Effect.annotateLogs({
               call,
               kind,
-              reason: stderrTail(read.reason, requestSecrets(request)),
+              reason: redactedTail(
+                read.reason,
+                requestSecrets(request),
+                HOST_SANDBOX.STDERR_TAIL_CHARS,
+              ),
             }),
           );
 
@@ -623,7 +615,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
     Predicate.isString(target) || target.running === runningOf(row);
 
   const foundTarget = (call: SandboxCall, target: SandboxTarget) =>
-    Effect.map(found(call, nameOf(target)), Option.filter(held(target)));
+    Effect.map(found(call, sandboxNameOf(target)), Option.filter(held(target)));
 
   const targetRow = (call: SandboxCall, target: SandboxTarget) =>
     Effect.flatMap(foundTarget(call, target), (row) =>
@@ -641,6 +633,8 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow } =
     hostChannel(needs);
+
+  const pinnedImage = Effect.map(Effect.option(needs.image), Option.flatMap(pinnedDigestOf));
 
   const startedAs = (
     call: SandboxCall,
@@ -691,21 +685,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         askedWhen(
           call,
           row,
-          { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
+          { kind: SANDBOX_REQUEST_KIND.START, args: {} },
           superseding,
-          askedWhen(
-            call,
-            row,
-            { kind: SANDBOX_REQUEST_KIND.START, args: {} },
-            superseding,
-            notYet(call),
-          ),
+          notYet(call),
         ),
       );
-
-      if ("restarted" in woke && woke.restarted === true) {
-        yield* Effect.logInfo("a paused VM lost its memory and was started afresh");
-      }
 
       return yield* startedAs(call, row, at, woke.session);
     });
@@ -726,15 +710,6 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const halted = (call: SandboxCall, row: HostSandboxRow, when: StillWanted) =>
     askedWhen(call, row, { kind: SANDBOX_REQUEST_KIND.STOP, args: {} }, when, notYet(call));
 
-  const paused = (call: SandboxCall, row: HostSandboxRow, when: StillWanted) =>
-    askedWhen(
-      call,
-      row,
-      { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
-      when,
-      halted(call, row, when),
-    );
-
   const stopped = (call: SandboxCall, target: SandboxTarget) =>
     Effect.gen(function* () {
       const row = yield* foundTarget(call, target);
@@ -751,7 +726,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         ),
       );
 
-      const gone = yield* paused(call, read, sameRun).pipe(
+      const gone = yield* halted(call, read, sameRun).pipe(
         Effect.map(Option.as(false)),
         Effect.catchTag("SandboxGone", () => Effect.succeed(Option.some(true))),
       );
@@ -840,7 +815,20 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       if (Option.isNone(agent)) return yield* Effect.fail(unavailable(call, SAID.NO_AGENT));
 
-      return yield* madeFor(call, ask, { ...agent.value, kind: HOST_SANDBOX_KIND.AGENT }, seed);
+      const { userId, deviceId, organizationId } = agent.value;
+
+      const ready =
+        organizationId === null
+          ? Option.none()
+          : yield* stored(call)(hostWorkspaceSeed({ userId, deviceId, organizationId }));
+
+      return yield* madeFor(
+        call,
+        ask,
+        { ...agent.value, kind: HOST_SANDBOX_KIND.AGENT },
+        seed,
+        Option.getOrUndefined(ready)?.imageDigest ?? undefined,
+      );
     });
 
   const madeFor = (
@@ -850,20 +838,19 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     },
     owner: HostOwner,
     seed: SandboxSeed | undefined,
+    readyImage: string | undefined,
   ) =>
     Effect.gen(function* () {
-      const pinned = yield* Effect.mapError(needs.image, () => unavailable(call, SAID.NO_IMAGE));
-      const image = pinnedDigestOf(pinned.trim());
+      const pinned = yield* pinnedImage;
 
-      if (image === undefined || !IMAGE_DIGEST.test(image) || image === PLACEHOLDER_DIGEST) {
-        return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
-      }
+      if (Option.isNone(pinned)) return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
 
       const { userId, deviceId, organizationId, kind } = owner;
       yield* ring(call);
       const machine = yield* standing(call, userId, deviceId);
 
       const seeded = machine.seeds ? seed : undefined;
+      const image = machine.seeds ? (readyImage ?? pinned.value) : pinned.value;
       const vcpus = ask.vcpus ?? HOST_SANDBOX.DEFAULT_VCPUS;
       const now = new Date(yield* Clock.currentTimeMillis);
       const user = ask.user ?? DEFAULT_USER;
@@ -1131,6 +1118,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       snapshotEventual: false,
       sizes: false,
       pause: true,
+      pauseKeepsMemory: false,
       stdin: false,
       volumes: false,
     },
@@ -1183,7 +1171,9 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
           args: { commandId, maxBytes: HOST_SANDBOX.STDERR_BYTES },
         });
 
-        return read.stderr === "" ? undefined : stderrTail(read.stderr, secrets);
+        return read.stderr === ""
+          ? undefined
+          : redactedTail(read.stderr, secrets, HOST_SANDBOX.STDERR_TAIL_CHARS);
       }),
     kill: (target, commandId) =>
       Effect.gen(function* () {
@@ -1196,6 +1186,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         });
       }),
     writeFiles: (target, files) => written(target, files),
+    stageFiles: (target, files) => Effect.as(written(target, files), ":"),
     readFile: (target, path, maxBytes) =>
       Effect.map(
         ran(target, {
@@ -1219,6 +1210,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     deleteSnapshot: () =>
       Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     touch: (name, bound = {}) => touched(name, bound),
+    pinnedImage,
     seedBuilderOpened: ({ name, base, ...owner }) =>
       Effect.map(
         madeFor(
@@ -1232,6 +1224,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
           },
           { ...owner, kind: HOST_SANDBOX_KIND.WORKSPACE_SOURCE },
           { base, mountPath: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
+          undefined,
         ),
         openedOf,
       ),
@@ -1323,7 +1316,7 @@ const machineOnline = (row: HostSandboxRow, now: number) =>
 
 export const stopIdleHostSandboxes = (
   now: number,
-): Effect.Effect<number, unknown, DatabaseServices | SandboxRegistry> =>
+): Effect.Effect<number, SandboxUnavailable | StoreFailure, DatabaseServices | SandboxRegistry> =>
   Effect.gen(function* () {
     const sandbox = yield* hostVmSandbox;
     const before = new Date(now - IDLE_MS);

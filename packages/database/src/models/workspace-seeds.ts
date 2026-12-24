@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { workspaceSeedTable } from "../schemas/workspace-seed.js";
 import type { SandboxHome } from "./agent-session-sandboxes.js";
 
@@ -122,16 +123,10 @@ const deleteSeed = SqlSchema.findAll({
     ),
 });
 
-const WorkspaceSeedRowSchema = Schema.Struct({
-  organizationId: Schema.String,
-  ...WorkspaceSeedSchema.fields,
-});
+export type WorkspaceSeedRow = RowOf<typeof findSeedsForHome>;
 
-export type WorkspaceSeedRow = typeof WorkspaceSeedRowSchema.Type;
-
-const findSeedsForHome = SqlSchema.findAll({
+const findSeedsForHome = findRows({
   Request: Schema.Struct({ provider: Schema.String, namespace: Schema.String }),
-  Result: WorkspaceSeedRowSchema,
   execute: ({ provider, namespace }) =>
     Database.use((db) =>
       db

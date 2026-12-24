@@ -90,6 +90,7 @@ export function PasteSteps({
   first,
   fieldRef,
   label,
+  description,
   placeholder,
   saved = false,
   busy = false,
@@ -108,6 +109,7 @@ export function PasteSteps({
   first: PasteFirstStep;
   fieldRef?: Ref<HTMLInputElement> | undefined;
   label: string;
+  description?: string | undefined;
   placeholder: string;
   saved?: boolean | undefined;
   busy?: boolean | undefined;
@@ -158,6 +160,7 @@ export function PasteSteps({
           <SecretField
             ref={fieldRef}
             label={label}
+            description={description}
             status={status}
             statusLabel={accepted ? acceptedWords : busyWords}
             error={error}

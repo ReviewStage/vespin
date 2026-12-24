@@ -13,7 +13,7 @@ import {
 } from "@repo/features/inbox-live";
 import { liveRowsInSlices } from "@repo/features/live-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
-import { type EntityPool, ephemeral, NOT_KEPT, type PoolRead } from "@repo/sync";
+import { type EntityPool, type Ephemeral, ephemeral, NOT_KEPT, type PoolRead } from "@repo/sync";
 import { Clock, Duration, Effect, Queue, RcMap, type Scope, Stream, SubscriptionRef } from "effect";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import {
@@ -52,7 +52,7 @@ type AnsweredPart = Exclude<
 
 const ACCOUNT_INBOX_ROWS_A_SLICE = 250;
 
-const ACCOUNT_INBOX_ROWS = liveRowsInSlices(ACCOUNT_INBOX_READ.parts, ACCOUNT_INBOX_ROWS_A_SLICE);
+const ACCOUNT_INBOX_ROWS = liveRowsInSlices(ACCOUNT_INBOX_READ, ACCOUNT_INBOX_ROWS_A_SLICE);
 
 type AccountInboxState = LiveState<{
   readonly answer: AccountInboxAnswer;
@@ -310,7 +310,9 @@ function standingInboxes(
 
         const lists = (id: string) => answered?.items.some((entry) => entry.id === id) === true;
 
-        const beside: PoolRead<PlacedInboxFields, InboxChange> = {
+        const beside: Omit<PoolRead<PlacedInboxFields, InboxChange>, "kept"> & {
+          readonly kept: Ephemeral;
+        } = {
           kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.asVoid(drawn),
           confirmation: () => {

@@ -583,7 +583,7 @@ export function NewItemsPill({
 
   return (
     <div className="conversation-scroll absolute right-conversation-scroll-end bottom-conversation-scroll flex rounded-disc bg-button-ground shadow-menu [--ui-button-ground:var(--ui-color-well)]">
-      <Tooltip label={NEWEST_LABEL}>
+      <Tooltip label={NEWEST_LABEL} fixedCopy>
         <IconButton
           label={NEWEST_LABEL}
           corners={BUTTON_CORNERS.ROUND}

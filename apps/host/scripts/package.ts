@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -9,6 +8,7 @@ import {
   SMOLVM_LINUX_PINS,
   SMOLVM_MAC_PIN,
 } from "@repo/agent-runner/pins";
+import { keepPinned, packedRelease, sha256 } from "@repo/agent-runner/release-packaging";
 import { DEVICE_ARCH, DEVICE_PLATFORM, type DeviceArch } from "@repo/features/device-agent-wire";
 import {
   HOST_SMOLVM,
@@ -16,13 +16,7 @@ import {
   type HostTarget,
   hostTarballName,
 } from "@repo/features/host-release";
-import { pinnedArchive, sha256 } from "./pinned-archive.js";
-import {
-  packedRelease,
-  type ReleaseSources,
-  ROOT_FOLDER,
-  stagedRelease,
-} from "./release-layout.js";
+import { type ReleaseSources, ROOT_FOLDER, stagedRelease } from "./release-layout.js";
 import { stagedSmolvm } from "./smolvm-layout.js";
 
 const APP = join(import.meta.dirname, "..");
@@ -45,20 +39,6 @@ const SOURCES: ReleaseSources = {
   notice: join(REPOSITORY, "NOTICE"),
 };
 
-async function fetchPinned(pin: AgentToolPin, folder: string, scratch: string): Promise<void> {
-  const archive = await pinnedArchive(pin);
-  const saved = join(scratch, `${pin.NAME}.tgz`);
-  writeFileSync(saved, archive);
-  const members = pin.MEMBERS.map((member) => `${pin.ROOT}/${member}`);
-  execFileSync("tar", ["-xzf", saved, "-C", scratch, ...members]);
-
-  for (const member of pin.MEMBERS) {
-    mkdirSync(dirname(join(folder, member)), { recursive: true });
-    copyFileSync(join(scratch, pin.ROOT, member), join(folder, member));
-    chmodSync(join(folder, member), 0o755);
-  }
-}
-
 interface ReleasePins {
   readonly node: AgentToolPin;
   readonly smolvm: AgentToolPin;
@@ -68,7 +48,7 @@ async function stage(root: string, pins: ReleasePins): Promise<void> {
   const scratch = join(dirname(root), ".scratch");
   stagedRelease(root, SOURCES);
   mkdirSync(scratch, { recursive: true });
-  await fetchPinned(pins.node, join(root, "node"), scratch);
+  await keepPinned(pins.node, join(root, "node"), scratch);
   await stagedSmolvm(pins.smolvm, join(root, HOST_SMOLVM.FOLDER), scratch);
   rmSync(scratch, { recursive: true, force: true });
 }
@@ -84,7 +64,7 @@ async function packageTarball(target: HostTarget, pins: ReleasePins): Promise<vo
   rmSync(staging, { recursive: true, force: true });
   await stage(join(staging, ROOT_FOLDER), pins);
   const tarball = join(RELEASE, name);
-  packedRelease(staging, tarball);
+  packedRelease(staging, tarball, ROOT_FOLDER);
   rmSync(staging, { recursive: true, force: true });
   const digest = sha256(readFileSync(tarball));
   writeFileSync(`${tarball}.sha256`, `${digest}  ${name}\n`);

@@ -6,18 +6,16 @@ import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { IOS_NEW_AGENT_ROUTE, IOS_TAB, iosRouteOnTab } from "@repo/features/ios-app-links";
 import {
   MENU_COMMAND,
-  MENU_OWN_PAGE,
   MENU_SUBJECT,
   type MenuCommand,
   type MenuFocus,
-  type MenuOwnPage,
   type MenuRouteParams,
   menuFocusOf,
+  menuOwnPageLink,
   menuOwnPageOf,
 } from "@repo/features/ios-menu-commands";
+import { LATER_WORDS } from "@repo/features/later-words";
 import {
-  GITHUB_PAGE,
-  gitHubPageLink,
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
@@ -25,24 +23,15 @@ import {
 } from "@repo/features/link-grammar";
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { READ_MARK } from "@repo/features/read-mark";
 import { taskAgentsWorking } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
-import {
-  keptStatusWords,
-  MARK_FAILED_NOTES,
-  settleFailedNote,
-  settleStopWords,
-  TASK_MARK,
-} from "@repo/features/tasks-model";
 import { VERB } from "@repo/features/words";
-import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
-import { HELD_STANDING, standingHolds, taskListStanding } from "@repo/host/held-read";
+import { standingHolds } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
+import { ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { openURL } from "expo-linking";
 import {
@@ -52,24 +41,23 @@ import {
   useRootNavigationState,
   useRouter,
 } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
 import { useFrontSteps, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { laterThreadSubject, useLater } from "../later/use-later.js";
 import { openInSafari } from "../open-link.js";
 import { SEARCH_FOCUS_PARAM } from "../search-field.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
-import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
+import { useAppSidebar, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
 import { showPlaceList } from "../split-columns.js";
 import { useOnTab } from "../tab-route.js";
 import { useAgentRow, useAgentsOnTasksRead, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
-import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { useStatusAsk, useStatusWrites, useTaskRowWrites } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { menuCommandsModule } from "./menu-commands-module.js";
 import { type NavigatorState, tabStackBacks, tabsInFront } from "./window-back.js";
@@ -95,19 +83,32 @@ const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
 
 const ALWAYS: readonly MenuCommand[] = [MENU_COMMAND.HELP, MENU_COMMAND.FEEDBACK];
 
-const REMIND_COMMANDS = [
-  MENU_COMMAND.REMIND_HOUR,
-  MENU_COMMAND.REMIND_TOMORROW,
-  MENU_COMMAND.REMIND_NEXT_WEEK,
+const LATER_TIME_COMMANDS = [
+  MENU_COMMAND.LATER_HOUR,
+  MENU_COMMAND.LATER_TOMORROW,
+  MENU_COMMAND.LATER_NEXT_WEEK,
 ] as const;
 
-const REMIND_PRESETS: ReadonlyMap<MenuCommand, (typeof REMIND_TIMES)[number]> = new Map(
+const LATER_PRESETS: ReadonlyMap<MenuCommand, (typeof REMIND_TIMES)[number]> = new Map(
   REMIND_TIMES.flatMap((time, at) => {
-    const command = REMIND_COMMANDS[at];
+    const command = LATER_TIME_COMMANDS[at];
 
     return command === undefined ? [] : [[command, time] as const];
   }),
 );
+
+const LATER_SETS: readonly MenuCommand[] = [
+  MENU_COMMAND.LATER_SET_ASIDE,
+  ...LATER_PRESETS.keys(),
+  MENU_COMMAND.LATER_PICK,
+];
+
+const MENU_TITLES = {
+  [MENU_COMMAND.LATER_SET_ASIDE]: LATER_WORDS.SET_ASIDE,
+  ...Object.fromEntries([...LATER_PRESETS].map(([command, time]) => [command, time.label])),
+  [MENU_COMMAND.LATER_PICK]: LATER_WORDS.PICK,
+  [MENU_COMMAND.LATER_REMOVE]: LATER_WORDS.REMOVE,
+} satisfies Readonly<Record<string, string>>;
 
 interface Subject {
   readonly focus: MenuFocus;
@@ -116,46 +117,13 @@ interface Subject {
   readonly enabled: readonly MenuCommand[];
   readonly toggled: readonly MenuCommand[];
   readonly thread: InboxItem | undefined;
-  readonly remind: (until: number) => void;
+  readonly later: (until: number | null) => void;
+  readonly pickLater: () => void;
   readonly removeFromLater: () => void;
+  readonly laterSheet: ReactNode;
   readonly agentId: string | undefined;
   readonly agentPinned: boolean;
   readonly threadUnread: boolean;
-}
-
-function ownPageAddress(
-  page: MenuOwnPage,
-  task: TaskSummary | undefined,
-  agentTaskId: string | undefined,
-  stepOf: (workspaceId: string | undefined) => string | undefined,
-): string | undefined {
-  switch (page.kind) {
-    case MENU_OWN_PAGE.PULL_REQUEST:
-      return gitHubPageLink({
-        kind: GITHUB_PAGE.PULL_REQUEST,
-        repository: page.repository,
-        number: page.number,
-      });
-    case MENU_OWN_PAGE.TASK_PAGE: {
-      const step = stepOf(page.workspaceId ?? task?.workspaceId);
-
-      const place = {
-        kind: LINK_DESTINATION.PAGE,
-        taskId: page.taskId,
-        pageId: page.pageId,
-      } as const;
-
-      return step === undefined ? undefined : linkOf(place, step);
-    }
-
-    case MENU_OWN_PAGE.AGENT_PAGE: {
-      const step = stepOf(task?.workspaceId);
-
-      return step === undefined || agentTaskId === undefined
-        ? undefined
-        : linkOf({ kind: LINK_DESTINATION.PAGE, taskId: agentTaskId, pageId: page.pageId }, step);
-    }
-  }
 }
 
 function useSubject(signedIn: boolean): Subject {
@@ -182,7 +150,9 @@ function useSubject(signedIn: boolean): Subject {
   const task = useTaskRow(taskNamed?.id ?? agent?.taskId ?? undefined);
 
   const workspaceId =
-    (thread === undefined ? undefined : holderWorkspaceId(thread.holder)) ?? task?.workspaceId;
+    (thread === undefined ? undefined : holderWorkspaceId(thread.holder)) ??
+    task?.workspaceId ??
+    agent?.workspaceId;
 
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
@@ -202,10 +172,10 @@ function useSubject(signedIn: boolean): Subject {
     });
     enabled.push(MENU_COMMAND.TOGGLE_READ);
 
-    if (laterSubject !== undefined) enabled.push(...REMIND_PRESETS.keys());
+    if (laterSubject !== undefined) enabled.push(...LATER_SETS);
 
     if (laterSubject !== undefined && later.holds(laterSubject))
-      enabled.push(MENU_COMMAND.REMIND_CLEAR);
+      enabled.push(MENU_COMMAND.LATER_REMOVE);
 
     if (isUnread(thread.item)) toggled.push(MENU_COMMAND.TOGGLE_READ);
 
@@ -236,8 +206,10 @@ function useSubject(signedIn: boolean): Subject {
   }
 
   if (ownPage !== undefined)
-    address = ownPageAddress(ownPage, task, agent?.taskId ?? undefined, (id) =>
-      linkWorkspaceStep(id, workspaces),
+    address = menuOwnPageLink(
+      ownPage,
+      { workspaceId, agentTaskId: agent?.taskId ?? undefined },
+      (id) => linkWorkspaceStep(id, workspaces),
     );
 
   if (address !== undefined) enabled.push(MENU_COMMAND.OPEN_IN_BROWSER);
@@ -249,12 +221,16 @@ function useSubject(signedIn: boolean): Subject {
     enabled,
     toggled,
     thread: thread?.item,
-    remind: (until) => {
+    later: (until) => {
       if (laterSubject !== undefined) later.later(laterSubject, until);
+    },
+    pickLater: () => {
+      if (laterSubject !== undefined) later.pick(laterSubject);
     },
     removeFromLater: () => {
       if (laterSubject !== undefined) later.remove(laterSubject);
     },
+    laterSheet: later.sheet,
     agentId: agent?.id,
     agentPinned: agent !== undefined && agentPinned,
     threadUnread: thread !== undefined && isUnread(thread.item),
@@ -269,21 +245,10 @@ function useWorkingAgents(task: TaskSummary | undefined): number {
   return task === undefined ? 0 : taskAgentsWorking(listed, task);
 }
 
-const ASK = {
-  NONE: "none",
-  SIGN_OUT: "signOut",
-  MARK_DONE: "markDone",
-  MARK_DONE_KEPT: "markDoneKept",
-} as const;
-
-type Ask = (typeof ASK)[keyof typeof ASK];
-
 export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const router = useRouter();
   const onTab = useOnTab();
   const pathname = usePathname();
-  const acts = useHostActs();
-  const write = useWrite();
   const inbox = useInboxActs();
   const agentActs = useAgentRowActs();
   const signOut = useSignOut();
@@ -295,13 +260,14 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const chosenWorkspace = workspaces.findIndex(({ id }) => id === switcher?.chosen.id);
   const sidebar = useSidebarShown();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  const sidebarStands = signedIn && regular && !APP_SIDEBAR;
+  const appSidebar = useAppSidebar();
+  const sidebarStands = signedIn && regular && !appSidebar;
 
   const root: NavigatorState = useRootNavigationState();
   const navigation = useNavigationContainerRef();
   const tabs = tabsInFront(root);
 
-  const detailBeside = APP_SIDEBAR && regular;
+  const detailBeside = appSidebar && regular;
   const backs = signedIn && tabs !== undefined && tabStackBacks(tabs, detailBeside);
 
   const steps = useFrontSteps();
@@ -320,16 +286,16 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     ...(sidebarStands && !sidebar.shown ? [MENU_COMMAND.SIDEBAR] : []),
   ];
 
-  const [asking, setAsking] = useState<Ask>(ASK.NONE);
-  const [askedTask, setAskedTask] = useState<TaskSummary>();
-  const askedTaskId = askedTask?.id;
+  const [signingOut, setSigningOut] = useState(false);
+  const { markRead, pin } = useTaskRowWrites();
+  const setStatus = useStatusWrites();
+  const working = useWorkingAgents(subject.task);
 
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
+  const { setStatus: askStatus, question } = useStatusAsk({
+    setStatus,
+    workingAgents: () => working,
   });
 
-  const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTask : subject.task);
   const told = useRef<string>(undefined);
   useEffect(() => {
     const now = JSON.stringify([
@@ -348,6 +314,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       toggled,
       workspaceNames,
       chosenWorkspace,
+      LATER_WORDS.LATER,
+      MENU_TITLES,
     );
   });
 
@@ -355,29 +323,15 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     void signOut();
   };
 
-  const markDone = (taskId: string | undefined, stopAgents?: true) => {
-    if (taskId === undefined) return;
-    const stopping = stopAgents === undefined ? undefined : { stopAgents };
-    write(
-      () => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status: TASK_STATUS.DONE, ...stopping }),
-      {
-        refused: (landed) => (landed ? undefined : settleFailedNote(TASK_STATUS.DONE, 1)),
-        retry: true,
-        subject: { kind: WRITE_SUBJECT.TASK_STATUS, id: taskId },
-        went: BUZZ.SUCCESS,
-      },
-    );
-  };
-
   const standing = (route: string) => pathname === route || pathname.startsWith(`${route}/`);
 
   const act = (command: MenuCommand, index: number | undefined) => {
     if (!enabled.includes(command)) return;
     const { task } = subject;
-    const preset = REMIND_PRESETS.get(command);
+    const preset = LATER_PRESETS.get(command);
 
     if (preset !== undefined) {
-      subject.remind(preset.at(Date.now()));
+      subject.later(preset.at(Date.now()));
 
       return;
     }
@@ -396,7 +350,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       }
 
       case MENU_COMMAND.SIGN_OUT:
-        return setAsking(ASK.SIGN_OUT);
+        question.dismiss();
+
+        return setSigningOut(true);
       case MENU_COMMAND.MESSAGE_CHIEF:
         return askChief();
       case MENU_COMMAND.NEW_AGENT:
@@ -405,13 +361,13 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.TASKS:
-        return APP_SIDEBAR
+        return appSidebar
           ? router.navigate(iosRouteOnTab("/tasks", IOS_TAB.TASKS))
           : router.push(`/(${IOS_TAB.AGENTS})/tasks`);
       case MENU_COMMAND.SEARCH:
         showPlaceList();
 
-        return APP_SIDEBAR
+        return appSidebar
           ? router.navigate({
               pathname: iosRouteOnTab("/search", IOS_TAB.SEARCH),
               params: { [SEARCH_FOCUS_PARAM]: "1" },
@@ -440,26 +396,16 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.MARK_DONE:
-        if (task !== undefined && working > 0) {
-          setAskedTask(task);
-          setAsking(ASK.MARK_DONE);
-        } else if (task !== undefined && kept) {
-          setAskedTask(task);
-          setAsking(ASK.MARK_DONE_KEPT);
-        } else markDone(task?.id);
+        if (task === undefined) return;
+        setSigningOut(false);
+        askStatus(task.id, TASK_STATUS.DONE);
 
         return;
       case MENU_COMMAND.TOGGLE_READ:
         if (subject.thread !== undefined)
           inbox.mark(inboxRowOf(subject.thread), !subject.threadUnread);
-        else if (task !== undefined) {
-          const unread = subject.toggled.includes(MENU_COMMAND.TOGGLE_READ);
-          const readMark = unread ? READ_MARK.READ : READ_MARK.UNREAD;
-          write(() => acts[ACT_KIND.TASKS_MARK_READ]({ taskId: task.id, readMark }), {
-            retry: true,
-            subject: { kind: WRITE_SUBJECT.TASK_READ, id: task.id },
-          });
-        }
+        else if (task !== undefined)
+          markRead(task.id, !subject.toggled.includes(MENU_COMMAND.TOGGLE_READ));
 
         return;
       case MENU_COMMAND.PIN:
@@ -469,17 +415,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
           return;
         }
 
-        if (task === undefined) return;
-        {
-          const pinned = task.pinnedAt === undefined;
-          write(() => acts[ACT_KIND.TASKS_PIN]({ taskId: task.id, pinned }), {
-            refused: (landed) =>
-              landed ? undefined : MARK_FAILED_NOTES[pinned ? TASK_MARK.PIN : TASK_MARK.UNPIN],
-            retry: true,
-            subject: { kind: WRITE_SUBJECT.TASK_PIN, id: task.id },
-            went: BUZZ.SELECTION,
-          });
-        }
+        if (task !== undefined) pin(task.id, task.pinnedAt === undefined);
 
         return;
       case MENU_COMMAND.RESOLVE:
@@ -490,7 +426,15 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         if (subject.agentId !== undefined) agentActs.stop(subject.agentId);
 
         return;
-      case MENU_COMMAND.REMIND_CLEAR:
+      case MENU_COMMAND.LATER_SET_ASIDE:
+        subject.later(null);
+
+        return;
+      case MENU_COMMAND.LATER_PICK:
+        subject.pickLater();
+
+        return;
+      case MENU_COMMAND.LATER_REMOVE:
         subject.removeFromLater();
 
         return;
@@ -512,9 +456,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         if (!standing(SETTINGS_ROUTE.FEEDBACK)) openSettings(SETTINGS_ROUTE.FEEDBACK);
 
         return;
-      case MENU_COMMAND.REMIND_HOUR:
-      case MENU_COMMAND.REMIND_TOMORROW:
-      case MENU_COMMAND.REMIND_NEXT_WEEK:
+      case MENU_COMMAND.LATER_HOUR:
+      case MENU_COMMAND.LATER_TOMORROW:
+      case MENU_COMMAND.LATER_NEXT_WEEK:
         return;
       default: {
         const unhandled: never = command;
@@ -535,17 +479,16 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     return () => listening.remove();
   }, []);
 
-  const done = settleStopWords(TASK_STATUS.DONE, working);
-  const doneKept = keptStatusWords(TASK_STATUS.DONE);
-  const dismiss = () => setAsking(ASK.NONE);
+  const dismiss = () => setSigningOut(false);
 
   return (
     <>
+      {subject.laterSheet}
       <ConfirmAsk
         title={SIGN_OUT_ASK.TITLE}
         act={SIGN_OUT_ASK.ACT}
         destructive
-        presented={asking === ASK.SIGN_OUT}
+        presented={signingOut}
         onAct={() => {
           dismiss();
           signOutNow();
@@ -553,27 +496,13 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         onDismiss={dismiss}
       />
       <ConfirmAsk
-        title={done.title}
-        message={done.body}
-        act={done.verb}
-        destructive
-        presented={asking === ASK.MARK_DONE}
-        onAct={() => {
-          dismiss();
-          markDone(askedTaskId, true);
-        }}
-        onDismiss={dismiss}
-      />
-      <ConfirmAsk
-        title={doneKept.title}
-        message={doneKept.body}
-        act={doneKept.verb}
-        presented={asking === ASK.MARK_DONE_KEPT}
-        onAct={() => {
-          dismiss();
-          markDone(askedTaskId);
-        }}
-        onDismiss={dismiss}
+        title={question.words.title}
+        message={question.words.body}
+        act={question.words.verb}
+        destructive={question.destructive}
+        presented={question.presented}
+        onAct={question.confirm}
+        onDismiss={question.dismiss}
       />
     </>
   );

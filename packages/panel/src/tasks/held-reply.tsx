@@ -6,6 +6,7 @@ import {
   undeliveredCause,
 } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { setupItemAsked } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
 import {
@@ -72,7 +73,6 @@ function UndeliveredMark({
       <MessageFailedMark
         label={UNDELIVERED_WORDS.NOT_DELIVERED}
         reason={filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why}
-        replayUnmasked
         groups={[
           [
             ...(filesLost(reply) || (fromDevice && reply.startsThread === true)
@@ -112,6 +112,20 @@ function UndeliveredMark({
 export type HeldReply =
   | { readonly sending: true; readonly reply: PendingInboxReply }
   | { readonly sending: false; readonly reply: UndeliveredReply };
+
+export function heldRepliesOn(
+  inbox: Pick<TaskInboxControl, "pendingReplies" | "undelivered">,
+  item: InboxItem,
+): readonly HeldReply[] {
+  if (setupItemAsked(item) !== undefined) return [];
+
+  return [
+    ...undeliveredRepliesOn(inbox, item).map((reply) => ({ sending: false, reply }) as const),
+    ...pendingRepliesOn(inbox.pendingReplies, item).map(
+      (reply) => ({ sending: true, reply }) as const,
+    ),
+  ];
+}
 
 export function HeldReplyMessage({
   held,
@@ -156,26 +170,16 @@ export function HeldReplies({
   readerId: string | undefined;
 }): ReactNode {
   const author = useReaderAuthor(readerId);
-  const pending = pendingRepliesOn(inbox.pendingReplies, item);
-  const undelivered = undeliveredRepliesOn(inbox, item);
+  const replies = heldRepliesOn(inbox, item);
 
-  if (pending.length === 0 && undelivered.length === 0) return null;
+  if (replies.length === 0) return null;
 
   return (
     <div className="flex min-w-0 flex-col">
-      {undelivered.map((reply) => (
+      {replies.map((held) => (
         <HeldReplyMessage
-          key={reply.key}
-          held={{ sending: false, reply }}
-          item={item}
-          inbox={inbox}
-          author={author}
-        />
-      ))}
-      {pending.map((reply) => (
-        <HeldReplyMessage
-          key={reply.key}
-          held={{ sending: true, reply }}
+          key={held.reply.key}
+          held={held}
           item={item}
           inbox={inbox}
           author={author}

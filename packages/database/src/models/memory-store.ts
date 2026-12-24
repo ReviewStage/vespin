@@ -5,11 +5,11 @@ import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } f
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { task } from "../schemas/task.js";
-import { InstantColumnSchema } from "./columns.js";
 import { lockOrganizationRow } from "./organization-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
@@ -21,6 +21,7 @@ export const MEMORY_OUTCOME = {
   CORRECTED: "corrected",
   NOT_FOUND: "not_found",
   ID_TAKEN: "id_taken",
+  PINS_FULL: "pins_full",
 } as const;
 
 export const MEMORY_FORGET = {
@@ -76,6 +77,7 @@ export interface StoredMemory {
   readonly text: string;
   readonly createdAt: number;
   readonly updatedAt: number;
+  readonly pinnedAt: number | null;
 }
 
 export type MemoryOutcome =
@@ -85,7 +87,8 @@ export type MemoryOutcome =
       readonly evicted: readonly StoredMemory[];
     }
   | { readonly kind: typeof MEMORY_OUTCOME.NOT_FOUND }
-  | { readonly kind: typeof MEMORY_OUTCOME.ID_TAKEN };
+  | { readonly kind: typeof MEMORY_OUTCOME.ID_TAKEN }
+  | { readonly kind: typeof MEMORY_OUTCOME.PINS_FULL };
 
 export type MemorySourceRead = MemorySource &
   (
@@ -98,17 +101,6 @@ export interface MemoryForgetter {
   readonly manages: boolean;
 }
 
-const MemoryRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.NullOr(Schema.String),
-  agentId: Schema.NullOr(Schema.String),
-  messageId: Schema.NullOr(Schema.String),
-  managerId: Schema.NullOr(Schema.String),
-  text: Schema.String,
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
-
 const ROW_COLUMNS = {
   id: memory.id,
   userId: memory.userId,
@@ -118,6 +110,7 @@ const ROW_COLUMNS = {
   text: memory.text,
   createdAt: memory.createdAt,
   updatedAt: memory.updatedAt,
+  pinnedAt: memory.pinnedAt,
 };
 
 const ScopeSchema = Schema.Struct({
@@ -143,9 +136,8 @@ function inScope(scope: typeof ScopeSchema.Type): SQL | undefined {
   return scope.workspace ? or(isNull(memory.managerId), own) : own;
 }
 
-const findMemories = SqlSchema.findAll({
+const findMemories = findRows({
   Request: Schema.Struct({ organizationId: Schema.String, scope: ScopeSchema }),
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -153,6 +145,37 @@ const findMemories = SqlSchema.findAll({
         .from(memory)
         .where(and(eq(memory.organizationId, key.organizationId), inScope(key.scope)))
         .orderBy(desc(memory.updatedAt), desc(memory.createdAt)),
+    ),
+});
+
+const findPinnedMemories = findRows({
+  Request: Schema.Struct({ organizationId: Schema.String, scope: ScopeSchema }),
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select(ROW_COLUMNS)
+        .from(memory)
+        .where(
+          and(
+            eq(memory.organizationId, key.organizationId),
+            isNotNull(memory.pinnedAt),
+            inScope(key.scope),
+          ),
+        )
+        .orderBy(desc(memory.pinnedAt), desc(memory.id))
+        .limit(MEMORY_BOUNDS.MAX_PINNED),
+    ),
+});
+
+const countPinnedMemories = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ count: Schema.Number }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ count: count() })
+        .from(memory)
+        .where(and(eq(memory.organizationId, organizationId), isNotNull(memory.pinnedAt))),
     ),
 });
 
@@ -170,7 +193,7 @@ export const MEMORY_UNSEARCHABLE = {
 
 export type MemoryUnsearchable = (typeof MEMORY_UNSEARCHABLE)[keyof typeof MEMORY_UNSEARCHABLE];
 
-const findMatchingMemories = SqlSchema.findAll({
+const findMatchingMemories = findRows({
   Request: Schema.Struct({
     organizationId: Schema.String,
     scope: ScopeSchema,
@@ -178,7 +201,6 @@ const findMatchingMemories = SqlSchema.findAll({
     limit: Schema.Number,
     orRecent: Schema.Boolean,
   }),
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) => {
       const asked = sql`to_tsquery('english', ${key.query})`;
@@ -215,18 +237,27 @@ const countScopedMemories = SqlSchema.findAll({
     ),
 });
 
-const countMemories = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: Schema.Struct({ count: Schema.Number }),
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db.select({ count: count() }).from(memory).where(eq(memory.organizationId, organizationId)),
-    ),
+const PoolSchema = Schema.Struct({
+  organizationId: Schema.String,
+  managerId: Schema.NullOr(Schema.String),
 });
 
-const findLeastRecentlyUsed = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, limit: Schema.Number }),
-  Result: MemoryRowSchema,
+function inPool(pool: typeof PoolSchema.Type): SQL | undefined {
+  return and(
+    eq(memory.organizationId, pool.organizationId),
+    pool.managerId === null ? isNull(memory.managerId) : eq(memory.managerId, pool.managerId),
+  );
+}
+
+const countPoolMemories = SqlSchema.findAll({
+  Request: PoolSchema,
+  Result: Schema.Struct({ count: Schema.Number }),
+  execute: (pool) =>
+    Database.use((db) => db.select({ count: count() }).from(memory).where(inPool(pool))),
+});
+
+const findLeastRecentlyUsed = findRows({
+  Request: Schema.Struct({ ...PoolSchema.fields, limit: Schema.Number }),
   execute: (key) =>
     Database.use((db) => {
       const lastRecalled = sql`(select max(${memoryRecall.recalledAt}) from ${memoryRecall} where ${memoryRecall.memoryId} = ${memory.id})`;
@@ -234,27 +265,25 @@ const findLeastRecentlyUsed = SqlSchema.findAll({
       return db
         .select(ROW_COLUMNS)
         .from(memory)
-        .where(eq(memory.organizationId, key.organizationId))
+        .where(and(inPool(key), isNull(memory.pinnedAt)))
         .orderBy(sql`greatest(${memory.updatedAt}, ${lastRecalled})`, memory.createdAt, memory.id)
         .limit(key.limit);
     }),
 });
 
-const deleteMemories = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, ids: Schema.Array(Schema.String) }),
-  Result: MemoryRowSchema,
+const deleteMemories = findRows({
+  Request: Schema.Struct({ ...PoolSchema.fields, ids: Schema.Array(Schema.String) }),
   execute: (key) =>
     Database.use((db) =>
       db
         .delete(memory)
-        .where(and(eq(memory.organizationId, key.organizationId), inArray(memory.id, [...key.ids])))
+        .where(and(inPool(key), inArray(memory.id, [...key.ids])))
         .returning(ROW_COLUMNS),
     ),
 });
 
-const findMemoryHoldingId = SqlSchema.findOneOption({
+const findMemoryHoldingId = findRowOption({
   Request: Schema.String,
-  Result: Schema.Struct({ ...MemoryRowSchema.fields, organizationId: Schema.String }),
   execute: (id) =>
     Database.use((db) =>
       db
@@ -264,9 +293,8 @@ const findMemoryHoldingId = SqlSchema.findOneOption({
     ),
 });
 
-const findMemory = SqlSchema.findOneOption({
+const findMemory = findRowOption({
   Request: MemoryKeySchema,
-  Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -300,7 +328,7 @@ const findManager = SqlSchema.findOneOption({
     ),
 });
 
-const insertMemory = SqlSchema.findOneOption({
+const insertMemory = findRowOption({
   Request: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     organizationId: Schema.String,
@@ -308,8 +336,8 @@ const insertMemory = SqlSchema.findOneOption({
     managerId: Schema.NullOr(Schema.String),
     text: Schema.String,
     now: Schema.Date,
+    pinned: Schema.Boolean,
   }),
-  Result: MemoryRowSchema,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -324,19 +352,21 @@ const insertMemory = SqlSchema.findOneOption({
           text: write.text,
           createdAt: write.now,
           updatedAt: write.now,
+          pinnedAt: write.pinned ? write.now : null,
         })
         .returning(ROW_COLUMNS),
     ),
 });
 
-const updateMemory = SqlSchema.findOneOption({
+const updateMemory = findRowOption({
   Request: Schema.Struct({
     ...MemoryKeySchema.fields,
     ...MemoryWriterFields,
     text: Schema.String,
     now: Schema.Date,
+    updatedAt: Schema.Date,
+    pinned: Schema.optionalKey(Schema.Boolean),
   }),
-  Result: MemoryRowSchema,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -346,7 +376,14 @@ const updateMemory = SqlSchema.findOneOption({
           userId: write.userId,
           agentId: write.agentId,
           messageId: write.messageId,
-          updatedAt: write.now,
+          updatedAt: write.updatedAt,
+          ...(write.pinned === undefined
+            ? undefined
+            : {
+                pinnedAt: write.pinned
+                  ? sql`coalesce(${memory.pinnedAt}, ${write.now})`
+                  : sql`null`,
+              }),
         })
         .where(
           and(
@@ -377,22 +414,12 @@ const deleteMemory = SqlSchema.findAll({
     ),
 });
 
-const MemorySourceRowSchema = Schema.Struct({
-  id: Schema.String,
-  agentId: Schema.String,
-  messageId: Schema.NullOr(Schema.String),
-  taskId: Schema.NullOr(Schema.String),
-  taskName: Schema.NullOr(Schema.String),
-  agentName: Schema.String,
-});
-
-const findMemorySources = SqlSchema.findAll({
+const findMemorySources = findRows({
   Request: Schema.Struct({
     readerId: Schema.String,
     organizationId: Schema.String,
     ids: Schema.Array(Schema.String),
   }),
-  Result: MemorySourceRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -418,7 +445,7 @@ const findMemorySources = SqlSchema.findAll({
     ),
 });
 
-function sourceReadOf(row: typeof MemorySourceRowSchema.Type): MemorySourceRead {
+function sourceReadOf(row: RowOf<typeof findMemorySources>): MemorySourceRead {
   const { agentId, messageId } = row;
 
   return row.taskId === null || row.taskName === null
@@ -426,7 +453,7 @@ function sourceReadOf(row: typeof MemorySourceRowSchema.Type): MemorySourceRead 
     : { agentId, messageId, taskId: row.taskId, taskName: row.taskName };
 }
 
-function storedOf(row: typeof MemoryRowSchema.Type): StoredMemory {
+function storedOf(row: RowOf<typeof findMemories>): StoredMemory {
   return {
     id: row.id,
     userId: row.userId,
@@ -436,12 +463,13 @@ function storedOf(row: typeof MemoryRowSchema.Type): StoredMemory {
     text: row.text,
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
+    pinnedAt: row.pinnedAt === null ? null : row.pinnedAt.getTime(),
   };
 }
 
 function outcomeOf(
   kind: MemoryWritten,
-  row: Option.Option<typeof MemoryRowSchema.Type>,
+  row: Option.Option<RowOf<typeof findMemories>>,
   evicted: readonly StoredMemory[] = [],
 ): MemoryOutcome {
   return Option.match(row, {
@@ -450,18 +478,15 @@ function outcomeOf(
   });
 }
 
-function makeRoom(organizationId: string): MemoryStoreEffect<readonly StoredMemory[]> {
+function makeRoom(pool: typeof PoolSchema.Type): MemoryStoreEffect<readonly StoredMemory[]> {
   return Effect.gen(function* () {
-    const [held] = yield* countMemories(organizationId);
+    const [held] = yield* countPoolMemories(pool);
     const over = (held?.count ?? 0) - MEMORY_BOUNDS.MAX_MEMORIES + 1;
 
     if (over <= 0) return [];
-    const least = yield* findLeastRecentlyUsed({ organizationId, limit: over });
+    const least = yield* findLeastRecentlyUsed({ ...pool, limit: over });
 
-    const deleted = yield* deleteMemories({
-      organizationId,
-      ids: least.map((row) => row.id),
-    });
+    const deleted = yield* deleteMemories({ ...pool, ids: least.map((row) => row.id) });
 
     return deleted.map(storedOf);
   });
@@ -521,6 +546,34 @@ export function matchMemories(
   );
 }
 
+export function listPinnedMemories(
+  organizationId: string,
+  scope: MemoryScope = WORKSPACE_MEMORIES,
+): MemoryStoreEffect<readonly StoredMemory[]> {
+  return Effect.map(findPinnedMemories({ organizationId, scope: scopeKey(scope) }), (rows) =>
+    rows.map(storedOf),
+  );
+}
+
+export function sameMemoryWords(one: string, other: string): boolean {
+  return sameWords(one) === sameWords(other);
+}
+
+function pinsFull(
+  organizationId: string,
+  pinned: boolean | undefined,
+  touched: readonly (StoredMemory | undefined)[],
+): MemoryStoreEffect<boolean> {
+  if (pinned !== true || touched.some((kept) => kept !== undefined && kept.pinnedAt !== null)) {
+    return Effect.succeed(false);
+  }
+
+  return Effect.map(
+    countPinnedMemories(organizationId),
+    ([held]) => (held?.count ?? 0) >= MEMORY_BOUNDS.MAX_PINNED,
+  );
+}
+
 export function countMemoriesIn(
   organizationId: string,
   scope: MemoryScope = WORKSPACE_MEMORIES,
@@ -539,6 +592,7 @@ export function rememberMemory(
   source?: MemorySource,
   scope: MemoryKeepScope = WORKSPACE_MEMORIES,
   id?: string,
+  pinned?: boolean,
 ): MemoryStoreEffect<MemoryOutcome> {
   const writer = {
     userId,
@@ -578,16 +632,46 @@ export function rememberMemory(
         const now = yield* DateTime.nowAsDate;
         const same = every.find((kept) => sameWords(kept.text) === sameWords(text));
 
-        if (replaces !== undefined) {
-          const target = every.find((kept) => kept.id === replaces.toLowerCase());
+        const target =
+          replaces === undefined
+            ? undefined
+            : every.find((kept) => kept.id === replaces.toLowerCase());
 
+        const pinOnly =
+          pinned !== undefined &&
+          target !== undefined &&
+          (source === undefined || target.text === text);
+
+        if (yield* pinsFull(organizationId, pinned, pinOnly ? [target] : [target, same])) {
+          return { kind: MEMORY_OUTCOME.PINS_FULL } as const;
+        }
+
+        if (replaces !== undefined) {
           if (target === undefined) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
+
+          if (pinOnly) {
+            const kept = yield* updateMemory({
+              organizationId,
+              id: target.id,
+              scope: key,
+              userId: target.userId,
+              agentId: target.agentId,
+              messageId: target.messageId,
+              text: target.text,
+              now,
+              updatedAt: new Date(target.updatedAt),
+              pinned,
+            });
+
+            return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
+          }
 
           if (same !== undefined && same.id !== target.id) {
             yield* deleteMemory({ organizationId, id: target.id, scope: key });
           }
 
           const id = same?.id ?? target.id;
+          const keepPin = pinned ?? (target.pinnedAt === null ? undefined : true);
 
           const kept = yield* updateMemory({
             organizationId,
@@ -596,6 +680,8 @@ export function rememberMemory(
             ...writer,
             text,
             now,
+            updatedAt: now,
+            ...(keepPin === undefined ? undefined : { pinned: keepPin }),
           });
 
           return outcomeOf(MEMORY_OUTCOME.CORRECTED, kept);
@@ -611,12 +697,14 @@ export function rememberMemory(
             messageId: same.messageId,
             text,
             now,
+            updatedAt: now,
+            ...(pinned === undefined ? undefined : { pinned }),
           });
 
           return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
         }
 
-        const evicted = yield* makeRoom(organizationId);
+        const evicted = yield* makeRoom({ organizationId, managerId: key.managerId });
 
         const kept = yield* insertMemory({
           ...(id === undefined ? undefined : { id }),
@@ -625,6 +713,7 @@ export function rememberMemory(
           managerId: key.managerId,
           text,
           now,
+          pinned: pinned === true,
         });
 
         return outcomeOf(MEMORY_OUTCOME.KEPT, kept, evicted);

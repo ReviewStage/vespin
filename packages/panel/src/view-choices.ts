@@ -1,6 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   NO_VIEW_CHOICE_BOOK,
   pendingViewChoice,
@@ -23,14 +22,12 @@ import type {
 } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { STATUS_TONE } from "@repo/ui";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useSelector } from "@tanstack/react-store";
 import { Option } from "effect";
 import { useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
 import { viewChoicesQuery } from "./live-reads.js";
-import { showToast } from "./toast.js";
 import { appStateIn, selectAccount, useAppStateSlice } from "./use-app-state.js";
 import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
 
@@ -40,7 +37,9 @@ export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly choose: (value: ViewChoiceValue<Key> | null, quietly?: boolean) => Promise<boolean>;
 }
 
-const CHOICE_REFUSED = "Couldn't keep that choice. Try again.";
+const CHOICE_PRESS = pressMutation(ACT_KIND.VIEW_CHOICE_WRITE, {
+  words: () => "Couldn't keep that choice.",
+});
 
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
 
@@ -127,7 +126,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 ): ViewChoiceControl<Key> {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const read = useQuery(viewChoicesQuery(workspaceId === undefined ? undefined : accountId));
-  const writing = useMutation(pressMutation(ACT_KIND.VIEW_CHOICE_WRITE));
+  const writing = useMutation(CHOICE_PRESS);
   const writingQuietly = useMutation(actMutation(ACT_KIND.VIEW_CHOICE_WRITE));
   const rows = read.data ?? NO_CHOICES;
 
@@ -167,24 +166,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 
       return keepChoice(client, accountId, key, workspaceId, chosen, (write) =>
         sending.mutateAsync(write).then(
-          (answer) => {
-            if (!("failure" in answer)) return true;
-
-            if (!quietly) {
-              showToast({
-                replayUnmasked: true,
-                words: CHOICE_REFUSED,
-                tone: STATUS_TONE.DANGER,
-                failure: {
-                  surface: FAILURE_SURFACE.ACT,
-                  act: ACT_KIND.VIEW_CHOICE_WRITE,
-                  cause: answer,
-                },
-              });
-            }
-
-            return false;
-          },
+          (answer) => !("failure" in answer),
           () => false,
         ),
       );
@@ -315,7 +297,7 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
 
   const waiting = windowStore<Waiting>(WAITING, client, () => new Map());
   const waitingNow = useSelector(waiting, (all) => waitingIn(all, accountId, key, where));
-  const writing = useMutation(pressMutation(ACT_KIND.VIEW_CHOICE_WRITE));
+  const writing = useMutation(CHOICE_PRESS);
 
   useKeptMovedUp(key, onAccount, choice, left, forgetLeft);
 
@@ -421,8 +403,10 @@ export function useDeviceFold<Key extends ViewChoiceKey>(
   const [onDevice, keep, changeKept] = useKeptFollowed(kept, fallback);
   const [held, hold] = useState<ViewChoiceValue<Key> | undefined>(undefined);
   const [unseeded, setUnseeded] = useState(() => !isKept(kept));
-  const account = useViewChoice(key, unseeded && !staged ? null : undefined);
-  const seed = unseeded && !staged ? Option.getOrUndefined(account.value) : undefined;
+  const account = useViewChoice(key, staged || unseeded ? null : undefined);
+  const stored = Option.getOrUndefined(account.value);
+  const seed = unseeded && !staged ? stored : undefined;
+  const stagedStart = staged ? (stored ?? fallback) : fallback;
   const { answered } = account;
 
   useEffect(() => {
@@ -434,7 +418,7 @@ export function useDeviceFold<Key extends ViewChoiceKey>(
 
   const change = (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) => {
     if (staged) {
-      hold((was) => changed(was ?? fallback));
+      hold((was) => changed(was ?? stagedStart));
 
       return;
     }
@@ -450,7 +434,7 @@ export function useDeviceFold<Key extends ViewChoiceKey>(
   };
 
   return {
-    value: staged ? (held ?? fallback) : (seed ?? onDevice),
+    value: staged ? (held ?? stagedStart) : (seed ?? onDevice),
     choose: (next) => change(() => next),
     change,
   };

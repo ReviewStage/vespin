@@ -2,6 +2,7 @@ import {
   ALWAYS_ALLOW,
   type AlwaysAllow,
   alwaysAllowOf,
+  answeredAsk,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk,
@@ -9,14 +10,12 @@ import {
   heldWith,
   markedAsk,
   pressedAsk,
-  SETTLED_WORD,
   sameHeld,
   waitingOnYouWords,
 } from "@repo/features/agent-approval-model";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import {
   AGENT_CALL_FAILURE,
-  type AgentApprovalAnswerView,
   type agentApprovalAnswerParamsSchema,
 } from "@repo/features/agent-view";
 import { AGENT_STATUS } from "@repo/features/agent-wire";
@@ -79,20 +78,12 @@ function commandOf(ask: Held): string | undefined {
   return prefix === undefined ? undefined : allowedCommandWords(prefix);
 }
 
-function answeredAsk(ask: Held, answered: AgentApprovalAnswerView): Held {
-  if ("approval" in answered) {
-    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approval.status] };
-  }
-
-  if ("approvalStatus" in answered && answered.approvalStatus !== undefined) {
-    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approvalStatus] };
-  }
-
+function failedAsk(ask: Held, failure: string): Held {
   return {
     ...ask,
     answering: undefined,
     settled: undefined,
-    error: answerFailedOf(answered.failure).words,
+    error: answerFailedOf(failure).words,
   };
 }
 
@@ -161,7 +152,9 @@ export function useAgentApprovals(
       write(
         () =>
           acts[ACT_KIND.AGENTS_ANSWER_APPROVAL](said).then((answered) => {
-            settle(agentId, approvalId, (ask) => answeredAsk(ask, answered));
+            settle(agentId, approvalId, (ask) =>
+              answeredAsk(ask, answered, ({ failure }) => failedAsk(ask, failure)),
+            );
 
             return answered;
           }),
@@ -210,8 +203,28 @@ export function useAgentApprovals(
     [agentId],
   );
 
+  const asks = useMemo(
+    () => [...held.values()].toSorted((a, b) => a.approval.askedAt - b.approval.askedAt),
+    [held],
+  );
+
+  const heldCall = useMemo(() => {
+    const byCall = new Map(
+      asks.flatMap((ask) =>
+        ask.approval.subagentId === undefined ? [[ask.approval.toolUseId, ask] as const] : [],
+      ),
+    );
+
+    return (callId: string) => {
+      const ask = byCall.get(callId);
+
+      return ask === undefined
+        ? undefined
+        : heldCallOf(ask, (press, why) => answer(ask.approval.id, press, why));
+    };
+  }, [asks, answer]);
+
   return useMemo(() => {
-    const asks = [...held.values()].toSorted((a, b) => a.approval.askedAt - b.approval.askedAt);
     const waiting = asks.filter((ask) => ask.settled === undefined);
 
     const onRow = (ask: Held) =>
@@ -221,20 +234,8 @@ export function useAgentApprovals(
     const oldestDrawn = waiting.find(onRow);
     const oldest = waiting.find((ask) => !onRow(ask));
 
-    const byCall = new Map(
-      asks.flatMap((ask) =>
-        ask.approval.subagentId === undefined ? [[ask.approval.toolUseId, ask] as const] : [],
-      ),
-    );
-
     return {
-      heldCall: (callId) => {
-        const ask = byCall.get(callId);
-
-        return ask === undefined
-          ? undefined
-          : heldCallOf(ask, (press, why) => answer(ask.approval.id, press, why));
-      },
+      heldCall,
       waiting:
         newest === undefined
           ? undefined
@@ -258,5 +259,5 @@ export function useAgentApprovals(
             },
       messageSent,
     };
-  }, [held, drawn, answer, messageSent]);
+  }, [asks, heldCall, drawn, answer, messageSent]);
 }

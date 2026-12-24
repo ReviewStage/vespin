@@ -26,21 +26,17 @@ import {
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import {
-  type SlackBotChannel,
-  type SlackListedChannel,
-  slackListedChannelSchema,
-  type WorkspaceSlackBot,
-} from "@repo/features/slack-bot-wire";
+import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   GITHUB_DISCONNECT_FAILURE,
   TASK_CALL_FAILURE,
   TASKS_READ,
   type TasksView,
   type TasksWorkspaceAnswer,
-  type TasksWorkspaceAppRepositorySetParams,
+  type TasksWorkspaceAppRepositoriesSetParams,
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
+  type TasksWorkspaceInviteBatchParams,
   type TasksWorkspaceInviteParams,
   type TasksWorkspaceLinearAnswer,
   type TasksWorkspaceMemberRemoveParams,
@@ -52,7 +48,7 @@ import {
   type TasksWorkspaceSlackBotAnswer,
   type TasksWorkspaceSlugSetParams,
   type TasksWorkspaceTokenRepositoriesAnswer,
-  type TasksWorkspaceTokenRepositorySetParams,
+  type TasksWorkspaceTokenRepositoriesSetParams,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
 import type {
@@ -81,7 +77,7 @@ import {
   type Workspace,
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
-import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   EXPERIMENT_COUNTED_AS,
   EXPERIMENT_SCOPE_COUNTED_AS,
@@ -103,7 +99,7 @@ import {
   Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
-import { slackNotificationsWritten } from "./account-preferences-follow.js";
+import { gateOf } from "./account-gate.js";
 import {
   ALREADY_INVITED_REFUSAL,
   GITHUB_LAST_SIGN_IN_REFUSAL,
@@ -127,7 +123,6 @@ import {
   type HeldKeptStore,
   keptHeld,
   keptWhile,
-  NOT_STORED,
   type Reaches,
 } from "./held-kept.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
@@ -146,9 +141,7 @@ import {
   heldWorkspaceIntegrations,
   linearDisconnect,
   sentryDisconnect,
-  slackBotChannel,
   slackBotDisconnect,
-  slackBotRepository,
 } from "./workspace-integrations-follow.js";
 import { workspaceInvitationsReads } from "./workspace-invitations-read.js";
 import {
@@ -172,9 +165,14 @@ const GITHUB_PAGE_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as cons
 
 const WORKSPACE_UNANSWERED = { failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
+interface WorkspaceFailed {
+  readonly failure: WorkspaceCallFailure;
+  readonly cause?: FailureFacts;
+}
+
 type TasksWorkspaceAppRepositoryAnswer =
   | { readonly listing: GitHubRepositoriesAnswer }
-  | { readonly failure: WorkspaceCallFailure };
+  | WorkspaceFailed;
 
 const WORKSPACE_REFUSAL: Partial<Record<WorkspaceCallFailure, string>> = {
   [WORKSPACE_CALL_FAILURE.NOT_PERMITTED]: WORKSPACE_NOT_PERMITTED_REFUSAL,
@@ -205,21 +203,20 @@ export interface WorkspacesClient {
     | "setPhoto"
     | "githubConnect"
     | "githubDisconnect"
+    | "githubMove"
     | "linearInstall"
     | "linearDisconnect"
     | "sentryInstall"
     | "sentryDisconnect"
     | "slackBot"
     | "slackBotInstall"
+    | "slackChannels"
     | "slackBotDisconnect"
-    | "slackBotNotifications"
-    | "slackBotRepository"
-    | "slackBotChannel"
     | "photo"
     | "removeMember"
     | "tokenRepositories"
-    | "setTokenRepository"
-    | "setAppRepository"
+    | "setTokenRepositories"
+    | "setAppRepositories"
     | "environment"
     | "putVariable"
     | "saveVariables"
@@ -244,6 +241,7 @@ export interface WorkspacesClient {
     | "leave"
     | "delete"
     | "invite"
+    | "inviteBatch"
     | "cancelInvitation"
   >;
   github: Pick<HostedGitHubConnectionClient, "status" | "connect" | "disconnect">;
@@ -330,34 +328,15 @@ function isFailed<Answer>(
 
 function workspaceAnswered<const Field extends string>(field: Field) {
   return <Value>(
-    answer: { readonly [Key in Field]: Value } | { readonly failure: WorkspaceCallFailure },
+    answer: { readonly [Key in Field]: Value } | WorkspaceFailed,
   ): Effect.Effect<Value, ActRefused> =>
-    "failure" in answer ? workspaceRefused(answer.failure) : Effect.succeed(answer[field]);
+    "failure" in answer
+      ? workspaceRefused(answer.failure, answer.cause)
+      : Effect.succeed(answer[field]);
 }
 
-function listedChannel({
-  repository: _repository,
-  ...channel
-}: SlackBotChannel): SlackListedChannel {
-  return channel;
-}
-
-const SLACK_DENIED: ReadonlySet<string> = new Set([
-  WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
-  WORKSPACE_CALL_FAILURE.NOT_FOUND,
-]);
-
-function slackRefused(
-  failure: WorkspaceCallFailure,
-  cause: FailureFacts | undefined,
-): FailureFacts {
-  return { ...(cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }), refusal: failure };
-}
-
-function notManaged(dependencies: WorkspacesDependencies, workspaceId: string): boolean {
-  const workspace = dependencies.tasks.view().workspaces.find((each) => each.id === workspaceId);
-
-  return workspace !== undefined && !managesWorkspace(workspace);
+function workspaceFailed({ failure, cause }: WorkspaceFailed): WorkspaceFailed {
+  return cause === undefined ? { failure } : { failure, cause };
 }
 
 const KEPT_WORKSPACES = 16;
@@ -371,24 +350,22 @@ function keptWorkspaceRead<Rows, Kept>(
 ): HeldKeeping<string, Rows> {
   const store = dependencies.held;
 
-  return store === undefined
-    ? NOT_STORED
-    : keptWhile(
-        keptHeld(store, {
-          read,
-          version: 1,
-          entries: KEPT_WORKSPACES,
-          keyOf: (workspaceId: string) => workspaceId,
-          schema,
-          keptOf,
-          rowsOf,
-        }),
-        (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
-      );
+  return keptWhile(
+    keptHeld(store, {
+      read,
+      version: 1,
+      entries: KEPT_WORKSPACES,
+      keyOf: (workspaceId: string) => workspaceId,
+      schema,
+      keptOf,
+      rowsOf,
+    }),
+    (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+  );
 }
 
 function slackBotOf(answer: WorkspaceCallResult<WorkspaceSlackBot>): TasksWorkspaceSlackBotAnswer {
-  return answer.ok ? { slackBot: answer.answer } : { failure: answer.failure };
+  return answer.ok ? { slackBot: answer.answer } : workspaceFailed(answer);
 }
 
 function membersMoved(
@@ -457,7 +434,7 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
 
     const tellPhotos = (next: AppWorkspacePhotos) => {
       photos = next;
-      kernel.emit(GATEWAY_EVENT.WORKSPACE_PHOTOS_CHANGED, carried(photos));
+      kernel.emit(GATEWAY_EVENT.WORKSPACE_PHOTOS_CHANGED, photos);
     };
 
     const photoFetched = (workspaceId: string, version: string) =>
@@ -783,111 +760,66 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
         ),
     });
 
-    const tokenRepositorySet = tokenRepositoryWritten.set<TasksWorkspaceTokenRepositoriesAnswer>(
-      ({ workspaceId, repository, added }) =>
-        gate()
-          ? Effect.gen(function* () {
-              const changed = yield* served(
-                client.workspaces.setTokenRepository(workspaceId, repository, added),
-              );
+    const tokenRepositoryActs = {
+      WORKSPACE_TOKEN_REPOSITORIES_SET: declaredWrite(
+        dependencies.pool,
+        tokenRepositoryWritten.set<
+          TasksWorkspaceTokenRepositoriesAnswer,
+          TasksWorkspaceTokenRepositoriesSetParams & {
+            readonly addedBy: string;
+            readonly addedAt: number;
+            readonly session: number;
+          }
+        >(
+          ({ addedBy: _addedBy, addedAt: _addedAt, session: _session, ...change }) =>
+            gate()
+              ? Effect.map(served(client.workspaces.setTokenRepositories(change)), (changed) =>
+                  changed.ok
+                    ? { answer: { repositories: changed.answer }, rows: changed.answer }
+                    : { refused: workspaceFailed(changed) },
+                )
+              : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
+          WORKSPACE_UNANSWERED,
+        ),
+        {
+          read: (params: TasksWorkspaceTokenRepositoriesSetParams) =>
+            Effect.map(Clock.currentTimeMillis, (addedAt) => ({
+              ...params,
+              addedBy: dependencies.accountId() ?? "",
+              addedAt,
+              session: tokenRepositoryWritten.session(),
+            })),
+          answered: workspaceAnswered("repositories"),
+        },
+      ),
+    };
 
-              if (!changed.ok) {
-                return {
-                  refused: {
-                    failure: changed.failure,
-                  },
-                };
-              }
-
-              return {
-                answer: {
-                  repositories: changed.answer,
-                },
-                repositories: changed.answer,
-              };
-            })
-          : Effect.succeed({
-              refused: WORKSPACE_UNANSWERED,
-            }),
-      WORKSPACE_UNANSWERED,
-    );
-
-    return { tokenRepositories, tokenRepositoryWritten, tokenRepositorySet };
+    return { tokenRepositories, tokenRepositoryWritten, tokenRepositoryActs };
   });
 }
 
-function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) {
+function workspaceIntegrations(reach: WorkspacesReach) {
   return Effect.gen(function* () {
+    const { dependencies, gate } = reach;
     const { kernel, client } = dependencies;
-
-    const slackChannels = yield* heldFetch<typeof LIVE_READ.SLACK_CHANNELS, string>({
-      kept: keptWorkspaceRead(
-        dependencies,
-        "slack-channels",
-        Schema.Array(slackListedChannelSchema),
-        (channels: readonly SlackListedChannel[]) => channels,
-        (kept): readonly SlackListedChannel[] => kept,
-      ),
-      empty: NO_KEYS_HELD,
-      path: (workspaceId) => [workspaceId],
-      gate,
-      focus: dependencies.focus,
-      fetch: (workspaceId) =>
-        gate()
-          ? Effect.flatMap(served(client.workspaces.slackBot(workspaceId)), (read) => {
-              if (!read.ok) return Effect.fail(slackRefused(read.failure, read.cause));
-
-              if (read.answer.team === undefined) return Effect.succeed(Option.some([]));
-
-              if (read.answer.channels === undefined && notManaged(dependencies, workspaceId)) {
-                return Effect.fail(slackRefused(WORKSPACE_CALL_FAILURE.NOT_PERMITTED, undefined));
-              }
-
-              return Effect.succeed(
-                Option.fromNullishOr(read.answer.channels).pipe(
-                  Option.map((channels) => channels.map(listedChannel)),
-                ),
-              );
-            })
-          : Effect.succeed(Option.none()),
-      refuses: (cause) => cause.refusal !== undefined && SLACK_DENIED.has(cause.refusal),
-      tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_SLACK_CHANNELS_FOLLOW),
-    });
 
     const integrations = yield* heldWorkspaceIntegrations({
       reachesWorkspace: (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
-      seal: (workspaceId, userId, poll, after) =>
-        gate()
-          ? Effect.map(
-              served(
-                client.workspaces.liveRead(
-                  WORKSPACE_INTEGRATIONS_READ,
-                  { userId, workspaceId },
-                  poll ? { after } : undefined,
-                ),
-              ),
-              (sealed) => {
-                if (!isFailed(sealed)) return sealed;
-
-                return {
-                  failure: sealed.failure,
-                  ...("cause" in sealed && { cause: sealed.cause }),
-                  gone:
-                    sealed.failure === LIVE_SIGNED_OUT.failure ||
-                    sealed.failure === WORKSPACE_CALL_FAILURE.NOT_FOUND,
-                };
-              },
-            )
-          : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-      accountId: dependencies.accountId,
+      seal: (workspaceId) =>
+        workspaceSeal(reach, (userId, poll, after) =>
+          client.workspaces.liveRead(
+            WORKSPACE_INTEGRATIONS_READ,
+            { userId, workspaceId },
+            poll ? { after } : undefined,
+          ),
+        ),
       gate,
       pool: dependencies.pool,
-      slackMoved: (workspaceId) => slackChannels.wake((held) => held === workspaceId),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_INTEGRATIONS_FOLLOW),
       held: dependencies.held,
     });
 
-    return { slackChannels, integrations };
+    return { integrations };
   });
 }
 
@@ -1002,7 +934,7 @@ function workspaceWritten(
           answer: { workspace: written.answer },
           workspace: written.answer,
         }
-      : { refused: { failure: written.failure } },
+      : { refused: workspaceFailed(written) },
   );
 }
 
@@ -1027,7 +959,7 @@ function memberWritten(
           answer: { members: written.answer },
           moved: membersMoved(written.answer, userIds),
         }
-      : { refused: { failure: written.failure } },
+      : { refused: workspaceFailed(written) },
   );
 }
 
@@ -1046,7 +978,7 @@ function workspaceRowActs(
   | "WORKSPACE_LEAVE"
   | "WORKSPACE_DELETE"
 > {
-  const { dependencies, served, gate } = reach;
+  const { dependencies } = reach;
   const { client } = dependencies;
 
   const workspaceRenamed = workspaceWrite<
@@ -1125,15 +1057,7 @@ function workspaceRowActs(
   });
 
   return {
-    WORKSPACE_CREATE: ({ name }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const made = yield* served(client.workspaces.create(name));
-
-        return yield* workspaceAnswered("workspace")(
-          made.ok ? { workspace: made.answer } : { failure: made.failure },
-        );
-      }),
+    WORKSPACE_CREATE: ({ name }) => workspaceAsked(reach, client.workspaces.create(name)),
     WORKSPACE_RENAME: declaredWrite(dependencies.pool, workspaceRenamed, {
       read: (rename: TasksWorkspaceRenameParams) =>
         Effect.succeed({ ...rename, rows: list.rows() }),
@@ -1156,39 +1080,38 @@ function workspaceRowActs(
     }),
     WORKSPACE_PHOTO_SET: ({ workspaceId, photo }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const written = yield* served(client.workspaces.setPhoto(workspaceId, photo));
+        const written = yield* workspaceAsked(
+          reach,
+          client.workspaces.setPhoto(workspaceId, photo),
+        );
 
-        if (!written.ok) return yield* workspaceRefused(written.failure);
-        yield* list.rows().answered(written.answer);
+        yield* list.rows().answered(written);
 
-        return written.answer;
+        return written;
       }),
     WORKSPACE_TRANSFER: ({ workspaceId, userId }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const handedOver = yield* served(client.workspaces.transfer(workspaceId, userId));
-
-        if (!handedOver.ok) return yield* workspaceRefused(handedOver.failure);
-        yield* people.membersReads.moved(
-          workspaceId,
-          membersMoved(handedOver.answer, [userId, dependencies.accountId()]),
+        const handedOver = yield* workspaceAsked(
+          reach,
+          client.workspaces.transfer(workspaceId, userId),
         );
 
-        return handedOver.answer;
+        yield* people.membersReads.moved(
+          workspaceId,
+          membersMoved(handedOver, [userId, dependencies.accountId()]),
+        );
+
+        return handedOver;
       }),
     WORKSPACE_LEAVE: ({ workspaceId }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
         const open = dependencies.tasks.openTaskLeaving();
 
         const leave = Effect.tap(client.workspaces.leave(workspaceId), (answer) =>
           answer.ok && open.workspaceId === workspaceId ? open.close : Effect.void,
         );
 
-        const left = yield* served(leave);
-
-        if (!left.ok) return yield* workspaceRefused(left.failure);
+        yield* workspaceAsked(reach, leave);
         const readerId = dependencies.accountId();
 
         if (readerId !== undefined) {
@@ -1197,16 +1120,13 @@ function workspaceRowActs(
       }),
     WORKSPACE_DELETE: ({ workspaceId, ifAlone }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
         const open = dependencies.tasks.openTaskLeaving();
 
         const remove = Effect.tap(client.workspaces.delete(workspaceId, ifAlone), (answer) =>
           answer.ok && open.workspaceId === workspaceId ? open.close : Effect.void,
         );
 
-        const deleted = yield* served(remove);
-
-        if (!deleted.ok) return yield* workspaceRefused(deleted.failure);
+        yield* workspaceAsked(reach, remove);
       }),
   };
 }
@@ -1219,6 +1139,7 @@ function workspacePeopleActs(
   | "WORKSPACE_MEMBER_REMOVE"
   | "WORKSPACE_MEMBER_ROLE"
   | "WORKSPACE_INVITE"
+  | "WORKSPACE_INVITE_BATCH"
   | "WORKSPACE_INVITATION_CANCEL"
 > {
   const { dependencies, served, gate } = reach;
@@ -1255,19 +1176,19 @@ function workspacePeopleActs(
                 ? {
                     answer: { invitations: pending.answer },
                   }
-                : { refused: { failure: pending.failure } },
+                : { refused: workspaceFailed(pending) },
           )
         : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
   );
 
   const invited = invitationsReads.invite<
-    { readonly invitation: WorkspaceInvitation } | { readonly failure: WorkspaceCallFailure }
+    { readonly invitation: WorkspaceInvitation } | WorkspaceFailed
   >(({ workspaceId, email, role }) =>
     gate()
       ? Effect.map(served(client.workspaces.invite(workspaceId, email, role)), (made) =>
           made.ok
             ? { answer: { invitation: made.answer }, made: made.answer }
-            : { refused: { failure: made.failure } },
+            : { refused: workspaceFailed(made) },
         )
       : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
   );
@@ -1290,55 +1211,58 @@ function workspacePeopleActs(
       answered: workspaceAnswered("members"),
     }),
     WORKSPACE_INVITE: invitedAtOnce,
+    WORKSPACE_INVITE_BATCH: (input: TasksWorkspaceInviteBatchParams) =>
+      Effect.gen(function* () {
+        if (!gate()) return yield* workspaceRefused(WORKSPACE_CALL_FAILURE.UNANSWERED);
+
+        const answer = yield* served(
+          client.workspaces.inviteBatch(input.workspaceId, input.emails, input.role),
+        );
+
+        if (!answer.ok) return yield* workspaceRefused(answer.failure, answer.cause);
+
+        for (const one of answer.answer.invitations) {
+          yield* invitationsReads.made(input.workspaceId, one);
+        }
+
+        return answer.answer;
+      }),
     WORKSPACE_INVITATION_CANCEL: declaredWrite(dependencies.pool, invitationCanceled, {
       answered: workspaceAnswered("invitations"),
     }),
   };
 }
 
-function workspaceConnectionActs({
-  dependencies,
-  served,
-  gate,
-}: WorkspacesReach): Pick<
+function workspaceConnectionActs(
+  reach: WorkspacesReach,
+): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_GITHUB_CONNECT"
   | "WORKSPACE_GITHUB_DISCONNECT"
+  | "WORKSPACE_GITHUB_MOVE"
   | "WORKSPACE_LINEAR_INSTALL"
   | "WORKSPACE_LINEAR_DISCONNECT"
   | "WORKSPACE_SENTRY_INSTALL"
   | "WORKSPACE_SENTRY_DISCONNECT"
   | "WORKSPACE_SLACK_BOT_INSTALL"
   | "WORKSPACE_SLACK_BOT_DISCONNECT"
+  | "WORKSPACE_SLACK_CHANNELS_READ"
 > {
+  const { dependencies, served, gate } = reach;
   const { client } = dependencies;
 
   return {
     WORKSPACE_GITHUB_CONNECT: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const begun = yield* served(client.workspaces.githubConnect(workspaceId));
-
-        if (!begun.ok) return yield* workspaceRefused(begun.failure);
-
-        return begun.answer;
-      }),
+      workspaceAsked(reach, client.workspaces.githubConnect(workspaceId)),
     WORKSPACE_GITHUB_DISCONNECT: ({ workspaceId }) =>
+      Effect.asVoid(workspaceAsked(reach, client.workspaces.githubDisconnect(workspaceId))),
+    WORKSPACE_GITHUB_MOVE: ({ workspaceId, sourceWorkspaceId }) =>
       Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const disconnected = yield* served(client.workspaces.githubDisconnect(workspaceId));
-
-        if (!disconnected.ok) return yield* workspaceRefused(disconnected.failure);
+        yield* workspaceAsked(reach, client.workspaces.githubMove(workspaceId, sourceWorkspaceId));
+        yield* dependencies.tasks.repositoriesMovedIn(new Set([sourceWorkspaceId, workspaceId]));
       }),
     WORKSPACE_LINEAR_INSTALL: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const begun = yield* served(client.workspaces.linearInstall(workspaceId));
-
-        if (!begun.ok) return yield* workspaceRefused(begun.failure);
-
-        return begun.answer;
-      }),
+      workspaceAsked(reach, client.workspaces.linearInstall(workspaceId)),
     WORKSPACE_LINEAR_DISCONNECT: declaredWrite(
       dependencies.pool,
       linearDisconnect(({ workspaceId, organizationId }) =>
@@ -1346,21 +1270,14 @@ function workspaceConnectionActs({
           ? Effect.map(
               served(client.workspaces.linearDisconnect(workspaceId, organizationId)),
               (linear): TasksWorkspaceLinearAnswer =>
-                linear.ok ? { linear: linear.answer } : { failure: linear.failure },
+                linear.ok ? { linear: linear.answer } : workspaceFailed(linear),
             )
           : Effect.succeed(WORKSPACE_UNANSWERED),
       ),
       { answered: workspaceAnswered("linear") },
     ),
     WORKSPACE_SENTRY_INSTALL: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const begun = yield* served(client.workspaces.sentryInstall(workspaceId));
-
-        if (!begun.ok) return yield* workspaceRefused(begun.failure);
-
-        return begun.answer;
-      }),
+      workspaceAsked(reach, client.workspaces.sentryInstall(workspaceId)),
     WORKSPACE_SENTRY_DISCONNECT: declaredWrite(
       dependencies.pool,
       sentryDisconnect(({ workspaceId, installationId }) =>
@@ -1368,21 +1285,16 @@ function workspaceConnectionActs({
           ? Effect.map(
               served(client.workspaces.sentryDisconnect(workspaceId, installationId)),
               (sentry): TasksWorkspaceSentryAnswer =>
-                sentry.ok ? { sentry: sentry.answer } : { failure: sentry.failure },
+                sentry.ok ? { sentry: sentry.answer } : workspaceFailed(sentry),
             )
           : Effect.succeed(WORKSPACE_UNANSWERED),
       ),
       { answered: workspaceAnswered("sentry") },
     ),
     WORKSPACE_SLACK_BOT_INSTALL: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const begun = yield* served(client.workspaces.slackBotInstall(workspaceId));
-
-        if (!begun.ok) return yield* workspaceRefused(begun.failure);
-
-        return begun.answer;
-      }),
+      workspaceAsked(reach, client.workspaces.slackBotInstall(workspaceId)),
+    WORKSPACE_SLACK_CHANNELS_READ: ({ workspaceId }) =>
+      workspaceAsked(reach, client.workspaces.slackChannels(workspaceId)),
     WORKSPACE_SLACK_BOT_DISCONNECT: declaredWrite(
       dependencies.pool,
       slackBotDisconnect(({ workspaceId }) =>
@@ -1397,91 +1309,35 @@ function workspaceConnectionActs({
 
 function workspaceSettingActs(
   { dependencies, served, gate }: WorkspacesReach,
-  { integrated, tokens }: WorkspaceParts,
+  { tokens }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
-  | "WORKSPACE_SLACK_BOT_NOTIFICATIONS"
-  | "WORKSPACE_SLACK_BOT_REPOSITORY"
-  | "WORKSPACE_SLACK_BOT_CHANNEL"
-  | "WORKSPACE_TOKEN_REPOSITORY_SET"
-  | "WORKSPACE_APP_REPOSITORY_SET"
+  "WORKSPACE_TOKEN_REPOSITORIES_SET" | "WORKSPACE_APP_REPOSITORIES_SET"
 > {
   const { client } = dependencies;
-  const { slackChannels } = integrated;
 
   return {
-    WORKSPACE_SLACK_BOT_NOTIFICATIONS: declaredWrite(
+    ...tokens.tokenRepositoryActs,
+    WORKSPACE_APP_REPOSITORIES_SET: declaredWrite(
       dependencies.pool,
-      slackNotificationsWritten(
-        (write) =>
+      dependencies.tasks.appRepositoryWritten.set<
+        TasksWorkspaceAppRepositoryAnswer,
+        TasksWorkspaceAppRepositoriesSetParams & { readonly session: number }
+      >(
+        ({ session: _session, ...change }) =>
           gate()
-            ? Effect.map(
-                served(
-                  client.workspaces.slackBotNotifications(write.workspaceId, write.notifications),
-                ),
-                slackBotOf,
-              )
-            : Effect.succeed(WORKSPACE_UNANSWERED),
-        dependencies.accountId,
-      ),
-      { answered: workspaceAnswered("slackBot") },
-    ),
-    WORKSPACE_SLACK_BOT_REPOSITORY: declaredWrite(
-      dependencies.pool,
-      slackBotRepository((repository) =>
-        gate()
-          ? Effect.map(served(client.workspaces.slackBotRepository(repository)), slackBotOf)
-          : Effect.succeed(WORKSPACE_UNANSWERED),
-      ),
-      { answered: workspaceAnswered("slackBot") },
-    ),
-    WORKSPACE_SLACK_BOT_CHANNEL: declaredWrite(
-      dependencies.pool,
-      slackBotChannel(
-        (channel) =>
-          gate()
-            ? Effect.map(served(client.workspaces.slackBotChannel(channel)), slackBotOf)
-            : Effect.succeed(WORKSPACE_UNANSWERED),
-        ({ workspaceId }, answer) => {
-          if (!("slackBot" in answer)) return Effect.void;
-          const { channels } = answer.slackBot;
-
-          return channels === undefined
-            ? slackChannels.wake((held) => held === workspaceId)
-            : slackChannels.answered(workspaceId, channels.map(listedChannel));
-        },
-      ),
-      { answered: workspaceAnswered("slackBot") },
-    ),
-    WORKSPACE_TOKEN_REPOSITORY_SET: declaredWrite(dependencies.pool, tokens.tokenRepositorySet, {
-      read: (set: TasksWorkspaceTokenRepositorySetParams) =>
-        Effect.map(Clock.currentTimeMillis, (addedAt) => ({
-          ...set,
-          addedBy: dependencies.accountId() ?? "",
-          addedAt,
-          session: tokens.tokenRepositoryWritten.session(),
-        })),
-      answered: workspaceAnswered("repositories"),
-    }),
-    WORKSPACE_APP_REPOSITORY_SET: declaredWrite(
-      dependencies.pool,
-      dependencies.tasks.appRepositoryWritten.set<TasksWorkspaceAppRepositoryAnswer>(
-        ({ workspaceId, repository, checked }) =>
-          gate()
-            ? Effect.map(
-                served(client.workspaces.setAppRepository(workspaceId, repository, checked)),
-                (changed) =>
-                  changed.ok
-                    ? { answer: { listing: changed.answer }, listing: changed.answer }
-                    : { refused: { failure: changed.failure } },
+            ? Effect.map(served(client.workspaces.setAppRepositories(change)), (changed) =>
+                changed.ok
+                  ? { answer: { listing: changed.answer }, rows: changed.answer }
+                  : { refused: workspaceFailed(changed) },
               )
             : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
         WORKSPACE_UNANSWERED,
       ),
       {
-        read: (set: TasksWorkspaceAppRepositorySetParams) =>
+        read: (params: TasksWorkspaceAppRepositoriesSetParams) =>
           Effect.sync(() => ({
-            ...set,
+            ...params,
             session: dependencies.tasks.appRepositoryWritten.session(),
           })),
         answered: workspaceAnswered("listing"),
@@ -1639,21 +1495,18 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client, held: store, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING, string>({
-    kept:
-      store === undefined
-        ? NOT_STORED
-        : keptWhile(
-            keptHeld(store, {
-              read: "workspace-billing",
-              version: 1,
-              entries: KEPT_BILLING,
-              keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-              schema: billingStatusAnswerSchema,
-              keptOf: (status: BillingStatusAnswer) => status,
-              rowsOf: (status): BillingStatusAnswer => status,
-            }),
-            (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
-          ),
+    kept: keptWhile(
+      keptHeld(store, {
+        read: "workspace-billing",
+        version: 1,
+        entries: KEPT_BILLING,
+        keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
+        schema: billingStatusAnswerSchema,
+        keptOf: (status: BillingStatusAnswer) => status,
+        rowsOf: (status): BillingStatusAnswer => status,
+      }),
+      (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+    ),
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,
@@ -1692,18 +1545,15 @@ function usageSeen(
 function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client, held: store, accountId } = dependencies;
 
-  const stored =
-    store === undefined
-      ? NOT_STORED
-      : keptHeld(store, {
-          read: "workspace-billing-usage",
-          version: 1,
-          entries: KEPT_BILLING,
-          keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-          schema: billingDailyUsageAnswerSchema,
-          keptOf: (usage: BillingDailyUsageAnswer) => usage,
-          rowsOf: (usage): BillingDailyUsageAnswer => usage,
-        });
+  const stored = keptHeld(store, {
+    read: "workspace-billing-usage",
+    version: 1,
+    entries: KEPT_BILLING,
+    keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
+    schema: billingDailyUsageAnswerSchema,
+    keptOf: (usage: BillingDailyUsageAnswer) => usage,
+    rowsOf: (usage): BillingDailyUsageAnswer => usage,
+  });
 
   const seen: HeldKeeping<string, BillingDailyUsageAnswer> =
     "ephemeral" in stored
@@ -1882,7 +1732,7 @@ function workspaceFollowActs({
   billingUsage,
 }: WorkspaceParts): HostActTable<typeof WORKSPACE_FOLLOWS> {
   const { membersReads, invitationsReads } = people;
-  const { integrations, slackChannels } = integrated;
+  const { integrations } = integrated;
   const { tokenRepositories } = tokens;
 
   return {
@@ -1901,10 +1751,6 @@ function workspaceFollowActs({
     WORKSPACE_ENVIRONMENT_FOLLOW: {
       hold: ({ workspaceId }) => environment.held.hold(workspaceId),
       retry: ({ workspaceId }) => environment.held.retry(workspaceId),
-    },
-    WORKSPACE_SLACK_CHANNELS_FOLLOW: {
-      hold: ({ workspaceId }) => slackChannels.hold(workspaceId),
-      retry: ({ workspaceId }) => slackChannels.retry(workspaceId),
     },
     WORKSPACE_SANDBOX_SETUP_FOLLOW: {
       hold: ({ workspaceId }) => sandbox.setup.hold(workspaceId),
@@ -1936,13 +1782,12 @@ function workspaceFollowActs({
 export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspaces")(function* (
   dependencies: WorkspacesDependencies,
 ): Effect.fn.Return<WorkspacesComposer, never, Scope.Scope | HttpClient.HttpClient> {
-  const { kernel, account } = dependencies;
   const http = yield* HttpClient.HttpClient;
 
   const reach: WorkspacesReach = {
     dependencies,
     served: (call) => Effect.provideService(call, HttpClient.HttpClient, http),
-    gate: () => kernel.runMode.sendsNetwork && account.capabilitiesActive(),
+    gate: gateOf(dependencies),
   };
 
   const { gate } = reach;
@@ -1968,6 +1813,16 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     billing,
     billingUsage,
   };
+
+  const slices = [
+    tokens.tokenRepositories,
+    integrated.integrations,
+    sandbox,
+    environment.held,
+    personMachines,
+    billing,
+    billingUsage,
+  ];
 
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.WORKSPACES_REFRESH]: () =>
@@ -2004,14 +1859,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       if (gate()) yield* list.standOnLocal;
     }),
     open: Effect.gen(function* () {
-      yield* tokens.tokenRepositories.open;
-      yield* integrated.integrations.open;
-      yield* integrated.slackChannels.open;
-      yield* sandbox.open;
-      yield* environment.held.open;
-      yield* personMachines.open;
-      yield* billing.open;
-      yield* billingUsage.open;
+      yield* Effect.forEach(slices, (slice) => slice.open, { discard: true });
 
       if (!gate()) return;
       yield* list.followed;
@@ -2025,14 +1873,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* people.membersReads.held.end;
       yield* people.invitationsReads.held.end;
       yield* list.photosReset;
-      yield* tokens.tokenRepositories.end;
-      yield* integrated.integrations.end;
-      yield* integrated.slackChannels.end;
-      yield* sandbox.end;
-      yield* environment.held.end;
-      yield* personMachines.end;
-      yield* billing.end;
-      yield* billingUsage.end;
+      yield* Effect.forEach(slices, (slice) => slice.end, { discard: true });
       yield* list.reset;
       yield* github.reset;
       yield* github.forgotten;

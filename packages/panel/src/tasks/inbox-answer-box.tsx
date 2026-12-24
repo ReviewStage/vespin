@@ -1,5 +1,4 @@
 import { AGENT_KIND, type AgentSummary } from "@repo/features/agent-wire";
-import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { INBOX_BOX_WORDS, type InboxMissing, missingWords } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxDraft, inboxMissing, inboxThreadSend } from "@repo/features/inbox-draft";
@@ -25,8 +24,10 @@ import { useToast } from "../toast.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
-import { ARCHIVED_DOCK_PLACE, ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
+import { ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
+import { useDeckSent } from "./deck-sent.js";
+import { dictationKeywords } from "./dictation-keywords.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
 import { inboxNoteWords } from "./inbox-model.js";
@@ -109,6 +110,7 @@ function AnswerCard({
   const connected = useConnected();
   const toast = useToast();
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const deckSent = useDeckSent();
   const typed = useDraftWords(control.placeOf(item));
   const beside = control.draftOf(item);
   const asks = controls !== undefined;
@@ -154,7 +156,6 @@ function AnswerCard({
       }
 
       toast({
-        replayUnmasked: true,
         words: result.reason,
         tone: STATUS_TONE.DANGER,
         failure: {
@@ -200,7 +201,7 @@ function AnswerCard({
 
   const sendMessage = (draft: InboxDraft, showLinked?: true) => {
     setRefusal(undefined);
-    control.onMessage(item, draft, undefined, showLinked);
+    control.onMessage(item, draft, deckSent?.(item.id), showLinked);
   };
 
   const message = () => {
@@ -281,9 +282,7 @@ function AnswerCard({
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={takesFocus}
-        over={
-          archived ? <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} /> : undefined
-        }
+        over={archived ? <ArchivedDock shared={shared} /> : undefined}
         answer={{
           question: asks ? controls : undefined,
           sendable,

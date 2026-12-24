@@ -8,9 +8,11 @@ import {
   automationAnswerSchema,
   automationChangeRequestSchema,
   automationCreateRequestSchema,
+  automationDaySchema,
   automationDeletedAnswerSchema,
   automationListAnswerSchema,
   automationRunAnswerSchema,
+  automationRunDailyAnswerSchema,
   automationRunRequestSchema,
   automationRunsAnswerSchema,
   automationWorkspaceRunsAnswerSchema,
@@ -36,6 +38,11 @@ const REPOSITORY_REFUSALS = [
   HOSTED_API_ERROR.GITHUB_UNANSWERED,
 ] as const;
 
+const TRIGGER_REFUSALS = [
+  HOSTED_API_ERROR.TRIGGER_UNAVAILABLE,
+  HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED,
+] as const;
+
 const automationListQuerySchema = EffectSchema.Struct({
   [AUTOMATION_LIST_QUERY.TASK_ID]: EffectSchema.optionalKey(
     automationCreateRequestSchema.fields.taskId.schema,
@@ -49,7 +56,14 @@ export const automationsContract = {
     .input(automationListQuerySchema)
     .output(EffectSchema.flip(automationListAnswerSchema)),
   create: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.ID_TAKEN, ...REPOSITORY_REFUSALS))
+    .errors(
+      refuses(
+        HOSTED_API_ERROR.NOT_FOUND,
+        HOSTED_API_ERROR.ID_TAKEN,
+        ...REPOSITORY_REFUSALS,
+        ...TRIGGER_REFUSALS,
+      ),
+    )
     .meta(bodyCap(BODY_BYTES))
     .meta(
       openapi({
@@ -67,7 +81,12 @@ export const automationsContract = {
     .output(EffectSchema.flip(automationAnswerSchema)),
   change: declaredProcedure
     .errors(
-      refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED, ...REPOSITORY_REFUSALS),
+      refuses(
+        HOSTED_API_ERROR.NOT_FOUND,
+        HOSTED_API_ERROR.NOT_PERMITTED,
+        ...REPOSITORY_REFUSALS,
+        ...TRIGGER_REFUSALS,
+      ),
     )
     .meta(bodyCap(BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.PATCH, path: AUTOMATION_PATH, inputStructure: "detailed" }))
@@ -104,6 +123,17 @@ export const automationsContract = {
     .meta(openapi({ method: HTTP_METHOD.GET, path: `${AUTOMATION_PATH}/runs` as const }))
     .input(EffectSchema.Struct({ ...pathId, before: EffectSchema.optionalKey(wireUuidSchema) }))
     .output(EffectSchema.flip(automationRunsAnswerSchema)),
+  runsDaily: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(openapi({ method: HTTP_METHOD.GET, path: `${AUTOMATION_PATH}/runs/daily` as const }))
+    .input(
+      EffectSchema.Struct({
+        ...pathId,
+        from: EffectSchema.optionalKey(automationDaySchema),
+        to: EffectSchema.optionalKey(automationDaySchema),
+      }),
+    )
+    .output(EffectSchema.flip(automationRunDailyAnswerSchema)),
   workspaceRuns: declaredProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.AUTOMATION_WORKSPACE_RUNS }))
     .input(

@@ -21,6 +21,7 @@
     "local-server": "tsx scripts/local-server.ts",
     "preview": "vite preview --configLoader runner",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
@@ -51,7 +52,6 @@
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@vercel/functions": "catalog:",
-    "ai": "catalog:",
     "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "catalog:",
@@ -68,6 +68,7 @@
     "@electric-sql/pglite": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
+    "@playwright/test": "catalog:",
     "@sentry/cli": "2.58.6",
     "@tanstack/db": "catalog:",
     "@types/jsdom": "^30.0.0",
@@ -88,7 +89,6 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "yaml": "2.9.1",
-    "zod": "catalog:"
+    "yaml": "2.9.1"
   }
 }

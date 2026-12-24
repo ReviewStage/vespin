@@ -6,20 +6,19 @@ import {
 } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { threadLineMessage } from "@repo/features/manager-chat-thread-read";
 import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
 import {
   type NewLine,
-  type NewLineMessage,
   newLineAt,
   newLineHolds,
   paneNewLineOf,
   wroteThroughOf,
 } from "@repo/features/new-line-model";
-import { READ_MARK } from "@repo/features/read-mark";
+import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import {
   openedChatStay,
   readMarkStay,
@@ -33,12 +32,13 @@ import {
 } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import { selectAccountId } from "@repo/host/app-state-reads";
+import { selectAccountId, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { BUZZ, type MessageFaces } from "@repo/ui-native";
+import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
+import { Equal } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -228,15 +228,9 @@ export function useManagerChatLooks(
   };
 }
 
-function threadLineMessage(
-  message: ManagerChatLiveMessage,
-  readerId: string | undefined,
-): NewLineMessage {
-  return {
-    id: message.id,
-    at: message.createdAt,
-    own: readerId !== undefined && message.authorUserId === readerId,
-  };
+export interface ThreadNewLine {
+  readonly id: string | undefined;
+  readonly markedFrom: (sentAt: number) => () => void;
 }
 
 export function useThreadNewLine(
@@ -244,7 +238,7 @@ export function useThreadNewLine(
   root: string,
   view: ManagerChatView | undefined,
   readerId: string | undefined,
-): string | undefined {
+): ThreadNewLine {
   const { page, standing } = useManagerThreads(view !== undefined);
 
   const rootLine = view?.top.find(
@@ -269,12 +263,12 @@ export function useThreadNewLine(
       })
     : null;
 
-  const latest = useRef({ ready, fresh, wrote });
   const [holds, setHolds] = useState(newLineHolds);
+  const latest = useRef({ ready, fresh, wrote, lines, delivered, holds });
   const left = useRef(false);
 
   useEffect(() => {
-    latest.current = { ready, fresh, wrote };
+    latest.current = { ready, fresh, wrote, lines, delivered, holds };
   });
 
   useFocusEffect(
@@ -294,15 +288,29 @@ export function useThreadNewLine(
 
   const at = newLineAt(lines, holds.line(root, ready, fresh, wrote));
 
-  return at === undefined ? undefined : replies[at]?.message.id;
+  const markedFrom = useCallback(
+    (sentAt: number) => {
+      const marked = { unread: true, readThrough: unreadThroughOf(sentAt) };
+      const before = latest.current.holds;
+      const moved = newLineHolds();
+      moved.move(root, paneNewLineOf([latest.current.lines, latest.current.delivered], marked));
+      setHolds(moved);
+
+      return () => setHolds((standing) => (standing === moved ? before : standing));
+    },
+    [root],
+  );
+
+  return { id: at === undefined ? undefined : replies[at]?.message.id, markedFrom };
 }
 
 export function useManagerThreadLooks(
   agentId: string | undefined,
   root: string,
   newestAt: number | undefined,
-): void {
+): ((messageId: string, sentAt: number, refused: () => void) => void) | undefined {
   const acts = useHostActs();
+  const write = useWrite();
   const onScreen = useOnScreen();
 
   const looks = useMemo(
@@ -332,6 +340,36 @@ export function useManagerThreadLooks(
   useEffect(() => {
     looks?.moved(root, newestAt);
   }, [looks, root, newestAt]);
+
+  const markUnread = useCallback(
+    (messageId: string, sentAt: number, refused: () => void) => {
+      if (agentId === undefined || looks === undefined) return;
+      const letGo = looks.holdUnread(root);
+
+      void write(
+        () =>
+          acts[ACT_KIND.AGENTS_MARK_READ]({
+            agentId,
+            thread: root,
+            readMark: READ_MARK.UNREAD,
+            unreadFrom: { messageId, sentAt },
+          }),
+        {
+          refused: (answer) =>
+            "failure" in answer ? messageFailureWords(answer.failure) : undefined,
+          unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
+        },
+      ).then((went) => {
+        if (went) return;
+        refused();
+        letGo();
+      });
+    },
+    [acts, agentId, root, looks, write],
+  );
+
+  return looks === undefined ? undefined : markUnread;
 }
 
 export interface ManagerAsk {
@@ -342,6 +380,7 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
   readonly instructions?: string | undefined;
   readonly proposal?: string | undefined;
+  readonly privateTo?: readonly string[] | undefined;
 }
 
 export type ManagerMade = { readonly refused: string } | { readonly pending: true };
@@ -357,6 +396,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     sameManagerFace(one.face, other.face) &&
     one.instructions === other.instructions &&
     one.proposal === other.proposal &&
+    Equal.equals(one.privateTo, other.privateTo) &&
     one.repositories.length === other.repositories.length &&
     one.repositories.every((repository, at) => repository === other.repositories[at])
   );
@@ -372,6 +412,7 @@ export function useCreateManager(
 ): (ask: ManagerAsk) => Promise<ManagerMade> {
   const acts = useHostActs();
   const write = useWrite();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
 
   return async (ask) => {
@@ -394,6 +435,7 @@ export function useCreateManager(
       ...(ask.face === undefined ? undefined : { face: ask.face }),
       ...(ask.instructions === undefined ? undefined : { instructions: ask.instructions }),
       ...(ask.proposal === undefined ? undefined : { proposal: ask.proposal }),
+      ...(ask.privateTo === undefined ? undefined : { privateTo: ask.privateTo }),
     };
 
     const create = () =>
@@ -408,6 +450,7 @@ export function useCreateManager(
       () => {
         managerAsked({
           key,
+          accountId,
           workspaceId,
           name: ask.name,
           face: ask.face,
@@ -452,7 +495,7 @@ export function useChatFaces(
   readerId: string | undefined,
 ): ChatFaces | undefined {
   const memberOf = useMemberFaces(manager?.workspaceId);
-  const face = manager?.face;
+  const face = useKept(manager?.face, shareAppState);
   const managerName = manager === undefined ? undefined : agentName(manager);
   const readerName = readerId === undefined ? undefined : memberOf(readerId)?.name;
 

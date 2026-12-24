@@ -47,7 +47,7 @@ The service's socket origin is the service origin with its scheme swapped,
 **compared as `URL.origin` — scheme, host, and port, never a path or query — so
 nothing a service answers can send a desktop's socket elsewhere.**
 
-## The allowlist is the privacy boundary for `/api/events`
+## The allowlist is the privacy boundary for counted events
 
 An event is a name from `analytics/product-events.ts` and properties whose values come from
 `as const` sets in that same file. One reader validates both sides and **builds
@@ -55,8 +55,12 @@ its output from the allowlist rather than from what arrived**, so a title, branc
 path, prompt, or anything typed or spoken has no shape it could travel in. Counts
 travel as buckets, versions as release versions, and no property takes free text.
 
-**What that boundary encloses is the endpoint, not the analytics project.** The
-two streams below reach the project without passing it. So the guarantee is
+Web, iOS, and the desktop renderer read an event through it and hand it to
+PostHog's SDK; desktop's main process, and clients released before that, post to
+`/api/events`, which reads it again.
+
+**What that boundary encloses is the counted events, not the analytics project.**
+The two streams below reach the project without passing it. So the guarantee is
 "nothing observed can travel in a counted event" — never "nothing observed reaches
 the project." Do not let this file's promise be read as covering them.
 
@@ -65,9 +69,8 @@ it, so there is no second list to drift. Where the edge would close a loop, a to
 `Record` bridge in the package that reads this one closes the gap, so a new member
 does not build until this vocabulary has answered for it.
 
-`PRODUCT_SURFACE_EVENT` is the subset the renderer may ask for. It exists to be
-the narrowing — main validates a renderer's send against that union before the
-allowlist, so a compromised renderer reaches none of the actions.
+`PRODUCT_SURFACE_EVENT` is the subset a surface may count; the host records the
+rest.
 
 ## Everything outside this package has no such guarantee
 

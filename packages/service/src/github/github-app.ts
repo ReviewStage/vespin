@@ -8,11 +8,16 @@ import {
 } from "@repo/database/github-installation-vocabulary";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import {
+  noteGitHubRepositories,
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
-import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import {
+  carryOverUnchecked,
+  checkedAppRepositoryIds,
+} from "@repo/database/models/workspace-repositories";
 import { account } from "@repo/database/schemas/auth";
+import { BOT_LOGIN_SUFFIX } from "@repo/features/github-login";
 import {
   byLastPushed,
   GITHUB_ACCESS,
@@ -26,6 +31,7 @@ import {
   type RepositoryUnreached,
 } from "@repo/features/repository-reach-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
+import { TOKEN_REPOSITORIES_MAX } from "@repo/features/workspace-wire";
 import {
   AUTHORIZATION_PART,
   type AuthorizationPart,
@@ -63,6 +69,7 @@ import {
   ConfigProvider,
   Context,
   Data,
+  DateTime,
   Duration,
   Effect,
   Exit,
@@ -132,6 +139,7 @@ type InstallationTokenPermissions = Readonly<Record<string, "read" | "write">>;
 const KEPT = {
   CAPACITY: 1_024,
   REACH_TTL: Duration.minutes(5),
+  GRANT_TTL: Duration.minutes(1),
 } as const;
 
 const TOKEN_LIFE = {
@@ -140,8 +148,6 @@ const TOKEN_LIFE = {
 } as const;
 
 const MINT_UNREACHED_STATUS = 422;
-
-const TOKEN_REPOSITORIES_MAX = 500;
 
 interface InstallationTokenRequest {
   readonly repositories?: readonly string[];
@@ -159,8 +165,6 @@ export interface GitHubBearer {
 }
 
 const GITHUB_NOREPLY_DOMAIN = "users.noreply.github.com";
-
-const BOT_LOGIN_SUFFIX = "[bot]";
 
 export const PAGING = { PER_PAGE: 100, MAX_PAGES: 50 } as const;
 
@@ -205,6 +209,7 @@ export interface GitHubUser {
   readonly name: string | undefined;
 }
 
+/** @public */
 export class GitHubAppNotConfigured extends Data.TaggedError("GitHubAppNotConfigured")<{
   readonly missing: readonly string[];
 }> {
@@ -284,6 +289,11 @@ class ReachKey extends Data.Class<{
   readonly organizationId: string;
   readonly fullName: string;
   readonly member: string | undefined;
+}> {}
+
+class GrantKey extends Data.Class<{
+  readonly installationId: number;
+  readonly checked: readonly number[];
 }> {}
 
 export type GitHubTokenAccess =
@@ -834,6 +844,14 @@ function sightingOf(record: RepositoryRecord): RepositorySighting {
   return { id: record.id, fullName: record.full_name, updatedAt: record.updated_at ?? new Date(0) };
 }
 
+export function listedSighting({
+  id,
+  fullName,
+  updatedAt,
+}: GitHubRepository): readonly RepositorySighting[] {
+  return id === undefined ? [] : [{ id, fullName, updatedAt: new Date(updatedAt) }];
+}
+
 function combinedRepositories(repositories: readonly GitHubRepository[]): GitHubRepository[] {
   const seen = new Set<string>();
 
@@ -845,6 +863,10 @@ function combinedRepositories(repositories: readonly GitHubRepository[]): GitHub
 
     return true;
   });
+}
+
+export function isChecked(checked: ReadonlySet<number>, repository: GitHubRepository): boolean {
+  return repository.id !== undefined && checked.has(repository.id);
 }
 
 function sameName(left: string, right: string): boolean {
@@ -1213,9 +1235,8 @@ function githubAppServiceOver(
       return reached;
     });
 
-  const liveWorkspaceInstallations = (organizationId: string) =>
+  const liveInstallationsOf = (connected: readonly WorkspaceInstallation[]) =>
     Effect.gen(function* () {
-      const connected = yield* installationsOfWorkspace(organizationId);
       const read = yield* Effect.forEach(connected, connectedInstallation);
 
       return read.flatMap((one) => (Option.isSome(one) && !one.value.suspended ? [one.value] : []));
@@ -1248,11 +1269,37 @@ function githubAppServiceOver(
       return { onOwner: Option.none<GitHubInstallation>(), running, lapsedOnOwner };
     });
 
-  const repositoriesOf = (reached: GitHubInstallation) =>
+  const repositoriesOf = (installationId: number) =>
     Effect.flatMap(
-      mint(reached.id, { permissions: INSTALLATION_TOKEN_PERMISSIONS.LIST }, TOKEN_LIFE.READ),
+      mint(installationId, { permissions: INSTALLATION_TOKEN_PERMISSIONS.LIST }, TOKEN_LIFE.READ),
       (minted) => repositoriesOnInstallationToken(minted.client),
     );
+
+  const carriesUnchecked = (
+    connected: readonly WorkspaceInstallation[],
+    reached: GitHubInstallation,
+  ) =>
+    connected.some((one) => one.installationId === reached.id && one.appChecksCarriedAt === null);
+
+  const grantedRepositoriesOf = (
+    organizationId: string,
+    connected: readonly WorkspaceInstallation[],
+    reached: GitHubInstallation,
+  ) =>
+    Effect.gen(function* () {
+      const granted = yield* repositoriesOf(reached.id);
+
+      if (carriesUnchecked(connected, reached)) {
+        yield* carryOverUnchecked(
+          organizationId,
+          reached.id,
+          granted.flatMap(listedSighting),
+          yield* DateTime.nowAsDate,
+        );
+      }
+
+      return granted;
+    });
 
   const givenRepositoryOf = (reached: GitHubInstallation, fullName: string) =>
     Effect.gen(function* () {
@@ -1287,10 +1334,14 @@ function githubAppServiceOver(
 
   const workspaceListing = (organizationId: string) =>
     Effect.gen(function* () {
-      const live = yield* liveWorkspaceInstallations(organizationId);
+      const connected = yield* installationsOfWorkspace(organizationId);
+      const live = yield* liveInstallationsOf(connected);
 
       if (live.length === 0) return Option.none<WorkspaceListing>();
-      const listed = yield* Effect.forEach(live, (one) => repositoriesOf(one));
+
+      const listed = yield* Effect.forEach(live, (one) =>
+        grantedRepositoriesOf(organizationId, connected, one),
+      );
 
       return Option.some<WorkspaceListing>({
         repositories: combinedRepositories(listed.flat()),
@@ -1346,11 +1397,10 @@ function githubAppServiceOver(
       return Option.none<ReachResult>();
     });
 
-  const installationReach = (organizationId: string, fullName: string) =>
+  const installationReach = (connected: readonly WorkspaceInstallation[], fullName: string) =>
     Effect.gen(function* () {
       const [owner = ""] = fullName.split("/");
       const unreached = (failure: GitHubRepositoryUnreached): ReachResult => Result.fail(failure);
-      const connected = yield* installationsOfWorkspace(organizationId);
 
       if (connected.length === 0) {
         return unreached({ reason: REPOSITORY_UNREACHED.NOT_CONNECTED, repository: fullName });
@@ -1385,13 +1435,7 @@ function githubAppServiceOver(
       if (Option.isSome(given)) {
         const repository = given.value;
 
-        if (repository.id !== undefined) {
-          yield* noteGitHubRepository({
-            id: repository.id,
-            fullName: repository.fullName,
-            updatedAt: new Date(repository.updatedAt),
-          });
-        }
+        yield* noteGitHubRepositories(listedSighting(repository));
 
         const reachedThrough: ReachResult = Result.succeed({
           access: GITHUB_ACCESS.APP,
@@ -1406,9 +1450,7 @@ function githubAppServiceOver(
 
       if (Option.isSome(renamed)) return renamed.value;
 
-      const others = (yield* liveWorkspaceInstallations(organizationId)).filter(
-        (one) => one.id !== onOwner.id,
-      );
+      const others = (yield* liveInstallationsOf(connected)).filter((one) => one.id !== onOwner.id);
 
       const transferred = yield* reachMoved(others, fullName);
 
@@ -1425,23 +1467,22 @@ function githubAppServiceOver(
       );
     });
 
-  const uncheckedIn = (organizationId: string) =>
-    Effect.map(
-      uncheckedAppRepositoryNames(organizationId),
-      (names) => new Set(names.map((name) => name.toLowerCase())),
-    );
-
   const checkedInstallationReach = (organizationId: string, fullName: string) =>
     Effect.gen(function* () {
-      const reached = yield* installationReach(organizationId, fullName);
+      const connected = yield* installationsOfWorkspace(organizationId);
+      const reached = yield* installationReach(connected, fullName);
 
-      if (Result.isFailure(reached)) return reached;
-      const unchecked = yield* uncheckedIn(organizationId);
-      const named = reached.success.repository.fullName;
-
-      if (!unchecked.has(fullName.toLowerCase()) && !unchecked.has(named.toLowerCase())) {
+      if (Result.isFailure(reached) || reached.success.access === GITHUB_ACCESS.TOKEN) {
         return reached;
       }
+
+      const { installation, repository } = reached.success;
+
+      if (carriesUnchecked(connected, installation)) {
+        yield* grantedRepositoriesOf(organizationId, connected, installation);
+      }
+
+      if (isChecked(yield* checkedAppRepositoryIds(organizationId), repository)) return reached;
 
       const refused: ReachResult = Result.fail({
         reason: REPOSITORY_UNREACHED.UNCHECKED,
@@ -1537,6 +1578,12 @@ function githubAppServiceOver(
         Exit.isSuccess(exit) && Option.isSome(exit.value) ? KEPT.REACH_TTL : Duration.zero,
     });
 
+    const grants = yield* Cache.makeWith((key: GrantKey) => repositoriesOf(key.installationId), {
+      capacity: KEPT.CAPACITY,
+      requireServicesAt: "lookup",
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? KEPT.GRANT_TTL : Duration.zero),
+    });
+
     const standingReach = (key: ReachKey) =>
       Effect.gen(function* () {
         const kept = yield* Cache.get(reaches, key);
@@ -1546,17 +1593,16 @@ function githubAppServiceOver(
         const running = linked.filter((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
         const [owner = ""] = key.fullName.split("/");
         const reached = kept.success;
-        const unchecked = yield* uncheckedIn(key.organizationId);
 
-        const uncheckedHere =
-          unchecked.has(key.fullName.toLowerCase()) ||
-          unchecked.has(reached.repository.fullName.toLowerCase());
+        const checked = isChecked(
+          yield* checkedAppRepositoryIds(key.organizationId),
+          reached.repository,
+        );
 
         const stands =
           reached.access === GITHUB_ACCESS.TOKEN
-            ? uncheckedHere || !running.some((one) => sameName(one.accountLogin, owner))
-            : !uncheckedHere &&
-              running.some((one) => one.installationId === reached.installation.id);
+            ? !checked || !running.some((one) => sameName(one.accountLogin, owner))
+            : checked && running.some((one) => one.installationId === reached.installation.id);
 
         if (stands) return kept;
         yield* Cache.invalidate(reaches, key);
@@ -1720,37 +1766,40 @@ function githubAppServiceOver(
 
         if (Option.isNone(kept) || kept.value.suspended) return Option.none();
         const on = kept.value;
-        const unchecked = yield* uncheckedIn(organizationId);
 
-        const narrowed = [...unchecked].some(
-          (name) =>
-            on.accountLogin === undefined || sameName(name.split("/")[0] ?? "", on.accountLogin),
-        );
+        if (carriesUnchecked(linked, on)) {
+          yield* grantedRepositoriesOf(organizationId, linked, on);
+        }
 
-        const checked = narrowed
-          ? (yield* repositoriesOf(on))
-              .filter((one) => !unchecked.has(one.fullName.toLowerCase()))
-              .toSorted((left, right) => right.updatedAt - left.updatedAt)
-          : undefined;
+        const checkedIds = yield* checkedAppRepositoryIds(organizationId);
 
-        if (checked !== undefined && checked.length === 0) return Option.none();
+        const grantKey = new GrantKey({
+          installationId: on.id,
+          checked: [...checkedIds].toSorted((left, right) => left - right),
+        });
 
-        if (checked !== undefined && checked.length > TOKEN_REPOSITORIES_MAX) {
+        const granted = yield* Cache.get(grants, grantKey);
+
+        const checked = granted
+          .filter((one) => isChecked(checkedIds, one))
+          .toSorted((left, right) => right.updatedAt - left.updatedAt);
+
+        if (checked.length === 0) return Option.none();
+
+        if (checked.length > TOKEN_REPOSITORIES_MAX) {
           yield* Effect.logWarning(
             `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
           );
         }
 
-        const repositories = checked?.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
-
         const bearer = yield* mint(
           on.id,
           {
-            ...(repositories === undefined ? undefined : { repositories }),
+            repositories: checked.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name),
             permissions: grant.permissionsOn(on),
           },
           grant.lifetime,
-        );
+        ).pipe(Effect.tapError(() => Cache.invalidate(grants, grantKey)));
 
         return Option.some({ bearer, account: on.accountLogin });
       });
@@ -1802,11 +1851,9 @@ function githubAppServiceOver(
           const listed = yield* workspaceListing(organizationId);
 
           if (Option.isNone(listed)) return Option.none<readonly GitHubRepository[]>();
-          const unchecked = yield* uncheckedIn(organizationId);
+          const checked = yield* checkedAppRepositoryIds(organizationId);
 
-          return Option.some(
-            listed.value.repositories.filter((one) => !unchecked.has(one.fullName.toLowerCase())),
-          );
+          return Option.some(listed.value.repositories.filter((one) => isChecked(checked, one)));
         }),
       workspaceListing,
       memberRepositories: (member) =>

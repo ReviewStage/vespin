@@ -31,6 +31,7 @@ import {
 import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
 import { type KeptWords, type MessageWords, messageWordsOf } from "./kept-words.js";
 import {
+  answersWhole,
   firstRead,
   followTakingRows,
   type LiveFailure,
@@ -54,7 +55,7 @@ export const ACCOUNT_ITEMS_PAGES: PagedRows<AccountInboxItemsLiveRows> = {
 
 const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
-const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ.parts);
+const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ);
 
 const storedCursorSchema = Schema.Struct({
   at: Schema.optionalKey(Schema.String),
@@ -351,9 +352,8 @@ export function followStoredItems(
 
     const landed = (rows: AccountInboxItemsLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
-        const paged = standing?.past !== undefined;
         const ids = rows.items.map((item) => item.id);
-        const held = paged ? yield* keptThreads(pool, ids) : new Map<string, never>();
+        const held = yield* keptThreads(pool, answersWhole(standing) ? [] : ids);
         const heldThread = (id: string) => held.get(id);
         const laid = yield* threadsLaid(rows, standing, heldThread, follow.thread);
         const placed = placedOf(rows, laid.items);

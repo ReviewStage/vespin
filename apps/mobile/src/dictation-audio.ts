@@ -111,7 +111,6 @@ interface DictationSessionNotes {
   readonly micFailed: string;
   readonly noWords: string;
   readonly failed: string;
-  readonly keyMissing: string;
 }
 
 export interface DictationSessionSeam {
@@ -121,7 +120,6 @@ export interface DictationSessionSeam {
   readonly maxDurationMs: number;
   readonly autoStopMs: number;
   readonly notes: DictationSessionNotes;
-  readonly isKeyMissing: (failure: string) => boolean;
   readonly now?: (() => number) | undefined;
   readonly dropClip: (uri: string | null) => void;
   readonly transcribe: (
@@ -259,7 +257,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       const answer = await seam.transcribe(uri, durationMs);
 
       if ("failure" in answer) {
-        fail(seam.isKeyMissing(answer.failure) ? seam.notes.keyMissing : seam.notes.failed, mine);
+        fail(seam.notes.failed, mine);
 
         return;
       }

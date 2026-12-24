@@ -2,7 +2,7 @@ import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import type { ChatAskReplacement } from "@repo/features/manager-chat-ask";
 import { CaptionChips } from "@repo/ui";
 import { CornerDownRightIcon } from "@repo/ui/icons";
-import { ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { linkChip } from "./mention-chip.js";
@@ -35,11 +35,7 @@ export function ReplacementAsk({
   if (chip === undefined) return null;
 
   return (
-    <CaptionChips
-      glyph={<CornerDownRightIcon />}
-      lead={<ReplayUnmask>{REPLACED_BY_WORDS}</ReplayUnmask>}
-      data-replacement-ask=""
-    >
+    <CaptionChips glyph={<CornerDownRightIcon />} lead={REPLACED_BY_WORDS} data-replacement-ask="">
       <ReplayPrivate>{chip}</ReplayPrivate>
     </CaptionChips>
   );

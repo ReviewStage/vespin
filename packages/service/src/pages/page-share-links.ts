@@ -2,12 +2,17 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
-import { LINK_DESTINATION, readLink } from "@repo/features/link-grammar";
+import { pageOfPlace, readLink } from "@repo/features/link-grammar";
 import { insideCode } from "@repo/features/mention-link";
 import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
 import { taskNumberIn } from "@repo/features/workspace-key";
 import { Effect, Option } from "effect";
-import { answerableTaskIds, answerReachOf } from "../agents/answer-reach.js";
+import {
+  agentAnswerReach,
+  answerableTaskIds,
+  publicOrOwnAgentIds,
+  sharedAbroad,
+} from "../agents/answer-reach.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type LinkedPage, mintPageShareLink, PageLinks } from "./page-links.js";
 
@@ -31,9 +36,10 @@ const ownerNamed = (userId: string, address: string) =>
     DatabaseServices
   > {
     const read = readLink(address);
+    const place = pageOfPlace(read?.place);
 
-    if (read?.place.kind !== LINK_DESTINATION.PAGE) return Option.none<NamedPage>();
-    const { place, workspace } = read;
+    if (read === undefined || place === undefined) return Option.none<NamedPage>();
+    const { workspace } = read;
 
     if ("agentId" in place) {
       return Option.some({
@@ -63,6 +69,9 @@ const sameOwner = (one: PageOwner, other: PageOwner) =>
 const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address: string) =>
   Effect.gen(function* () {
     const { userId } = manager;
+    const reach = sharedAbroad(agentAnswerReach(manager));
+
+    if (reach.onPrivateSide) return Option.none<LinkedPage>();
     const named = yield* ownerNamed(userId, address);
 
     if (Option.isNone(named)) return Option.none<LinkedPage>();
@@ -83,9 +92,13 @@ const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address
     if (page.at > sharedAt) return Option.none<LinkedPage>();
 
     if (home.kind === PAGE_OWNER.TASK) {
-      const reached = yield* answerableTaskIds(answerReachOf(manager), userId, [home.taskId]);
+      const reached = yield* answerableTaskIds(reach, userId, [home.taskId]);
 
       if (!reached.has(home.taskId)) return Option.none<LinkedPage>();
+    } else {
+      const reached = yield* publicOrOwnAgentIds(reach, [home.agentId]);
+
+      if (!reached.has(home.agentId)) return Option.none<LinkedPage>();
     }
 
     return Option.some<LinkedPage>({ userId, owner: home, pageId: page.id, version: page.version });

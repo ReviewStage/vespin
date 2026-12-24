@@ -1,5 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import {
   type Agent,
@@ -8,17 +8,15 @@ import {
 } from "@repo/database/models/agent-store";
 import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
 import { listRevisions } from "@repo/database/models/description-revisions";
-import { WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
-import { listPinnedWorkspaceRules } from "@repo/database/models/workspace-rule-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { workingStyleFrom } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
-import { managerMemories, matchWorkspaceMemories } from "../../accounts/workspace-memories.js";
+import { matchWorkspaceMemories, memoriesRecalledBy } from "../../accounts/workspace-memories.js";
 import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
@@ -28,6 +26,7 @@ import type { AdmittedConversation } from "../sessions/admitted-conversation.js"
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
+import { pinnedMemoriesChangedWords, pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import {
   handedAfterCompaction,
   handedToldPrompt,
@@ -50,7 +49,6 @@ import {
   turnKindWords,
 } from "./turn-context.js";
 import { workingStyleChangedWords } from "./working-style-lines.js";
-import { type HandedRule, rulesChangedWords } from "./workspace-rules-lines.js";
 
 export interface CoderTurn {
   readonly kind: SessionTurn | undefined;
@@ -161,7 +159,7 @@ const memoriesOf = (agent: Agent, words: string) =>
       agent.userId,
       agent.organizationId,
       words,
-      agent.kind === AGENT_KIND.MANAGER ? managerMemories(agent.id) : WORKSPACE_MEMORIES,
+      memoriesRecalledBy(agent),
     );
 
     if (Option.isNone(searched)) return undefined;
@@ -185,7 +183,7 @@ const memoriesOf = (agent: Agent, words: string) =>
 const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
     if (handed.toldPrompt === true) return { style: undefined, text: undefined };
-    const preferences = yield* readAccountPreferences(agent.userId);
+    const preferences = yield* readMemberPreferences(agent.userId, agent.organizationId);
     const style = workingStyleFrom(preferences?.preferences.workingStyle);
 
     if (handed.workingStyle === style) return { style, text: undefined };
@@ -202,10 +200,9 @@ const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
 const rulesOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
     if (handed.toldPrompt === true) return { rules: [], text: undefined };
-    const pinned = yield* listPinnedWorkspaceRules(agent.organizationId);
-    const rules: readonly HandedRule[] = pinned.map(({ id, text }) => ({ id, text }));
+    const rules = yield* pinnedMemoriesOf(agent);
 
-    return { rules, text: rulesChangedWords(handed.rules ?? [], rules) };
+    return { rules, text: pinnedMemoriesChangedWords(handed.rules ?? [], rules) };
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => ({ rules: handed.rules ?? [], text: undefined })),

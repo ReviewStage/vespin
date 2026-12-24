@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { TASK_STATUS, type TaskStatus, type TaskSummary } from "@repo/features/task-wire";
-import { test } from "vitest";
+import { createLiveQueryCollection } from "@tanstack/db";
+import { expect, test } from "vitest";
 import { taskListFollowing } from "./task-list-following.js";
 import { askedRows, listenToGroups, rowKeysInGroup } from "./task-list-row-readers.js";
-import { parentOfTask } from "./task-list-windows.js";
+import {
+  newestTaskFirst,
+  parentOfTask,
+  TASK_WINDOW,
+  taskWindowWhere,
+  workspaceOfTask,
+} from "./task-list-windows.js";
 
 function task(id: string, parentTaskId?: string, status?: TaskStatus): TaskSummary {
   return {
@@ -88,4 +95,70 @@ test("a reader of asked rows that listens after a row it read moved is told at o
   });
 
   assert.equal(told, true);
+});
+
+test("a workspace's task group, newest first, holds the workspace window's rows in its order", async () => {
+  const following = taskListFollowing();
+  const { tasks } = following.collections;
+
+  const window = createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ task: tasks })
+        .where(({ task }) =>
+          taskWindowWhere(task, { kind: TASK_WINDOW.WORKSPACE, workspaceId: "own" }),
+        )
+        .orderBy(({ task }) => task.createdAt, "desc")
+        .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" }),
+    startSync: true,
+    gcTime: 0,
+  });
+
+  const at = (id: string, workspaceId: string, createdAt: number): TaskSummary => ({
+    ...task(id, undefined, id === "done" ? TASK_STATUS.DONE : undefined),
+    workspaceId,
+    createdAt,
+  });
+
+  const read = () => ({
+    grouped: [...rowKeysInGroup(tasks, workspaceOfTask, "own")]
+      .flatMap((key) => tasks.get(key) ?? [])
+      .toSorted(newestTaskFirst)
+      .map(({ id }) => id),
+    windowed: window.toArray.map(({ id }) => id),
+  });
+
+  following.write(1, {
+    tasks: [
+      at("b", "own", 2),
+      at("B", "own", 2),
+      at("a", "own", 2),
+      at("done", "own", 1),
+      at("child", "own", 3),
+      at("elsewhere", "other", 4),
+      at("old", "own", 0),
+    ],
+  });
+  await window.toArrayWhenReady();
+  const first = read();
+
+  following.write(2, {
+    tasks: [
+      at("b", "own", 2),
+      at("a", "other", 2),
+      at("done", "own", 5),
+      at("child", "own", 3),
+      at("elsewhere", "own", 4),
+    ],
+  });
+  const second = read();
+
+  expect(first).toEqual({
+    grouped: ["child", "b", "a", "B", "done", "old"],
+    windowed: ["child", "b", "a", "B", "done", "old"],
+  });
+  expect(second).toEqual({
+    grouped: ["done", "elsewhere", "child", "b"],
+    windowed: ["done", "elsewhere", "child", "b"],
+  });
 });

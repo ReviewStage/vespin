@@ -32,15 +32,13 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
-import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
@@ -53,10 +51,11 @@ import { usePlaceSkills } from "../tasks/repository-skills.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "../tasks/use-inbox-items.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useDraftsTab } from "../workspace-routes.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
-import { findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
+import { draftItemOf, findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
 
 const WORDS = DRAFTS_SENT_WORDS;
 
@@ -140,20 +139,12 @@ function DraftsHead({
   phoneStart: React.ReactNode;
 }): React.JSX.Element {
   if (room === SHELL_ROOM.NARROW) {
-    return (
-      <PhoneHead
-        place="drafts"
-        start={phoneStart}
-        title={DRAFTS_AND_SENT_WORDS}
-        titleReplayUnmasked
-        end={null}
-      />
-    );
+    return <PhoneHead place="drafts" start={phoneStart} title={DRAFTS_AND_SENT_WORDS} end={null} />;
   }
 
   return (
     <div className="flex-none">
-      <Toolbar title={DRAFTS_AND_SENT_WORDS} titleReplayUnmasked />
+      <Toolbar title={DRAFTS_AND_SENT_WORDS} />
     </div>
   );
 }
@@ -301,7 +292,7 @@ function DraftsList({
 
   if (drafts.length === 0) {
     return (
-      <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_DRAFTS} replayUnmasked>
+      <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_DRAFTS}>
         {WORDS.NO_DRAFTS_LINE}
       </EmptyState>
     );
@@ -313,11 +304,7 @@ function DraftsList({
         <DraftCard
           key={JSON.stringify(draft.place)}
           draft={draft}
-          item={
-            draft.place.kind === DRAFT_PLACE.INBOX
-              ? findInboxItem(inboxItems, draft.place)
-              : undefined
-          }
+          item={draftItemOf(inboxItems, draft.place)}
           onEdit={() => edit(draft)}
           onOpenAgent={() => openPlace?.(agentPlace(draft.place.agentId, draft.place.taskId))}
         />
@@ -331,10 +318,9 @@ function SentList({
   tasks,
 }: {
   listed: readonly SentRow[];
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "onOpenThread" | "agentView" | "onRevealMessage">;
 }): React.JSX.Element {
   const openPlace = useOpenPlace();
-  const inboxOn = useInboxOn();
   const { agents } = useTaskListCollections();
 
   const open = (sent: SentRow) => {
@@ -362,7 +348,7 @@ function SentList({
       return;
     }
 
-    openPlace?.(sentDestination(sent, inboxOn, manager));
+    openPlace?.(sentDestination(sent, manager));
   };
 
   return (
@@ -375,7 +361,7 @@ function SentList({
           <SentCard
             key={sent.id}
             sent={sent}
-            link={sentDestination(sent, inboxOn, manager)}
+            link={sentDestination(sent, manager)}
             onOpen={() => open(sent)}
             onOpenAgent={() => openPlace?.(agentPlace(sent.agentId, sent.taskId))}
           />
@@ -394,7 +380,7 @@ export function DraftsPage({
   room: ShellRoom;
   phoneStart: React.ReactNode;
 }): React.JSX.Element {
-  const [tab, setTab] = useState<DraftsTab>(DRAFTS_TAB.DRAFTS);
+  const { tab, onTab } = useDraftsTab();
   const workspaceId = tasks.workspace?.id;
   const skills = usePlaceSkills(workspaceId, null);
   const sent = useSentRead(workspaceId, tab === DRAFTS_TAB.SENT);
@@ -410,16 +396,12 @@ export function DraftsPage({
             label={DRAFTS_AND_SENT_WORDS}
             subject={workspaceId}
             toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
-            filters={
-              <ReplayUnmask>
-                <DraftsTabs tab={tab} drafts={drafts} onTab={setTab} />
-              </ReplayUnmask>
-            }
+            filters={<DraftsTabs tab={tab} drafts={drafts} onTab={onTab} />}
             state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
             loadingLabel={WORDS.READING_SENT}
             skeleton={<SentListSkeleton />}
             empty={
-              <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
+              <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT}>
                 {WORDS.NO_SENT_LINE}
               </EmptyState>
             }

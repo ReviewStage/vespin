@@ -17,6 +17,7 @@ import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-wind
 import { askReloadPanel, type ReloadQuestionDoors } from "./reload-dialog";
 import { onRendererDeath, RendererRevival } from "./renderer-revival";
 import { followSwipes } from "./swipe-navigation";
+import { offerTextMenu } from "./text-menu";
 import {
   placementOf,
   placeWindow,
@@ -39,11 +40,13 @@ interface PanelManagerOptions {
   instance?: string | undefined;
   preloadPath: string;
   rendererHtmlPath: string;
+  rendererSearch?: string | undefined;
   rendererUrl: string;
   zoomFactor: () => number;
   placementPath: string | undefined;
   closing: () => boolean;
   quietFirstShow?: boolean;
+  introduce?: (panel: BrowserWindow) => BrowserWindow | undefined;
   onAllClosed?: () => void;
   onFullScreenChanged?: () => void;
   followResponsiveness?: (window: BrowserWindow) => void;
@@ -94,6 +97,7 @@ export class PanelManager {
   readonly #instance: string | undefined;
   readonly #preloadPath: string;
   readonly #rendererHtmlPath: string;
+  readonly #rendererSearch: string | undefined;
   readonly #rendererUrl: string;
   readonly #zoomFactor: () => number;
   readonly #onAllClosed: (() => void) | undefined;
@@ -103,6 +107,8 @@ export class PanelManager {
   readonly #placementPath: string | undefined;
   readonly #closing: () => boolean;
   #quietFirstShow: boolean;
+  #introduce: PanelManagerOptions["introduce"];
+  #introduction: BrowserWindow | undefined;
   readonly #system: PanelSystem;
   readonly #windows = new Map<number, BrowserWindow>();
   readonly #hidden = new WeakSet<BrowserWindow>();
@@ -116,6 +122,7 @@ export class PanelManager {
     this.#instance = options.instance;
     this.#preloadPath = options.preloadPath;
     this.#rendererHtmlPath = options.rendererHtmlPath;
+    this.#rendererSearch = options.rendererSearch;
     this.#rendererUrl = options.rendererUrl;
     this.#zoomFactor = options.zoomFactor;
     this.#onAllClosed = options.onAllClosed;
@@ -124,6 +131,7 @@ export class PanelManager {
     this.#onRendererGone = options.onRendererGone;
     this.#placementPath = options.placementPath;
     this.#closing = options.closing;
+    this.#introduce = options.introduce;
     this.#quietFirstShow = options.quietFirstShow ?? false;
     this.#system = options.system ?? { BrowserWindow, app, screen, dialog };
   }
@@ -225,8 +233,28 @@ export class PanelManager {
 
   drawn(webContents: WebContents): void {
     for (const window of this.#windows.values()) {
-      if (!window.isDestroyed() && window.webContents === webContents) this.#showFirst(window);
+      if (window.isDestroyed() || window.webContents !== webContents) continue;
+      this.#introduceOnce(window);
+      this.#showFirst(window);
     }
+  }
+
+  #introduceOnce(window: BrowserWindow): void {
+    const introduce = this.#introduce;
+    this.#introduce = undefined;
+
+    if (!introduce || this.#closing() || this.#hidden.has(window)) return;
+    const overlay = introduce(window);
+
+    if (!overlay) return;
+    this.#introduction = overlay;
+
+    if (window.isVisible()) window.hide();
+    overlay.once("closed", () => {
+      this.#introduction = undefined;
+
+      if (!this.#closing()) this.#focusWindow(window);
+    });
   }
 
   #showFirst(window: BrowserWindow): void {
@@ -267,6 +295,12 @@ export class PanelManager {
 
   #focusWindow(window: BrowserWindow | undefined): void {
     if (!window || window.isDestroyed() || !this.#runMode.takesFocus) return;
+
+    if (this.#introduction) {
+      this.#introduction.focus();
+
+      return;
+    }
 
     if (process.platform === "darwin") this.#system.app.focus({ steal: true });
     window.show();
@@ -350,7 +384,7 @@ export class PanelManager {
     this.#showOnDraw.set(window, () => {
       clearTimeout(unseen);
 
-      if (window.isDestroyed() || this.#closing()) return;
+      if (window.isDestroyed() || this.#closing() || this.#introduction) return;
 
       if (placement.zoomed) window.maximize();
 
@@ -383,6 +417,7 @@ export class PanelManager {
     window.on("enter-full-screen", () => this.#onFullScreenChanged?.());
     window.on("leave-full-screen", () => this.#onFullScreenChanged?.());
     followSwipes(window);
+    offerTextMenu(page);
     window.on("closed", () => {
       revival.stop();
       windowPushes.holdState(page, false);
@@ -399,7 +434,11 @@ export class PanelManager {
 
   #load(window: BrowserWindow): void {
     if (window.isDestroyed()) return;
-    window.loadFile(this.#rendererHtmlPath).catch(() => undefined);
+    const search = this.#rendererSearch;
+
+    window
+      .loadFile(this.#rendererHtmlPath, search === undefined ? undefined : { search })
+      .catch(() => undefined);
   }
 
   #followDeaths(window: BrowserWindow): RendererRevival {

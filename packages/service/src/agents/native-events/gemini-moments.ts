@@ -8,6 +8,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import {
   AGENT_TOOL,
+  ALIASED_TOOL,
   GEMINI_TOOL,
   RENAMED_TOOL,
   WORKSPACE_MCP_SERVER_NAMES,
@@ -95,6 +96,10 @@ const LIMITED =
 const DAILY = /quota_exceeded|per\s*day|PerDay|daily/i;
 
 const RETRY_DELAY = /retryDelay\W{0,4}(\d+(?:\.\d+)?)s/;
+
+const MODEL_REFUSED = new RegExp(
+  `^${RUNNER_END.FAILED} agy (?:offers no model |refused the model \\S+: Model "[^"]+" is not available)`,
+);
 
 const MCP_TOOL_PREFIX = "mcp_";
 
@@ -265,7 +270,10 @@ function storedMcpCall(callId: string, name: string, input: WireValue): StoredCa
 }
 
 function heldCall(name: string): StoredCall {
-  const workspaceTool = RENAMED_TOOL.get(name) ?? (WORKSPACE_TOOLS.has(name) ? name : undefined);
+  const workspaceTool =
+    RENAMED_TOOL.get(name) ??
+    ALIASED_TOOL.get(name) ??
+    (WORKSPACE_TOOLS.has(name) ? name : undefined);
 
   return workspaceTool === undefined
     ? { name, input: undefined }
@@ -606,6 +614,16 @@ function withKeyRefusal(
     : [...moments.slice(0, at), { kind: NATIVE_MOMENT.PLAN, ...refusal }, ...moments.slice(at)];
 }
 
+function withModelRefusal(moments: readonly NativeMoment[]): readonly NativeMoment[] {
+  if (moments.some((moment) => moment.kind === NATIVE_MOMENT.PLAN)) return moments;
+
+  return moments.map((moment) =>
+    moment.kind === NATIVE_MOMENT.ENDED && MODEL_REFUSED.test(moment.detail ?? "")
+      ? { ...moment, planExcludesModel: true }
+      : moment,
+  );
+}
+
 function withSessionLost(moments: readonly NativeMoment[]): readonly NativeMoment[] {
   const end = moments.findIndex(
     (moment) =>
@@ -632,7 +650,10 @@ export function geminiMoments(message: WireValue, held: NativeHeld): readonly Na
   const own = runnerMoments(message);
 
   if (Option.isSome(own)) {
-    return withOpenCallsSettled(withSessionLost(withKeyRefusal(message, own.value)), UNANSWERED);
+    return withOpenCallsSettled(
+      withSessionLost(withModelRefusal(withKeyRefusal(message, own.value))),
+      UNANSWERED,
+    );
   }
 
   const quota = readQuota(message);

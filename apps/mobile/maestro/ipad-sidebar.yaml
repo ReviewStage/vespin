@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [navigation, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 onFlowComplete:
@@ -79,7 +80,7 @@ onFlowComplete:
       - takeScreenshot: ipad-sidebar-tasks
       - tapOn: "Weekly digest email"
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Created"
           timeout: 20000
       - assertVisible:
           id: "BackButton"
@@ -90,11 +91,11 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Search tasks"
           timeout: 10000
-      - assertNotVisible: "Created by .*"
+      - assertNotVisible: "Created"
       - takeScreenshot: ipad-sidebar-task-back
       - tapOn: "Weekly digest email"
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Created"
           timeout: 20000
       - tapOn:
           id: "place-row"
@@ -102,7 +103,7 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Search tasks"
           timeout: 10000
-      - assertNotVisible: "Created by .*"
+      - assertNotVisible: "Created"
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -157,6 +158,8 @@ onFlowComplete:
       - takeScreenshot: ipad-sidebar-portrait
       - runFlow:
           file: subflows/show-sidebar.yaml
+      - runFlow:
+          file: subflows/open-more.yaml
       - assertVisible: "Hide Sidebar"
       - assertVisible:
           id: "place-row"

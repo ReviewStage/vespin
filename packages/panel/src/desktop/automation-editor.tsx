@@ -8,6 +8,7 @@ import {
   type DraftDefaults,
   type DraftProblems,
   defaultTargetForTrigger,
+  draftDailyRuns,
   draftNextRuns,
   draftProblems,
   draftTriggerChoice,
@@ -48,6 +49,7 @@ import {
   LINEAR_EVENTS,
   LINEAR_WORDS,
   NEW_SECRET_REFUSAL_WORDS,
+  nextRunWords,
   PULL_REQUEST_EVENTS,
   PULL_REQUEST_MOMENTS,
   RUNS_AGENT_WORDS,
@@ -181,7 +183,7 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
-import { ReplayMask, ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -231,6 +233,7 @@ import { automationDeleteQuestion } from "./automation-words.js";
 import { useRunsPanel } from "./folded-groups.js";
 import { type NarrowColumns, useNarrowFocus } from "./narrow-focus.js";
 import { PhoneHead, phoneFindGroups } from "./phone-head.js";
+import { SlackChannelsRow } from "./slack-channels-row.js";
 import { type RunsRead, useAutomationRuns } from "./use-automation-runs.js";
 import {
   type AutomationWriteAnswer,
@@ -335,7 +338,6 @@ export function useAutomationTurn(
       if (reason !== undefined) {
         toast({
           words: reason,
-          replayUnmasked: true,
           tone: STATUS_TONE.DANGER,
           failure: {
             surface: FAILURE_SURFACE.AUTOMATION_TOGGLE,
@@ -414,7 +416,11 @@ function DateField({
   onUnreadable: (unreadable: boolean) => void;
 }): React.JSX.Element {
   const [typed, setTyped] = useState<string | undefined>(undefined);
-  const unreadable = typed !== undefined && onceDateOf(typed, new Date(), timezone) === undefined;
+  const now = useMinute();
+
+  const unreadable =
+    typed !== undefined && onceDateOf(typed, new Date(now), timezone) === undefined;
+
   useEffect(() => {
     onUnreadable(unreadable);
 
@@ -459,21 +465,19 @@ function OwnerRow({
     <PickerRow
       width={CHIP_WIDTH.MIN_FIELD}
       label="Owner"
-      labelReplayUnmasked
       detail={
-        <ReplayUnmask>
-          {owner === AUTOMATION_SCOPE.WORKSPACE ? (
-            <>
-              Everyone in <ReplayMask>{workspace?.name ?? "the workspace"}</ReplayMask> can see,
-              run, and change it.
-            </>
-          ) : (
-            AUTOMATION_EDITOR_WORDS.PERSONAL_OWNER_DETAIL
-          )}
-        </ReplayUnmask>
+        owner === AUTOMATION_SCOPE.WORKSPACE ? (
+          <>
+            Everyone in <ReplayPrivate>{workspace?.name ?? "the workspace"}</ReplayPrivate> can see,
+            run, and change it.
+          </>
+        ) : (
+          AUTOMATION_EDITOR_WORDS.PERSONAL_OWNER_DETAIL
+        )
       }
       value={owner}
       valueLabel={automationOwnerName(owner, workspace?.name, mine)}
+      valueReplayMasked={owner === AUTOMATION_SCOPE.WORKSPACE}
       replayUnmasked
       valueIcon={
         <OwnerMark owner={owner} workspace={workspace} mine={mine} size={OWNER_MARK_SIZE.INLINE} />
@@ -509,11 +513,11 @@ function MakerRow({ maker, at }: { maker: Actor; at: number }): React.JSX.Elemen
 
   return (
     <SettingsRow
-      label={<ReplayUnmask>Created by</ReplayUnmask>}
+      label={<>Created by</>}
       description={
-        <ReplayUnmask>
+        <>
           Runs as {who}. Created {dateOfText(at, now)}.
-        </ReplayUnmask>
+        </>
       }
     >
       {() => (
@@ -554,12 +558,12 @@ function ServersRow({
 
     return (
       <SettingsRow
-        label={<ReplayUnmask>{MCP_SERVER_LABEL.many}</ReplayUnmask>}
+        label={MCP_SERVER_LABEL.many}
         description={
-          <ReplayUnmask>
-            Runs use <ReplayMask>{theirs}</ReplayMask> connections, which only{" "}
-            <ReplayMask>{name}</ReplayMask> can list here.
-          </ReplayUnmask>
+          <>
+            Runs use <ReplayPrivate>{theirs}</ReplayPrivate> connections, which only{" "}
+            <ReplayPrivate>{name}</ReplayPrivate> can list here.
+          </>
         }
       >
         {() => (
@@ -585,10 +589,12 @@ function optionValue<Value extends string>(
   return (raw) => options.find((option) => option.value === raw)?.value;
 }
 
-function nextRunsText(draft: AutomationDraft): string | undefined {
-  const [next] = draftNextRuns(draft, new Date(), 1);
+function nextRunsText(draft: AutomationDraft, now: Date): string | undefined {
+  const [next] = draftNextRuns(draft, now, 1);
 
-  return next === undefined ? undefined : `Next: ${dayAndTimeText(next)}`;
+  return next === undefined
+    ? undefined
+    : nextRunWords(dayAndTimeText(next), draftDailyRuns(draft, now));
 }
 
 const scheduleKindOf = optionValue(SCHEDULE_KINDS);
@@ -611,6 +617,7 @@ function ScheduleRows({
   onTimezone: (timezone: string) => void;
   onUnreadable: (words: string | undefined) => void;
 }): React.JSX.Element {
+  const now = new Date(useMinute());
   const cron = useRef<HTMLInputElement>(null);
   const day = useRef<HTMLInputElement>(null);
   const time = useRef<HTMLInputElement>(null);
@@ -632,7 +639,7 @@ function ScheduleRows({
     return () => onUnreadable(undefined);
   }, [unreadable, onUnreadable]);
 
-  const read = problem === undefined ? undefined : readSchedule(scheduleOf(draft), new Date());
+  const read = problem === undefined ? undefined : readSchedule(scheduleOf(draft), now);
 
   const zoneRefused =
     read !== undefined && Result.isFailure(read) && read.failure === SCHEDULE_REFUSAL.TIMEZONE;
@@ -642,8 +649,7 @@ function ScheduleRows({
       <SelectRow
         width={CHIP_WIDTH.MIN_FIELD}
         label="Runs"
-        labelReplayUnmasked
-        detail={nextRunsText(draft)}
+        detail={nextRunsText(draft, now)}
         value={schedule.kind}
         options={SCHEDULE_KINDS}
         parse={scheduleKindOf}
@@ -654,10 +660,7 @@ function ScheduleRows({
       >
         {(field) =>
           field === SCHEDULE_FIELD.CRON ? (
-            <SettingsRow
-              label={<ReplayUnmask>Cron</ReplayUnmask>}
-              error={zoneRefused ? undefined : inputProblem(problem)}
-            >
+            <SettingsRow label={<>Cron</>} error={zoneRefused ? undefined : inputProblem(problem)}>
               {(control) => (
                 <span className={AUTOMATION_FIELD}>
                   <TextField
@@ -678,13 +681,11 @@ function ScheduleRows({
           ) : (
             <SettingsRow
               label={
-                <ReplayUnmask>
-                  {once
-                    ? "Date and time"
-                    : schedule.kind === SCHEDULE_KIND.WEEKLY
-                      ? "Day and time"
-                      : "Time"}
-                </ReplayUnmask>
+                once
+                  ? "Date and time"
+                  : schedule.kind === SCHEDULE_KIND.WEEKLY
+                    ? "Day and time"
+                    : "Time"
               }
               error={zoneRefused ? undefined : inputProblem(problem)}
             >
@@ -753,7 +754,6 @@ function ScheduleRows({
       <PickerRow
         width={CHIP_WIDTH.MIN_FIELD}
         label={AUTOMATION_EDITOR_WORDS.TIME_ZONE}
-        labelReplayUnmasked
         value={timezone}
         valueLabel={zoneLabel(timezone)}
         rows={zones.map((zone) => ({ id: zone, label: zoneLabel(zone) }))}
@@ -898,7 +898,6 @@ function AutomationActions({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={moreLabel(ACTIONS_THING)}
-          replayUnmasked
           menu={menu.drawn}
           heading={heading}
           groups={[...(lead === undefined ? [] : [...lead, ...phoneFindGroups()]), ...own].filter(
@@ -925,7 +924,7 @@ function EditorToolbarFrame({
       <Toolbar
         trail={[{ label: AUTOMATIONS_PLACE, icon: <ZapIcon />, onPress: onBack }]}
         pickUp={pickUp}
-        actions={<ReplayUnmask>{children}</ReplayUnmask>}
+        actions={children}
       />
     </div>
   );
@@ -1026,7 +1025,7 @@ function EditorToolbar({
             running={running}
             onRunNow={onRunNow}
             lead={lead.filter((group) => group.length > 0)}
-            heading={<ReplayUnmask>{status}</ReplayUnmask>}
+            heading={status}
           />
         }
       />
@@ -1072,7 +1071,7 @@ function EditorToolbar({
         </>
       )}
       {runs.screen === undefined ? (
-        <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL}>
+        <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL} fixedCopy>
           <IconButton
             icon={<SidePanelIcon />}
             label={runsLabel}
@@ -1081,7 +1080,7 @@ function EditorToolbar({
           />
         </Tooltip>
       ) : (
-        <Tooltip label={RUNS_LABEL}>
+        <Tooltip label={RUNS_LABEL} fixedCopy>
           <IconButton
             icon={<HistoryIcon />}
             label={RUNS_LABEL}
@@ -1115,10 +1114,7 @@ function GitHubSettingsRows({
         <SwitchRow
           key={choice.value}
           label={choice.label}
-          labelReplayUnmasked
-          detail={
-            choice.detail === undefined ? undefined : <ReplayUnmask>{choice.detail}</ReplayUnmask>
-          }
+          detail={choice.detail === undefined ? undefined : choice.detail}
           checked={settings.senders.includes(choice.value)}
           onChange={(on) =>
             onSettings({ ...settings, senders: toggled(settings.senders, choice.value, on) })
@@ -1130,10 +1126,7 @@ function GitHubSettingsRows({
           <SwitchRow
             key={choice.value}
             label={choice.label}
-            labelReplayUnmasked
-            detail={
-              choice.detail === undefined ? undefined : <ReplayUnmask>{choice.detail}</ReplayUnmask>
-            }
+            detail={choice.detail === undefined ? undefined : choice.detail}
             checked={settings.moments.includes(choice.value)}
             onChange={(on) =>
               onSettings({ ...settings, moments: toggled(settings.moments, choice.value, on) })
@@ -1145,15 +1138,13 @@ function GitHubSettingsRows({
         <Reveal shown={event !== GITHUB_TRIGGER_EVENT.PULL_REQUEST_MERGED}>
           <SwitchRow
             label={GITHUB_SWITCH_WORDS.SKIP_DRAFTS}
-            labelReplayUnmasked
             checked={!settings.drafts}
             onChange={(skip) => onSettings({ ...settings, drafts: !skip })}
           />
         </Reveal>
         <SwitchRow
           label={GITHUB_SWITCH_WORDS.INCLUDE_FORKS}
-          labelReplayUnmasked
-          detail={<ReplayUnmask>{GITHUB_SWITCH_WORDS.FORKS_DETAIL}</ReplayUnmask>}
+          detail={GITHUB_SWITCH_WORDS.FORKS_DETAIL}
           checked={settings.forks}
           onChange={(forks) => onSettings({ ...settings, forks })}
         />
@@ -1161,7 +1152,6 @@ function GitHubSettingsRows({
       <Reveal shown={event === GITHUB_TRIGGER_EVENT.RELEASE_PUBLISHED}>
         <SwitchRow
           label={GITHUB_SWITCH_WORDS.INCLUDE_PRERELEASES}
-          labelReplayUnmasked
           checked={settings.prereleases}
           onChange={(prereleases) => onSettings({ ...settings, prereleases })}
         />
@@ -1187,11 +1177,7 @@ function FilterRow({
   const [text, setText] = useState(() => values.join(", "));
 
   return (
-    <SettingsRow
-      label={<ReplayUnmask>{label}</ReplayUnmask>}
-      description={<ReplayUnmask>{detail}</ReplayUnmask>}
-      error={inputProblem(problem)}
-    >
+    <SettingsRow label={label} description={detail} error={inputProblem(problem)}>
       {(control) => (
         <span className={AUTOMATION_FIELD}>
           <TextField
@@ -1234,10 +1220,7 @@ function SentryRows({
 }): React.JSX.Element {
   if (withheld) {
     return (
-      <SettingsRow
-        label={<ReplayUnmask>Sentry isn't available</ReplayUnmask>}
-        description={<ReplayUnmask>{SENTRY_WITHHELD}</ReplayUnmask>}
-      >
+      <SettingsRow label={<>Sentry isn't available</>} description={SENTRY_WITHHELD}>
         {() => null}
       </SettingsRow>
     );
@@ -1246,10 +1229,8 @@ function SentryRows({
   if (sentry.read !== undefined && sentry.read.installations.length === 0) {
     return (
       <SettingsRow
-        label={<ReplayUnmask>{SENTRY_WORDS.NOT_INSTALLED}</ReplayUnmask>}
-        description={
-          canInstall ? undefined : <ReplayUnmask>{SENTRY_WORDS.ASK_TO_INSTALL}</ReplayUnmask>
-        }
+        label={SENTRY_WORDS.NOT_INSTALLED}
+        description={canInstall ? undefined : SENTRY_WORDS.ASK_TO_INSTALL}
         error={
           sentry.refusal === undefined
             ? undefined
@@ -1265,16 +1246,14 @@ function SentryRows({
       >
         {() =>
           canInstall ? (
-            <ReplayUnmask>
-              <Button
-                variant={BUTTON_VARIANT.PRIMARY}
-                busy={sentry.installing}
-                busyLabel="Opening Sentry"
-                onClick={sentry.onInstall}
-              >
-                {SENTRY_WORDS.INSTALL}
-              </Button>
-            </ReplayUnmask>
+            <Button
+              variant={BUTTON_VARIANT.PRIMARY}
+              busy={sentry.installing}
+              busyLabel="Opening Sentry"
+              onClick={sentry.onInstall}
+            >
+              {SENTRY_WORDS.INSTALL}
+            </Button>
           ) : null
         }
       </SettingsRow>
@@ -1290,23 +1269,20 @@ function SentryRows({
     <>
       {sentry.failed ? (
         <SettingsRow
-          label={<ReplayUnmask>Sentry</ReplayUnmask>}
+          label={<>Sentry</>}
           below={() => (
-            <ReplayUnmask>
-              <ErrorState
-                onRetry={sentry.onRetry}
-                failure={unreadShown(FAILURE_SURFACE.AUTOMATION_SENTRY_READ)}
-              >
-                {SENTRY_UNREAD}
-              </ErrorState>
-            </ReplayUnmask>
+            <ErrorState
+              onRetry={sentry.onRetry}
+              failure={unreadShown(FAILURE_SURFACE.AUTOMATION_SENTRY_READ)}
+            >
+              {SENTRY_UNREAD}
+            </ErrorState>
           )}
         />
       ) : null}
       <SelectRow
         width={CHIP_WIDTH.MIN_FIELD}
         label="Event"
-        labelReplayUnmasked
         detail={SENTRY_EVENTS.find((each) => each.value === trigger.event)?.detail}
         value={trigger.event}
         options={SENTRY_EVENTS}
@@ -1332,19 +1308,17 @@ function SentryRows({
         />
       ) : null}
       <SettingsRow
-        label={<ReplayUnmask>{SENTRY_WORDS.LEVELS}</ReplayUnmask>}
-        description={<ReplayUnmask>{SENTRY_WORDS.LEVELS_DETAIL}</ReplayUnmask>}
+        label={SENTRY_WORDS.LEVELS}
+        description={SENTRY_WORDS.LEVELS_DETAIL}
         below={() => (
-          <ReplayUnmask>
-            <ChoiceList
-              legend="Levels"
-              select={CHOICE_SELECT.MANY}
-              look={CHOICE_LOOK.PILL}
-              options={SENTRY_LEVELS}
-              value={filters.level ?? []}
-              onChange={(level) => filter({ level })}
-            />
-          </ReplayUnmask>
+          <ChoiceList
+            legend="Levels"
+            select={CHOICE_SELECT.MANY}
+            look={CHOICE_LOOK.PILL}
+            options={SENTRY_LEVELS}
+            value={filters.level ?? []}
+            onChange={(level) => filter({ level })}
+          />
         )}
       />
     </>
@@ -1394,23 +1368,21 @@ function SlackRows({
     <>
       {unread === undefined ? null : (
         <SettingsRow
-          label={<ReplayUnmask>Slack</ReplayUnmask>}
+          label={<>Slack</>}
           below={() => (
-            <ReplayUnmask>
-              <ErrorState
-                onRetry={unread}
-                failure={unreadShown(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ)}
-              >
-                {SLACK_UNREAD}
-              </ErrorState>
-            </ReplayUnmask>
+            <ErrorState
+              onRetry={unread}
+              failure={unreadShown(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ)}
+            >
+              {SLACK_UNREAD}
+            </ErrorState>
           )}
         />
       )}
       {slackBot !== false ? null : (
         <SettingsRow
-          label={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED}</ReplayUnmask>}
-          description={<ReplayUnmask>{SLACK_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
+          label={SLACK_WORDS.NOT_CONNECTED}
+          description={SLACK_WORDS.NOT_CONNECTED_DETAIL}
           error={
             refusal === undefined
               ? undefined
@@ -1426,17 +1398,15 @@ function SlackRows({
         >
           {() =>
             canConnect ? (
-              <ReplayUnmask>
-                <Button
-                  variant={BUTTON_VARIANT.PRIMARY}
-                  busy={install.isPending}
-                  busyLabel="Opening Slack"
-                  disabled={workspaceId === undefined}
-                  onClick={connect}
-                >
-                  {SLACK_WORDS.CONNECT}
-                </Button>
-              </ReplayUnmask>
+              <Button
+                variant={BUTTON_VARIANT.PRIMARY}
+                busy={install.isPending}
+                busyLabel="Opening Slack"
+                disabled={workspaceId === undefined}
+                onClick={connect}
+              >
+                {SLACK_WORDS.CONNECT}
+              </Button>
             ) : null
           }
         </SettingsRow>
@@ -1444,16 +1414,15 @@ function SlackRows({
       <SelectRow
         width={CHIP_WIDTH.MIN_FIELD}
         label="Event"
-        labelReplayUnmasked
         detail={SLACK_EVENTS.find((each) => each.value === trigger.event)?.detail}
         value={trigger.event}
         options={SLACK_EVENTS}
         parse={slackEventOf}
         onChange={(event) => onDraft(withIntegrationEvent(draft, event))}
       />
-      <FilterRow
-        label={SLACK_WORDS.CHANNELS}
-        detail={SLACK_WORDS.CHANNELS_DETAIL}
+      <SlackChannelsRow
+        workspaceId={workspaceId}
+        connected={slackBot}
         values={channels ?? []}
         problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
@@ -1491,10 +1460,7 @@ function LinearRows({
 
   if (withheld) {
     return (
-      <SettingsRow
-        label={<ReplayUnmask>Linear isn't available</ReplayUnmask>}
-        description={<ReplayUnmask>{LINEAR_WORDS.WITHHELD}</ReplayUnmask>}
-      >
+      <SettingsRow label={<>Linear isn't available</>} description={LINEAR_WORDS.WITHHELD}>
         {() => null}
       </SettingsRow>
     );
@@ -1523,23 +1489,21 @@ function LinearRows({
     <>
       {unread === undefined ? null : (
         <SettingsRow
-          label={<ReplayUnmask>Linear</ReplayUnmask>}
+          label={<>Linear</>}
           below={() => (
-            <ReplayUnmask>
-              <ErrorState
-                onRetry={unread}
-                failure={unreadShown(FAILURE_SURFACE.WORKSPACE_LINEAR_READ)}
-              >
-                {LINEAR_UNREAD}
-              </ErrorState>
-            </ReplayUnmask>
+            <ErrorState
+              onRetry={unread}
+              failure={unreadShown(FAILURE_SURFACE.WORKSPACE_LINEAR_READ)}
+            >
+              {LINEAR_UNREAD}
+            </ErrorState>
           )}
         />
       )}
       {linear === undefined || linear.organizations.length > 0 ? null : (
         <SettingsRow
-          label={<ReplayUnmask>{LINEAR_WORDS.NOT_CONNECTED}</ReplayUnmask>}
-          description={<ReplayUnmask>{LINEAR_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
+          label={LINEAR_WORDS.NOT_CONNECTED}
+          description={LINEAR_WORDS.NOT_CONNECTED_DETAIL}
           error={
             refusal === undefined
               ? undefined
@@ -1555,17 +1519,15 @@ function LinearRows({
         >
           {() =>
             canConnect && linear.configured ? (
-              <ReplayUnmask>
-                <Button
-                  variant={BUTTON_VARIANT.PRIMARY}
-                  busy={install.isPending}
-                  busyLabel="Opening Linear"
-                  disabled={workspaceId === undefined}
-                  onClick={connect}
-                >
-                  {LINEAR_WORDS.CONNECT}
-                </Button>
-              </ReplayUnmask>
+              <Button
+                variant={BUTTON_VARIANT.PRIMARY}
+                busy={install.isPending}
+                busyLabel="Opening Linear"
+                disabled={workspaceId === undefined}
+                onClick={connect}
+              >
+                {LINEAR_WORDS.CONNECT}
+              </Button>
             ) : null
           }
         </SettingsRow>
@@ -1573,7 +1535,6 @@ function LinearRows({
       <SelectRow
         width={CHIP_WIDTH.MIN_FIELD}
         label="Event"
-        labelReplayUnmasked
         detail={LINEAR_EVENTS.find((each) => each.value === trigger.event)?.detail}
         value={trigger.event}
         options={LINEAR_EVENTS}
@@ -1666,9 +1627,9 @@ function WebhookRows({
   });
 
   const rotation = useConfirmDialog(
-    { subject: automation !== undefined, surfaceOpen: true },
     rotationAct,
     confirmFailure(FAILURE_SURFACE.AUTOMATION_SECRET_ROTATE, { automationId: automation?.id }),
+    { subject: automation !== undefined },
   );
 
   const url =
@@ -1676,10 +1637,7 @@ function WebhookRows({
 
   if (automation === undefined || url === undefined) {
     return (
-      <SettingsRow
-        label={<ReplayUnmask>{WEBHOOK_WORDS.ADDRESS}</ReplayUnmask>}
-        description={<ReplayUnmask>{WEBHOOK_WORDS.SAVE_FIRST}</ReplayUnmask>}
-      >
+      <SettingsRow label={WEBHOOK_WORDS.ADDRESS} description={WEBHOOK_WORDS.SAVE_FIRST}>
         {() => null}
       </SettingsRow>
     );
@@ -1688,12 +1646,12 @@ function WebhookRows({
   return (
     <>
       <SettingsRow
-        label={<ReplayUnmask>{WEBHOOK_WORDS.ADDRESS}</ReplayUnmask>}
+        label={WEBHOOK_WORDS.ADDRESS}
         description={
-          <ReplayUnmask>
+          <>
             POST with the secret as <code>Authorization: Bearer</code>. The body shows in the run's
             transcript, so keep secrets out of it.
-          </ReplayUnmask>
+          </>
         }
       >
         {() => (
@@ -1708,13 +1666,11 @@ function WebhookRows({
         )}
       </SettingsRow>
       {secret === undefined ? (
-        <SettingsRow label={<ReplayUnmask>Secret</ReplayUnmask>}>
+        <SettingsRow label={<>Secret</>}>
           {() => (
-            <ReplayUnmask>
-              <Button variant={BUTTON_VARIANT.OUTLINE} onClick={rotation.ask}>
-                {WEBHOOK_WORDS.NEW_SECRET}
-              </Button>
-            </ReplayUnmask>
+            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={rotation.ask}>
+              {WEBHOOK_WORDS.NEW_SECRET}
+            </Button>
           )}
         </SettingsRow>
       ) : (
@@ -1735,7 +1691,6 @@ function WebhookRows({
           body: WEBHOOK_WORDS.NEW_SECRET_BODY,
           verb: WEBHOOK_WORDS.NEW_SECRET_VERB,
           running: WEBHOOK_WORDS.NEW_SECRET_RUNNING,
-          replayUnmasked: true,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
         }}
       />
@@ -1777,9 +1732,7 @@ function ModelPicker({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
       >
-        <ChipName>
-          <ReplayUnmask>Choose a model</ReplayUnmask>
-        </ChipName>
+        <ChipName>Choose a model</ChipName>
       </Chip>
       {drawn.mounted ? (
         <ModelMenu
@@ -1826,10 +1779,7 @@ function ModelRow({
         : "Your default model.";
 
   return (
-    <SettingsRow
-      label={<ReplayUnmask>Model</ReplayUnmask>}
-      description={note === undefined ? undefined : <ReplayUnmask>{note}</ReplayUnmask>}
-    >
+    <SettingsRow label={<>Model</>} description={note === undefined ? undefined : note}>
       {() =>
         shown !== undefined ? (
           <AgentModelChip
@@ -1909,17 +1859,15 @@ function AgentRow({
   if (agents !== undefined && "failed" in agents) {
     return (
       <SettingsRow
-        label={<ReplayUnmask>{AUTOMATION_EDITOR_WORDS.MANAGER}</ReplayUnmask>}
-        description={<ReplayUnmask>{detail}</ReplayUnmask>}
+        label={AUTOMATION_EDITOR_WORDS.MANAGER}
+        description={detail}
         below={() => (
-          <ReplayUnmask>
-            <ErrorState
-              onRetry={retryAgents}
-              failure={unreadShown(FAILURE_SURFACE.AUTOMATION_AGENTS_READ)}
-            >
-              {AGENTS_UNREAD}
-            </ErrorState>
-          </ReplayUnmask>
+          <ErrorState
+            onRetry={retryAgents}
+            failure={unreadShown(FAILURE_SURFACE.AUTOMATION_AGENTS_READ)}
+          >
+            {AGENTS_UNREAD}
+          </ErrorState>
         )}
       />
     );
@@ -2041,8 +1989,7 @@ function AgentRow({
     <PickerRow
       width={CHIP_WIDTH.MIN_FIELD}
       label={AUTOMATION_EDITOR_WORDS.MANAGER}
-      labelReplayUnmasked
-      detail={<ReplayUnmask>{detail}</ReplayUnmask>}
+      detail={detail}
       replayUnmasked
       value={draft.agentId ?? FIRST_RUN_ROW}
       valueLabel={
@@ -2054,6 +2001,7 @@ function AgentRow({
               ? KEPT_AGENT_LABEL
               : AUTOMATION_EDITOR_WORDS.CHOOSE_MANAGER
       }
+      valueReplayMasked={chosenRow !== undefined}
       valueIcon={chosenRow?.icon}
       rows={rows}
       placeholder={AUTOMATION_EDITOR_WORDS.SEARCH_MANAGERS}
@@ -2102,16 +2050,16 @@ function RepositoryRow({
 
   return (
     <SettingsRow
-      label={<ReplayUnmask>Repository</ReplayUnmask>}
+      label={<>Repository</>}
       description={
         taskBacked ? (
-          <ReplayUnmask>Its task's repository.</ReplayUnmask>
+          <>Its task's repository.</>
         ) : also.length === 0 ||
           (draft.repository === null &&
             draft.triggerKind !== AUTOMATION_TRIGGER.GITHUB) ? undefined : (
-          <ReplayUnmask>
-            Also works in <ReplayMask>{andList(also)}</ReplayMask>.
-          </ReplayUnmask>
+          <>
+            Also works in <ReplayPrivate>{andList(also)}</ReplayPrivate>.
+          </>
         )
       }
       error={inputProblem(problems[DRAFT_FIELD.REPOSITORY])}
@@ -2170,23 +2118,19 @@ function RunsGroup({
   const needsRepository = draft.triggerKind === AUTOMATION_TRIGGER.GITHUB;
 
   return (
-    <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT}</ReplayUnmask>}>
+    <SettingsSection title={AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT}>
       <SettingsRow
-        label={<ReplayUnmask>{AUTOMATION_EDITOR_WORDS.RUNNER}</ReplayUnmask>}
-        description={
-          runnerDetail === undefined ? undefined : <ReplayUnmask>{runnerDetail}</ReplayUnmask>
-        }
+        label={AUTOMATION_EDITOR_WORDS.RUNNER}
+        description={runnerDetail === undefined ? undefined : runnerDetail}
       >
         {() => (
-          <ReplayUnmask>
-            <ChoiceBar
-              label={AUTOMATION_EDITOR_WORDS.RUNNER}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              value={draft.target}
-              items={AUTOMATION_RUNNERS.map((each) => ({ value: each.value, label: each.label }))}
-              onChange={onTarget}
-            />
-          </ReplayUnmask>
+          <ChoiceBar
+            label={AUTOMATION_EDITOR_WORDS.RUNNER}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            value={draft.target}
+            items={AUTOMATION_RUNNERS.map((each) => ({ value: each.value, label: each.label }))}
+            onChange={onTarget}
+          />
         )}
       </SettingsRow>
       <RevealChoice value={draft.target}>
@@ -2264,7 +2208,7 @@ function DeliveryAndAdvancedSection({
 
   const ownerSummary =
     draft.owner === AUTOMATION_SCOPE.WORKSPACE ? (
-      <ReplayMask>{workspace?.name ?? "Workspace"}</ReplayMask>
+      <ReplayPrivate>{workspace?.name ?? "Workspace"}</ReplayPrivate>
     ) : (
       automationOwnerName(AUTOMATION_SCOPE.PERSONAL, undefined, mine)
     );
@@ -2273,32 +2217,23 @@ function DeliveryAndAdvancedSection({
     draft.archiveSuccessful ? "On" : "Off"
   }`;
 
-  const summaryDetail = (
-    <ReplayUnmask>
-      {offersOwner && startsNewAgent ? (
-        <>
-          {ownerSummary} · {archiveSummary}
-        </>
-      ) : offersOwner ? (
-        ownerSummary
-      ) : (
-        archiveSummary
-      )}
-    </ReplayUnmask>
-  );
+  const summaryDetail =
+    offersOwner && startsNewAgent ? (
+      <>
+        {ownerSummary} · {archiveSummary}
+      </>
+    ) : offersOwner ? (
+      ownerSummary
+    ) : (
+      archiveSummary
+    );
 
   return (
-    <SettingsSection
-      title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED}</ReplayUnmask>}
-    >
+    <SettingsSection title={AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED}>
       <SettingsRowsFold
         label={headLabel}
         head={(chevron) => (
-          <SettingsRow
-            label={<ReplayUnmask>{headLabel}</ReplayUnmask>}
-            description={summaryDetail}
-            end={() => chevron}
-          />
+          <SettingsRow label={headLabel} description={summaryDetail} end={() => chevron} />
         )}
         rows={
           <>
@@ -2319,12 +2254,7 @@ function DeliveryAndAdvancedSection({
             {startsNewAgent ? (
               <SwitchRow
                 label={AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS}
-                labelReplayUnmasked
-                detail={
-                  <ReplayUnmask>
-                    {AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS_DETAIL}
-                  </ReplayUnmask>
-                }
+                detail={AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS_DETAIL}
                 checked={draft.archiveSuccessful}
                 onChange={(archiveSuccessful) => onDraft({ archiveSuccessful })}
               />
@@ -2464,11 +2394,10 @@ function EditorForm({
 
   return (
     <AutomationForm>
-      <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHEN}</ReplayUnmask>}>
+      <SettingsSection title={AUTOMATION_EDITOR_SECTION.WHEN}>
         <SelectRow
           width={CHIP_WIDTH.MIN_FIELD}
           label="Type"
-          labelReplayUnmasked
           value={choice}
           options={triggers}
           parse={triggerChoiceOf}
@@ -2494,7 +2423,6 @@ function EditorForm({
                 <SelectRow
                   width={CHIP_WIDTH.MIN_FIELD}
                   label="Event"
-                  labelReplayUnmasked
                   value={draft.githubEvent}
                   options={GITHUB_EVENTS}
                   parse={githubEventOf}
@@ -2563,10 +2491,7 @@ function EditorForm({
         onPickAgent={onPickAgent}
         onDraft={onDraft}
       />
-      <SettingsSection
-        title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.PROMPT}</ReplayUnmask>}
-        frame={SETTINGS_SECTION_FRAME.NONE}
-      >
+      <SettingsSection title={AUTOMATION_EDITOR_SECTION.PROMPT} frame={SETTINGS_SECTION_FRAME.NONE}>
         <ReplayPrivate>
           <AutomationPrompt
             workspace={workspace}
@@ -2582,9 +2507,7 @@ function EditorForm({
           />
         </ReplayPrivate>
         {problems[DRAFT_FIELD.PROMPT] === undefined ? null : (
-          <ErrorState failure={UNREPORTED.INPUT}>
-            <ReplayUnmask>{problems[DRAFT_FIELD.PROMPT]}</ReplayUnmask>
-          </ErrorState>
+          <ErrorState failure={UNREPORTED.INPUT}>{problems[DRAFT_FIELD.PROMPT]}</ErrorState>
         )}
       </SettingsSection>
       <DeliveryAndAdvancedSection
@@ -2669,24 +2592,20 @@ function EditorSkeleton({ offersOwner }: { offersOwner: boolean }): React.JSX.El
       <AutomationSetup>
         <Skeleton kind={SKELETON_KIND.CONTROL} />
         <AutomationForm>
-          <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHEN}</ReplayUnmask>}>
+          <SettingsSection title={AUTOMATION_EDITOR_SECTION.WHEN}>
             <SettingsRowsSkeleton rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.WHEN]} />
           </SettingsSection>
-          <SettingsSection
-            title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT}</ReplayUnmask>}
-          >
+          <SettingsSection title={AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT}>
             <SettingsRowsSkeleton rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT]} />
           </SettingsSection>
           <SettingsSection
-            title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.PROMPT}</ReplayUnmask>}
+            title={AUTOMATION_EDITOR_SECTION.PROMPT}
             frame={SETTINGS_SECTION_FRAME.NONE}
           >
             <PromptSkeleton />
           </SettingsSection>
           {offersOwner ? (
-            <SettingsSection
-              title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED}</ReplayUnmask>}
-            >
+            <SettingsSection title={AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED}>
               <SettingsRowsSkeleton
                 rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED]}
               />
@@ -2787,7 +2706,7 @@ function EditorRefusal({
         refused: true,
       })}
     >
-      <ReplayUnmask>{refusal}</ReplayUnmask>
+      {refusal}
     </ErrorState>
   );
 }
@@ -2910,7 +2829,8 @@ export function AutomationEditor({
   useEffect(() => {
     if (linked?.runId !== undefined) showRuns.current();
   }, [linked]);
-  const drafted = draftProblems(draft, repositoryHeld(automation), new Date(), saved);
+  const now = useMinute();
+  const drafted = draftProblems(draft, repositoryHeld(automation), new Date(now), saved);
 
   const problems: DraftProblems =
     unreadable !== undefined && drafted[DRAFT_FIELD.SCHEDULE] === undefined
@@ -3013,7 +2933,6 @@ export function AutomationEditor({
             if (reason !== undefined) {
               toast({
                 words: reason,
-                replayUnmasked: true,
                 tone: STATUS_TONE.DANGER,
                 failure: {
                   surface: FAILURE_SURFACE.AUTOMATION_RUN,
@@ -3031,7 +2950,6 @@ export function AutomationEditor({
   );
 
   const leaving = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     neverBusyAct(() => leavingBy.current?.leave()),
     confirmFailure(FAILURE_SURFACE.AUTOMATION_LEAVE),
   );
@@ -3132,9 +3050,7 @@ export function AutomationEditor({
       setup={
         <AutomationSetup>
           {shownProblems && problems[DRAFT_FIELD.NAME] !== undefined ? (
-            <ErrorState failure={UNREPORTED.INPUT}>
-              <ReplayUnmask>{problems[DRAFT_FIELD.NAME]}</ReplayUnmask>
-            </ErrorState>
+            <ErrorState failure={UNREPORTED.INPUT}>{problems[DRAFT_FIELD.NAME]}</ErrorState>
           ) : null}
           <EditorRefusal refusal={saving.refusal} automationId={automation?.id} />
           <EditorRefusal refusal={starting.refusal} automationId={automation?.id} />
@@ -3183,7 +3099,6 @@ export function AutomationEditor({
           body: `Your changes to this automation are lost. ${IRREVERSIBLE_WORDS}`,
           verb: "Leave",
           running: "Leaving",
-          replayUnmasked: true,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
         }}
       />

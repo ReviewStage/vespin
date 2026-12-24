@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { ReplayWords } from "../../session-replay-marks.js";
 import { HoverCard, HoverCardContent } from "../../shadcn/hover-card.js";
 import { Tooltip, TooltipContent } from "../../shadcn/tooltip.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.js";
@@ -44,10 +45,12 @@ function hintMarks(base: TooltipBase) {
 export function TooltipPill({
   label,
   shortcut,
+  fixedCopy = false,
   ...base
 }: TooltipBase & {
   label: string;
   shortcut?: ReactNode;
+  fixedCopy?: boolean | undefined;
 }): React.JSX.Element {
   return (
     <Tooltip open>
@@ -57,7 +60,7 @@ export function TooltipPill({
         role="tooltip"
         {...hintMarks(base)}
       >
-        {label}
+        <ReplayWords masked={!fixedCopy}>{label}</ReplayWords>
         {shortcut}
       </TooltipContent>
     </Tooltip>

@@ -1,6 +1,6 @@
 # Privacy
 
-Effective date: December 16, 2026
+Effective date: December 19, 2026
 
 ## 1\. Introduction
 
@@ -25,12 +25,12 @@ GitHub authorizes the Vespin GitHub App, whose tokens we store encrypted.
 
 We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
-attachments, and saved memories. Members of a workspace can see its content,
-except tasks on repositories their GitHub access doesn't reach and other
-members' private agents. Your drafts sync to your other devices and are
-visible only to you. A message that links to another Vespin message keeps a
-copy of it for anyone who can read yours. Content is not end-to-end
-encrypted. No one at Vespin reads it except to run and secure the Service, at
+attachments, and saved memories. Members of a workspace can see its content
+and who has its agents open, except tasks on repositories their GitHub access
+doesn't reach and other members' private agents. Drafts, visible only to
+you, stay on your device; earlier versions sync them. A message that links to
+another Vespin message keeps a copy of it for anyone who can read yours. Content
+is not end-to-end encrypted. No one at Vespin reads it except to run and secure the Service, at
 your request, or where the law requires; signing in as you requires the
 support access in section 4.
 
@@ -41,27 +41,27 @@ agent's replies, its tool calls and their results, and the agent's own
 session record so it can resume. Tool results can include repository files,
 command output, web pages, screenshots, and answers from your integrations.
 
-### Voice calls
+### Voice and dictation
 
-When you talk to an agent by voice, your audio goes to OpenAI on your own API
-key and is never stored. We keep a text transcript of the call in the agent's
-conversation and the call's length.
+Call and dictation audio, and any screen you share on a call, go to OpenAI on
+our key. We store no audio or screens, only lengths and call transcripts, in the
+agent's conversation.
 
 ### Repository and GitHub data
 
 Through your workspace's GitHub App installation, agents read and write the
 repositories it grants, working on checkouts in cloud sandboxes or on your own
 machines. If an agent adds screenshots to a pull request, they become
-repository content on GitHub, visible to anyone who can read the repository,
-and stay in its history after they are deleted in Vespin.
+repository content on GitHub or our public file host, visible to anyone who can
+read the repository, and stay after they are deleted in Vespin.
 
 ### Credentials and environment variables
 
-API keys, tokens, plan sign-ins, and workspace environment variables you save
-are encrypted with AES-256-GCM and never included in logs, analytics, error
-reports, or recordings. We send a key to its provider to check it, and to the
-sandbox or machine that runs your agent, where the agent and its commands can
-read it.
+API keys, tokens, plan sign-ins, and environment variables you save are
+encrypted with AES-256-GCM and never in logs, analytics, error reports, or
+recordings. We send a key to its provider to check it, and to the sandbox or
+machine running your agent, where the agent and its commands can read it. A
+private Manager's variables are deleted when its last member leaves.
 
 ### Integrations
 
@@ -92,8 +92,8 @@ including what you type, titles, file paths, or prompts. Session replays
 record app UI and navigation to help us diagnose bugs. Text you type, secrets,
 and your workspace content (tasks, messages, transcripts, code, terminal
 output, and connected tool data) are masked before a recording leaves your
-device. Mac and web replays go to PostHog under your account's id, name, and
-email; iOS replays go to Sentry under your account's id. Turning off Settings ›
+device. Replays go to PostHog, from Mac and web under your account's id, name,
+and email, and from iOS under your account's id. Turning off Settings ›
 Account › "Share usage data" stops that device's counts, replays, and error
 reports.
 
@@ -118,8 +118,8 @@ and, if you allow Live Activities, your running agents' titles.
 
 ### Information stored on your devices
 
-To open quickly and work offline, the apps keep a local copy of your recent
-workspace data on your device, deleted when you sign out. On iPhone it is
+To work offline, the apps keep a local copy of your recent workspace data,
+deleted when you sign out. On iPhone it is
 protected by Data Protection; on a Mac, by your account's file permissions
 and, where you turn it on, FileVault. The iOS app adds tasks and threads to
 your device's Spotlight index, which stays on the device, and offers the item
@@ -159,13 +159,14 @@ We do not sell your personal information or use it for advertising. We share
 data with:
 
 - **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
-  the keys or plans you saved. We use our own Anthropic key to generate titles.
+  the keys or plans you saved. Our own keys run titles (Anthropic) and
+  calls and dictation (OpenAI).
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
-  and Instabox (sandboxes), Neon (database), PostHog (usage data and Mac and
-  web session replays), Sentry (error monitoring and iOS session replays),
-  Resend (email), Metronome and Stripe (billing), and Slack.
+  and Instabox (sandboxes), Neon (database), PostHog (usage data and session
+  replays), Sentry (error monitoring), Resend (email), Metronome and Stripe
+  (billing), and Slack.
 - **Integrations you connect:** they receive what your agents send them.
 - **Workspace members:** content in a workspace is visible to its members.
 - **Legal requirements:** where required by law, regulation, or legal process.
@@ -182,7 +183,7 @@ authorities of a breach as required by law.
 We retain your data while your account is active. Deleting a task, agent, or
 conversation deletes its content at once, and its attachments are purged from
 storage shortly after. Sandboxes are deleted shortly after an agent is
-archived, or after 7 days of inactivity, sandbox snapshots when they expire or
+archived, or after at most 7 days of inactivity, sandbox snapshots when they expire or
 the agent is deleted, and drives at the latest when their workspace is
 deleted; if a cleanup fails, a copy may remain.
 

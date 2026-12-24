@@ -94,7 +94,6 @@ import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
 import { MAC_DOWNLOAD_LINK_EXAMPLE } from "./examples/mac-download-link";
-import { MACHINE_CARDS_EXAMPLE } from "./examples/machine-cards";
 import { MANAGER_FACE_PICKER_EXAMPLE } from "./examples/manager-face-picker";
 import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
@@ -157,6 +156,7 @@ import { SETTINGS_PAGE_EXAMPLE } from "./examples/settings-page";
 import { SETTINGS_ROW_EXAMPLE } from "./examples/settings-row";
 import { SETTINGS_SECTION_EXAMPLE } from "./examples/settings-section";
 import { SETUP_CARDS_EXAMPLE } from "./examples/setup-cards";
+import { SHARE_PICKER_EXAMPLE } from "./examples/share-picker";
 import { SHORTCUTS_EXAMPLE } from "./examples/shortcuts";
 import { SHOW_MORE_ROWS_EXAMPLE } from "./examples/show-more-rows";
 import { SIDE_SPLITS_EXAMPLE } from "./examples/side-splits";
@@ -220,6 +220,7 @@ export const EXAMPLES: readonly Example[] = [
   CALENDAR_EXAMPLE,
   DATE_RANGE_PICKER_EXAMPLE,
   CALL_CONTROLS_EXAMPLE,
+  SHARE_PICKER_EXAMPLE,
   LENGTH_COUNTERS_EXAMPLE,
   CARDS_EXAMPLE,
   CHECK_GLYPHS_EXAMPLE,
@@ -276,7 +277,6 @@ export const EXAMPLES: readonly Example[] = [
   INTRO_CARDS_EXAMPLE,
   SIDEBAR_CARDS_EXAMPLE,
   SUGGESTION_CARDS_EXAMPLE,
-  MACHINE_CARDS_EXAMPLE,
   SWATCHES_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,

@@ -1,8 +1,6 @@
 import {
   AGENT_ATTACHMENT_TYPE,
-  AGENT_BOUNDS,
   type AgentAttachment,
-  base64Bytes,
   inlineAttachmentsOf,
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
@@ -27,7 +25,12 @@ import {
 } from "@repo/features/description-comment-wire";
 import type { DescriptionSection } from "@repo/features/description-sections";
 import { fileMarkers } from "@repo/features/file-marker";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import {
+  type CommentHolder,
+  commentPlace,
+  commentSubjectOf,
+  LINK_DESTINATION,
+} from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
@@ -81,6 +84,7 @@ import {
   isBoxRegion,
   MENU_SURFACE_FLOW,
   MediaCommentSurface,
+  MediaCommentThumb,
   type MediaRegionBox,
   MenuSurface,
   mediaRegionViewportBox,
@@ -132,7 +136,7 @@ import {
   MessageSquarePlusIcon,
   RotateCcwIcon,
 } from "@repo/ui/icons";
-import { ReplayPrivate, ReplayUnmask, writeWithheldSheet } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, writeWithheldSheet } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { useSelector } from "@tanstack/react-store";
@@ -144,6 +148,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -172,7 +177,11 @@ import { useFindOpen } from "../find-in-tab.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { centerWithin } from "../scroll-within.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import {
+  useAgentPending,
+  useTaskListCollections,
+  useTaskListRow,
+} from "../task-list-collections.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { attachmentChips } from "./attached-file-chips.js";
@@ -205,6 +214,8 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
 import { MEDIA_REVIEW_LEAD, useMediaReview } from "./media-review.js";
+import { listedSubject } from "./mentioned-agent-card.js";
+import { useMentionedPlace } from "./mentioned-place.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { pagePinGroups } from "./page-pin-groups.js";
@@ -218,10 +229,11 @@ import {
   type ThreadReview,
 } from "./page-review.js";
 import { PendingWords } from "./pending-comments.js";
+import { heldAhead } from "./refused-send.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
 import { useHeldUnread, useUnreadListed } from "./unread-listing.js";
-import { useOpenLink } from "./use-open-link.js";
+import { useOpenLink, useOpenPlace } from "./use-open-link.js";
 import {
   useWordsDatePicker,
   WordsDatePickerRoom,
@@ -424,19 +436,45 @@ const COMMENT_WORDS = {
   PIN_UNREAD: ", unread",
 } as const;
 
-type WriterSubjectResult = { subject: AgentSubject; elsewhere: boolean };
+interface WriterSubject {
+  readonly subject: AgentSubject;
+  readonly models: EditAgents["models"];
+  readonly onOpen: (() => void) | undefined;
+}
 
 function useWriterSubject(
   agents: EditAgents | undefined,
   writer: DescriptionCommentWriter,
-): (WriterSubjectResult & { readonly agentId: string }) | undefined {
+): WriterSubject | undefined {
   const agentId = writer.actor === DESCRIPTION_COMMENT_ACTOR.AGENT ? writer.agentId : undefined;
   const line = useTaskListRow(useTaskListCollections().agents, agentId);
+  const place = useMentionedPlace();
+  const openPlace = useOpenPlace();
+  useAgentPending(agentId);
 
-  if (agents === undefined || agentId === undefined) return undefined;
-  const subject = agentSubject(agents.listedNow(), agentId, NOTHING_HELD, false, line);
+  if (agentId === undefined) return undefined;
 
-  return { agentId, subject, elsewhere: subject.agent === undefined && line !== undefined };
+  if (agents?.agentNow(agentId) !== undefined) {
+    return {
+      subject: agentSubject(agents.listedNow(), agentId, NOTHING_HELD, false),
+      models: agents.models,
+      onOpen: () => agents.onOpen?.(agentId),
+    };
+  }
+
+  return {
+    subject: listedSubject(agentId, line, place),
+    models: place.models,
+    onOpen:
+      line === undefined || openPlace === undefined
+        ? undefined
+        : () =>
+            openPlace({
+              kind: LINK_DESTINATION.AGENT,
+              ...(line.taskId === null ? undefined : { taskId: line.taskId }),
+              agentId,
+            }),
+  };
 }
 
 type UseWriterResult = { author: CommentAuthor; nameRef: ReactNode };
@@ -448,19 +486,10 @@ function useWriter(
   const person = usePerson(writer.by);
   const written = useWriterSubject(agents, writer);
 
-  if (written !== undefined && agents !== undefined) {
-    const { agentId, subject, elsewhere } = written;
-
+  if (written !== undefined) {
     return {
-      author: commentAuthor(subject.tile),
-      nameRef: (
-        <AgentActorRef
-          subject={subject}
-          models={agents.models}
-          onOpen={elsewhere ? undefined : () => agents.onOpen?.(agentId)}
-          nameOnly
-        />
-      ),
+      author: commentAuthor(written.subject.tile),
+      nameRef: <AgentActorRef {...written} nameOnly />,
     };
   }
 
@@ -569,7 +598,6 @@ const DELETE_QUESTION: DialogQuestion = {
   verb: "Delete comment",
   running: "Deleting",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const DELETE_THREAD_QUESTION: DialogQuestion = {
@@ -578,7 +606,6 @@ const DELETE_THREAD_QUESTION: DialogQuestion = {
   verb: "Delete thread",
   running: "Deleting",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const DISCARD_QUESTION: DialogQuestion = {
@@ -587,7 +614,6 @@ const DISCARD_QUESTION: DialogQuestion = {
   verb: "Discard comment",
   running: "Discarding",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const DISCARD_MANY_QUESTION: DialogQuestion = {
@@ -596,7 +622,6 @@ const DISCARD_MANY_QUESTION: DialogQuestion = {
   verb: "Discard comments",
   running: "Discarding",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 function CommentEdited({
@@ -635,6 +660,10 @@ function CommentEdited({
   );
 }
 
+function taskHolderOf(taskId: string | undefined): CommentHolder | undefined {
+  return taskId === undefined ? undefined : { taskId };
+}
+
 function CommentEntry({
   thread,
   entry,
@@ -661,7 +690,6 @@ function CommentEntry({
   const drafts = useDraftWriter();
 
   const deleting = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     neverBusyAct(() => {
       void doors.control
         .act(
@@ -679,14 +707,12 @@ function CommentEntry({
   );
 
   const linkItems = useLinkItems();
-  const linkedTaskId = doors.control.taskId;
+  const { holder = taskHolderOf(doors.control.taskId) } = doors.control;
 
-  const copies =
-    linkedTaskId === undefined
-      ? []
-      : keyedLinks(
-          linkItems({ kind: LINK_DESTINATION.COMMENT, taskId: linkedTaskId, threadId: thread.id }),
-        );
+  const linked =
+    holder === undefined ? undefined : commentPlace(holder, thread.id, commentSubjectOf(thread));
+
+  const copies = linked === undefined ? [] : keyedLinks(linkItems(linked));
 
   const mine = writtenByReader(entry, doors.me);
   const shown = first ? ownWordsOf(thread, entry.words ?? "") : (entry.words ?? "");
@@ -835,7 +861,7 @@ function CommentEntry({
             )}
             <CommentTools>
               {first ? (
-                <Tooltip label={settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN}>
+                <Tooltip label={settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN} fixedCopy>
                   <IconButton
                     size={BUTTON_SIZE.COMPACT}
                     icon={settle ? <CheckIcon /> : <RotateCcwIcon />}
@@ -856,15 +882,13 @@ function CommentEntry({
         }
       >
         {editing === undefined ? (
-          <>
-            <WordsDatesContext value={dates}>
-              <PostedComment
-                taskId={doors.control.taskId}
-                files={entry.files ?? NO_FILES}
-                words={shown}
-              />
-            </WordsDatesContext>
-          </>
+          <WordsDatesContext value={dates}>
+            <PostedComment
+              taskId={doors.control.taskId}
+              files={entry.files ?? NO_FILES}
+              words={shown}
+            />
+          </WordsDatesContext>
         ) : (
           <CommentEditField
             kept={{ taskId: doors.control.taskId, files: entry.files ?? NO_FILES }}
@@ -959,7 +983,7 @@ function CommentEditField({
       data-variant={REPLY_VARIANT.EDIT}
       beforeSend={
         <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
-          <ReplayUnmask>{COMMENT_WORDS.CANCEL}</ReplayUnmask>
+          {COMMENT_WORDS.CANCEL}
         </Button>
       }
       send={{ label: COMMENT_WORDS.SAVE, empty: false, held: box.files.reading }}
@@ -1185,20 +1209,20 @@ function ReplyField({
 
     if (first === undefined) return;
     attempt.current = first;
-    const typed = wordsNow.current;
 
-    const back = {
-      words: typed.trim() === "" ? first.words : `${first.words}\n\n${typed}`,
-      attachments: [...first.attachments, ...files.now()],
-    };
+    const back = heldAhead(
+      { text: first.words, attachments: first.attachments },
+      { text: wordsNow.current, attachments: files.now() },
+      DESCRIPTION_COMMENT_BOUNDS.MAX_WORDS_CHARS,
+    );
 
-    if (sends.length > 1 || !standing.current || !carried(back)) {
+    if (sends.length > 1 || !standing.current || back === undefined) {
       addUnsent(sends);
 
       return;
     }
 
-    update((now) => ({ ...now, text: back.words }));
+    update((now) => ({ ...now, text: back.text }));
     files.set(back.attachments);
   };
 
@@ -1243,7 +1267,7 @@ function ReplyField({
   const other =
     review === undefined || holds ? undefined : (
       <Button disabled={words.trim() === "" || files.reading || unsent.length > 0} onClick={hold}>
-        <ReplayUnmask>{PAGE_REVIEW_WORDS.START}</ReplayUnmask>
+        {PAGE_REVIEW_WORDS.START}
       </Button>
     );
 
@@ -1255,12 +1279,12 @@ function ReplyField({
   };
 
   const discard = useConfirmDialog(
-    { subject: unsent.length > 0, surfaceOpen: true },
     neverBusyAct(() => {
       dropUnsent();
       attempt.current = undefined;
     }),
     confirmFailure(FAILURE_SURFACE.DESCRIPTION_COMMENT_DISCARD),
+    { subject: unsent.length > 0 },
   );
 
   return (
@@ -1290,15 +1314,12 @@ function ReplyField({
               })}
               also={
                 <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={discard.ask}>
-                  <ReplayUnmask>{COMMENT_WORDS.DISCARD}</ReplayUnmask>
+                  {COMMENT_WORDS.DISCARD}
                 </TextButton>
               }
             >
-              {failure ?? (
-                <ReplayUnmask>
-                  {unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY}
-                </ReplayUnmask>
-              )}
+              {failure ??
+                (unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY)}
             </ErrorState>
             <ConfirmDialog
               open
@@ -1355,15 +1376,6 @@ const unsentLines = heldLines<{
   readonly send: CommentSend;
 }>();
 
-function carried(send: Pick<CommentSend, "words" | "attachments">): boolean {
-  if (send.words.length > DESCRIPTION_COMMENT_BOUNDS.MAX_WORDS_CHARS) return false;
-
-  if (send.attachments.length > AGENT_BOUNDS.MAX_ATTACHMENTS) return false;
-  const bytes = send.attachments.reduce((sum, each) => sum + base64Bytes(each.data), 0);
-
-  return bytes <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES;
-}
-
 function sameFiles(was: readonly AgentAttachment[], now: readonly AgentAttachment[]): boolean {
   return was.length === now.length && was.every((file, at) => file === now[at]);
 }
@@ -1379,7 +1391,7 @@ function GoneQuote({
     <>
       <div className="comment-gone">
         <TrashIcon />
-        <ReplayUnmask>{COMMENT_WORDS.GONE}</ReplayUnmask>
+        {COMMENT_WORDS.GONE}
       </div>
       <ThreadQuote thread={thread} gone onShowWords={onShowWords} />
     </>
@@ -1518,6 +1530,7 @@ function ThreadCard({
   onOpen,
   onClose,
   quote = false,
+  mediaSrc,
   pointed = false,
   unread = false,
   onShowWords,
@@ -1529,6 +1542,7 @@ function ThreadCard({
   onOpen?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
   quote?: boolean;
+  mediaSrc?: string | undefined;
   pointed?: boolean;
   unread?: boolean;
   onShowWords?: (() => void) | undefined;
@@ -1542,8 +1556,9 @@ function ThreadCard({
 
   const [first] = comments;
 
-  const gone =
-    thread.anchor === undefined && thread.page === undefined && thread.media === undefined;
+  const isMedia = thread.scope === DESCRIPTION_COMMENT_SCOPE.MEDIA || thread.media !== undefined;
+
+  const gone = !isMedia && thread.anchor === undefined && thread.page === undefined;
 
   const note = doors.control.notes.get(thread.id);
   const { review } = doors;
@@ -1555,14 +1570,37 @@ function ThreadCard({
 
   const timestampMs = thread.media?.timestampMs;
 
-  const mediaHead =
+  const mediaThumb =
+    quote && isMedia && mediaSrc !== undefined ? (
+      <MediaCommentThumb
+        src={mediaSrc}
+        region={thread.media?.region}
+        show={
+          onShowWords === undefined
+            ? undefined
+            : { label: MEDIA_COMMENT_WORDS.SHOW_ON_IMAGE, onShow: onShowWords }
+        }
+      />
+    ) : undefined;
+
+  const mediaTime =
     timestampMs === undefined ? undefined : (
       <MediaTimestampHead timestampMs={timestampMs} onJump={onShowWords} />
     );
 
+  const mediaHead =
+    mediaThumb !== undefined && mediaTime !== undefined ? (
+      <div className="flex flex-col items-start gap-tight-gap">
+        {mediaThumb}
+        {mediaTime}
+      </div>
+    ) : (
+      (mediaThumb ?? mediaTime)
+    );
+
   const head = gone ? (
     <GoneQuote thread={thread} onShowWords={onShowWords} />
-  ) : mediaHead !== undefined ? (
+  ) : isMedia ? (
     mediaHead
   ) : quote ? (
     <ThreadQuote thread={thread} onShowWords={onShowWords} />
@@ -1607,9 +1645,7 @@ function ThreadCard({
           }}
         >
           {replies.length === 0 ? (
-            <VisuallyHidden>
-              <ReplayUnmask>{COMMENT_WORDS.OPEN_THREAD}</ReplayUnmask>
-            </VisuallyHidden>
+            <VisuallyHidden>{COMMENT_WORDS.OPEN_THREAD}</VisuallyHidden>
           ) : (
             <span className="mt-list-gap mr-0 mb-0 ml-comment-indent flex items-center gap-item-gap text-caption-inline text-muted-foreground">
               <span className="inline-flex">
@@ -1617,7 +1653,7 @@ function ThreadCard({
                   <WriterMark key={JSON.stringify(writer)} writer={writer} agents={doors.agents} />
                 ))}
               </span>
-              <ReplayUnmask>{countWords(replies.length, TERM.REPLY)}</ReplayUnmask>
+              {countWords(replies.length, TERM.REPLY)}
               <span className="comment-time">
                 {" · "}
                 <Time at={replies.at(-1)?.at ?? thread.updatedAt} now={now} />
@@ -2081,14 +2117,6 @@ export function DescriptionCommentLayer({
     return () => observer.disconnect();
   }, [scroller, outlined]);
 
-  useEffect(() => {
-    const element = scroller.current;
-
-    if (element === null) return;
-    element.dataset.comments =
-      wide && (open.length > 0 || pending !== undefined) ? "margin" : "folded";
-  });
-
   const anchorOf = useCallback(
     (thread: string, section: string): Element | undefined => {
       const element = body.current;
@@ -2262,6 +2290,8 @@ export function DescriptionCommentLayer({
     setListTop((held) => (Math.abs(held - top) < 1 ? held : top));
   });
 
+  const activeNow = useEffectEvent(() => active);
+
   useEffect(() => {
     const element = body.current;
     const room = scroller.current;
@@ -2378,6 +2408,8 @@ export function DescriptionCommentLayer({
     };
 
     const caretIn = (selection: Selection) => {
+      const active = activeNow();
+
       if (active === PENDING_THREAD) return;
       const node = selection.anchorNode;
       const at = node instanceof Element ? node : node?.parentElement;
@@ -2498,7 +2530,8 @@ export function DescriptionCommentLayer({
         .split(" ")
         .filter((each) => each !== "" && each !== PENDING_THREAD);
 
-      const thread = threads[(threads.indexOf(active ?? "") + 1) % Math.max(threads.length, 1)];
+      const thread =
+        threads[(threads.indexOf(activeNow() ?? "") + 1) % Math.max(threads.length, 1)];
 
       if (thread === undefined) return;
       setPending(undefined);
@@ -2560,7 +2593,7 @@ export function DescriptionCommentLayer({
       element.removeEventListener("click", pressed);
       document.removeEventListener("selectionchange", selected);
     };
-  }, [body, scroller, editor, sections, unitClass, setPending, onActive, active]);
+  }, [body, scroller, editor, sections, unitClass, setPending, onActive]);
 
   useAppCommand(APP_COMMAND.COMMENT_ON_SELECTION, bubble?.start);
   useAppCommand(
@@ -2641,7 +2674,7 @@ export function DescriptionCommentLayer({
         data-beside-cards={wide ? "" : undefined}
         style={{ top: wide ? hovered.top : hovered.middle }}
       >
-        <Tooltip label={COMMENT_WORDS.COMMENT} command={APP_COMMAND.COMMENT_ON_SELECTION}>
+        <Tooltip label={COMMENT_WORDS.COMMENT} command={APP_COMMAND.COMMENT_ON_SELECTION} fixedCopy>
           <IconButton
             keepFocus
             icon={<MessageSquarePlusIcon />}
@@ -2671,9 +2704,13 @@ export function DescriptionCommentLayer({
         side={bubble.coarse ? POPOVER_SIDE.BELOW : POPOVER_SIDE.ABOVE}
       >
         <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="comment-bubble">
-          <Tooltip label={COMMENT_WORDS.COMMENT} command={APP_COMMAND.COMMENT_ON_SELECTION}>
+          <Tooltip
+            label={COMMENT_WORDS.COMMENT}
+            command={APP_COMMAND.COMMENT_ON_SELECTION}
+            fixedCopy
+          >
             <Button keepFocus icon={<MessageSquarePlusIcon />} onClick={bubble.start}>
-              <ReplayUnmask>{COMMENT_WORDS.COMMENT}</ReplayUnmask>
+              {COMMENT_WORDS.COMMENT}
             </Button>
           </Tooltip>
         </MenuSurface>
@@ -2857,7 +2894,7 @@ function ResolvedOnly({
   onShown: (shown: boolean) => void;
 }): React.JSX.Element {
   return (
-    <Tooltip label={shown ? RESOLVED_PRESS.HIDE : RESOLVED_PRESS.SHOW}>
+    <Tooltip label={shown ? RESOLVED_PRESS.HIDE : RESOLVED_PRESS.SHOW} fixedCopy>
       <IconButton
         icon={<CircleCheckIcon />}
         label={COMMENTS_FILTER_WORDS[COMMENTS_FILTER.RESOLVED]}
@@ -2932,6 +2969,7 @@ function ThreadList({
   listed,
   empty,
   doors,
+  mediaSrc,
   onShowWords,
   onPointed,
   flush,
@@ -2942,6 +2980,7 @@ function ThreadList({
   listed: readonly DescriptionCommentThread[];
   empty: { readonly title: string; readonly line: string | undefined };
   doors: ThreadDoors;
+  mediaSrc?: string | undefined;
   onShowWords: (thread: DescriptionCommentThread) => (() => void) | undefined;
   onPointed?: ((threadId: string | undefined) => void) | undefined;
   flush?: boolean;
@@ -2972,21 +3011,17 @@ function ThreadList({
         data-flush={flush === true ? "" : undefined}
       >
         {control.failed ? (
-          <ReplayUnmask>
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ)}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-              onRetry={control.onRetry}
-            >
-              Couldn't load the comments.
-            </ErrorState>
-          </ReplayUnmask>
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ)}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+            onRetry={control.onRetry}
+          >
+            Couldn't load the comments.
+          </ErrorState>
         ) : none ? (
-          <ReplayUnmask>
-            <EmptyState replayUnmasked icon={<CommentsIcon />} title={empty.title}>
-              {empty.line}
-            </EmptyState>
-          </ReplayUnmask>
+          <EmptyState icon={<CommentsIcon />} title={empty.title}>
+            {empty.line}
+          </EmptyState>
         ) : !control.read ? (
           <CommentsSkeleton />
         ) : (
@@ -3017,6 +3052,7 @@ function ThreadList({
                       open
                       place={THREAD_PLACE.LIST}
                       quote
+                      mediaSrc={mediaSrc}
                       unread={unreadListed.has(card.thread.id)}
                       doors={doors}
                       onShowWords={onShowWords(card.thread)}
@@ -3107,37 +3143,35 @@ function DescriptionCommentList({
   });
 
   const choice = (
-    <ReplayUnmask>
-      <ChoiceBar<CommentsFilter>
-        label={LISTING_WORDS.LABEL}
-        items={[
-          {
-            value: COMMENTS_FILTER.OPEN,
-            label: LISTING_WORDS[COMMENTS_FILTER.OPEN],
-            count: String(open.length),
-          },
-          ...(unread.count === undefined
-            ? []
-            : [
-                {
-                  value: COMMENTS_FILTER.UNREAD,
-                  label: LISTING_WORDS[COMMENTS_FILTER.UNREAD],
-                  count: String(unread.count),
-                },
-              ]),
-          {
-            value: COMMENTS_FILTER.RESOLVED,
-            label: LISTING_WORDS[COMMENTS_FILTER.RESOLVED],
-            count: String(resolved.length),
-          },
-        ]}
-        value={shownListing}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
-        size={CHOICE_BAR_SIZE.COMPACT}
-        stretch
-        onChange={onListing}
-      />
-    </ReplayUnmask>
+    <ChoiceBar<CommentsFilter>
+      label={LISTING_WORDS.LABEL}
+      items={[
+        {
+          value: COMMENTS_FILTER.OPEN,
+          label: LISTING_WORDS[COMMENTS_FILTER.OPEN],
+          count: String(open.length),
+        },
+        ...(unread.count === undefined
+          ? []
+          : [
+              {
+                value: COMMENTS_FILTER.UNREAD,
+                label: LISTING_WORDS[COMMENTS_FILTER.UNREAD],
+                count: String(unread.count),
+              },
+            ]),
+        {
+          value: COMMENTS_FILTER.RESOLVED,
+          label: LISTING_WORDS[COMMENTS_FILTER.RESOLVED],
+          count: String(resolved.length),
+        },
+      ]}
+      value={shownListing}
+      look={CHOICE_BAR_LOOK.SEGMENTED}
+      size={CHOICE_BAR_SIZE.COMPACT}
+      stretch
+      onChange={onListing}
+    />
   );
 
   const threads = (
@@ -3183,6 +3217,7 @@ function DescriptionCommentList({
 function ThreadsPane({
   control,
   doors,
+  mediaSrc,
   filter,
   onFilter,
   empty,
@@ -3194,6 +3229,7 @@ function ThreadsPane({
 }: {
   control: DescriptionCommentsControl;
   doors: ThreadDoors;
+  mediaSrc?: string | undefined;
   filter: CommentsFilter;
   onFilter: (filter: CommentsFilter) => void;
   empty: Record<CommentsFilter, { readonly title: string; readonly line: string | undefined }>;
@@ -3212,7 +3248,6 @@ function ThreadsPane({
       <WordsDatePickerRoom>
         <PaneBar
           title={COMMENTS_FILTER_WORDS[filter]}
-          titleReplayUnmasked
           detail={listed.length}
           actions={
             <ResolvedOnly
@@ -3232,6 +3267,7 @@ function ThreadsPane({
             listed={listed}
             empty={empty[filter]}
             doors={doors}
+            mediaSrc={mediaSrc}
             onShowWords={onShowWords}
             onPointed={onPointed}
             scroller={list}
@@ -3722,11 +3758,7 @@ export function HeldPin({
 }
 
 function DraftWords(): React.JSX.Element {
-  return (
-    <QuietWords>
-      <ReplayUnmask>{DRAFT_WORD}</ReplayUnmask>
-    </QuietWords>
-  );
+  return <QuietWords>{DRAFT_WORD}</QuietWords>;
 }
 
 function DraftPin({
@@ -4189,9 +4221,8 @@ function ThreadSheet({
     <div ref={body} className="page-comment-sheet">
       <PaneBar
         title={countWords(threads.length, TERM.COMMENT)}
-        titleReplayUnmasked
         actions={
-          <Tooltip label={COMMENT_WORDS.CLOSE_THREAD}>
+          <Tooltip label={COMMENT_WORDS.CLOSE_THREAD} fixedCopy>
             <IconButton
               size={BUTTON_SIZE.COMPACT}
               icon={<GLYPH.CLOSE />}
@@ -4250,6 +4281,7 @@ const MEDIA_COMMENT_WORDS = {
   EMPTY_OPEN: "No open comments on this media.",
   EMPTY_RESOLVED: "No resolved comments on this media.",
   JUMP_TIMESTAMP: "Jump to timestamp",
+  SHOW_ON_IMAGE: "Show on image",
 } as const;
 
 const NO_MEDIA_COMMENTS: Record<
@@ -4284,7 +4316,7 @@ function MediaTimestampHead({
   }
 
   return (
-    <Tooltip label={MEDIA_COMMENT_WORDS.JUMP_TIMESTAMP}>
+    <Tooltip label={MEDIA_COMMENT_WORDS.JUMP_TIMESTAMP} fixedCopy>
       <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={onJump}>
         <span className="tabular-nums">{label}</span>
       </TextButton>
@@ -4295,6 +4327,7 @@ function MediaTimestampHead({
 export function MediaComments({
   control,
   doors,
+  mediaSrc,
   open,
   filter,
   onFilter,
@@ -4305,6 +4338,7 @@ export function MediaComments({
 }: {
   control: DescriptionCommentsControl;
   doors: Omit<ThreadDoors, "control" | "review">;
+  mediaSrc?: string | undefined;
   open: string | undefined;
   filter: CommentsFilter;
   onFilter: (filter: CommentsFilter) => void;
@@ -4340,6 +4374,7 @@ export function MediaComments({
     <ThreadsPane
       control={control}
       doors={{ ...doors, control, review: review === undefined ? undefined : reviewing }}
+      mediaSrc={mediaSrc}
       filter={filter}
       onFilter={onFilter}
       empty={NO_MEDIA_COMMENTS}

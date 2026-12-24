@@ -12,7 +12,7 @@ import {
   TaskRowDraft,
   usePressAway,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { useMemberDirectory } from "../member-directory.js";
 import { type QuickAddInto, useQuickAddStart } from "../tasks/use-new-task.js";
@@ -88,7 +88,7 @@ export interface QuickAdd {
   readonly onStanding: (standing: TaskStanding) => void;
 }
 
-export function useQuickAdd(tasks: TasksControl, into: QuickAddInto): QuickAdd {
+export function useQuickAdd(tasks: Pick<TasksControl, "workspace">, into: QuickAddInto): QuickAdd {
   const { members } = useMemberDirectory();
   const quickAdd = useQuickAddStart(tasks.workspace?.id);
   const nameOf = (userId: string) => members?.find((member) => member.userId === userId)?.name;
@@ -260,7 +260,7 @@ export function rowQuickAddLine(properties: readonly TaskRowCell[]): QuickAddLin
       }
       name={
         <>
-          <ReplayMask>{draft?.title ?? pending}</ReplayMask>
+          <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
           {draft === undefined
             ? null
             : DRAFT_CELLS.flatMap((property) =>
@@ -270,7 +270,7 @@ export function rowQuickAddLine(properties: readonly TaskRowCell[]): QuickAddLin
               )}
         </>
       }
-      note={refused === undefined ? undefined : <ReplayMask>{refused}</ReplayMask>}
+      note={refused === undefined ? undefined : <ReplayPrivate>{refused}</ReplayPrivate>}
       drafting={draft !== undefined}
       pending={pending !== undefined}
     />

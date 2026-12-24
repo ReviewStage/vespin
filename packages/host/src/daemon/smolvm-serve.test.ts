@@ -6,7 +6,6 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
-import { SMOLVM_DISK } from "./smolvm-disk.js";
 import {
   SMOLVM_SERVE_ROUTE,
   SMOLVM_SERVE_SERVICE,
@@ -151,9 +150,6 @@ describe("smolvmServeInstalled", () => {
 
       expect(unit).toContain(`Environment="DOCKER_CONFIG=${docker}"`);
       expect(unit).toContain(`Environment="SMOLVM_ALLOW_HOST_LOOPBACK=0"`);
-      expect(unit).toContain(
-        `Environment="SMOLVM_IMAGE_SEED_MAX_BYTES=${SMOLVM_DISK.IMAGE_SEED_MAX_BYTES}"`,
-      );
       expect((yield* fileSystem.stat(docker)).mode & 0o777).toBe(0o700);
       expect(yield* fileSystem.readDirectory(docker)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),

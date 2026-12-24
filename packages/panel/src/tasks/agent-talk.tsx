@@ -1,108 +1,91 @@
+import { continuedByIds } from "@repo/features/agent-continue-model";
+import { AGENT_KIND, type AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  CallComposerControls,
-  CONFIRM_LOSS,
-  type ComposerTalk,
-  ConfirmDialog,
-  useConfirmDialog,
-} from "@repo/ui";
+import { CallButton, CONFIRM_LOSS, ConfirmDialog, useConfirmDialog } from "@repo/ui";
+import { actorName } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
-import { type ReactNode, useMemo } from "react";
 import { confirmFailure } from "../failure-report.js";
-import { useOpenAiKeyMissing, useOpenApiKeys } from "../openai-key.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { type CallWhenStarted, useVoiceCall } from "../voice-call.js";
-import type { DictationControl } from "./use-dictation.js";
+import { macOwnerOf } from "./agent-model.js";
+import type { AgentsControl } from "./use-agents.js";
+import { useDictating } from "./use-dictation.js";
 
 const SWITCH_QUESTION = {
   title: "End your other call?",
-  body: "You are on a call with another agent. Talking to this one ends that call.",
-  verb: "End and talk",
+  body: "You are on a call with another agent. Calling this one ends that call.",
+  verb: "End and call",
   running: "Ending the other call",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 } as const;
 
 export interface TalkInto {
   readonly agentId: string;
   readonly taskId: string | null;
+  readonly starter: string | undefined;
 }
 
 export interface NewAgentTalk {
   readonly start: (call: CallWhenStarted) => void;
-  readonly starting: boolean;
+  readonly held: boolean;
 }
 
-export interface AgentTalk {
-  readonly onCall: boolean;
-  readonly press: ReactNode;
-  readonly talk: ComposerTalk | undefined;
-}
-
-export function useAgentTalk(
-  into: TalkInto | NewAgentTalk | undefined,
-  dictation: DictationControl,
-): AgentTalk | undefined {
-  const voice = useVoiceCall();
-  const keyMissing = useOpenAiKeyMissing();
-  const openApiKeys = useOpenApiKeys();
-  const { call } = voice;
+export function AgentCallButton({ into }: { into: TalkInto | NewAgentTalk }): React.JSX.Element {
+  const { call, start: startCall, startWhenStarted } = useVoiceCall();
+  const dictating = useDictating();
+  const starts = "start" in into;
+  const onCall = !starts && call?.agentId === into.agentId;
 
   const start = () => {
-    if (into === undefined) return;
-
-    if (dictation.startedAt !== undefined) dictation.finish();
-    else dictation.cancel();
-
-    if (!("start" in into)) return voice.start(into);
-
-    if (keyMissing) return openApiKeys();
-    into.start(voice.startWhenStarted());
+    if ("start" in into) into.start(startWhenStarted());
+    else startCall(into);
   };
 
   const switching = useConfirmDialog(
-    { subject: call !== undefined, surfaceOpen: true },
     neverBusyAct(start),
     confirmFailure(FAILURE_SURFACE.VOICE_CALL),
+    { subject: call !== undefined },
   );
 
-  const switchQuestion = useMemo(
-    () => <ConfirmDialog open confirm={switching} question={SWITCH_QUESTION} />,
-    [switching],
+  return (
+    <>
+      <CallButton
+        disabled={onCall || dictating || (starts && into.held)}
+        onPress={() => (call === undefined ? start() : switching.ask())}
+      />
+      <ConfirmDialog open confirm={switching} question={SWITCH_QUESTION} />
+    </>
   );
+}
 
-  if (into === undefined) return undefined;
+export function ListedAgentCallButton({
+  agent,
+  control,
+}: {
+  agent: AgentSummary;
+  control: Pick<AgentsControl, "agents" | "archived" | "me">;
+}): React.JSX.Element | null {
+  const { members, former } = useMemberDirectory();
 
-  const agentId = "start" in into ? undefined : into.agentId;
-
-  const talk = () => {
-    if (keyMissing || call === undefined || call.agentId === agentId) return start();
-    switching.ask();
-  };
-
-  if (call !== undefined && call.agentId === agentId) {
-    return {
-      onCall: true,
-      press: (
-        <CallComposerControls
-          microphone={{
-            muted: call.microphoneMuted,
-            onPress: () => voice.setMicrophoneMuted(!call.microphoneMuted),
-          }}
-          speaker={{
-            muted: call.speakerMuted,
-            onPress: () => voice.setSpeakerMuted(!call.speakerMuted),
-          }}
-          levels={voice.levels}
-          onEnd={voice.end}
-        />
-      ),
-      talk: undefined,
-    };
+  if (
+    agent.archivedAt !== undefined ||
+    continuedByIds(agent, control.agents, control.archived).length > 0
+  ) {
+    return null;
   }
 
-  return {
-    onCall: false,
-    press: switchQuestion,
-    talk: { keyMissing, disabled: "start" in into && into.starting, onPress: talk },
-  };
+  const owner =
+    agent.kind === AGENT_KIND.MANAGER
+      ? undefined
+      : macOwnerOf(agent.startedBy, members, control.me, former);
+
+  return (
+    <AgentCallButton
+      into={{
+        agentId: agent.id,
+        taskId: agent.taskId,
+        starter: owner === undefined ? undefined : actorName(owner),
+      }}
+    />
+  );
 }

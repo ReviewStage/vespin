@@ -33,6 +33,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   askForName,
   type ConnectionLine,
+  GLYPH,
   type MemberRowAct,
   TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
@@ -74,7 +75,7 @@ function bySignIn(provider: IntegrationProvider): boolean {
 interface ConnectDoors {
   readonly acts: ReturnType<typeof useHostActs>;
   readonly write: ReturnType<typeof useWrite>;
-  readonly statuses: Pick<IntegrationStatuses, "signInBegun">;
+  readonly statuses: Pick<IntegrationStatuses, "signInBegun" | "workspaceId">;
 }
 
 export function connectWrite(
@@ -93,6 +94,7 @@ export function connectWrite(
     () =>
       acts[ACT_KIND.INTEGRATIONS_CONNECT]({
         provider,
+        ...(statuses.workspaceId === undefined ? undefined : { workspaceId: statuses.workspaceId }),
         ...(anew ? { add: true } : connection === provider ? undefined : { connection }),
       }).then((answer) => {
         if (!("failure" in answer)) statuses.signInBegun(answer.connection ?? connection);
@@ -112,6 +114,8 @@ export function connectWrite(
 }
 
 export function rowLines(row: ServerRow, refusal: string | undefined): readonly ConnectionLine[] {
+  const purpose = INTEGRATION_PURPOSE[row.provider];
+
   const standing: ConnectionLine | undefined =
     row.problem !== undefined
       ? { text: row.problem, problem: true }
@@ -119,14 +123,13 @@ export function rowLines(row: ServerRow, refusal: string | undefined): readonly 
         ? { text: row.note }
         : row.kind === SERVER_ROW.RECONNECT
           ? { text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED], problem: true }
-          : row.kind === SERVER_ROW.CONNECT
-            ? { text: INTEGRATION_PURPOSE[row.provider] }
+          : row.kind === SERVER_ROW.CONNECT && purpose !== undefined
+            ? { text: purpose }
             : undefined;
 
   return [
     ...(standing === undefined ? [] : [standing]),
     ...(row.said === undefined ? [] : [{ text: row.said }]),
-    ...(bySignIn(row.provider) ? [{ text: INTEGRATION_ROW_WORDS.GITHUB_SIGN_IN }] : []),
     ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
   ];
 }
@@ -198,6 +201,9 @@ function useIntegrationActs(
         () =>
           acts[ACT_KIND.INTEGRATIONS_DISCONNECT]({
             provider,
+            ...(statuses.workspaceId === undefined
+              ? undefined
+              : { workspaceId: statuses.workspaceId }),
             ...(connection === provider ? undefined : { connection }),
           }),
         {
@@ -223,6 +229,9 @@ function useIntegrationActs(
               provider: row.provider,
               connection: row.connection,
               label,
+              ...(statuses.workspaceId === undefined
+                ? undefined
+                : { workspaceId: statuses.workspaceId }),
             }),
           {
             refused: (answer) =>
@@ -294,14 +303,24 @@ function useIntegrationActs(
       ...(row.kind === SERVER_ROW.SWITCH
         ? [{ label: INTEGRATION_ROW_WORDS.RECONNECT, onPress: () => connect(row) }]
         : []),
-      { label: INTEGRATION_ROW_WORDS.DISCONNECT, destructive: true, onPress: () => onAsk(row) },
+      {
+        label: INTEGRATION_ROW_WORDS.DISCONNECT,
+        symbol: GLYPH.DISCONNECT,
+        destructive: true,
+        onPress: () => onAsk(row),
+      },
     ];
   };
 
-  const retry = () =>
-    void acts[ACT_KIND.INTEGRATIONS_RETRY]().catch((cause: unknown) =>
+  const retry = () => {
+    const { workspaceId } = statuses;
+
+    if (workspaceId === undefined) return;
+
+    void acts[ACT_KIND.INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
       console.error("Failed to refetch integrations.", cause),
     );
+  };
 
   return { refusals, busy, actOf, menuOf, disconnect, retry };
 }

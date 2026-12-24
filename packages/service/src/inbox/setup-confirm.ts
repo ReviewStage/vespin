@@ -7,6 +7,8 @@ import type { GitHubApp } from "../github/github-app.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
+import type { SlackBot } from "../slack/slack-bot.js";
+import type { LinearApp } from "../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 
 interface SetupConfirmReach {
@@ -21,7 +23,9 @@ type SetupConfirmServices =
   | ModelCatalog
   | SandboxRegistry
   | IntegrationConnect
-  | SentryApp;
+  | LinearApp
+  | SentryApp
+  | SlackBot;
 
 export type SetupConfirmWrite = Effect.Effect<void, HostedRefusal, SetupConfirmServices>;
 

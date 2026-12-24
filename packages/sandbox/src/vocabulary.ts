@@ -1,5 +1,5 @@
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
-import { Data, type Duration, type Redacted } from "effect";
+import { Data, type Duration, Predicate, type Redacted } from "effect";
 
 export const SANDBOX_STATUS = {
   STARTING: "starting",
@@ -53,6 +53,7 @@ export interface SandboxCapabilities {
   readonly snapshotEventual: boolean;
   readonly sizes: boolean;
   readonly pause: boolean;
+  readonly pauseKeepsMemory: boolean;
   readonly stdin: boolean;
   readonly volumes: boolean;
 }
@@ -189,10 +190,8 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
 }
 
 export const SANDBOX_CAPABILITY = {
-  EXTEND_TIMEOUT: "extendTimeout",
   SIZES: "sizes",
   PORTS: "ports",
-  INTERACTIVE: "interactive",
   SNAPSHOT: "snapshot",
   DRIVE_FORK: "drive-fork",
   EGRESS_SWAP: "egress-swap",
@@ -204,23 +203,8 @@ export const SANDBOX_CAPABILITY = {
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
 
-const CLOUD_CAPABILITIES: ReadonlySet<SandboxCapability> = new Set(
-  Object.values(SANDBOX_CAPABILITY),
-);
-
-const PROVIDER_CAPABILITIES: Readonly<Record<SandboxProviderKey, ReadonlySet<SandboxCapability>>> =
-  {
-    [SANDBOX_PROVIDER.VERCEL]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.SAIL]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.INSTABOX]: CLOUD_CAPABILITIES,
-    [SANDBOX_PROVIDER.HOST]: new Set(),
-  };
-
-export function sandboxProviderCan(
-  provider: SandboxProviderKey,
-  capability: SandboxCapability,
-): boolean {
-  return PROVIDER_CAPABILITIES[provider].has(capability);
+export function isCloudProvider(provider: SandboxProviderKey): boolean {
+  return provider !== SANDBOX_PROVIDER.HOST;
 }
 
 export class SandboxUnsupported extends Data.TaggedError("SandboxUnsupported")<{
@@ -254,8 +238,7 @@ export type SandboxError =
   | ImageNotReady
   | SandboxNameTaken
   | SandboxPlanLimit
-  | SandboxCredentialRefused
-  | SandboxUnsupported;
+  | SandboxCredentialRefused;
 
 const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnavailable",
@@ -323,6 +306,10 @@ export interface SandboxRunning {
 }
 
 export type SandboxTarget = string | SandboxRunning;
+
+export function sandboxNameOf(target: SandboxTarget): string {
+  return Predicate.isString(target) ? target : target.name;
+}
 
 export const SANDBOX_IDS = {
   LABELED: "labeled",

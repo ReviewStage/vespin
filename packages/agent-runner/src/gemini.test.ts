@@ -20,6 +20,7 @@ import { afterEach, expect, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
+import { withInstructions } from "./launch-loop.js";
 import { AGY_PIN } from "./pins.js";
 import {
   GEMINI_EVENT,
@@ -174,6 +175,18 @@ function promptWords(prompts: readonly Schema.Json[]): string[] {
   return prompts.map((params) => JSON.stringify(params));
 }
 
+function until(done: () => boolean) {
+  return Effect.gen(function* () {
+    for (let tick = 0; tick < 200 && !done(); tick += 1) {
+      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+    }
+  });
+}
+
+function postedOf(events: readonly RunnerEvent[], type: string) {
+  return messagesOf(events).filter((posted) => JSON.stringify(posted).includes(`"type":"${type}"`));
+}
+
 it.effect(
   "runs a multi-turn conversation on the key alone: agy installed and spawned without the bearer or another key, the agent's model and thinking level set through agy's config options, instructions leading the first prompt only, every update and each prompt's usage posted, and the key never posted",
   () =>
@@ -187,8 +200,9 @@ it.effect(
 
       yield* write({ ...CONFIG, warm: true });
       yield* write(message("Run the tests.", LINE.FIRST));
-      yield* write(message("Again.", LINE.SECOND));
       yield* service.seen;
+      yield* write(message("Again.", LINE.SECOND));
+      yield* until(() => postedOf(service.applied, RUNNER_EVENT.IDLE).length === 2);
       assert.match(
         readFileSync(agy.spawned[0]?.env.BASH_ENV ?? "", "utf8"),
         /^unset GEMINI_API_KEY BASH_ENV$/m,
@@ -281,7 +295,12 @@ it.effect(
       assert.deepEqual(posted.slice(2), [
         ...updates,
         answered,
-        { type: RUNNER_EVENT.ACCEPTED, uuid: LINE.SECOND },
+        { type: RUNNER_EVENT.IDLE },
+        {
+          type: RUNNER_EVENT.ACCEPTED,
+          uuid: LINE.SECOND,
+          snapshot: fakeSnapshotOf(CONFIG.cwd, LINE.SECOND),
+        },
         ...updates,
         answered,
         { type: RUNNER_EVENT.IDLE },
@@ -610,6 +629,22 @@ it.effect(
     }),
 );
 
+it.effect("ends a launch on a model agy doesn't offer naming the models it does", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const { run, write } = yield* launch([{ prompts: [] }], service);
+    yield* write({ ...CONFIG, model: "gemini-9-ultra" });
+    yield* write(message("Go on.", LINE.FIRST));
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+    assert.deepEqual(messagesOf(service.applied).at(-1), {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      detail: "agy offers no model gemini-9-ultra, only gemini-4-neon, gemini-3.1-pro",
+    });
+  }),
+);
+
 it.effect(
   "in Full access, allows a request as ACP may send it: null fields and only the always kinds offered",
   () =>
@@ -885,7 +920,7 @@ function tracedConfig(dsn: string): GeminiConfig {
 }
 
 it.effect(
-  "times agy's first streamed chunk: the launch's first request and the prompt's own first-chunk span both end there, before the turn does, the span carrying the session's input tokens",
+  "times agy's first streamed chunk on the prompt's own first-chunk span, before the turn ends, the span carrying the session's input tokens",
   () =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
@@ -917,7 +952,6 @@ it.effect(
 
       const endOf = (name: string) => sentSpan(sentry.spans, name)?.end ?? Number.POSITIVE_INFINITY;
 
-      assert.ok(endOf(RUNNER_SPAN.FIRST_REQUEST) <= stoppedAt);
       assert.ok(endOf(RUNNER_SPAN.FIRST_CHUNK) <= stoppedAt);
       assert.equal(
         sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.attributes.input_tokens,
@@ -927,7 +961,7 @@ it.effect(
 );
 
 it.effect(
-  "marks a prompt agy refuses before streaming as unanswered on the launch's first request and the prompt's first chunk",
+  "ends the launch's first request and startup once the prompt is handed to agy, leaving a prompt agy refuses before streaming unanswered on its first chunk alone",
   () =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
@@ -945,9 +979,10 @@ it.effect(
       assert.deepEqual(
         [
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_REQUEST)?.status,
+          sentSpan(sentry.spans, RUNNER_SPAN.STARTUP)?.status,
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
         ],
-        ["error", "error"],
+        ["ok", "ok", "error"],
       );
     }),
 );
@@ -1029,4 +1064,222 @@ it.effect("leaves a Gemini launch untraced where its caller's trace was not samp
       [undefined, undefined],
     );
   }),
+);
+
+const STEER_USAGE = {
+  STEERED: { inputTokens: 100, outputTokens: 10, thoughtTokens: 0, totalTokens: 110 },
+  OWN: { inputTokens: 200, outputTokens: 20, thoughtTokens: 5, totalTokens: 225 },
+} as const;
+
+it.effect(
+  "steers a running turn with a message sent during it: agy answers the steered prompt at once, the message's own prompt carries the turn to its end without the instructions, and the turn ends once, posting both prompts' usage together",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { agy, write, run } = yield* launch(
+        [
+          {
+            prompts: [
+              {
+                updates: RECORDED_TURN.slice(0, 2),
+                hang: true,
+                usageWhenSteered: STEER_USAGE.STEERED,
+              },
+              { updates: RECORDED_TURN.slice(2), usage: STEER_USAGE.OWN },
+            ],
+          },
+        ],
+        service,
+      );
+
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* until(() => receivedParams(agy.spawned[0], "session/prompt").length === 1);
+      yield* write(message("Only the unit tests.", LINE.SECOND));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      const prompts = promptWords(receivedParams(agy.spawned[0], "session/prompt"));
+      assert.equal(prompts.length, 2);
+      assert.ok(prompts[1]?.includes("Only the unit tests.") && !prompts[1].includes(INSTRUCTIONS));
+      assert.deepEqual(receivedParams(agy.spawned[0], "session/cancel"), []);
+      assert.deepEqual(postedOf(service.applied, RUNNER_EVENT.ACCEPTED), [
+        {
+          type: RUNNER_EVENT.ACCEPTED,
+          uuid: LINE.FIRST,
+          snapshot: fakeSnapshotOf(CONFIG.cwd, LINE.FIRST),
+        },
+        { type: RUNNER_EVENT.ACCEPTED, uuid: LINE.SECOND },
+      ]);
+      assert.deepEqual(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED), [
+        {
+          type: GEMINI_EVENT.PROMPT_ENDED,
+          sessionId: FAKE_SESSION,
+          stopReason: "end_turn",
+          usage: { inputTokens: 300, outputTokens: 30, thoughtTokens: 5, totalTokens: 335 },
+        },
+      ]);
+    }),
+);
+
+it.effect.each([
+  {
+    name: "a stop sent right after a steer cancels the steered turn, and the launch ends stopped",
+    order: ["message", "stop"],
+    methods: ["session/prompt", "session/prompt", "session/cancel"],
+    end: RUNNER_END.STOPPED,
+  },
+  {
+    name: "a message sent right after a stop steers nothing: it waits for the canceled turn and opens its own",
+    order: ["stop", "message"],
+    methods: ["session/prompt", "session/cancel", "session/prompt"],
+    end: RUNNER_END.TURN_ENDED,
+  },
+])("$name", ({ order, methods, end }) =>
+  Effect.gen(function* () {
+    const { agy, write, run } = yield* launch(
+      [{ prompts: [{ hang: true }, order[0] === "message" ? { hang: true } : {}] }],
+      fakeService(),
+    );
+
+    yield* write(CONFIG);
+    yield* write(message("Run the tests.", LINE.FIRST));
+    yield* until(() => receivedParams(agy.spawned[0], "session/prompt").length === 1);
+
+    for (const line of order) {
+      yield* write(
+        line === "stop" ? { type: INPUT_LINE.STOP } : message("Only the unit tests.", LINE.SECOND),
+      );
+    }
+
+    assert.equal(yield* Fiber.join(run), end);
+
+    const sent = (agy.spawned[0]?.received ?? []).flatMap((each) =>
+      each.method === "session/prompt" || each.method === "session/cancel" ? [each.method] : [],
+    );
+
+    assert.deepEqual(sent, methods);
+  }),
+);
+
+it.effect.each([
+  {
+    name: "a message sent while agy waits on a permission denies it with the message's words, and once the turn ends opens a turn of its own",
+    first: { permissions: [{ toolCall: RUN_COMMAND }] },
+    prompts: 2,
+  },
+  {
+    name: "a steer agy refuses for a permission it asked at the same moment denies that permission with the message's words, and once the turn ends the message opens a turn of its own",
+    first: { hang: true, asksAsSteered: { toolCall: RUN_COMMAND } },
+    prompts: 3,
+  },
+])("$name", ({ first, prompts }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const { agy, write, run } = yield* launch(
+      [{ prompts: [first, { updates: RECORDED_TURN.slice(3) }] }],
+      service,
+    );
+
+    yield* write({ ...CONFIG, permissionMode: PERMISSION_MODE.ASK });
+    yield* write(message("Run the tests.", LINE.FIRST));
+    yield* until(() =>
+      "permissions" in first
+        ? postedOf(service.applied, RUNNER_EVENT.APPROVAL_REQUESTED).length === 1
+        : receivedParams(agy.spawned[0], "session/prompt").length === 1,
+    );
+    yield* write(message("Skip the tests.", LINE.SECOND));
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    const received = agy.spawned[0]?.received ?? [];
+    const words = promptWords(receivedParams(agy.spawned[0], "session/prompt"));
+    assert.equal(words.length, prompts);
+    assert.ok(words.at(-1)?.includes("Skip the tests."));
+    assert.deepEqual(
+      received.filter((each) => each.method === undefined).map((each) => each.result),
+      [{ outcome: { outcome: "selected", optionId: "deny" } }],
+    );
+    assert.ok(
+      received.findIndex((each) => each.method === undefined) <
+        received.findLastIndex((each) => each.method === "session/prompt"),
+      "the message's own turn opens after the permission is answered",
+    );
+    assert.deepEqual(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 2);
+  }),
+);
+
+it.effect(
+  "a steer agy refuses as the turn it steered ends on its own is not lost: the turn ends once and the message opens a turn of its own",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { agy, write, run } = yield* launch(
+        [{ prompts: [{ hang: true, endsAsSteered: true }, { updates: RECORDED_TURN.slice(3) }] }],
+        service,
+      );
+
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* until(() => receivedParams(agy.spawned[0], "session/prompt").length === 1);
+      yield* write(message("Skip the tests.", LINE.SECOND));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      const words = promptWords(receivedParams(agy.spawned[0], "session/prompt"));
+      assert.deepEqual(
+        words.map((each) => each.includes("Skip the tests.")),
+        [false, true, true],
+      );
+      assert.equal(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 2);
+    }),
+);
+
+it.effect.each([
+  { name: "the same instructions", told: [INSTRUCTIONS], resent: false },
+  { name: "older instructions", told: ["Older."], resent: true },
+  { name: "older then the same instructions", told: ["Older.", INSTRUCTIONS], resent: false },
+  { name: "the same then other instructions", told: [INSTRUCTIONS, "Other."], resent: true },
+  { name: "no instructions", told: [], resent: true },
+])(
+  "a resumed conversation that replays $name is told the current ones once, only where they differ",
+  ({ told, resent }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const replay = [...told.map((each) => withInstructions(each, "Hello.")), "Go on."].map(
+        (text) => ({
+          sessionUpdate: GEMINI_UPDATE.USER_MESSAGE_CHUNK,
+          content: { type: "text", text },
+        }),
+      );
+
+      const { agy, write, run } = yield* launch(
+        [
+          {
+            sessions: [FAKE_SESSION],
+            replay,
+            prompts: [{ updates: RECORDED_TURN }, { updates: RECORDED_TURN }],
+          },
+        ],
+        service,
+      );
+
+      yield* write({ ...CONFIG, warm: true, session: FAKE_SESSION });
+      yield* write(message("Once more.", LINE.FIRST));
+      yield* until(() => postedOf(service.applied, RUNNER_EVENT.IDLE).length === 1);
+      yield* write(message("And again.", LINE.SECOND));
+      yield* until(() => postedOf(service.applied, RUNNER_EVENT.IDLE).length === 2);
+      yield* write({ type: INPUT_LINE.RETIRE });
+      yield* Fiber.join(run);
+
+      const texts = [
+        resent ? withInstructions(INSTRUCTIONS, "Once more.") : "Once more.",
+        "And again.",
+      ];
+
+      expect(receivedParams(agy.spawned[0], "session/prompt")).toEqual(
+        texts.map((text) => ({ sessionId: FAKE_SESSION, prompt: [{ type: "text", text }] })),
+      );
+    }),
 );

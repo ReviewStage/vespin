@@ -39,10 +39,8 @@ import {
   DataTable,
 } from "@repo/ui/data-table";
 import { SANDBOX_VCPU_SIZES } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminCatalogQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminCatalogQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";
 import { AdminSection } from "../charts/stat-card.js";
 import { PageSections } from "../chrome/controls.js";
@@ -464,8 +462,7 @@ function LimitsPage({
 const unwrapped = (sections: React.JSX.Element) => sections;
 
 export function LimitsScreen({ account, onSignOut, frame }: AdminScreenShell): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
-  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead(adminCatalogQuery);
   const withdraw = useAdminSignOut(onSignOut);
 
   return adminReadView({

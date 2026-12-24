@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
+import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   INTEGRATION_GRANT,
@@ -9,7 +10,7 @@ import {
 } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
-import { Effect, Redacted, Result } from "effect";
+import { Effect, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import type { AdmittedConversation } from "../agents/sessions/admitted-conversation.js";
 import type { GitHubApp } from "../github/github-app.js";
@@ -20,7 +21,11 @@ import {
   type IntegrationConnect,
 } from "./integration-connect.js";
 import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
-import { expireIntegrationConnection, readIntegrationConnection } from "./integration-store.js";
+import {
+  expireIntegrationConnection,
+  type IntegrationOwner,
+  readIntegrationConnection,
+} from "./integration-store.js";
 
 interface UnavailableSentences {
   readonly NOT_CONNECTED: string;
@@ -36,9 +41,9 @@ export function integrationUnavailable(provider: IntegrationProvider): Unavailab
 
   return {
     NOT_CONNECTED: signedIn
-      ? `${name} is not connected for this account. The developer can sign in with GitHub in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`
-      : `${name} is not connected for this account. The developer can connect it in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`,
-    EXPIRED: `${name}'s sign-in for this account has expired. The developer can connect it again in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`,
+      ? `${name} is not connected for this account. The developer can sign in with GitHub in ${PRODUCT_NAME}'s Settings › Integrations; carry on without it.${card}`
+      : `${name} is not connected for this account. The developer can connect it in ${PRODUCT_NAME}'s Settings › Integrations; carry on without it.${card}`,
+    EXPIRED: `${name}'s sign-in for this account has expired. The developer can connect it again in ${PRODUCT_NAME}'s Settings › Integrations; carry on without it.${card}`,
     NOT_CONFIGURED: `${name} is not set up on this deployment of ${PRODUCT_NAME}; carry on without it.`,
     UNREACHABLE: `${name}'s sign-in service could not be reached just now. Try once more later, or carry on without it.`,
   };
@@ -90,6 +95,7 @@ export type IntegrationGrantRef =
   | {
       readonly holder: typeof INTEGRATION_GRANT_HOLDER.ACCOUNT;
       readonly provider: IntegrationProvider;
+      readonly organizationId: string;
       readonly userId: string;
       readonly connectionName: string;
       readonly connectSubject: string;
@@ -110,8 +116,10 @@ type IntegrationTokenServices =
 
 const accountGrant = /* @__PURE__ */ Effect.fnUntraced(function* (
   { provider, connectionName, connectSubject }: IntegrationAccountRef,
-  userId: string,
+  owner: IntegrationOwner,
 ) {
+  const { userId } = owner;
+
   if (INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN) {
     return Result.succeed<IntegrationGrantRef>({
       holder: INTEGRATION_GRANT_HOLDER.SIGN_IN,
@@ -121,7 +129,7 @@ const accountGrant = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const sentences = integrationUnavailable(provider);
-  const read = yield* readIntegrationConnection(userId, connectionName);
+  const read = yield* readIntegrationConnection(owner, connectionName);
 
   const row =
     connectSubject === undefined || read?.connectSubject === connectSubject ? read : undefined;
@@ -139,6 +147,7 @@ const accountGrant = /* @__PURE__ */ Effect.fnUntraced(function* (
   return Result.succeed<IntegrationGrantRef>({
     holder: INTEGRATION_GRANT_HOLDER.ACCOUNT,
     provider,
+    organizationId: owner.organizationId,
     userId,
     connectionName,
     connectSubject: row.connectSubject,
@@ -150,23 +159,24 @@ interface GrantTokenAsk {
 }
 
 export const expiredAfterPurge = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  owner: IntegrationOwner,
   connectionName: string,
 ) {
-  const standing = yield* readIntegrationConnection(userId, connectionName);
+  const standing = yield* readIntegrationConnection(owner, connectionName);
 
   if (standing?.status === INTEGRATION_ROW_STATUS.CONNECTED) {
-    yield* purgeConnectionResults(userId, connectionName, RESULTS_PURGED_ON.ACCESS_ENDED);
+    yield* purgeConnectionResults(owner, connectionName, RESULTS_PURGED_ON.ACCESS_ENDED);
   }
 
-  yield* expireIntegrationConnection(userId, connectionName);
+  yield* expireIntegrationConnection(owner, connectionName);
 });
 
 const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   grant: Extract<IntegrationGrantRef, { holder: typeof INTEGRATION_GRANT_HOLDER.ACCOUNT }>,
   { fresh }: GrantTokenAsk,
 ) {
-  const { provider, userId, connectionName, connectSubject } = grant;
+  const { provider, organizationId, userId, connectionName, connectSubject } = grant;
+  const owner = { organizationId, userId };
   const sentences = integrationUnavailable(provider);
   const connector = (yield* accountIntegrationConnect(userId))[provider];
   const issued = yield* Effect.result(connector.token(connectSubject, { fresh }));
@@ -174,7 +184,7 @@ const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isFailure(issued)) {
     switch (issued.failure.reason) {
       case INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED:
-        yield* expiredAfterPurge(userId, connectionName);
+        yield* expiredAfterPurge(owner, connectionName);
 
         return Result.fail(sentences.EXPIRED);
       case INTEGRATION_CONNECT_FAILURE.NOT_CONFIGURED:
@@ -189,7 +199,7 @@ const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
   }
 
-  const standing = yield* readIntegrationConnection(userId, connectionName);
+  const standing = yield* readIntegrationConnection(owner, connectionName);
 
   if (
     standing?.status !== INTEGRATION_ROW_STATUS.CONNECTED ||
@@ -220,20 +230,42 @@ function orUnreachable<A>(
   );
 }
 
+function admittedIntegrationOwner(
+  admitted: AdmittedConversation,
+): Effect.Effect<Option.Option<IntegrationOwner>, unknown, DatabaseServices> {
+  const { userId, conversationId } = admitted.target;
+
+  return Effect.map(
+    readAgentHeaderOfConversation(userId, conversationId),
+    Option.map((agent) => ({ organizationId: agent.organizationId, userId: admitted.caller })),
+  );
+}
+
+const admittedGrant = /* @__PURE__ */ Effect.fnUntraced(function* (
+  account: IntegrationAccountRef,
+  admitted: AdmittedConversation,
+) {
+  const owner = yield* admittedIntegrationOwner(admitted);
+
+  if (Option.isNone(owner)) {
+    return Result.fail(integrationUnavailable(account.provider).NOT_CONNECTED);
+  }
+
+  return yield* accountGrant(account, owner.value);
+});
+
 export function integrationGrant(
   account: IntegrationAccountRef,
   admitted: AdmittedConversation,
 ): Effect.Effect<IntegrationGrantAnswer, never, IntegrationTokenServices> {
-  const { provider } = account;
-
-  return orUnreachable(provider, accountGrant(account, admitted.caller));
+  return orUnreachable(account.provider, admittedGrant(account, admitted));
 }
 
 export function memberIntegrationGrant(
   account: IntegrationAccountRef,
-  userId: string,
+  owner: IntegrationOwner,
 ): Effect.Effect<IntegrationGrantAnswer, never, IntegrationTokenServices> {
-  return orUnreachable(account.provider, accountGrant(account, userId));
+  return orUnreachable(account.provider, accountGrant(account, owner));
 }
 
 export function grantAccessToken(

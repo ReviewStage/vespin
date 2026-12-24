@@ -9,6 +9,7 @@ import {
   SETUP_AUDIENCE_CHOICES,
   SETUP_STEP,
   SETUP_WORDS,
+  type SetupAudience,
   type SetupStep,
   SURVEY_OPTIONS,
   SURVEY_OTHER,
@@ -36,7 +37,7 @@ import {
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, Stack, useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffectEvent } from "react";
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useState } from "react";
 import {
   AgentKeySections,
   agentConnected,
@@ -48,14 +49,10 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import { GitHubSection } from "../github/github-connection.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import {
-  SETUP_STEP_ROUTE,
-  type SetupPlaceRead,
-  useLivePlace,
-  useSetupPlace,
-} from "../setup/setup-place.js";
+import { SETUP_STEP_ROUTE, type SetupPlaceRead, useSetupPlace } from "../setup/setup-place.js";
 import { useSurvey } from "../setup/use-survey.js";
 import { useSignOut } from "../sign-out.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
@@ -187,15 +184,23 @@ interface StepProps {
 function WelcomeStep({ read, at, forward }: StepProps) {
   const { personal, choose } = useSetupWorkspace(read);
   const { audience, team } = read.place;
+  const [picked, setPicked] = useState<SetupAudience>(audience);
 
   const pick = (id: string) => {
     const chosen = AUDIENCES.find((one) => one.id === id)?.id;
 
-    if (chosen === undefined || chosen === audience) return;
-    read.move({ audience: chosen });
-    const listed = chosen === SETUP_AUDIENCE.TEAM ? team : personal;
+    if (chosen !== undefined) setPicked(chosen);
+  };
 
-    if (team !== undefined && listed !== undefined) choose(listed);
+  const onward = () => {
+    if (picked !== audience) {
+      read.move({ audience: picked });
+      const listed = picked === SETUP_AUDIENCE.TEAM ? team : personal;
+
+      if (team !== undefined && listed !== undefined) choose(listed);
+    }
+
+    forward();
   };
 
   return (
@@ -203,10 +208,10 @@ function WelcomeStep({ read, at, forward }: StepProps) {
       read={read}
       at={at}
       title={WORDS.WELCOME}
-      press={{ label: WORDS.CONTINUE, onPress: forward }}
+      press={{ label: WORDS.CONTINUE, onPress: onward }}
     >
       <ListSection title={SETUP_WORDS.AUDIENCE}>
-        <PickRows options={AUDIENCES} picked={audience} onPick={pick} />
+        <PickRows options={AUDIENCES} picked={picked} onPick={pick} />
       </ListSection>
     </StepFrame>
   );
@@ -371,6 +376,13 @@ function TeamStep({ read, at, forward }: StepProps) {
 }
 
 function AgentStep({ read, at, forward }: StepProps) {
+  const { workspaceId, choose } = useSetupWorkspace(read);
+  const chosenId = useTasksWorkspace()?.id;
+
+  useEffect(() => {
+    if (workspaceId !== undefined && workspaceId !== chosenId) choose(workspaceId);
+  }, [workspaceId, chosenId, choose]);
+
   const removal = useAgentKeyRemoval();
   const connected = agentConnected(useAgentKeys().answer) === true;
 
@@ -441,7 +453,8 @@ function useFinishSetup(read: SetupPlaceRead): () => void {
         }),
       { refused: actionRefused, retry: true },
     ).then((went) => {
-      if (!went) forgetChiefAsk();
+      if (went) read.clear();
+      else forgetChiefAsk();
     });
   };
 }
@@ -459,7 +472,6 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
   const read = useSetupPlace();
   const finish = useFinishSetup(read);
   const at = read.steps.indexOf(step);
-  useLivePlace(step);
 
   const keep = useEffectEvent(() => {
     if (at >= 0) read.keepAt(at);

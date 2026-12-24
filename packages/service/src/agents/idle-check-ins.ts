@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
+  advanceAutomationSchedule,
   idlePausedAutomations,
   pauseIdleAutomation,
   readAutomationToRun,
@@ -14,11 +15,12 @@ import { nextScheduledRun } from "@repo/features/automation-schedule";
 import { AUTOMATION_PAUSED_REASON, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Clock, Duration, Effect, Option } from "effect";
-import { isChiefOfStaffCheckIn } from "./chief-of-staff-check-in.js";
+import { CHECK_IN_IDLE_AFTER, isChiefOfStaffCheckIn } from "./chief-of-staff-check-in.js";
+import { chiefOfStaffRoundsMemberMessaged, roundsOn } from "./chief-of-staff-round-clock.js";
 import { writeManagerSaid } from "./coder-host/manager-chat-row.js";
 
 export const IDLE_CHECK_IN = {
-  AFTER: Duration.days(7),
+  AFTER: CHECK_IN_IDLE_AFTER,
   WELCOME_BACK:
     "Welcome back! I paused your weekday check-ins while you were away. They're on again.",
 } as const;
@@ -55,12 +57,27 @@ const welcomedOrLogged = (automation: Automation) =>
     Effect.logWarning(`a resumed check-in's welcome-back was not said: ${causeKind(cause)}`),
   );
 
-const skippedIfIdle = /* @__PURE__ */ Effect.fnUntraced(function* (automationId: string) {
+const targetOf = (automation: Automation) =>
+  automation.targetAgentId === null
+    ? Effect.succeed(Option.none())
+    : readAgent(automation.userId, automation.targetAgentId);
+
+const skippedFiring = /* @__PURE__ */ Effect.fnUntraced(function* (automationId: string) {
   const standing = yield* readAutomationToRun(automationId);
 
   if (Option.isNone(standing)) return false;
   const automation = standing.value;
   const now = yield* Clock.currentTimeMillis;
+  const target = yield* targetOf(automation);
+  const checkIn = Option.exists(target, (agent) => isChiefOfStaffCheckIn(automation, agent));
+
+  if (checkIn && (yield* roundsOn(automation.userId))) {
+    if (automation.enabled)
+      yield* advanceAutomationSchedule(automationId, nextRunOf(automation, now));
+
+    return true;
+  }
+
   const activeSince = new Date(now - Duration.toMillis(IDLE_CHECK_IN.AFTER));
 
   if (automation.pausedFor === AUTOMATION_PAUSED_REASON.IDLE) {
@@ -72,10 +89,7 @@ const skippedIfIdle = /* @__PURE__ */ Effect.fnUntraced(function* (automationId:
     return false;
   }
 
-  if (!automation.enabled || automation.targetAgentId === null) return false;
-  const target = yield* readAgent(automation.userId, automation.targetAgentId);
-
-  if (Option.isNone(target) || !isChiefOfStaffCheckIn(automation, target.value)) return false;
+  if (!automation.enabled || !checkIn) return false;
 
   const paused = yield* pauseIdleAutomation(automationId, activeSince);
 
@@ -86,19 +100,20 @@ const skippedIfIdle = /* @__PURE__ */ Effect.fnUntraced(function* (automationId:
   return Option.isNone(back);
 });
 
-export function idleCheckInSkipped(
+export function checkInFiringSkipped(
   automationId: string,
 ): Effect.Effect<boolean, TaskStoreFailure, DatabaseServices> {
-  return skippedIfIdle(automationId);
+  return skippedFiring(automationId);
 }
 
 const resumedOne = /* @__PURE__ */ Effect.fnUntraced(function* (
   automation: Automation,
   now: number,
+  quietly: boolean,
 ) {
   const back = yield* resumeIdleAutomation(automation.id, nextRunOf(automation, now));
 
-  if (Option.isNone(back)) return;
+  if (Option.isNone(back) || quietly) return;
   yield* welcomedOrLogged(back.value);
 });
 
@@ -107,11 +122,12 @@ const resumed = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string) {
 
   if (paused.length === 0) return;
   const now = yield* Clock.currentTimeMillis;
+  const quietly = yield* Effect.orElseSucceed(roundsOn(userId), () => false);
 
   yield* Effect.forEach(
     paused,
     (automation) =>
-      catchAllButInterrupt(resumedOne(automation, now), (cause) =>
+      catchAllButInterrupt(resumedOne(automation, now, quietly), (cause) =>
         Effect.logWarning(`an idle check-in was not resumed: ${causeKind(cause)}`),
       ),
     { discard: true },
@@ -129,6 +145,6 @@ export function memberMessaged(userId: string): Effect.Effect<void, never, Datab
     catchAllButInterrupt(stampMessaged(userId), (cause) =>
       Effect.logWarning(`a member's message was not stamped: ${causeKind(cause)}`),
     ),
-    idleCheckInsResumed(userId),
+    Effect.andThen(idleCheckInsResumed(userId), chiefOfStaffRoundsMemberMessaged(userId)),
   );
 }

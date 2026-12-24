@@ -17,7 +17,6 @@ import {
 } from "@repo/features/terminal-acts";
 import {
   browserLiveProcedures,
-  clientSettingSideEffects,
   createActPortHandler,
   macShellProcedures,
   type PlatformActProcedures,
@@ -25,6 +24,7 @@ import {
 } from "@repo/host/act-port";
 import type { AppStateRead } from "@repo/host/app-state";
 import type { ComputerUseStatus } from "@repo/host/contract";
+import { droppedFileGrants } from "@repo/host/dropped-file-read";
 import { LEAVE } from "@repo/host/quit";
 import {
   type GuidedPermission,
@@ -43,7 +43,7 @@ import {
   type WebContents,
   webContents,
 } from "electron";
-import { type ReportHandlers, registerBridgeHost } from "../bridge-host";
+import { type AnswerHandlers, type ReportHandlers, registerBridgeHost } from "../bridge-host";
 import { appBundleId, appNotificationSettings } from "../native/app-bundle";
 import { installCli } from "../native/cli-install";
 import { photoAsJpeg } from "../native/mac-photo";
@@ -52,6 +52,7 @@ import { spawnMacShell } from "../native/mac-shell";
 import { nativeHelperPath } from "../native/native-helper";
 import type { DesktopServices } from "../services/compose-desktop";
 import { endLaunchTrace } from "../services/launch-trace";
+import { captureScreen } from "../window/screen-capture";
 import { windowPushes } from "../window/window-pushes";
 import { cliProcedures } from "./cli-acts";
 import { macAppProcedures } from "./mac-app-acts";
@@ -60,11 +61,13 @@ import { macResourcesProcedures } from "./mac-resources-acts";
 import { macTerminalProcedures } from "./mac-terminal-acts";
 import { whenPageGone } from "./page-gone";
 import { updateProcedures } from "./update-acts";
-import { windowSurfaceProcedures, windowSurfaceReports } from "./window-surface";
+import { windowSurfaceProcedures } from "./window-surface";
 
 const MORE_PAGES = { taskListMore: true } as const;
 
 const TCCUTIL = "/usr/bin/tccutil";
+
+const DOWNLOAD_WITHIN_MS = 120_000;
 
 const PERMISSION_STATUS_KEY = {
   [MAC_PERMISSION.FULL_DISK_ACCESS]: "fullDiskAccess",
@@ -207,6 +210,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
       tellHandoff: services.handoff.tell,
       tellVoiceCall: windows.tellVoiceCall,
       pressVoiceCall: windows.pressVoiceCall,
+      pickShare: windows.pickShare,
       permissionGuide: windows.permissionGuide,
       notificationPrompt: windows.notificationPrompt,
       notificationSettingsUrl: appNotificationSettings,
@@ -232,13 +236,29 @@ export function registerDesktopIpc(services: DesktopServices): void {
 
         return true;
       },
+      captureScreen,
       deliverFeedback: (submission) => telemetry.deliverFeedback(submission),
     }),
   };
 
+  const dropped = droppedFileGrants<WebContents>({
+    now: Date.now,
+    download: (file) =>
+      promisify(execFile)(nativeHelperPath("mac-download-file"), [file], {
+        timeout: DOWNLOAD_WITHIN_MS,
+      }).then(
+        () => true,
+        () => false,
+      ),
+  });
+
+  const answers: AnswerHandlers = {
+    readDroppedFile: (context, file) => dropped.read(context.sender, file),
+  };
+
   const reports: ReportHandlers = {
-    ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
+    grantDroppedFiles: (context, files) => dropped.grant(context.sender, files),
     pageTaskList: (context, ask) => windowPushes.askPage(context.sender, ask),
     wantTaskListRows: (context, ask, wanted) => windowPushes.wantRows(context.sender, ask, wanted),
     notifyReady: async (context) => {
@@ -291,7 +311,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
             return contents === undefined ? undefined : windows.reporterOf(contents);
           },
           lastSettings: () => operator.settings(),
-          sideEffects: clientSettingSideEffects({ applyLoginItem: windows.applyLoginItem }),
+          applyLoginItem: windows.applyLoginItem,
         },
         tasks: {
           acts: operator.acts,
@@ -305,6 +325,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ),
     services: effectServices,
     reports,
+    answers,
     snapshotFor: async (sender): Promise<AppStateRead> => {
       await run(operator.readBootstrap());
       native.refreshMicrophoneStatus();

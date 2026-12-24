@@ -37,7 +37,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, accountActor, SOMEONE_REASON } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import {
   LifeBuoyIcon,
@@ -58,7 +58,12 @@ import { useOpenPerson } from "../person-door.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { SidebarTip } from "../tips/sidebar-tip.js";
 import { useReadyToastStanding } from "../update-toast.js";
-import { selectCapability, selectUpdateNeeded, useAppStateSlice } from "../use-app-state.js";
+import {
+  selectCapability,
+  selectFixtureMode,
+  selectUpdateNeeded,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
@@ -79,9 +84,9 @@ export function AccountAvatar({
   }
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <ActorMark actor={accountActor(account)} size={size} />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -124,7 +129,9 @@ function useSidebarUpdatePill(updates: UpdateControl): UpdatePillLook | undefine
 
   const toastStanding = useReadyToastStanding();
 
-  if (!offered) return undefined;
+  const fixtureMode = useAppStateSlice(selectFixtureMode);
+
+  if (!offered || fixtureMode) return undefined;
 
   if (updateNeeded && update.status === UPDATE_STATUS.IDLE) {
     return {
@@ -177,7 +184,7 @@ function AccountHeading({
           truncate
           className="account-menu-name font-ui-semibold text-foreground"
         >
-          {account.name}
+          <ReplayPrivate>{account.name}</ReplayPrivate>
         </Text>
       )}
       <Text
@@ -186,7 +193,7 @@ function AccountHeading({
         truncate
         className="account-menu-email text-muted-foreground"
       >
-        {account.email}
+        <ReplayPrivate>{account.email}</ReplayPrivate>
       </Text>
     </>
   );
@@ -283,12 +290,15 @@ function AccountMenu({
         icon={<AccountAvatar account={account} size={ACTOR_SIZE.ROW} />}
         menu={trigger(riseAbove)}
       >
-        {signedIn ? <ReplayMask>{account.name ?? account.email}</ReplayMask> : "Not signed in"}
+        {signedIn ? (
+          <ReplayPrivate>{account.name ?? account.email}</ReplayPrivate>
+        ) : (
+          "Not signed in"
+        )}
       </NavItem>
       {drawn === undefined ? null : (
         <ActionMenu
           label="Account"
-          replayUnmasked
           menu={drawn}
           heading={signedIn ? <AccountHeading account={account} /> : undefined}
           groups={groups}
@@ -316,7 +326,7 @@ export function SidebarFoot({
   workspaceId: string | undefined;
   shown: boolean;
   settingsOpen: boolean;
-  onSettings: () => void;
+  onSettings: (() => void) | undefined;
   onSettingsPreload: () => void;
   onSignOut: () => Promise<void>;
 }): React.JSX.Element {
@@ -335,22 +345,24 @@ export function SidebarFoot({
         <OfflineMark />
         {pill === undefined ? null : <UpdatePill {...pill} />}
         <span className="sidebar-foot-end flex flex-none">
-          <Tooltip label="Send feedback">
+          <Tooltip label="Send feedback" fixedCopy>
             <IconButton
               icon={<MessageSquareIcon />}
               label="Send feedback"
               onClick={() => runAppCommand(APP_COMMAND.SEND_FEEDBACK)}
             />
           </Tooltip>
-          <Tooltip label="Settings" command={APP_COMMAND.SETTINGS}>
-            <IconButton
-              icon={<GearIcon />}
-              label="Settings"
-              aria-current={settingsOpen ? "page" : undefined}
-              onPointerEnter={preloadSettings}
-              onClick={onSettings}
-            />
-          </Tooltip>
+          {onSettings === undefined ? null : (
+            <Tooltip label="Settings" command={APP_COMMAND.SETTINGS} fixedCopy>
+              <IconButton
+                icon={<GearIcon />}
+                label="Settings"
+                aria-current={settingsOpen ? "page" : undefined}
+                onPointerEnter={preloadSettings}
+                onClick={onSettings}
+              />
+            </Tooltip>
+          )}
         </span>
       </SidebarAccountRow>
     </SidebarFootBox>

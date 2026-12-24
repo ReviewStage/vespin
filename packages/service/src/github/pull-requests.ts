@@ -10,6 +10,7 @@ import {
   type CheckSummary,
   CONVERSATION_ENTRY,
   type ContentEdit,
+  type ConversationPaging,
   DEPLOYMENT_STATE,
   type DeploymentState,
   DIFF_SIDE,
@@ -29,6 +30,8 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { githubImageOf, imageTypeOfPath } from "@repo/features/github-image";
+import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
+import { parsedUrl } from "@repo/features/parsed-url";
 import { REACTION, type Reaction } from "@repo/features/pull-request-write-wire";
 import type { GitHubFailure } from "@repo/github";
 import {
@@ -39,7 +42,7 @@ import {
 } from "@repo/wire";
 import { Duration, Effect, Fiber, Option, Result, Schema } from "effect";
 import { parse as parseYaml } from "yaml";
-import { type ConversationPaging, conversationPage } from "./conversation-pages.js";
+import { conversationPage } from "./conversation-pages.js";
 import { type GitHubBearer, githubRead, PAGING, readOptional } from "./github-app.js";
 import { MERGING_FIELDS, MergingFieldsSchema, mergingOf } from "./pull-request-merging.js";
 import { type StackCandidate, type StackEntry, stackOf } from "./pull-request-stack.js";
@@ -124,7 +127,7 @@ export function openerFieldsOf(
 
   return {
     author: user.login,
-    authorBot: user.type === GITHUB_BOT_TYPE || user.login.endsWith(BOT_LOGIN_SUFFIX),
+    authorBot: user.type === GITHUB_BOT_TYPE || isBotLogin(user.login),
     ...(avatarUrl === undefined ? undefined : { authorAvatarUrl: avatarUrl }),
   };
 }
@@ -313,18 +316,16 @@ const ReviewsSchema = Schema.Array(
   }),
 );
 
-const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
+export const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
   ["APPROVED", REVIEW_STATE.APPROVED],
   ["CHANGES_REQUESTED", REVIEW_STATE.CHANGES_REQUESTED],
   ["DISMISSED", REVIEW_STATE.DISMISSED],
   ["COMMENTED", REVIEW_STATE.COMMENTED],
 ]);
 
-const GITHUB_BOT_TYPE = "Bot";
+export const GITHUB_BOT_TYPE = "Bot";
 
 const GITHUB_USER_TYPE = "User";
-
-const BOT_LOGIN_SUFFIX = "[bot]";
 
 const PEOPLE_PER_PAGE = 100;
 
@@ -483,7 +484,7 @@ export function headCheckFailed(check: HeadCheck): boolean {
   return check.conclusion !== null && isFailingConclusion(check.conclusion);
 }
 
-function summaryOf(checks: HeadChecks): CheckSummary {
+export function checkSummaryOfHead(checks: HeadChecks): CheckSummary {
   if (checks.failing) return CHECK_SUMMARY.FAILING;
 
   if (checks.pending) return CHECK_SUMMARY.PENDING;
@@ -512,16 +513,7 @@ function readChecks<A>(
     checks: [],
   };
 
-  return githubRead(request, schema).pipe(
-    Effect.map(tally),
-    Effect.catchTag("GitHubNotFound", () => Effect.succeed(none)),
-    Effect.catchTag("GitHubForbidden", () =>
-      Effect.as(
-        Effect.logWarning(`the GitHub App may not read a head's ${what}; the checks read as none`),
-        none,
-      ),
-    ),
-  );
+  return readOr(what, Effect.map(githubRead(request, schema), tally), none);
 }
 
 export function headChecksOf(
@@ -713,7 +705,7 @@ export function checkSummaryOf(
   fullName: string,
   sha: string,
 ): Read<CheckSummary> {
-  return Effect.map(headChecksOf(bearer, fullName, sha), summaryOf);
+  return Effect.map(headChecksOf(bearer, fullName, sha), checkSummaryOfHead);
 }
 
 function changedFileOf(file: (typeof PullRequestFilesSchema.Type)[number]): AgentChangedFile {
@@ -866,7 +858,7 @@ function accountOf(record: typeof GitHubAccountSchema.Type): GitHubAccount {
   return {
     id: record.id,
     login: record.login,
-    bot: record.type === GITHUB_BOT_TYPE || record.login.endsWith(BOT_LOGIN_SUFFIX),
+    bot: record.type === GITHUB_BOT_TYPE || isBotLogin(record.login),
     avatarUrl: githubAvatarUrl(record.avatar_url),
   };
 }
@@ -1410,18 +1402,7 @@ function readListed<A>(
   schema: Schema.Decoder<A>,
   checksOf: (answer: A) => readonly PullRequestCheck[],
 ): Read<readonly PullRequestCheck[]> {
-  const none: readonly PullRequestCheck[] = [];
-
-  return githubRead(request, schema).pipe(
-    Effect.map(checksOf),
-    Effect.catchTag("GitHubNotFound", () => Effect.succeed(none)),
-    Effect.catchTag("GitHubForbidden", () =>
-      Effect.as(
-        Effect.logWarning(`the GitHub App may not read a head's ${what}; none are listed`),
-        none,
-      ),
-    ),
-  );
+  return readOr(what, Effect.map(githubRead(request, schema), checksOf), []);
 }
 
 interface EntryWords {
@@ -1722,10 +1703,7 @@ function threadAccountOf(author: typeof GraphActorSchema.Type | null): GitHubAcc
 
   return {
     id: author.databaseId ?? 0,
-    login:
-      bot && !author.login.endsWith(BOT_LOGIN_SUFFIX)
-        ? `${author.login}${BOT_LOGIN_SUFFIX}`
-        : author.login,
+    login: bot && !isBotLogin(author.login) ? `${author.login}${BOT_LOGIN_SUFFIX}` : author.login,
     bot,
     avatarUrl: githubAvatarUrl(author.avatarUrl),
   };
@@ -2600,11 +2578,7 @@ const GITHUB_DEPLOYMENT_STATE = new Map<string, DeploymentState>([
 function deploymentUrlOf(spelled: string | null | undefined): string | null {
   if (spelled === null || spelled === undefined) return null;
 
-  try {
-    return new URL(spelled).protocol === "https:" ? spelled : null;
-  } catch {
-    return null;
-  }
+  return parsedUrl(spelled)?.protocol === "https:" ? spelled : null;
 }
 
 function deploymentOf(node: typeof DeploymentSchema.Type): PullRequestDeployment | undefined {

@@ -1,3 +1,4 @@
+import { parsedUrl } from "@repo/features/parsed-url";
 import { SIGN_IN_FAILURE, type SignInFailure } from "@repo/features/words";
 import { Effect, Result } from "effect";
 import { Base64Url } from "effect/encoding";
@@ -50,15 +51,9 @@ function readPasted(
   trip: { readonly state: string; readonly callbackPath: string },
   refused: string,
 ): PastedRead {
-  let url: URL;
+  const url = parsedUrl(pasted.trim());
 
-  try {
-    url = new URL(pasted.trim());
-  } catch {
-    return { reason: PASTE_BACK_REASON.NOT_AN_ADDRESS };
-  }
-
-  if (url.pathname !== trip.callbackPath) return { reason: PASTE_BACK_REASON.NOT_AN_ADDRESS };
+  if (url?.pathname !== trip.callbackPath) return { reason: PASTE_BACK_REASON.NOT_AN_ADDRESS };
 
   if (url.searchParams.get("state") !== trip.state) return { reason: PASTE_BACK_REASON.OTHER_TRIP };
   const code = url.searchParams.get("code");

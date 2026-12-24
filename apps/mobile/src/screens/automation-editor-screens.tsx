@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { handedServers, switchedServers } from "@repo/features/agent-servers-model";
 import {
   type AutomationDraft,
@@ -8,6 +7,7 @@ import {
   DRAFT_FIELD,
   type DraftDefaults,
   type DraftProblems,
+  draftDailyRuns,
   draftNextRuns,
   draftProblems,
   draftRepositories,
@@ -99,17 +99,11 @@ import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/
 import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  selectAccount,
-  selectAgentDefault,
-  selectIntegrations,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import { selectAgentDefault, selectWorkspaces } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { SETTINGS_PAGE } from "@repo/settings";
 import {
   ActionRow,
-  BAR_TITLE,
   BUZZ,
   buzz,
   CHOICE_MARK,
@@ -123,7 +117,6 @@ import {
   firingLook,
   footerToneOf,
   GLYPH,
-  glyphSymbol,
   ListSection,
   LoadingRow,
   MenuPickRow,
@@ -138,7 +131,8 @@ import {
   type SpeedRowChoice,
   ToggleRow,
   useAsyncAction,
-  useColors,
+  useMinute,
+  useToday,
   ValueRow,
   WORDS_LOOK,
   WordsField,
@@ -164,24 +158,25 @@ import {
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
 import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-route.js";
+import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { SheetBar } from "../sheet-bar.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import {
   effortOptions,
   modelOptions,
   useModelCatalog,
   useRepositoryPick,
 } from "../tasks/use-start.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useDocumentMentions } from "../use-document-mentions.js";
 import { DISCARD_CHANGES_WORDS, DISCARD_WORDS, useKeptWords } from "../use-kept-words.js";
 import { useWrite } from "../use-write.js";
 
 const WORDS = {
-  CANCEL: "Cancel",
   PROMPT_LINE: "Type @ to mention a task, an agent, a person, or a file",
   SEARCH_AGENTS: "Search agents",
   NO_AGENTS: "No agents match",
@@ -196,7 +191,7 @@ const SERVER_WORDS = {
   ALL_BUT: "All but",
   THEIRS: "Runs use its creator's connections, so only its creator can change them.",
   NONE: "No MCP servers are connected.",
-  CONNECT: "Connect one in Connected accounts",
+  CONNECT: "Connect one in Integrations",
 } as const;
 
 function switchedOffName(connection: string): string {
@@ -234,69 +229,12 @@ function dayOf(picked: Date): string {
   return `${picked.getFullYear()}-${month}-${day}`;
 }
 
-function startOfToday(): Date {
-  const now = new Date();
+function nextRunsText(draft: AutomationDraft, now: Date): string | undefined {
+  const runs = draftNextRuns(draft, now, NEXT_RUNS_SHOWN);
 
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
-function nextRunsText(draft: AutomationDraft): string | undefined {
-  const runs = draftNextRuns(draft, new Date(), NEXT_RUNS_SHOWN);
-
-  return runs.length === 0 ? undefined : nextRunWords(runs.map(dayAndTimeText).join(", "));
-}
-
-function EditorBar({
-  title,
-  act,
-  busy,
-  onAct,
-  onCancel,
-}: {
-  readonly title: string;
-  readonly act: string;
-  readonly busy: boolean;
-  readonly onAct: () => void;
-  readonly onCancel: () => void;
-}) {
-  const colors = useColors();
-
-  const options = useMemo(
-    () => ({
-      headerShown: true,
-      title,
-      headerTintColor: colors.TEXT,
-      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-      headerShadowVisible: false,
-      contentStyle: { backgroundColor: colors.GROUPED },
-    }),
-    [title, colors],
-  );
-
-  return (
-    <>
-      <Stack.Screen options={options} />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={WORDS.CANCEL}
-          onPress={onCancel}
-        >
-          {WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={busy}
-          onPress={onAct}
-        >
-          {act}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-    </>
-  );
+  return runs.length === 0
+    ? undefined
+    : nextRunWords(runs.map(dayAndTimeText).join(", "), draftDailyRuns(draft, now));
 }
 
 function ScheduleRows({
@@ -309,6 +247,7 @@ function ScheduleRows({
   readonly onSchedule: (schedule: ScheduleDraft) => void;
 }) {
   const router = useRouter();
+  const today = useToday();
   const { schedule } = draft;
   const wall = wallDate(schedule);
 
@@ -360,7 +299,7 @@ function ScheduleRows({
           label={AUTOMATION_EDITOR_WORDS.DATE}
           value={wall}
           part={DATE_PICK_PART.DAY}
-          earliest={startOfToday()}
+          earliest={new Date(today)}
           onPick={(picked) => onSchedule({ ...schedule, date: dayOf(picked) })}
         />
       ) : null}
@@ -400,7 +339,13 @@ function ModelRows({
     [listed],
   );
 
-  const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
+  const preferencesWorkspace = useTasksWorkspace()?.id;
+
+  const { data: fallback } = useQuery({
+    ...appStateQuery,
+    select: selectAgentDefault(preferencesWorkspace),
+  });
+
   const shown = choice ?? fallback;
   const models = useMemo(() => (catalog === undefined ? [] : modelOptions(catalog)), [catalog]);
 
@@ -737,10 +682,7 @@ function ServerSections({
   readonly onDisabled: (disabled: readonly string[]) => void;
 }) {
   const router = useRouter();
-  const acts = useHostActs();
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
-  const answer = useQuery({ ...appStateQuery, select: selectIntegrations }).data?.rows;
+  const answer = useIntegrationsRead().held?.rows;
 
   if (!mine) {
     return (
@@ -861,11 +803,9 @@ function SecretScreen({
 }) {
   return (
     <>
-      <EditorBar
+      <SheetBar
         title={WEBHOOK_WORDS.SECRET}
-        act={WEBHOOK_WORDS.DONE}
-        busy={false}
-        onAct={onDone}
+        act={{ words: WEBHOOK_WORDS.DONE, disabled: false, onPress: onDone }}
         onCancel={onDone}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
@@ -973,7 +913,8 @@ function EditorForm({
   const written = !sameDraft(draft, saved ?? start);
   const kept = useKeptWords(written);
   const close = useCloseSheet(kept);
-  const problems = draftProblems(draft, repositoryHeld(automation), new Date(), saved);
+  const now = useMinute();
+  const problems = draftProblems(draft, repositoryHeld(automation), new Date(now), saved);
   const shown = shownProblems ? problems : {};
   const mine = automation === undefined || automation.mine === true;
   const taskBacked = automation !== undefined && automation.taskId !== null;
@@ -1091,21 +1032,22 @@ function EditorForm({
 
   return (
     <>
-      <EditorBar
+      <SheetBar
         title={
           automation === undefined ? AUTOMATION_EDITOR_WORDS.NEW : AUTOMATION_EDITOR_WORDS.EDIT
         }
-        act={
-          automation === undefined
-            ? saving.running
-              ? AUTOMATION_EDITOR_WORDS.CREATING
-              : AUTOMATION_EDITOR_WORDS.CREATE
-            : saving.running
-              ? AUTOMATION_EDITOR_WORDS.SAVING
-              : AUTOMATION_EDITOR_WORDS.SAVE
-        }
-        busy={saving.running}
-        onAct={save}
+        act={{
+          words:
+            automation === undefined
+              ? saving.running
+                ? AUTOMATION_EDITOR_WORDS.CREATING
+                : AUTOMATION_EDITOR_WORDS.CREATE
+              : saving.running
+                ? AUTOMATION_EDITOR_WORDS.SAVING
+                : AUTOMATION_EDITOR_WORDS.SAVE,
+          disabled: saving.running,
+          onPress: save,
+        }}
         onCancel={close}
       />
       <ConfirmAsk
@@ -1167,9 +1109,9 @@ function EditorForm({
             footer={
               scheduleProblem ??
               (scheduled
-                ? nextRunsText(draft)
+                ? nextRunsText(draft, new Date(now))
                 : github
-                  ? automationTriggerText(draftTrigger(draft), draftRepositories(draft))
+                  ? automationTriggerText(draftTrigger(draft), draftRepositories(draft), now)
                   : webhook
                     ? automation?.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK
                       ? WEBHOOK_WORDS.ADDRESS_DETAIL
@@ -1371,11 +1313,9 @@ export function AutomationEditorScreen() {
   if (workspace === undefined || (automationId !== undefined && automation === undefined)) {
     return (
       <>
-        <EditorBar
+        <SheetBar
           title={AUTOMATION_EDITOR_WORDS.EDIT}
-          act={AUTOMATION_EDITOR_WORDS.SAVE}
-          busy
-          onAct={leave}
+          act={{ words: AUTOMATION_EDITOR_WORDS.SAVE, disabled: true, onPress: leave }}
           onCancel={leave}
         />
         <Screen ground={SCREEN_GROUND.GROUPED}>
@@ -1426,11 +1366,9 @@ function ProposedEditorForm({
   if (proposed === undefined || workspace === undefined) {
     return (
       <>
-        <EditorBar
+        <SheetBar
           title={AUTOMATION_EDITOR_WORDS.NEW}
-          act={AUTOMATION_EDITOR_WORDS.SAVE}
-          busy
-          onAct={onLeave}
+          act={{ words: AUTOMATION_EDITOR_WORDS.SAVE, disabled: true, onPress: onLeave }}
           onCancel={onLeave}
         />
         <Screen ground={SCREEN_GROUND.GROUPED}>
@@ -1530,7 +1468,7 @@ export function PromptScreen() {
   );
 
   return (
-    <>
+    <LinkWorkspace id={lent?.workspaceId}>
       <Stack.Screen options={{ headerShown: true, title: PROMPT_TITLE }} />
       <DocumentPage
         ref={field}
@@ -1544,7 +1482,7 @@ export function PromptScreen() {
         mentions={mentions}
         testID={PROMPT_FIELD_ID}
       />
-    </>
+    </LinkWorkspace>
   );
 }
 

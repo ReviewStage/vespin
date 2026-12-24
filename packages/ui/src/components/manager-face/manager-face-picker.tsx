@@ -14,7 +14,6 @@ import {
 import { noMatchWords } from "@repo/features/words";
 import { type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
 import { SmilePlusIcon } from "../../icons/icons.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { BUTTON_SIZE, type ButtonSize } from "../button/button.js";
 import { CHOICE_BAR_LOOK, ChoiceBar } from "../choice-bar/choice-bar.js";
 import {
@@ -481,46 +480,44 @@ export function ManagerFacePicker({
   };
 
   return (
-    <ReplayUnmask>
-      <IconPicker
-        searchLabel={SEARCH_FACES}
-        search={search}
-        query={query}
-        onQuery={(next) => {
-          close();
-          setQuery(next);
-        }}
-        bar={
-          <ChoiceBar<FaceKind>
-            label={FACE_KIND_LABEL}
-            items={Object.values(FACE_KIND).map((value) => ({
-              value,
-              label: FACE_KIND_NAME[value],
-            }))}
-            value={kind}
-            onChange={(next) => {
-              close();
-              setKind(next);
-            }}
-            look={CHOICE_BAR_LOOK.SEGMENTED}
-            panels={(each) => ({ tab: tabIds[each], panel: panelId })}
-          />
-        }
-        legend={FACE_KIND_NAME[kind]}
-        panel={{ id: panelId, labelledBy: tabIds[kind] }}
-        height={height}
-      >
-        {query.trim() !== "" ? (
-          <FoundFaces {...props} query={query} colors={emojiColors} onEmoji={openEmoji} />
-        ) : kind === FACE_KIND.CHARACTERS ? (
-          <CharacterFaces {...props} recent={recent} />
-        ) : kind === FACE_KIND.ICONS ? (
-          <IconPickerGlyphs chosen={face?.glyph} opened={glyphOpened} colors={glyphs} />
-        ) : (
-          <EmojiFaces face={face} opened={opened} colors={emojiColors} onEmoji={openEmoji} />
-        )}
-      </IconPicker>
-    </ReplayUnmask>
+    <IconPicker
+      searchLabel={SEARCH_FACES}
+      search={search}
+      query={query}
+      onQuery={(next) => {
+        close();
+        setQuery(next);
+      }}
+      bar={
+        <ChoiceBar<FaceKind>
+          label={FACE_KIND_LABEL}
+          items={Object.values(FACE_KIND).map((value) => ({
+            value,
+            label: FACE_KIND_NAME[value],
+          }))}
+          value={kind}
+          onChange={(next) => {
+            close();
+            setKind(next);
+          }}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
+          panels={(each) => ({ tab: tabIds[each], panel: panelId })}
+        />
+      }
+      legend={FACE_KIND_NAME[kind]}
+      panel={{ id: panelId, labelledBy: tabIds[kind] }}
+      height={height}
+    >
+      {query.trim() !== "" ? (
+        <FoundFaces {...props} query={query} colors={emojiColors} onEmoji={openEmoji} />
+      ) : kind === FACE_KIND.CHARACTERS ? (
+        <CharacterFaces {...props} recent={recent} />
+      ) : kind === FACE_KIND.ICONS ? (
+        <IconPickerGlyphs chosen={face?.glyph} opened={glyphOpened} colors={glyphs} />
+      ) : (
+        <EmojiFaces face={face} opened={opened} colors={emojiColors} onEmoji={openEmoji} />
+      )}
+    </IconPicker>
   );
 }
 

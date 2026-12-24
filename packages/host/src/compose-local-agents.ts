@@ -13,7 +13,6 @@ import {
   type CheckoutIdentity,
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
-import { CHECKOUT_RESTORE_SCRIPT, checkoutRestoreEnv } from "@repo/features/checkout-restore";
 import {
   DEVICE_AGENT_BOUNDS,
   DEVICE_AGENT_LINE_KIND,
@@ -32,7 +31,6 @@ import {
   deviceAgentFilesPayloadSchema,
   deviceAgentLaunchPayloadSchema,
   deviceAgentLayoutIn,
-  deviceAgentRestorePayloadSchema,
   deviceAgentStdinPayloadSchema,
   deviceAgentsFolder,
   deviceAgentTempFolder,
@@ -111,8 +109,6 @@ const KILL_GRACE = Duration.seconds(3);
 
 const WORKTREE_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.WORKTREE_MS);
 
-const RESTORE_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.RESTORE_MS);
-
 const NOT_STARTED = 1;
 
 const SIGN_IN_CHECK_DEADLINE = Duration.minutes(2);
@@ -175,7 +171,6 @@ const decodeStdin = Schema.decodeUnknownOption(deviceAgentStdinPayloadSchema);
 
 const RETIRE_LINE = `${JSON.stringify({ type: INPUT_LINE.RETIRE } satisfies InputLine)}\n`;
 const decodeFiles = Schema.decodeUnknownOption(deviceAgentFilesPayloadSchema);
-const decodeRestore = Schema.decodeUnknownOption(deviceAgentRestorePayloadSchema);
 
 type LocalAgentClient = Pick<
   HostedDeviceAgentClient,
@@ -391,6 +386,7 @@ export function composeLocalAgents(
       Effect.gen(function* () {
         const handle = yield* ChildProcess.make(shell, ["-l", "-c", 'printf %s "$PATH"'], {
           stdin: "ignore",
+          forceKillAfter: KILL_GRACE,
         });
 
         const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
@@ -411,6 +407,7 @@ export function composeLocalAgents(
             env: variables,
             extendEnv: false,
             stdin: "ignore",
+            forceKillAfter: KILL_GRACE,
           });
 
           const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
@@ -442,6 +439,7 @@ export function composeLocalAgents(
 
         const handle = yield* ChildProcess.make(shell, ["-l", "-i", "-c", print], {
           stdin: "ignore",
+          forceKillAfter: KILL_GRACE,
         });
 
         const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
@@ -575,7 +573,10 @@ export function composeLocalAgents(
               (handle) => handle.exitCode,
             ),
           ).pipe(
-            Effect.map(Number),
+            Effect.timeoutOption(WORKTREE_DEADLINE),
+            Effect.map((finished) =>
+              Option.isSome(finished) ? Number(finished.value) : undefined,
+            ),
             Effect.orElseSucceed(() => undefined),
           );
         };
@@ -800,7 +801,7 @@ export function composeLocalAgents(
                   }),
                   (handle) => handle.exitCode,
                 ),
-              ),
+              ).pipe(Effect.timeoutOption(WORKTREE_DEADLINE)),
             );
           });
 
@@ -868,52 +869,6 @@ export function composeLocalAgents(
             }
 
             return wroteAll;
-          }).pipe(
-            Effect.catch(() =>
-              Effect.sync(() => {
-                report("a local agent's files could not be written");
-
-                return false;
-              }),
-            ),
-          );
-
-        const restored = (
-          agentId: string,
-          snapshot: Option.Option<typeof deviceAgentRestorePayloadSchema.Type>,
-        ) =>
-          Effect.gen(function* () {
-            if (Option.isNone(snapshot)) return 1;
-            yield* stopped(agentId);
-            const layout = layoutIn(folder, agentId);
-
-            const run = agentOnBox(
-              {
-                command: "/bin/bash",
-                args: ["-c", CHECKOUT_RESTORE_SCRIPT],
-                env: { ...shellVariables, ...checkoutRestoreEnv(snapshot.value) },
-              },
-              platform.clis.paths.gh,
-            );
-
-            return yield* Effect.scoped(
-              Effect.flatMap(
-                ChildProcess.make(run.command, [...run.args], {
-                  cwd: layout.checkoutPath,
-                  env: run.env,
-                  extendEnv: false,
-                  stdin: "ignore",
-                  stdout: "ignore",
-                  stderr: "ignore",
-                  forceKillAfter: KILL_GRACE,
-                }),
-                (handle) => handle.exitCode,
-              ),
-            ).pipe(
-              Effect.timeoutOption(RESTORE_DEADLINE),
-              Effect.map((code) => (Option.isSome(code) ? Number(code.value) : 1)),
-              Effect.orElseSucceed(() => 1),
-            );
           });
 
         const delivered = (
@@ -961,10 +916,7 @@ export function composeLocalAgents(
                 yield* discarded(agentId);
                 break;
               case DEVICE_AGENT_LINE_KIND.RESTORE:
-                return yield* settle(
-                  line.id,
-                  yield* restored(agentId, decodeRestore(line.payload)),
-                );
+                return yield* settle(line.id, 1);
             }
 
             yield* settle(line.id);

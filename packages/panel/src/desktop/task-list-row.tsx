@@ -40,7 +40,7 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
-import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation } from "@tanstack/react-query";
@@ -98,7 +98,7 @@ function OpenPullRequests({ task }: { task: TaskSummary }): React.JSX.Element | 
   return (
     <>
       {open.map((pullRequest) => (
-        <ReplayMask key={pullRequest.url}>
+        <ReplayPrivate key={pullRequest.url}>
           <PullRequestChip
             key={pullRequest.url}
             pullRequest={pullRequest}
@@ -112,7 +112,7 @@ function OpenPullRequests({ task }: { task: TaskSummary }): React.JSX.Element | 
             }
             onOpen={() => openLink(pullRequest.url)}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       ))}
     </>
   );
@@ -213,9 +213,9 @@ export function TaskListRow({
       : (repositoryName ?? repositoryLabel(task.repository, [{ repository: task.repository }]));
 
   const own = unlisted
-    ? rowMenu("Task", menuGroups, tasks.shown, true)
+    ? rowMenu("Task", menuGroups, tasks.shown)
     : {
-        ...rowMenu("Task", [...menuGroups, ...actions.groups()], tasks.shown, true),
+        ...rowMenu("Task", [...menuGroups, ...actions.groups()], tasks.shown),
         footer: actions.footer,
         subject: taskSubject(task, repository, key),
       };
@@ -244,7 +244,7 @@ export function TaskListRow({
       said={
         spoken === "" ? undefined : (
           <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: "" }}>
-            <ReplayMask>{spoken}</ReplayMask>
+            <ReplayPrivate>{spoken}</ReplayPrivate>
           </VisuallyHidden>
         )
       }
@@ -255,19 +255,15 @@ export function TaskListRow({
           ? { ...content }
           : {
               [TASK_ROW_CELL.PRIORITY]: (
-                <ReplayUnmask>
-                  <PriorityChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={onStanding} />
-                </ReplayUnmask>
+                <PriorityChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={onStanding} />
               ),
               [TASK_ROW_CELL.KEY]: (
-                <ReplayMask>
+                <ReplayPrivate>
                   <TaskKey workspaceName={workspaceName} number={task.number} decorative />
-                </ReplayMask>
+                </ReplayPrivate>
               ),
               [TASK_ROW_CELL.STATUS]: (
-                <ReplayUnmask>
-                  <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={onStanding} />
-                </ReplayUnmask>
+                <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={onStanding} />
               ),
               [TASK_ROW_CELL.ASSIGNEE]: assigneeHeld ? null : (
                 <AssigneeChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={onStanding} />

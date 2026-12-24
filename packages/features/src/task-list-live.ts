@@ -1,8 +1,10 @@
 import {
+  arrayReadingKnown,
   itemKind,
   literalsReadingUnknown,
   optionalReadingUnknown,
   readingUnknownAs,
+  TURN_STATUS,
 } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
@@ -28,6 +30,7 @@ import {
   type AgentTurn,
   agentArchiverSchema,
   agentFailureSchema,
+  agentMilestoneSchema,
   agentOwnerOf,
   agentPullRequestSchema,
   agentSourceSchema,
@@ -36,9 +39,8 @@ import {
   fromMessageSchema,
   type ListedAgent,
   MANAGER_ROLE,
+  managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
-  PULL_REQUEST_STATE,
-  pullRequestAuthorOf,
   turnStatusOfWord,
 } from "./agent-wire.js";
 import { agentServerNamed } from "./integration-wire.js";
@@ -56,7 +58,12 @@ import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber } from "./service-wire.js";
-import { agentMarkedPullRequest, newestStarted, standingFailures } from "./task-agents-model.js";
+import {
+  agentMarkedPullRequest,
+  newestStarted,
+  standingFailures,
+  taskPullRequestLines,
+} from "./task-agents-model.js";
 import {
   DESCRIPTION_ACTOR,
   isTaskSettled,
@@ -162,6 +169,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   disabledServers: EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
   published: EffectSchema.NullOr(agentPullRequestSchema),
   pullRequests: EffectSchema.optionalKey(EffectSchema.Array(agentPullRequestSchema)),
+  milestones: EffectSchema.optionalKey(arrayReadingKnown(agentMilestoneSchema)),
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
   source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
   fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
@@ -170,9 +178,11 @@ const agentLiveRowSchema = EffectSchema.Struct({
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  notice: optionalReadingUnknown(EffectSchema.NullOr(managerNoticeSchema)),
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   createdAt: countedNumber,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   turnStatus: EffectSchema.NullOr(EffectSchema.String),
@@ -182,6 +192,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
   startedAt: EffectSchema.NullOr(countedNumber),
   settledAt: EffectSchema.NullOr(countedNumber),
   waitsUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  waitsOnCap: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Boolean)),
+  waitsOnDevice: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Boolean)),
   cancelRequestedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   leaseUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   turnSessionEnded: EffectSchema.NullOr(EffectSchema.Boolean),
@@ -384,13 +396,6 @@ export interface GracedAgent {
   readonly pastGrace: boolean;
 }
 
-const PULL_REQUEST_RANK = {
-  [PULL_REQUEST_STATE.OPEN]: 0,
-  [PULL_REQUEST_STATE.DRAFT]: 0,
-  [PULL_REQUEST_STATE.MERGED]: 1,
-  [PULL_REQUEST_STATE.CLOSED]: 2,
-} as const satisfies Record<TaskPullRequestLine["state"], number>;
-
 function newestFirst<Row extends { readonly id: string; readonly createdAt: number }>(
   a: Row,
   b: Row,
@@ -417,6 +422,11 @@ function agentTurnOf(row: AgentLiveRow): AgentTurn | undefined {
     ...(row.cancelRequested === true ? { stopAsked: true } : undefined),
     ...(failure === undefined ? undefined : { failure }),
     ...(row.waitsUntil == null ? undefined : { waitsUntil: row.waitsUntil }),
+    ...(row.waitsUntil != null && row.waitsOnCap === true ? { waitsOnCap: true } : undefined),
+    ...((row.turnStatus === TURN_STATUS.QUEUED || row.turnStatus === TURN_STATUS.PAUSED) &&
+    row.waitsOnDevice === true
+      ? { waitsOnDevice: true }
+      : undefined),
   };
 }
 
@@ -447,29 +457,11 @@ function markedOfRow(row: AgentLiveRow): AgentPullRequest | null {
 }
 
 export function pullRequestLinesOf(rows: readonly AgentLiveRow[]): readonly TaskPullRequestLine[] {
-  const pullRequests = new Map<string, TaskPullRequestLine>();
-
-  for (const row of rows.filter((each) => each.archivedAt === null).toSorted(newestStarted)) {
-    for (const published of pullRequestsOfRow(row)) {
-      if (pullRequests.has(published.url)) continue;
-      const { number, title, state, checks, additions, deletions, url } = published;
-      pullRequests.set(url, {
-        number,
-        title,
-        state,
-        checks,
-        additions,
-        deletions,
-        url,
-        agentId: row.id,
-        ...(published.queued === true ? { queued: true } : undefined),
-        ...pullRequestAuthorOf(published),
-      });
-    }
-  }
-
-  return [...pullRequests.values()].toSorted(
-    (a, b) => PULL_REQUEST_RANK[a.state] - PULL_REQUEST_RANK[b.state],
+  return taskPullRequestLines(
+    rows
+      .filter((each) => each.archivedAt === null)
+      .toSorted(newestStarted)
+      .map((row) => ({ agentId: row.id, pullRequests: pullRequestsOfRow(row) })),
   );
 }
 
@@ -549,7 +541,7 @@ export function summaryOfTally(
   };
 }
 
-export function agentsSummaryOf(
+function agentsSummaryOf(
   agents: readonly GracedAgent[],
   pullRequestTotal: number,
 ): TaskAgentsSummary | undefined {
@@ -747,7 +739,9 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.notice != null ? { notice: row.notice } : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && managerRole !== undefined ? { managerRole } : undefined),
+    ...(row.isPrivate === true ? { isPrivate: true } : undefined),
     ...(row.machine === AGENT_MACHINE.DEVICE
       ? { machine: AGENT_MACHINE.DEVICE }
       : { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
@@ -802,6 +796,9 @@ export function listedAgentOf(
     ...(row.messagedAt === undefined || row.messagedAt === null
       ? undefined
       : { messagedAt: row.messagedAt }),
+    ...(row.milestones === undefined || row.milestones.length === 0
+      ? undefined
+      : { milestones: row.milestones }),
   };
 }
 

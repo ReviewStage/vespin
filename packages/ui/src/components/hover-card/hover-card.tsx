@@ -9,7 +9,7 @@ import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { Skeleton, SkeletonRegion } from "../skeleton/skeleton.js";
 
-const CARD = `ui-hover-card ${REPLAY_PRIVATE} flex flex-col gap-1`;
+const CARD = `ui-hover-card flex flex-col gap-1`;
 const HEAD = "ui-hover-card-head flex items-baseline gap-icon-gap";
 const LEAD = "ui-hover-card-lead flex items-center gap-control-gap";
 const LED_HEAD = "min-w-0 flex-1";
@@ -19,17 +19,14 @@ const GLYPH =
 
 const TITLE = "ui-hover-card-title flex min-w-0 flex-1 flex-col gap-0.5";
 
-const NAME =
-  "ui-hover-card-name overflow-hidden text-label leading-[inherit] font-label wrap-anywhere";
+const NAME = `ui-hover-card-name ${REPLAY_PRIVATE} overflow-hidden text-label leading-[inherit] font-label wrap-anywhere`;
 
-const SUB =
-  "ui-hover-card-sub flex min-w-0 items-center gap-1 text-caption leading-[inherit] text-muted-foreground tabular-nums [&>span]:min-w-0 [&>span]:wrap-anywhere";
+const SUB = `ui-hover-card-sub ${REPLAY_PRIVATE} flex min-w-0 items-center gap-1 text-caption leading-[inherit] text-muted-foreground tabular-nums [&>span]:min-w-0 [&>span]:wrap-anywhere`;
 
 const CORNER =
   "ui-hover-card-corner flex-none whitespace-nowrap text-caption leading-[inherit] text-muted-foreground tabular-nums data-tone:text-tone-ink";
 
-const NOTE_BASE =
-  "ui-hover-card-note m-0 overflow-hidden wrap-anywhere [&_code]:font-mono [&_code]:text-hover-card-code pointer-coarse:[&_code]:text-caption";
+const NOTE_BASE = `ui-hover-card-note ${REPLAY_PRIVATE} m-0 overflow-hidden wrap-anywhere [&_code]:font-mono [&_code]:text-hover-card-code pointer-coarse:[&_code]:text-caption`;
 
 const NOTE = `${NOTE_BASE} text-muted-foreground`;
 
@@ -48,7 +45,7 @@ const ROW_FOCUS = "focus-visible:bg-fill-strong focus-visible:outline-none";
 const ROW_GLYPH =
   "ui-hover-card-row-glyph inline-flex w-menu-glyph flex-none justify-center [&>:not(.ui-avatar,:has(.ui-avatar))]:size-menu-glyph group-data-[look=detail]/row:[&>img]:size-hover-card-glyph";
 
-const ROW_LABEL = "ui-hover-card-row-label min-w-0 flex-1 overflow-hidden whitespace-nowrap";
+const ROW_LABEL = `ui-hover-card-row-label ${REPLAY_PRIVATE} min-w-0 flex-1 overflow-hidden whitespace-nowrap`;
 
 const ROW_END =
   "ui-hover-card-row-end flex-none whitespace-nowrap text-caption leading-[inherit] text-muted-foreground tabular-nums";

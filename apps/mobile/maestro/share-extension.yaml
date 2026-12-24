@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [share]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -83,11 +84,11 @@ env:
     id: "share-to"
 - eraseText: 1
 - assertNotVisible: "Chief of Staff"
-- inputText: "invitations"
+- inputText: "legacy"
 - tapOn:
-    text: "Build teammate invitations"
+    text: "Drop the legacy invite table"
     index: 0
-- assertVisible: "Build teammate invitations"
+- assertVisible: "Drop the legacy invite table"
 - waitForAnimationToEnd
 - takeScreenshot: share-extension-picked
 - tapOn:

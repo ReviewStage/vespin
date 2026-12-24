@@ -19,7 +19,6 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
-  MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_THREAD_PAGE,
@@ -40,6 +39,7 @@ import {
   MANAGER_CHAT_PINS_READ,
   type ManagerThreadMessage,
   managerChatPinsOf,
+  managerThreadsPageViewSchema,
   pinnedThreadsOnly,
   threadsWithMessages,
 } from "@repo/features/manager-threads-live";
@@ -65,7 +65,8 @@ import {
   NO_KEYS_HELD,
 } from "./app-state.js";
 import {
-  type HeldKept,
+  type HeldKeeping,
+  type HeldKeptNested,
   type HeldKeptStore,
   keptHeld,
   keptNested,
@@ -103,8 +104,6 @@ export interface ManagerChatFollowDependencies {
   readonly now: () => number;
   readonly tell: (held: AppManagerChats) => void;
   readonly held?: HeldKeptStore | undefined;
-  readonly drawsGaps?: boolean | undefined;
-  readonly threadsApart?: boolean | undefined;
   readonly sealThread?: (
     thread: ManagerChatThreadAsked,
     poll: boolean,
@@ -245,17 +244,12 @@ const KEPT_OLDER_CHARACTERS = 128 * 1024;
 
 const KEPT_RUN_CHARACTERS = 512 * 1024;
 
-function keptPage(chat: AppManagerChat, apart: boolean, room: number): ManagerChatPageView {
-  return keptOfLength(chat, apart ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE, apart, room);
+function keptPage(chat: AppManagerChat, room: number): ManagerChatPageView {
+  return keptOfLength(chat, MANAGER_CHAT_TOP_PAGE, room);
 }
 
-function keptOfLength(
-  chat: AppManagerChat,
-  length: number,
-  apart: boolean,
-  room = 0,
-): ManagerChatPageView {
-  const { asks, ...kept } = withAsks(keptRun(chat, length, room), undefined, chat.asks, apart);
+function keptOfLength(chat: AppManagerChat, length: number, room = 0): ManagerChatPageView {
+  const { asks, ...kept } = withAsks(keptRun(chat, length, room), undefined, chat.asks);
 
   return asks === undefined ? kept : { ...kept, asks };
 }
@@ -290,20 +284,21 @@ function keptRun(
 }
 
 function keptChats(
-  store: HeldKeptStore,
+  store: HeldKeptStore | undefined,
   drawn: (agentId: string, chat: ManagerChatPageView) => AppManagerChat,
-  apart: boolean,
-): HeldKept<string, AppManagerChat> {
+): HeldKeeping<string, AppManagerChat> {
   const run = keptHeld(store, {
     read: "managerChatRun",
-    version: apart ? 2 : 1,
+    version: 2,
     entries: KEPT_CHATS,
     characters: KEPT_RUN_CHARACTERS,
     keyOf: (agentId: string) => agentId,
     schema: managerChatPageViewSchema,
-    keptOf: (chat: AppManagerChat) => keptPage(chat, apart, KEPT_OLDER_CHARACTERS),
+    keptOf: (chat: AppManagerChat) => keptPage(chat, KEPT_OLDER_CHARACTERS),
     rowsOf: (page): ManagerChatPageView => page,
   });
+
+  if ("ephemeral" in run) return run;
 
   return {
     ...run,
@@ -327,9 +322,9 @@ function rowsAnswered(sealed: ChatSealed): ChatRows | undefined {
     : (Object.fromEntries(rows) as ChatRows);
 }
 
-function pageOfRows(rows: ChatRows, apart: boolean): Option.Option<ManagerChatPageView> {
+function pageOfRows(rows: ChatRows): Option.Option<ManagerChatPageView> {
   return Option.map(decodePage(rows), (decoded) =>
-    managerChatPageOf(decoded, apart ? MANAGER_CHAT_PAGING.TOP : undefined),
+    managerChatPageOf(decoded, MANAGER_CHAT_PAGING.TOP),
   );
 }
 
@@ -350,14 +345,13 @@ function withAsks(
   chat: AppManagerChat,
   fresh: readonly InboxItem[] | undefined,
   held: readonly InboxItem[] | undefined,
-  apart: boolean,
 ): AppManagerChat {
   const { asks: _asks, ...rest } = chat;
 
   if (fresh === undefined && held === undefined) return rest;
   const on = new Set(chat.messages.map((message) => message.id));
 
-  for (const message of apart ? chat.messages : []) {
+  for (const message of chat.messages) {
     for (const reply of message.thread?.asked ?? []) on.add(reply);
   }
 
@@ -377,11 +371,8 @@ function withAsks(
 function withNewestPage(
   held: AppManagerChat | undefined,
   page: ManagerChatPageView,
-  drawsGaps: boolean,
-  apart: boolean,
-  cut: boolean,
 ): AppManagerChat {
-  return withAsks(newestOver(held, page, drawsGaps, cut), page.asks, held?.asks, apart);
+  return withAsks(newestOver(held, page), page.asks, held?.asks);
 }
 
 function reachingHeld(held: AppManagerChat, page: ManagerChatPageView): ManagerChatPageView {
@@ -399,21 +390,17 @@ function reachingHeld(held: AppManagerChat, page: ManagerChatPageView): ManagerC
 function newestOver(
   held: AppManagerChat | undefined,
   answered: ManagerChatPageView,
-  drawsGaps: boolean,
-  cut: boolean,
 ): AppManagerChat {
   const newest = held === undefined ? undefined : newestSeq(held);
 
   if (held === undefined || newest === undefined) return answered;
-  const page = cut ? reachingHeld(held, answered) : answered;
+  const page = reachingHeld(held, answered);
   const oldest = page.messages.at(-1)?.seq;
 
   if (page.before === undefined || oldest === undefined) return page;
   const kept = heldPart(held);
 
   if (oldest > newest) {
-    if (!drawsGaps) return page;
-
     return {
       ...kept,
       messages: [...page.messages, ...held.messages],
@@ -442,7 +429,6 @@ function withGapPage(
   held: AppManagerChat,
   gap: ManagerChatGap,
   page: ManagerChatPageView,
-  apart: boolean,
 ): AppManagerChat {
   const kept = heldPart(held);
 
@@ -482,7 +468,6 @@ function withGapPage(
     },
     page.asks,
     held.asks,
-    apart,
   );
 }
 
@@ -490,7 +475,6 @@ function withOlderPage(
   held: AppManagerChat | undefined,
   before: number,
   page: ManagerChatPageView,
-  apart: boolean,
 ): AppManagerChat | undefined {
   if (held === undefined || held.before !== before) return undefined;
   const kept = heldPart(held);
@@ -504,7 +488,6 @@ function withOlderPage(
     },
     page.asks,
     held.asks,
-    apart,
   );
 }
 
@@ -531,25 +514,15 @@ function followChat(
             return sealedOrGone(sealed, stands());
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-    decode: (rows) => pageOfRows(rows, dependencies.threadsApart === true),
+    rows: MANAGER_CHAT_READ.rows,
+    decode: pageOfRows,
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) {
           return refused ? answers.refused(agentGoneFacts(cause)) : answers.unanswered(cause);
         }
 
-        answers.answered(
-          drawn(
-            agentId,
-            withNewestPage(
-              answers.rows(),
-              page,
-              dependencies.drawsGaps === true,
-              dependencies.threadsApart === true,
-              dependencies.threadsApart === true,
-            ),
-          ),
-        );
+        answers.answered(drawn(agentId, withNewestPage(answers.rows(), page)));
       }),
   });
 }
@@ -561,7 +534,7 @@ function threadOf(
   held: readonly InboxItem[] | undefined,
 ): AppManagerChatThread {
   const messages = root === undefined ? joined.messages : [...joined.messages, root];
-  const { asks, ...laid } = withAsks({ ...joined, messages }, fresh, held, false);
+  const { asks, ...laid } = withAsks({ ...joined, messages }, fresh, held);
 
   return {
     ...laid,
@@ -601,6 +574,7 @@ function followThread(
             },
           )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: MANAGER_CHAT_THREAD_READ.rows,
     decode: (rows) => Option.map(decodeThreadPage(rows), managerChatThreadPageOf),
     publish: (page, cause) =>
       Effect.sync(() => {
@@ -611,7 +585,7 @@ function followThread(
         landed(page);
         const held = answers.rows();
         const { root, ...replies } = page;
-        const joined = withNewestPage(repliesOf(held), replies, true, false, true);
+        const joined = withNewestPage(repliesOf(held), replies);
 
         answers.answered(threadOf(joined, root, page.asks, held?.asks));
       }),
@@ -637,6 +611,7 @@ function followPins(
             return sealedOrGone(sealed, stands());
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: MANAGER_CHAT_PINS_READ.rows,
     decode: (rows) =>
       Option.map(decodePins(rows), (pins) => ({ threads: managerChatPinsOf(pins).threads })),
     publish: (pins, cause) =>
@@ -653,12 +628,14 @@ function followPins(
 const KEPT_THREAD_RUNS = { MANAGERS: 4, EACH: 10 } as const;
 
 function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThreadView {
-  const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, false, room);
+  const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, room);
 
   return threadOf(kept, thread.root, undefined, thread.asks);
 }
 
-function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppManagerChatThread> {
+function keptThreads(
+  store: HeldKeptStore,
+): HeldKeptNested<ManagerChatThreadKey, AppManagerChatThread> {
   const nested = keptNested(store, {
     read: "managerChatThreadRun",
     version: 2,
@@ -677,11 +654,23 @@ function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppMa
   };
 }
 
+function keptPins(store: HeldKeptStore | undefined): HeldKeeping<string, AppManagerChatPins> {
+  return keptHeld(store, {
+    read: "managerChatPins",
+    version: 1,
+    entries: KEPT_CHATS,
+    characters: KEPT_RUN_CHARACTERS,
+    keyOf: (agentId: string) => agentId,
+    schema: managerThreadsPageViewSchema,
+    keptOf: (pins: AppManagerChatPins) => pins,
+    rowsOf: (kept): AppManagerChatPins => kept,
+  });
+}
+
 export function heldManagerChats(
   dependencies: ManagerChatFollowDependencies,
 ): Effect.Effect<HeldManagerChats, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const apart = dependencies.threadsApart === true;
     let sendings: Overlay<ManagerChatSending> = emptyOverlay();
     const failedReads = new Map<string, NonNullable<AppManagerChat["failed"]>>();
     const answeredReads = new Set<string>();
@@ -757,8 +746,7 @@ export function heldManagerChats(
         followChat(dependencies, agentId, failuresNoted(agentId, answers), drawn),
       tell: dependencies.tell,
       pause: true,
-      kept:
-        dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn, apart),
+      kept: keptChats(dependencies.held, drawn),
     });
 
     const redraw = (agentId: string) => {
@@ -776,6 +764,9 @@ export function heldManagerChats(
 
     const threadRoots = new Map<string, Set<string>>();
 
+    const threadsKept =
+      dependencies.held === undefined ? undefined : keptThreads(dependencies.held);
+
     const threads = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT_THREAD, ManagerChatThreadKey>({
       empty: NO_KEYS_HELD,
       path: ({ agentId, root }) => [agentId, root],
@@ -787,7 +778,7 @@ export function heldManagerChats(
       },
       tell: (held) => dependencies.tellThreads?.(held),
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+      kept: threadsKept ?? NOT_STORED,
     });
 
     const pins = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT_PINS, string>({
@@ -797,19 +788,18 @@ export function heldManagerChats(
       follow: (agentId, answers) => followPins(dependencies, agentId, answers),
       tell: (held) => dependencies.tellPins?.(held),
       pause: true,
-      kept: NOT_STORED,
+      kept: keptPins(dependencies.held),
     });
 
     const pinsLaid = (
       agentId: string,
       step: (messages: readonly ManagerThreadMessage[]) => readonly ManagerThreadMessage[],
     ) => {
-      const listed = pins.rowsOf(agentId);
-
-      if (listed === undefined) return;
-      const laid = pinnedThreadsOnly(threadsWithMessages(listed, agentId, step));
-
-      if (laid !== listed) pins.lay(agentId, laid);
+      pins.paged(agentId, (listed) =>
+        listed === undefined
+          ? undefined
+          : pinnedThreadsOnly(threadsWithMessages(listed, agentId, step)),
+      );
     };
 
     const threadsLaid = (
@@ -874,8 +864,8 @@ export function heldManagerChats(
 
           const laid =
             replies !== undefined && gap !== undefined
-              ? withGapPage(replies, gap, older, false)
-              : withOlderPage(replies, before, older, false);
+              ? withGapPage(replies, gap, older)
+              : withOlderPage(replies, before, older);
 
           return laid === undefined
             ? undefined
@@ -914,7 +904,7 @@ export function heldManagerChats(
         }
 
         const rows = rowsAnswered(sealed);
-        const page = rows === undefined ? Option.none() : pageOfRows(rows, apart);
+        const page = rows === undefined ? Option.none() : pageOfRows(rows);
 
         if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
@@ -922,8 +912,8 @@ export function heldManagerChats(
           const gap = held?.gaps?.find((each) => each.above === before);
 
           return held !== undefined && gap !== undefined
-            ? withGapPage(held, gap, page.value, apart)
-            : withOlderPage(held, before, page.value, apart);
+            ? withGapPage(held, gap, page.value)
+            : withOlderPage(held, before, page.value);
         };
 
         const landed = slice.paged(agentId, (held) => {
@@ -1093,12 +1083,35 @@ export function heldManagerChats(
           ),
           pins.end,
         ),
-        slice.end,
+        Effect.andThen(
+          slice.end,
+          Effect.sync(() => {
+            answeredReads.clear();
+            failedReads.clear();
+          }),
+        ),
       ),
     );
 
+    const forget = Effect.fnUntraced(function* (agentId: string) {
+      yield* slice.forget(agentId);
+      yield* pins.forget(agentId);
+
+      for (const root of threadRoots.get(agentId) ?? []) {
+        yield* threads.forget(new ManagerChatThreadKey({ agentId, root }));
+      }
+
+      if (threadsKept !== undefined) yield* threadsKept.forgetOuter(agentId);
+
+      threadRoots.delete(agentId);
+      answeredReads.delete(agentId);
+      failedReads.delete(agentId);
+    });
+
     return {
       ...slice,
+      open: Effect.andThen(slice.open, Effect.andThen(threads.open, pins.open)),
+      forget,
       end,
       threads: { ...threads, older: threadOlder },
       pins,

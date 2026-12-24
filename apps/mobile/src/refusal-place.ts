@@ -1,4 +1,14 @@
-export type InPlace = (words: string, noticed: boolean) => boolean | void;
+import type { WriteFailure } from "@repo/features/shown-failure";
+
+export interface InPlaceFailure<Answer = unknown> extends WriteFailure {
+  readonly answer?: Answer | undefined;
+}
+
+export type InPlace<Answer = unknown> = (
+  words: string,
+  noticed: boolean,
+  failure: InPlaceFailure<Answer>,
+) => boolean | void;
 
 export interface HeldNote {
   readonly inPlace: InPlace;
@@ -25,10 +35,11 @@ export function heldNote(setNote: (words: string) => void): HeldNote {
   };
 }
 
-export function saidInPlace(
-  inPlace: InPlace | undefined,
+export function saidInPlace<Answer>(
+  inPlace: InPlace<Answer> | undefined,
   words: string,
   noticed: boolean,
+  failure: InPlaceFailure<Answer>,
 ): boolean {
-  return inPlace !== undefined && inPlace(words, noticed) !== false;
+  return inPlace !== undefined && inPlace(words, noticed, failure) !== false;
 }

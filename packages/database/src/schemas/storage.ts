@@ -5,7 +5,7 @@ import {
   MESSAGE_ROLE,
   type MessageRole,
   type StoredMessageMetadata,
-  TURN_OPEN,
+  TURN_UNFINISHED,
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
@@ -175,6 +175,8 @@ export const turns = pgTable(
     cancelRequestedAt: timestamptz("cancel_requested_at"),
     leaseUntil: timestamptz("lease_until"),
     waitsUntil: timestamptz("waits_until"),
+    waitsOnCap: boolean("waits_on_cap").notNull().default(false),
+    waitsOnDevice: boolean("waits_on_device").notNull().default(false),
     capFrom: timestamptz("cap_from"),
     endsBy: timestamptz("ends_by"),
     attempt: bigint("attempt", { mode: "number" }).notNull().default(0),
@@ -198,7 +200,7 @@ export const turns = pgTable(
     index("turns_open_deadline")
       .on(table.leaseUntil)
       .where(
-        sql`${table.status} in (${sql.raw(TURN_OPEN.map((status) => `'${status}'`).join(", "))})`,
+        sql`${table.status} in (${sql.raw(TURN_UNFINISHED.map((status) => `'${status}'`).join(", "))})`,
       ),
   ],
 );

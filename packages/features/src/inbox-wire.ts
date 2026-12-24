@@ -22,12 +22,13 @@ import {
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
 import { composerDraftClearSchema } from "./composer-draft-clear.js";
-import { fileMarkers, markersAsNames, unescapedMarkers } from "./file-marker.js";
+import { fileMarkers, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces, linkSpans } from "./mention-link.js";
 import { agentPagePlaceSchema, pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
+import { parsedUrl } from "./parsed-url.js";
 import { readMarkSchema } from "./read-mark.js";
 import {
   type RecordingComparisonWire,
@@ -151,12 +152,6 @@ export const INBOX_STATUS = {
 } as const;
 
 export type InboxStatus = (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS];
-
-export const INBOX_PRIORITY_BOUNDS = {
-  MAX_REASON_CHARS: 48,
-  MAX_WHY_CHARS: 200,
-  MAX_BUNDLE_CHARS: 40,
-} as const;
 
 export const INBOX_STATUS_MOVES = {
   [INBOX_STATUS.OPEN]: [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED, INBOX_STATUS.CLOSED],
@@ -350,6 +345,37 @@ export function knownOptionMedia(option: {
   readonly media?: readonly InboxReadOptionMedia[] | undefined;
 }): readonly InboxOptionMedia[] {
   return (option.media ?? []).filter(isKnownOptionMedia);
+}
+
+export const LINKED_MEDIA = {
+  PICTURE: "picture",
+  RECORDING: "recording",
+} as const;
+
+export type LinkedMedia = (typeof LINKED_MEDIA)[keyof typeof LINKED_MEDIA];
+
+const PUBLIC_BLOB_HOST_SUFFIX = ".public.blob.vercel-storage.com";
+
+const LINKED_MEDIA_EXTENSION: ReadonlyMap<string, LinkedMedia> = new Map([
+  ["png", LINKED_MEDIA.PICTURE],
+  ["jpg", LINKED_MEDIA.PICTURE],
+  ["jpeg", LINKED_MEDIA.PICTURE],
+  ["webp", LINKED_MEDIA.PICTURE],
+  ["gif", LINKED_MEDIA.PICTURE],
+  ["webm", LINKED_MEDIA.RECORDING],
+  ["mp4", LINKED_MEDIA.RECORDING],
+]);
+
+export function linkedMediaOf(url: string): LinkedMedia | undefined {
+  const address = parsedUrl(url);
+
+  if (address === undefined || address.protocol !== "https:") return undefined;
+
+  if (!address.hostname.endsWith(PUBLIC_BLOB_HOST_SUFFIX)) return undefined;
+  const name = address.pathname.slice(address.pathname.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+
+  return dot < 0 ? undefined : LINKED_MEDIA_EXTENSION.get(name.slice(dot + 1).toLowerCase());
 }
 
 export type InboxOptionFile = Extract<InboxOptionMedia, { type: typeof INBOX_OPTION_MEDIA.FILE }>;
@@ -1077,26 +1103,6 @@ export function inboxThreadSeen(
   };
 }
 
-export const INBOX_PRIORITY_TIER = {
-  NOW: "now",
-  NEXT: "next",
-  LATER: "later",
-} as const;
-
-export type InboxPriorityTier = (typeof INBOX_PRIORITY_TIER)[keyof typeof INBOX_PRIORITY_TIER];
-
-export const inboxPrioritySchema = EffectSchema.Struct({
-  rankingId: wireUuidSchema,
-  rankedAt: countedNumber,
-  position: countedNumber,
-  tier: literalsReadingUnknown(Object.values(INBOX_PRIORITY_TIER), INBOX_PRIORITY_TIER.LATER),
-  reason: EffectSchema.String,
-  why: EffectSchema.optionalKey(EffectSchema.String),
-  bundle: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type InboxPriority = typeof inboxPrioritySchema.Type;
-
 export const inboxReplacementSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   key: EffectSchema.String,
@@ -1122,6 +1128,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   closedBy: EffectSchema.optionalKey(memberRefSchema),
   replacedBy: optionalReadingUnknown(inboxReplacementSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
+  chatThread: EffectSchema.optionalKey(EffectSchema.String),
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),
@@ -1134,7 +1141,6 @@ export const inboxItemSchema = EffectSchema.Struct({
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
   setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
-  priority: optionalReadingUnknown(inboxPrioritySchema),
 });
 
 export type InboxItem = typeof inboxItemSchema.Type;
@@ -1318,14 +1324,6 @@ function plainLine(line: string): string {
   return plainMarks(linkLabels(line.replace(/!\[/gu, "[")).replace(LINE_LEAD, "")).trim();
 }
 
-function shortTitle(words: string): string {
-  if (words.length <= STARTED_TITLE_CHARS) return words;
-  const cut = words.slice(0, STARTED_TITLE_CHARS);
-  const space = cut.lastIndexOf(" ");
-
-  return `${(space > STARTED_TITLE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}${CUT_MARK}`;
-}
-
 interface SlottedLine {
   readonly line: string;
   readonly names: readonly string[];
@@ -1388,17 +1386,6 @@ function namedFile(request: StartTitleRequest): StartTitleFile | undefined {
   return request.attachments?.find((each) => each.name !== undefined && each.name !== "");
 }
 
-export function inboxStartTitle(request: StartTitleRequest): string {
-  if (request.title !== undefined) return request.title;
-
-  const line = markersAsNames(request.text)
-    .split("\n")
-    .map(plainLine)
-    .find((each) => each !== "");
-
-  return shortTitle(line ?? namedFile(request)?.name ?? STARTED_TITLE_FALLBACK);
-}
-
 export const START_TITLE_PIECE = {
   ...LINK_PIECE,
   FILE: "file",
@@ -1409,6 +1396,7 @@ export type StartTitlePiece =
   | {
       readonly kind: typeof START_TITLE_PIECE.FILE;
       readonly name: string;
+      readonly file: string;
       readonly mediaType: string | undefined;
     };
 
@@ -1474,7 +1462,7 @@ function slotPieces(
     if (at > 0) {
       const name = names[from + at - 1] ?? "";
 
-      pieces.push({ kind: START_TITLE_PIECE.FILE, name, mediaType: mediaType(name) });
+      pieces.push({ kind: START_TITLE_PIECE.FILE, name, file: name, mediaType: mediaType(name) });
     }
 
     if (said !== "") pieces.push({ kind: START_TITLE_PIECE.WORDS, words: said });
@@ -1511,7 +1499,14 @@ export function inboxStartTitlePieces(
 
     return file?.name === undefined
       ? [{ kind: START_TITLE_PIECE.WORDS, words: STARTED_TITLE_FALLBACK }]
-      : cutPieces([{ kind: START_TITLE_PIECE.FILE, name: file.name, mediaType: file.mediaType }]);
+      : cutPieces([
+          {
+            kind: START_TITLE_PIECE.FILE,
+            name: file.name,
+            file: file.name,
+            mediaType: file.mediaType,
+          },
+        ]);
   }
 
   const mediaType = (name: string) =>
@@ -1530,6 +1525,16 @@ export function inboxStartTitlePieces(
   });
 
   return cutPieces(trimmedPieces(pieces));
+}
+
+export function inboxStartTitle(request: StartTitleRequest): string {
+  return (
+    request.title ??
+    inboxStartTitlePieces(request)
+      .map((piece) => (piece.kind === START_TITLE_PIECE.WORDS ? piece.words : piece.name))
+      .join("")
+      .trim()
+  );
 }
 
 export const inboxItemHomeSchema = EffectSchema.Struct({
@@ -1602,6 +1607,15 @@ const KEY_OPENS = '" (key ';
 const KEY_CLOSES = "):";
 
 const PARAGRAPH = "\n\n";
+
+export function threadLineNoted(text: string, key: string, note: string): string {
+  if (note === "") return text;
+
+  return text.replace(
+    `${KEY_OPENS}${key}${KEY_CLOSES}`,
+    () => `${KEY_OPENS}${key}; ${note}${KEY_CLOSES}`,
+  );
+}
 
 export function threadLineWords(text: string, event: ThreadLineMetadata["event"]): string {
   const cut = text.indexOf(PARAGRAPH);

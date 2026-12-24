@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { AGENT_FAILURE, AGENT_STATUS } from "./agent-wire.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
+  agentFeedEntries,
   FEED_ENTRY,
   FEED_HANDLING,
   FEED_NEED,
@@ -13,6 +14,7 @@ import {
   type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
+  feedEntriesKept,
   feedEntryHandling,
   feedEntryMark,
   feedEntryTitle,
@@ -21,6 +23,7 @@ import {
   inboxFeedEntries,
   limitGroupedEntries,
   managerThreadReason,
+  pinnedFeedEntries,
 } from "./inbox-feed-model.js";
 import {
   INBOX_ASK,
@@ -189,6 +192,34 @@ test("the replies counted new on a card are those someone else sent since the fe
     feedFresh(taskThread([message("1", 10, false), message("5", 50, true)]), laid, READER),
     undefined,
   );
+});
+
+test("a feed derived again keeps each card that reads the same, so only the changed card draws again", () => {
+  const { item: quiet } = taskThread([message("1", 10, false)]);
+  const { item: busy } = taskThread([message("2", 20, false)]);
+  const other = { ...busy, id: "9b4e6c1a-3f2d-4e8b-a7c5-1d0f9e8b6a33" };
+
+  const derive = (rows: readonly InboxRow[]) =>
+    inboxFeedEntries({
+      groups: [{ holder: undefined, items: rows }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: 100,
+    });
+
+  const first = derive([quiet, other]);
+  const again = feedEntriesKept(first, derive([{ ...quiet }, { ...other }]));
+
+  expect(again).toBe(first);
+
+  const replied = taskThread([message("2", 20, false), message("3", 30, false)]).item;
+  const next = feedEntriesKept(first, derive([{ ...quiet }, { ...replied, id: other.id }]));
+
+  expect(next).not.toBe(first);
+  expect(next[0]).toBe(first[0]);
+  expect(next[1]).not.toBe(first[1]);
+  expect(next[1]?.activityAt).toBe(30);
 });
 
 const ASK_MESSAGE: InboxMessage = {
@@ -377,6 +408,26 @@ const ASK = MANAGER_CHAT_INTENT.ASK;
 const RESULT = MANAGER_CHAT_INTENT.RESULT;
 const QUIET = MANAGER_CHAT_INTENT.QUIET;
 
+test("lists a Manager's pinned threads in the order they were pinned, a quiet one included", () => {
+  const thread = intentThread(undefined, [{ intent: RESULT }]);
+  const quiet = intentThread(QUIET, []);
+  const elsewhere = intentThread(undefined, [{ intent: ASK }]);
+
+  const entries = pinnedFeedEntries({
+    groups: [],
+    threads: [
+      { ...quiet, rootId: "quiet", lastActivityAt: 1 },
+      { ...elsewhere, rootId: "elsewhere", agentId: "another-manager" },
+      { ...thread, rootId: "result", lastActivityAt: 9 },
+    ],
+    readerId: READER,
+    now: 100,
+    managerId: "manager",
+  });
+
+  expect(entries.map((entry) => entry.thread.rootId)).toEqual(["quiet", "result"]);
+});
+
 test.each([
   { said: "an ask", root: undefined, replies: [{ intent: ASK }], lane: "needs you" },
   {
@@ -454,6 +505,39 @@ test("a quiet reply the reader has not seen adds nothing to the count of new rep
     more: false,
     first: { id: "reply-1", at: 3 },
   });
+});
+
+test("a Manager thread's unread ask stands in Needs you while open, and once its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
+  const asking = intentThread(undefined, [{ intent: ASK }]);
+  const [reply] = asking.replies;
+
+  if (reply === undefined) throw new Error("The thread holds no ask.");
+  const key = "5e6f7a8b";
+  const thread = { ...asking, unread: false, replies: [{ ...reply, id: key }] };
+  const { item } = taskThread([ASK_MESSAGE]);
+
+  const laneWith = (settled: Pick<InboxItem, "status" | "closedReason">) => {
+    const asked = { ...item, ...settled, key, agentId: thread.agentId, unread: false };
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: undefined, items: [asked] }],
+      threads: [thread],
+      agents: [],
+      readerId: READER,
+      now: 100,
+    });
+
+    const laid = feedLay(entries, FEED_NOTHING_LAID);
+
+    if (laid.needsYou.length > 0) return "needs you";
+
+    return laid.fresh.length > 0 ? "new" : "earlier";
+  };
+
+  expect(laneWith({ status: INBOX_STATUS.OPEN })).toBe("needs you");
+  expect(
+    laneWith({ status: INBOX_STATUS.CLOSED, closedReason: "Replaced by the updated ask." }),
+  ).toBe("earlier");
 });
 
 test("a quiet Manager thread the reader set a reminder on or marked unread keeps its card", () => {
@@ -663,4 +747,12 @@ test("agents a provider's usage limit stopped read as one card naming every one,
     ["Claude", ["newest", "first"]],
     ["Codex", ["codex"]],
   ]);
+});
+
+test("a Manager's feed holds only the cards that Manager posted", () => {
+  const theirs = managerThread([]);
+  const other = taskThread([ASK_MESSAGE]);
+
+  expect(agentFeedEntries([other, theirs], "manager")).toEqual([theirs]);
+  expect(agentFeedEntries([other, theirs], other.item.agentId)).toEqual([other]);
 });

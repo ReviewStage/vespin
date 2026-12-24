@@ -42,7 +42,6 @@ import {
   OneLine,
   RowHint,
   RowHintOptions,
-  STATUS_TONE,
   SwitchRoom,
   TIME_LOOK,
   Time,
@@ -51,9 +50,9 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, actorName, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { GLYPH, PowerIcon, PowerOffIcon } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
-import { unreachedAs } from "../act.js";
+import { toastFailure, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
@@ -63,7 +62,6 @@ import { StateGlyph, stateEndMark } from "../state-glyph.js";
 import { agentActor } from "../tasks/agent-model.js";
 import { SendingAgent } from "../tasks/agent-ref.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
-import { useToast } from "../toast.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import {
   AutomationSwitch,
@@ -114,7 +112,7 @@ function OwnerCell({
         }
         name={
           <OneLine className="automation-owner-name" words={name}>
-            {owner === AUTOMATION_SCOPE.WORKSPACE ? <ReplayMask>{name}</ReplayMask> : name}
+            {owner === AUTOMATION_SCOPE.WORKSPACE ? <ReplayPrivate>{name}</ReplayPrivate> : name}
           </OneLine>
         }
       />
@@ -149,7 +147,7 @@ function MakerCell({
         mark={<ActorMark actor={maker} size={ACTOR_SIZE.INLINE} />}
         name={
           <OneLine className="automation-owner-name" words={name}>
-            <ReplayMask>{name}</ReplayMask>
+            <ReplayPrivate>{name}</ReplayPrivate>
           </OneLine>
         }
       />
@@ -165,7 +163,7 @@ function ManagerMark({ manager }: { manager: ListedAgent }): React.JSX.Element {
       <span className="automation-manager inline-flex min-w-0 items-center gap-item-gap">
         <ActorMark actor={agentActor(manager, name)} size={ACTOR_SIZE.INLINE} />
         <OneLine className="automation-manager-name" words={name}>
-          <ReplayMask>{name}</ReplayMask>
+          <ReplayPrivate>{name}</ReplayPrivate>
         </OneLine>
       </span>
     </Tooltip>
@@ -176,7 +174,6 @@ type UseRunNowResult = { readonly running: boolean; readonly run: () => void };
 
 function useRunNow(automationId: string): UseRunNowResult {
   const runAutomation = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
-  const toast = useToast();
 
   const run = () => {
     runAutomation
@@ -184,15 +181,11 @@ function useRunNow(automationId: string): UseRunNowResult {
       .catch(unreachedAs(AUTOMATION_CALL_FAILURE.UNANSWERED))
       .then((answer) => {
         if ("failure" in answer) {
-          toast({
+          toastFailure({
             words: AUTOMATION_RUN_REFUSAL_WORDS[answer.failure],
-            replayUnmasked: true,
-            tone: STATUS_TONE.DANGER,
-            failure: {
-              surface: FAILURE_SURFACE.AUTOMATION_RUN,
-              cause: answer,
-              about: { automationId },
-            },
+            surface: FAILURE_SURFACE.AUTOMATION_RUN,
+            cause: answer,
+            about: { automationId },
           });
         }
       });
@@ -206,8 +199,6 @@ function useTakeOver(
   workspace: Workspace | undefined,
   onTakeOver: () => Promise<AutomationWriteAnswer>,
 ): MenuAction | undefined {
-  const toast = useToast();
-
   const maker = useCreator(
     automation.creatorId === undefined ? {} : { ownerId: automation.creatorId },
   );
@@ -222,15 +213,11 @@ function useTakeOver(
     onSelect: () => {
       void onTakeOver().then((answer) => {
         if ("failure" in answer) {
-          toast({
+          toastFailure({
             words: AUTOMATION_TAKE_OVER_WORDS.REFUSED,
-            replayUnmasked: true,
-            tone: STATUS_TONE.DANGER,
-            failure: {
-              surface: FAILURE_SURFACE.AUTOMATION_SAVE,
-              cause: answer,
-              about: { automationId: automation.id },
-            },
+            surface: FAILURE_SURFACE.AUTOMATION_SAVE,
+            cause: answer,
+            about: { automationId: automation.id },
           });
         }
       });
@@ -281,7 +268,7 @@ function WideAutomationRow({
 
   const line =
     ran === null
-      ? automationTriggerText(automation.trigger, automation.repositories ?? [])
+      ? automationTriggerText(automation.trigger, automation.repositories ?? [], now)
       : automationRanLine(ran);
 
   const hiddenWorking = working === undefined ? null : <VisuallyHidden>{working}</VisuallyHidden>;
@@ -309,20 +296,15 @@ function WideAutomationRow({
                 {stateEndMark(state, true)}
                 {ran !== null ? (
                   <OneLine className="automation-row-when" words={nextWords}>
-                    <ReplayUnmask>
-                      {RAN_WORD}{" "}
-                      <Time at={ran.firedAt} now={now} look={TIME_LOOK.PROVENANCE} hint />
-                    </ReplayUnmask>
+                    {RAN_WORD} <Time at={ran.firedAt} now={now} look={TIME_LOOK.PROVENANCE} hint />
                   </OneLine>
                 ) : next.kind === AUTOMATION_NEXT.AT ? (
                   <OneLine className="automation-row-when" words={nextWords}>
-                    <ReplayUnmask>
-                      Next: <Time at={next.at} now={now} look={TIME_LOOK.SCHEDULED} hint />
-                    </ReplayUnmask>
+                    Next: <Time at={next.at} now={now} look={TIME_LOOK.SCHEDULED} hint />
                   </OneLine>
                 ) : nextWords === undefined ? null : (
                   <OneLine className="automation-row-when" words={nextWords}>
-                    <ReplayUnmask>{nextWords}</ReplayUnmask>
+                    {nextWords}
                   </OneLine>
                 )}
               </>
@@ -347,8 +329,6 @@ function WideAutomationRow({
             takeOver,
             onDelete,
           }),
-          undefined,
-          true,
         )}
         more={!coarse}
       />
@@ -367,9 +347,9 @@ function managerColumn(
   const name = agentName(manager);
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <SendingAgent actor={agentActor(manager, name)} agentId={manager.id} />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -431,21 +411,14 @@ function PhoneAutomationRow({
         descriptionReplayMasked
         foot={
           manager === undefined ? (
-            <ReplayUnmask>{automationLastRunWords(automation)}</ReplayUnmask>
+            automationLastRunWords(automation)
           ) : (
             <Inline gap={GAP.TIGHT}>
-              <ManagerMark manager={manager} />
-              <ReplayUnmask>· {automationLastRunWords(automation)}</ReplayUnmask>
+              <ManagerMark manager={manager} />· {automationLastRunWords(automation)}
             </Inline>
           )
         }
-        meta={
-          run === null || working ? undefined : (
-            <ReplayUnmask>
-              <Time at={run.firedAt} now={now} />
-            </ReplayUnmask>
-          )
-        }
+        meta={run === null || working ? undefined : <Time at={run.firedAt} now={now} />}
         chevron
         hint={{ Hint: RowHint, label: automation.name }}
         onPress={onOpen}
@@ -465,8 +438,6 @@ function PhoneAutomationRow({
             takeOver,
             onDelete,
           }),
-          undefined,
-          true,
         )}
         more={!coarse}
       />

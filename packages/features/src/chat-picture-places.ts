@@ -67,3 +67,39 @@ export function chatPieces<T>(
 
   return pieces;
 }
+
+export interface MarkedPicture {
+  readonly key: string;
+  readonly name: string;
+  readonly caption: string;
+  readonly at: number | undefined;
+}
+
+function pictureMarker(picture: MarkedPicture): string {
+  const shown = picture.caption === "" ? picture.name : picture.caption;
+  const alt = shown.replaceAll(/[\\[\]]/gu, "\\$&");
+  const title = picture.caption.replaceAll(/["\\]/gu, "\\$&");
+
+  return title === "" ? `![${alt}](<${picture.key}>)` : `![${alt}](<${picture.key}> "${title}")`;
+}
+
+export interface PlacedWords<T> {
+  readonly markdown: string;
+  readonly ordered: readonly T[];
+}
+
+export function wordsWithPictures<T extends MarkedPicture>(
+  text: string,
+  pictures: readonly T[],
+): PlacedWords<T> {
+  const pieces = chatPieces(text, pictures, (each) => each.at);
+
+  return {
+    markdown: pieces
+      .map((piece) =>
+        piece.kind === CHAT_PIECE.WORDS ? piece.text : piece.pictures.map(pictureMarker).join("\n"),
+      )
+      .join("\n\n"),
+    ordered: pieces.flatMap((piece) => (piece.kind === CHAT_PIECE.PICTURES ? piece.pictures : [])),
+  };
+}

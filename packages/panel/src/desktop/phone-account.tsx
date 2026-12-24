@@ -3,7 +3,7 @@ import { WORKSPACE_SWITCHER_WORDS, workspaceSharedWords } from "@repo/features/w
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { dropBelowStart, IconButton, useMenu } from "@repo/ui";
 import { MessageSquareIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTOR_SIZE } from "../actor-ref.js";
 import { runAppCommand } from "../app-commands.js";
 import { useAdminDoor } from "../places/routed-doors.js";
@@ -22,7 +22,7 @@ export function PhoneAccount({
 }: {
   tasks: SidebarTasksControl;
   account: AccountSnapshot;
-  onSettings: () => void;
+  onSettings: (() => void) | undefined;
   onSignOut: () => Promise<void>;
 }): React.JSX.Element {
   const menu = useMenu(tasks.shown);
@@ -38,13 +38,17 @@ export function PhoneAccount({
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined;
 
   const accountGroup: MenuEntry[] = [
-    {
-      label: "Settings",
-      icon: <AccountAvatar account={account} size={ACTOR_SIZE.INLINE} />,
-      detail: signedIn?.email,
-      detailMasked: true,
-      onSelect: onSettings,
-    },
+    ...(onSettings === undefined
+      ? []
+      : [
+          {
+            label: "Settings",
+            icon: <AccountAvatar account={account} size={ACTOR_SIZE.INLINE} />,
+            detail: signedIn?.email,
+            detailMasked: true,
+            onSelect: onSettings,
+          },
+        ]),
     {
       label: "Send feedback",
       icon: <MessageSquareIcon />,
@@ -69,9 +73,9 @@ export function PhoneAccount({
           listed === undefined ? (
             <AccountAvatar account={account} />
           ) : (
-            <ReplayMask>
+            <ReplayPrivate>
               <WorkspaceTile workspace={listed} size={TILE_SIZE.BAR} />
-            </ReplayMask>
+            </ReplayPrivate>
           )
         }
         label={label}
@@ -80,7 +84,6 @@ export function PhoneAccount({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={WORKSPACE_SWITCHER_WORDS.MENU}
-          replayUnmasked
           menu={menu.drawn}
           groups={[...workspaceGroups, accountGroup, ...accountGroups]}
           onClose={menu.close}

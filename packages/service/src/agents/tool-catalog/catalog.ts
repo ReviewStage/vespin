@@ -41,6 +41,7 @@ import {
   PICTURE_LOOK_STATUS,
   pictureNotLooked,
 } from "../../tasks/picture-look.js";
+import type { LinearApp } from "../../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
 import { READ_AGENT_CHANGES_TOOL, runReadAgentChanges } from "../agent-changes-tool.js";
 import { runSendFeedback, SEND_FEEDBACK_TOOL } from "../agent-feedback-tool.js";
@@ -72,16 +73,14 @@ import {
   UPDATE_TASK_TOOL,
 } from "../agent-tools.js";
 import {
-  CREATE_AUTOMATION_TOOL,
   DELETE_AUTOMATION_TOOL,
   LIST_AUTOMATIONS_TOOL,
   RUN_AUTOMATION_TOOL,
-  runCreateOrProposeAutomation,
   runDeleteAutomation,
   runListAutomations,
   runRunAutomation,
-  runUpdateAutomation,
-  UPDATE_AUTOMATION_TOOL,
+  runSaveOrProposeAutomation,
+  SAVE_AUTOMATION_TOOL,
 } from "../automation-tools.js";
 import { type AgentBrowser, hostsNoBrowser } from "../browser/agent-browser.js";
 import {
@@ -115,12 +114,6 @@ import { INBOX_TOOLS, postThreadToolOf, withdrawToolOf } from "../coder-host/inb
 import { runAgentInbox } from "../coder-host/inbox-door.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import {
-  LIST_OPEN_ASKS_TOOL,
-  RANK_INBOX_TOOL,
-  runListOpenAsks,
-  runRankInbox,
-} from "../coder-host/inbox-rank-tools.js";
-import {
   EDIT_CHAT_TOOL,
   REACT_CHAT_TOOL,
   READ_CHAT_MESSAGES_TOOL,
@@ -133,19 +126,17 @@ import {
   SEARCH_CHAT_TOOL,
 } from "../coder-host/manager-chat-tools.js";
 import { CREATE_MANAGER_TOOL, runCreateOrProposeManager } from "../coder-host/manager-create.js";
-import { OPEN_PULL_REQUEST_TOOL } from "../coder-host/pull-request.js";
+import { LIST_OPEN_ASKS_TOOL, runListOpenAsks } from "../coder-host/open-asks-tool.js";
+import { OPEN_PULL_REQUEST_TOOL, openPullRequestToolOf } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
-import {
-  runSendToUser,
-  SEND_TO_USER_TOOL,
-  sendToUserToolOf,
-} from "../coder-host/send-to-user-tool.js";
+import { runSendToUser, SEND_TO_USER_TOOL } from "../coder-host/send-to-user-tool.js";
 import { SHOW_MEDIA_TOOL, showMediaToolOf } from "../coder-host/show-media.js";
 import { runScheduleWakeup, SCHEDULE_WAKEUP_TOOL } from "../coder-host/wakeup-tool.js";
 import {
   COMPUTER_TOOL,
   computerScreenshot,
+  computerToolOf,
   computerWatched,
   runComputerTool,
   storedComputerOutput,
@@ -193,7 +184,6 @@ import {
 } from "../task-section-tools.js";
 import { CREATE_TASK_TOOL, READ_TASK_TOOL, runCreateTask, runReadTask } from "../task-tools.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
-import type { ExperimentsOn } from "../workspace-experiment-on.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers } from "../workspace-member-tool.js";
 import { runWorkspaceSetup, WORKSPACE_SETUP_TOOL } from "../workspace-setup-tool.js";
 import {
@@ -215,6 +205,7 @@ export type WorkspaceMcpServices =
   | ModelCatalog
   | IntegrationConnect
   | HostedEnvironment
+  | LinearApp
   | SentryApp
   | SlackBot
   | SlackApp
@@ -240,7 +231,7 @@ type Door = (
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   context: DoorContext,
-) => Effect.Effect<WorkspaceMcpToolResult, unknown, WorkspaceMcpToolServices>;
+) => Effect.Effect<WorkspaceMcpToolResult, StoreFailure, WorkspaceMcpToolServices>;
 
 export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
@@ -249,13 +240,13 @@ export interface CatalogTool<Name extends string = string> {
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
   readonly deferredFor?: ToolGate;
-  readonly closedFor?: { readonly gate: ToolGate; readonly refusal: string };
+  readonly closedFor?: readonly { readonly gate: ToolGate; readonly refusal: string }[];
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
   readonly refused?: (words: string) => WorkspaceMcpToolResult;
   readonly linkedKeys?: ReadonlySet<string>;
-  readonly variant?: (experiments: ExperimentsOn, open: ReadonlySet<ToolGate>) => ToolSpec<string>;
+  readonly variant?: (open: ReadonlySet<ToolGate>) => ToolSpec<string>;
 }
 
 interface ToolSpec<Name extends string> {
@@ -469,7 +460,7 @@ function setupTool<const Name extends string>(
     reach: SetupReach,
     input: UnparsedWireValue,
   ) => Effect.Effect<WorkspaceMcpToolResult, never, WorkspaceMcpToolServices>,
-  gates: readonly ToolGate[] = [],
+  options: Served = {},
 ) {
   const door: Door = (_admitted, input, { standing }) => {
     if (Option.isNone(standing.agent)) {
@@ -483,24 +474,37 @@ function setupTool<const Name extends string>(
     return run({ userId, workspaceId: organizationId, repository }, input);
   };
 
-  return served(spec, door, { gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX, ...gates] });
+  return served(spec, door, {
+    ...options,
+    gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX, ...(options.gates ?? [])],
+  });
 }
-
-const SETUP_WRITE = [TOOL_GATE.SETUP_MANAGER] as const;
 
 const LOADED: Served = { alwaysLoad: true };
 
 const CODER_LOADED: Served = { alwaysLoad: true, deferredFor: TOOL_GATE.MANAGER };
 
-const INBOX_LOADED: Served = { ...CODER_LOADED, gates: [TOOL_GATE.INBOX] };
-
 const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
 
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
+const PUBLIC_ONLY = {
+  closedFor: [
+    {
+      gate: TOOL_GATE.PRIVATE_MANAGER,
+      refusal:
+        "Not run: a private Manager and the agents on its tasks change nothing the workspace shares and send nothing outside it.",
+    },
+  ],
+} as const satisfies Served;
+
 const SENT_TEXT: ReadonlySet<string> = new Set(["text"]);
 
 const POSTED_BODY: ReadonlySet<string> = new Set(["body"]);
+
+const BROWSER_GATES = [TOOL_GATE.TASK, TOOL_GATE.SANDBOX] as const;
+
+const SETUP_WRITE = { ...PUBLIC_ONLY, gates: [TOOL_GATE.SETUP_MANAGER] } as const satisfies Served;
 
 const CATALOG = [
   served(
@@ -510,17 +514,22 @@ const CATALOG = [
     {
       ...OWN_THREADS_LOADED,
       linkedKeys: POSTED_BODY,
-      closedFor: {
-        gate: TOOL_GATE.MANAGER,
-        refusal: `Not run: Managers reach people in their chat with ${SEND_TO_USER_TOOL.name} instead of ${INBOX_TOOL.POST}.`,
-      },
-      variant: (_experiments, open) => postThreadToolOf({ slackOn: open.has(TOOL_GATE.SLACK) }),
+      closedFor: [
+        {
+          gate: TOOL_GATE.MANAGER,
+          refusal: `Not run: Managers reach people in their chat with ${SEND_TO_USER_TOOL.name} instead of ${INBOX_TOOL.POST}.`,
+        },
+      ],
+      variant: (open) =>
+        postThreadToolOf({
+          slackOn: open.has(TOOL_GATE.SLACK) && !open.has(TOOL_GATE.PRIVATE_MANAGER),
+        }),
     },
   ),
   served(
     INBOX_TOOLS.LIST,
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.LIST, input }),
-    INBOX_LOADED,
+    CODER_LOADED,
   ),
   served(INBOX_TOOLS.READ, (admitted, input) =>
     runAgentInbox(admitted, { tool: INBOX_TOOL.READ, input }),
@@ -531,12 +540,13 @@ const CATALOG = [
     {
       ...OWN_THREADS_LOADED,
       deferredFor: TOOL_GATE.MANAGER,
-      variant: (_experiments, open) => withdrawToolOf(open.has(TOOL_GATE.MANAGER)),
+      variant: (open) => withdrawToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
   served(OPEN_PULL_REQUEST_TOOL, (admitted, input) => runAgentOpenPullRequest(admitted, input), {
     ...CODER_LOADED,
     gates: [TOOL_GATE.REPOSITORY],
+    variant: (open) => openPullRequestToolOf(open.has(TOOL_GATE.PRIVATE_MANAGER)),
   }),
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
@@ -562,7 +572,7 @@ const CATALOG = [
     (admitted, input, { sandbox }) => runAgentShowMedia(admitted, input, sandbox),
     {
       ...CODER_LOADED,
-      variant: (_experiments, open) => showMediaToolOf(open.has(TOOL_GATE.MANAGER)),
+      variant: (open) => showMediaToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
   served(
@@ -570,7 +580,7 @@ const CATALOG = [
     (admitted, input, { sandbox }) => runAgentShowPage(admitted, input, sandbox),
     {
       ...CODER_LOADED,
-      variant: (_experiments, open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
+      variant: (open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
   agentTool(READ_PAGE_TOOL, runReadPage, CODER_LOADED),
@@ -598,13 +608,16 @@ const CATALOG = [
   agentTool(DELETE_SECTION_TOOL, runDeleteSection),
   agentTool(LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers),
   agentTool(LIST_AUTOMATIONS_TOOL, runListAutomations),
-  agentTool(CREATE_AUTOMATION_TOOL, runCreateOrProposeAutomation),
-  agentTool(UPDATE_AUTOMATION_TOOL, runUpdateAutomation),
+  agentTool(SAVE_AUTOMATION_TOOL, runSaveOrProposeAutomation),
   agentTool(DELETE_AUTOMATION_TOOL, runDeleteAutomation),
   agentTool(RUN_AUTOMATION_TOOL, runRunAutomation),
   agentTool(SAVE_MEMORY_TOOL, runAgentRemember, {
     ...CODER_LOADED,
-    variant: (_experiments, open) => saveMemoryToolOf(open.has(TOOL_GATE.MANAGER)),
+    variant: (open) =>
+      saveMemoryToolOf({
+        manager: open.has(TOOL_GATE.MANAGER),
+        privateSide: open.has(TOOL_GATE.PRIVATE_MANAGER),
+      }),
   }),
   agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, LOADED),
   agentTool(LIST_MEMORIES_TOOL, runAgentListMemories),
@@ -632,15 +645,20 @@ const CATALOG = [
       content: computerContent,
       watched: (result) => computerWatched(unparsedWire(result)),
       refused: machineCommandNotRun,
+      variant: (open) =>
+        computerToolOf({
+          sandbox: open.has(TOOL_GATE.SANDBOX),
+          browser: BROWSER_GATES.every((gate) => open.has(gate)),
+        }),
     },
   ),
   served(BROWSER_TOOL, runAgentBrowser, {
-    gates: [TOOL_GATE.TASK, TOOL_GATE.SANDBOX],
+    gates: BROWSER_GATES,
     content: browserContent,
     refused: browserNotRun,
   }),
   portTool(LIST_PORTS_TOOL, runListPorts, {
-    variant: (_experiments, open) => listPortsToolOf(open.has(TOOL_GATE.PREVIEW_LINKS)),
+    variant: (open) => listPortsToolOf(open.has(TOOL_GATE.PREVIEW_LINKS)),
   }),
   portTool(SHARE_PORT_TOOL, runSharePort, { gates: [TOOL_GATE.PREVIEW_LINKS] }),
   setupTool(READ_SANDBOX_SETUP_TOOL, runReadSandboxSetup),
@@ -648,31 +666,36 @@ const CATALOG = [
   setupTool(EDIT_RUN_ACTION_TOOL, runEditRunAction, SETUP_WRITE),
   agentTool(LIST_SLACK_CHANNELS_TOOL, runListSlackChannels, SLACK_BOT),
   agentTool(SEND_SLACK_MESSAGE_TOOL, runSendSlackMessage, {
+    ...PUBLIC_ONLY,
     gates: [TOOL_GATE.SLACK, TOOL_GATE.UNMANAGED],
     linkedKeys: SENT_TEXT,
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
-  agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
-  agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer),
-  agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { gates: [TOOL_GATE.UNMANAGED] }),
+  agentTool(REACT_SLACK_TOOL, runReactSlack, { ...SLACK_BOT, ...PUBLIC_ONLY }),
+  agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer, PUBLIC_ONLY),
+  agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { ...PUBLIC_ONLY, gates: [TOOL_GATE.UNMANAGED] }),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, CODER_LOADED),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
     linkedKeys: SENT_TEXT,
     gates: [TOOL_GATE.MANAGER],
-    variant: sendToUserToolOf,
   }),
   agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(READ_CHAT_THREAD_TOOL, runReadChatThread, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(SEARCH_CHAT_TOOL, runSearchChat, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(EDIT_CHAT_TOOL, runEditChat, { gates: [TOOL_GATE.MANAGER], linkedKeys: SENT_TEXT }),
-  agentTool(CREATE_MANAGER_TOOL, runCreateOrProposeManager, { gates: [TOOL_GATE.MANAGER] }),
-  agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(CREATE_MANAGER_TOOL, runCreateOrProposeManager, {
+    ...PUBLIC_ONLY,
+    gates: [TOOL_GATE.MANAGER],
+  }),
+  agentTool(SETTINGS_TOOL, runSettings, { ...PUBLIC_ONLY, gates: [TOOL_GATE.MANAGER] }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
-  agentTool(RANK_INBOX_TOOL, runRankInbox, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
-  agentTool(SKILLS_TOOL, runSkills, { gates: [TOOL_GATE.MANAGER] }),
-  agentTool(WORKSPACE_SETUP_TOOL, runWorkspaceSetup, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(SKILLS_TOOL, runSkills, { ...PUBLIC_ONLY, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(WORKSPACE_SETUP_TOOL, runWorkspaceSetup, {
+    ...PUBLIC_ONLY,
+    gates: [TOOL_GATE.MANAGER],
+  }),
 ] as const;
 
 export type ServedTool = (typeof CATALOG)[number]["name"];
@@ -688,9 +711,9 @@ export function isServedTool(name: string): name is ServedTool {
 }
 
 function shutRefusal(tool: CatalogTool, standing: AgentStanding): string | undefined {
-  if (tool.closedFor !== undefined && standing.open.has(tool.closedFor.gate)) {
-    return tool.closedFor.refusal;
-  }
+  const closed = tool.closedFor?.find(({ gate }) => standing.open.has(gate));
+
+  if (closed !== undefined) return closed.refusal;
 
   const gate = tool.gates?.find((each) => !standing.open.has(each));
 
@@ -708,7 +731,7 @@ export function listedTool(
   standing: AgentStanding,
 ): Pick<CatalogTool, "description" | "inputSchema"> {
   if (tool.variant === undefined) return tool;
-  const spec = tool.variant(standing.experiments, standing.open);
+  const spec = tool.variant(standing.open);
 
   return { description: spec.description, inputSchema: emitJsonSchema(spec.inputSchema) };
 }
@@ -767,7 +790,7 @@ export function callTool(
   name: ServedTool,
   input: UnparsedWireValue,
   context: WorkspaceMcpCallContext,
-): Effect.Effect<ToolCallAnswer, unknown, WorkspaceMcpToolServices> {
+): Effect.Effect<ToolCallAnswer, StoreFailure, WorkspaceMcpToolServices> {
   const tool = TOOL_CATALOG.get(name);
 
   if (tool === undefined) return Effect.die(new Error(`${name} has no catalog entry`));

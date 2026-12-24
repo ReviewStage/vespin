@@ -9,7 +9,7 @@ import {
 import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
 import {
@@ -259,7 +259,7 @@ function needOf(
     );
 
     if (hasMac) return Option.none();
-    const name = (yield* readAccountNames([userId])).get(userId);
+    const name = yield* readAccountName(userId);
 
     return name === undefined ? Option.none() : Option.some({ owner: { userId, name } });
   });

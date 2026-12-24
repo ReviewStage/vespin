@@ -18,7 +18,7 @@ import {
 } from "@repo/ui";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { barTopRadius } from "../admin/charts/bar-radius.js";
 import { ChartEmpty, PlotBox, SeriesLegend } from "../admin/charts/chart-frame.js";
@@ -26,7 +26,6 @@ import { SelectRow } from "./select-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const WORDS = {
-  CAPTION: "What cloud agents cost each day, by when each session ended, in UTC.",
   MONTH: "Month",
   NONE: "No usage in this month.",
   REST: "Everyone else",
@@ -145,7 +144,6 @@ function MonthSelectRow({
   return (
     <SelectRow
       label={WORDS.MONTH}
-      labelReplayUnmasked
       value={month}
       options={months.map((each) => ({ value: each, label: formatMonth(each) }))}
       parse={(raw) => months.find((each) => each === raw)}
@@ -190,7 +188,7 @@ export function DayStackChart({
   );
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <Stack gap={GAP.FIELD}>
         <DailyBars
           config={config}
@@ -209,7 +207,7 @@ export function DayStackChart({
           />
         </Text>
       </Stack>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -233,7 +231,7 @@ export function UsageByDaySection({
   onMonth: (month: string) => void;
 }): React.JSX.Element {
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)} caption={WORDS.CAPTION}>
+    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
       <MonthSelectRow month={answer.month} months={answer.months} onMonth={onMonth} />
       <SettingsBlock>
         <DayStackChart
@@ -257,7 +255,7 @@ export function UsageByDaySection({
 
 export function UsageByDaySkeleton(): React.JSX.Element {
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)} caption={WORDS.CAPTION}>
+    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
       <MonthSelectRowSkeleton label={WORDS.READING} />
       <SettingsBlock>
         <DayStackChartSkeleton />

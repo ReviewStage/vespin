@@ -1,4 +1,5 @@
 import { chipBase64, type FileChip } from "@repo/features/attachment-model";
+import { isVideoType } from "@repo/features/conversation-picture-wire";
 import {
   fileMarkers,
   isPictureName,
@@ -6,12 +7,15 @@ import {
   markedPictures,
 } from "@repo/features/file-marker";
 import { AttachmentRef, PICTURE_COMMENT_MARK_PLACE, PictureCommentCount } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
+import { mediaIdsOf } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 export interface WordFiles {
   readonly names: ReadonlySet<string>;
@@ -68,12 +72,14 @@ export function WordFileChip({
   const here = file !== undefined && (chipBase64(file) !== "" || file.url !== "");
   const open = here && onOpen !== undefined ? () => onOpen(name) : undefined;
   const picture = file === undefined ? isPictureName(name) : file.mediaType.startsWith("image/");
+  const video = file !== undefined && isVideoType(file.mediaType);
 
   const ref = (
     <AttachmentRef
       name={name}
       image={picture && here ? file.url : undefined}
-      glyph={picture ? undefined : <FileTypeIcon name={name} />}
+      video={video && here ? file.url : undefined}
+      glyph={picture ? undefined : video ? <GLYPH.RECORDING /> : <FileTypeIcon name={name} />}
       onOpen={open}
       hint={onOpen !== undefined}
       uploading={uploading}
@@ -127,6 +133,12 @@ function useWordFileViewer(
   >(undefined);
 
   const at = viewing === undefined ? -1 : files.findIndex((file) => file.name === viewing.name);
+
+  useOpenOnPictureAsk(mediaIdsOf(files), (mediaId) => {
+    const name = files.find((file) => file.mediaId === mediaId)?.name;
+
+    if (name !== undefined) setViewing({ name, withComments: true });
+  });
 
   const viewer =
     viewing === undefined || at === -1 ? null : (

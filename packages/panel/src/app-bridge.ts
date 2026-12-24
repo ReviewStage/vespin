@@ -3,6 +3,7 @@ import { RPCLink } from "@orpc/client/message-port";
 import { sendTraceHeaders } from "@repo/features/sentry-tracing";
 import type { AppBridge, PushListeners } from "@repo/host/bridge";
 import {
+  ACT_PRESS_HEADER,
   type ActPortCallContext,
   type ActPortClient,
   PUSH_GUARD,
@@ -34,7 +35,10 @@ export function installActPort(
 ): () => void {
   const link = new RPCLink<ActPortCallContext>({
     port,
-    headers: ({ context }) => (context.trace === undefined ? {} : sendTraceHeaders(context.trace)),
+    headers: ({ context }) => ({
+      ...(context.trace === undefined ? undefined : sendTraceHeaders(context.trace)),
+      ...(context.press === undefined ? undefined : { [ACT_PRESS_HEADER]: context.press }),
+    }),
   });
 
   const uninstall = installActPortClient(through(createORPCClient(link)));

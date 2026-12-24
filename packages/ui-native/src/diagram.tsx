@@ -28,6 +28,7 @@ import {
 import type { MediaSize } from "./media-frame.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
+import { useRecycledRowState } from "./recycled-row.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -320,7 +321,7 @@ export function DiagramBlock({
 }) {
   const colors = useColors();
   const drawing = useDiagram(code);
-  const [showingCode, setShowingCode] = useState(false);
+  const [showingCode, setShowingCode] = useRecycledRowState(false);
 
   if (drawing === null) return codeView;
 

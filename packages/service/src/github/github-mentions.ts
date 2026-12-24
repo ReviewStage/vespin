@@ -17,6 +17,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
+import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { fenceAfter } from "@repo/features/markdown-fence";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -51,14 +52,16 @@ import { fencedWithin } from "../agents/fenced-text.js";
 import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
+import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
+import { taskCreateReported } from "../tasks/task-create-relation.js";
 import { GitHubApp, type GitHubBearer } from "./github-app.js";
+import { GITHUB_WEBHOOK_EVENT } from "./github-webhook-event.js";
+import { GITHUB_BOT_TYPE } from "./pull-requests.js";
 
-const MENTION_EVENT = { EVENT: "issue_comment", ACTION: "created" } as const;
+const MENTION_ACTION = "created";
 
 const WRITE_ASSOCIATIONS: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-
-const BOT = { LOGIN_SUFFIX: "[bot]", TYPE: "Bot" } as const;
 
 const HEARD_REACTION = "eyes";
 
@@ -149,18 +152,18 @@ export function githubMentionOf(
   payload: UnparsedWireValue,
   appLogin: string | undefined,
 ): GitHubMention | undefined {
-  if (event !== MENTION_EVENT.EVENT || appLogin === undefined) return undefined;
+  if (event !== GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT || appLogin === undefined) return undefined;
   const read = readEither(MentionDeliverySchema, { excess: EXCESS_KEYS.DROP })(payload);
 
-  if (Result.isFailure(read) || read.success.action !== MENTION_EVENT.ACTION) return undefined;
+  if (Result.isFailure(read) || read.success.action !== MENTION_ACTION) return undefined;
   const { installation, repository, issue, comment } = read.success;
   const { user } = comment;
 
   if (
     !WRITE_ASSOCIATIONS.has(comment.author_association) ||
-    user.type === BOT.TYPE ||
-    user.login.endsWith(BOT.LOGIN_SUFFIX) ||
-    !mentionsBot(comment.body, appLogin.replace(BOT.LOGIN_SUFFIX, ""))
+    user.type === GITHUB_BOT_TYPE ||
+    isBotLogin(user.login) ||
+    !mentionsBot(comment.body, appLogin.replace(BOT_LOGIN_SUFFIX, ""))
   ) {
     return undefined;
   }
@@ -181,7 +184,7 @@ export function githubMentionOf(
 }
 
 function mentionKey(mention: GitHubMention): string {
-  return JSON.stringify([MENTION_EVENT.EVENT, mention.commentId]);
+  return JSON.stringify([GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT, mention.commentId]);
 }
 
 function placeWords(mention: GitHubMention): string {
@@ -288,8 +291,8 @@ const continueFromMention = Effect.fnUntraced(function* (
 ) {
   const environment = yield* HostedEnvironment;
 
-  const summaryModel: SummaryModelOf = (owner, chosen, effort) =>
-    productionSummaryModel(owner, chosen, effort).pipe(
+  const summaryModel: SummaryModelOf = (owner, workspaceId, chosen, effort) =>
+    productionSummaryModel(owner, workspaceId, chosen, effort).pipe(
       Effect.provideService(HostedEnvironment, environment),
     );
 
@@ -375,7 +378,8 @@ const mentionTaskOf = Effect.fnUntraced(function* (
   const id = calledId(userId, mentionKey(mention));
 
   if (Option.isSome(yield* readTask(userId, id))) return id;
-  yield* createTaskOnce(userId, {
+
+  const made = yield* createTaskOnce(userId, {
     id,
     organizationId,
     repository: mention.repository,
@@ -383,6 +387,10 @@ const mentionTaskOf = Effect.fnUntraced(function* (
     assigneeId: userId,
     text: "",
   });
+
+  if (Option.isSome(made)) {
+    yield* taskCreateReported(userId, organizationId, SERVER_TASK_SOURCE.GITHUB);
+  }
 
   return id;
 });

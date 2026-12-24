@@ -1,45 +1,25 @@
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
-import { type ExperimentChoices, experimentsIn, NO_EXPERIMENTS } from "@repo/settings";
-import {
-  settingsPageExperimentStands,
-  settingsPageWaitsOnWorkspaces,
-  settingsSubNamed,
-  settingsViewNamed,
-} from "@repo/settings/settings-views";
+import { settingsSubNamed, settingsViewNamed } from "@repo/settings/settings-views";
 import type { QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { keptChoiceNow, useKeptChoice } from "./desktop/chosen-workspace.js";
-import {
-  appStateIn,
-  selectInboxOn,
-  selectListedTasks,
-  selectSettingsHeld,
-  selectStoredExperimentChoices,
-  useAppStateSlice,
-} from "./use-app-state.js";
+import { appStateIn, selectListedTasks, useAppStateSlice } from "./use-app-state.js";
 
-type GateWorkspace = Pick<Workspace, "id" | "slug" | "formerSlugs" | "experiments">;
+type GateWorkspace = Pick<Workspace, "id" | "slug" | "formerSlugs">;
 
 const NO_WORKSPACES: readonly GateWorkspace[] = [];
 
 export interface RouteAccess {
   readonly admin: boolean;
-  readonly experiments: ExperimentChoices;
-  readonly experimentsRead: boolean;
   readonly workspaces: readonly GateWorkspace[];
   readonly listed: string | undefined;
-  readonly inbox: boolean;
 }
 
 export const UNREAD_ROUTE_ACCESS: RouteAccess = {
   admin: true,
-  experiments: NO_EXPERIMENTS,
-  experimentsRead: false,
   workspaces: NO_WORKSPACES,
   listed: undefined,
-  inbox: true,
 };
 
 function stepOf(workspace: GateWorkspace | undefined): string | undefined {
@@ -57,10 +37,7 @@ function selectWorkspaces(state: AppStateSnapshot): readonly GateWorkspace[] {
 function selectRouteAccess(state: AppStateSnapshot): Omit<RouteAccess, "listed"> {
   return {
     admin: selectAdminStands(state),
-    experiments: selectStoredExperimentChoices(state),
-    experimentsRead: selectSettingsHeld(state),
     workspaces: selectWorkspaces(state),
-    inbox: selectInboxOn(state),
   };
 }
 
@@ -84,11 +61,8 @@ export function routeAccessIn(client: QueryClient): RouteAccess {
 export function sameRouteAccess(left: RouteAccess, right: RouteAccess): boolean {
   return (
     left.admin === right.admin &&
-    left.experiments === right.experiments &&
-    left.experimentsRead === right.experimentsRead &&
     left.workspaces === right.workspaces &&
-    left.listed === right.listed &&
-    left.inbox === right.inbox
+    left.listed === right.listed
   );
 }
 
@@ -102,38 +76,10 @@ export function adminRouteStands(access: RouteAccess): boolean {
   return access.admin;
 }
 
-function experimentsAt(workspace: string | undefined, access: RouteAccess): ExperimentChoices {
-  const step = workspace ?? access.listed;
-  const named = step === undefined ? undefined : workspaceOfSlug(access.workspaces, step);
-
-  return experimentsIn(
-    access.experiments,
-    workspaceExperimentChoices(access.workspaces, named?.id),
-  );
-}
-
-export function settingsPageRouteStands(
-  page: string,
-  access: RouteAccess,
-  workspace?: string,
-): boolean {
-  const view = settingsViewNamed(page);
-
-  if (view === undefined || !access.experimentsRead) return true;
-
-  if (access.workspaces.length === 0 && settingsPageWaitsOnWorkspaces(view)) return true;
-
-  return settingsPageExperimentStands(view, experimentsAt(workspace, access));
-}
-
 export function settingsSubRouteStands(page: string, sub: string): boolean {
   const view = settingsViewNamed(page);
 
   return view !== undefined && settingsSubNamed(view, sub) !== undefined;
-}
-
-export function inboxRouteStands(workspace: string, access: RouteAccess): boolean {
-  return access.inbox && workspaceRouteStands(workspace, access);
 }
 
 export function pathUnder(pathname: string, workspace: string): string {

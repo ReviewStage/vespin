@@ -19,17 +19,15 @@ import {
 } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useBillingShown } from "../billing.js";
-import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { AccountSection } from "./account-section.js";
 import { AgentsPage } from "./agents-page.js";
-import { AppearanceSection } from "./appearance-page.js";
 import { BillingPage } from "./billing-page.js";
 import { CliSection } from "./cli-section.js";
 import { CloudEnvironmentPage } from "./cloud-environment-page.js";
 import { DeveloperSection } from "./developer-section.js";
 import { ExperimentalPage } from "./experimental-page.js";
+import { GitPage } from "./git-page.js";
 import { HostsSection } from "./hosts-section.js";
 import { type IntegrationsFilter, IntegrationsSection } from "./integrations-page.js";
 import { MachineCommandsSection } from "./machine-commands-section.js";
@@ -42,9 +40,7 @@ import { WindowShortcutSections } from "./shortcuts-page.js";
 import { SkillsPage } from "./skills-page.js";
 import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
-import { WorkspaceMachinesPage } from "./workspace-machines-page.js";
 import { WorkspacePage, type WorkspaceSettingsControl } from "./workspace-page.js";
-import { useSettingsWrites } from "./writes.js";
 
 export interface SettingsPanelProps {
   account: AccountSnapshot;
@@ -74,12 +70,9 @@ export function SettingsPanel({
   workspace,
   capabilities,
   integrationsFilter,
-  tasks,
 }: SettingsPanelProps & {
   integrationsFilter?: IntegrationsFilter | undefined;
-  tasks: TasksControl;
 }): React.JSX.Element {
-  const writes = useSettingsWrites();
   const shown = workspace ? shownWorkspace(workspace) : undefined;
   const billing = useBillingShown(shown);
   const panelView = settingsRowsInput({ settings, account, capabilities, workspace, billing });
@@ -87,7 +80,7 @@ export function SettingsPanel({
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN;
 
   return (
-    <ReplayUnmask>
+    <>
       {view === SETTINGS_VIEW.ACCOUNT ? (
         signedIn ? (
           <AccountSection
@@ -97,7 +90,7 @@ export function SettingsPanel({
             listFailed={workspace?.listFailed ?? false}
             onSignOut={onSignOut}
           >
-            {panelView ? <PrivacySection view={panelView} writes={writes} /> : null}
+            {panelView ? <PrivacySection view={panelView} /> : null}
           </AccountSection>
         ) : (
           <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
@@ -106,14 +99,13 @@ export function SettingsPanel({
         )
       ) : null}
 
-      {view !== SETTINGS_VIEW.PREFERENCES ? null : signedIn ? (
+      {view === SETTINGS_VIEW.PREFERENCES && panelView ? (
+        <PreferencesPage view={panelView} notifications={notifications} />
+      ) : null}
+
+      {view !== SETTINGS_VIEW.GIT ? null : signedIn ? (
         panelView ? (
-          <PreferencesPage
-            view={panelView}
-            account={account}
-            notifications={notifications}
-            workspaces={workspace?.workspaces ?? []}
-          />
+          <GitPage view={panelView} account={account} />
         ) : null
       ) : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
@@ -149,19 +141,12 @@ export function SettingsPanel({
       ) : null}
 
       {view !== SETTINGS_VIEW.ENVIRONMENT ? null : signedIn ? (
-        <CloudEnvironmentPage control={workspace} view={panelView} readerId={account.id} />
-      ) : (
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {SIGNED_OUT_WORDS}
-        </Text>
-      )}
-
-      {view !== SETTINGS_VIEW.MACHINES ? null : signedIn ? (
-        shown ? (
-          <ReplayMask>
-            <WorkspaceMachinesPage workspace={shown} tasks={tasks} />
-          </ReplayMask>
-        ) : null
+        <CloudEnvironmentPage
+          control={workspace}
+          readerId={account.id}
+          sub={sub}
+          onSubChange={onSubChange}
+        />
       ) : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {SIGNED_OUT_WORDS}
@@ -212,10 +197,6 @@ export function SettingsPanel({
         </Text>
       )}
 
-      {view === SETTINGS_VIEW.APPEARANCE && panelView ? (
-        <AppearanceSection view={panelView} writes={writes} />
-      ) : null}
-
       {view === SETTINGS_VIEW.THIS_MAC && panelView ? (
         <MachineCommandsSection
           view={panelView}
@@ -244,12 +225,8 @@ export function SettingsPanel({
       {view === SETTINGS_VIEW.ABOUT && panelView ? <DeveloperSection view={panelView} /> : null}
 
       {view === SETTINGS_VIEW.SHORTCUTS ? (
-        <WindowShortcutSections
-          experiments={experiments}
-          capabilities={capabilities}
-          inbox={panelView?.settings.inbox !== false}
-        />
+        <WindowShortcutSections capabilities={capabilities} />
       ) : null}
-    </ReplayUnmask>
+    </>
   );
 }

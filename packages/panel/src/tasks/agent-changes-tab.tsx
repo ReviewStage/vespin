@@ -1,9 +1,3 @@
-import { localAgentRefusalWords } from "@repo/features/agent-refusal-words";
-import {
-  AGENT_CALL_FAILURE,
-  type AgentTurnChangesAnswerView,
-  PULL_REQUEST_PART,
-} from "@repo/features/agent-view";
 import {
   type AgentChangedFile,
   CHANGED_FILE_STATUS,
@@ -11,12 +5,7 @@ import {
   PATCH_OMITTED,
   type ReviewThread,
 } from "@repo/features/agent-wire";
-import {
-  CHANGES_WORDS,
-  fileNotice,
-  TURN_CHANGES_WORDS,
-  treeOrder,
-} from "@repo/features/changed-files";
+import { CHANGES_WORDS, fileNotice, treeOrder } from "@repo/features/changed-files";
 import { imageTypeOfPath } from "@repo/features/github-image";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
@@ -27,7 +16,6 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
 import { REFRESH_FAILED_WORDS } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_SIZE,
   Button,
@@ -61,7 +49,7 @@ import {
   ImageIcon,
   UnfoldVerticalIcon,
 } from "@repo/ui/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   type ReactNode,
@@ -86,19 +74,14 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
-import { useShownWhileKept } from "../kept-pool.js";
 import {
-  agentTurnChangesQuery,
-  agentTurnChangesRetryMutation,
   readHeld,
   repositoryFileQuery,
   repositoryPullRequestChangesQuery,
-  repositoryPullRequestPartRetryMutation,
-  useHeld,
+  useLiveRead,
 } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
-import { agentTurnChangesQueryOptions, pullRequestChangesQueryOptions } from "./agent-reads.js";
+import { pullRequestChangesQueryOptions } from "./agent-reads.js";
 import {
   type ChangesList,
   FileHead,
@@ -1127,6 +1110,7 @@ function ViewedBox({
     <Tooltip
       label={viewed ? LIST_WORDS.UNMARK_VIEWED : LIST_WORDS.MARK_VIEWED}
       chord={VIEWED_CHORD}
+      fixedCopy
     >
       <span className="diff-list-viewed ml-auto flex flex-none items-center text-caption-inline text-muted-foreground">
         <Checkbox checked={viewed} onChange={onToggle}>
@@ -1494,7 +1478,12 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
   const [asked, setAsked] = useState(false);
 
   if (shown && !asked) setAsked(true);
-  const held = useHeld(repositoryPullRequestChangesQuery(asked ? source.pullRequest : undefined));
+
+  const {
+    held,
+    retry: ask,
+    retrying: out,
+  } = useLiveRead(repositoryPullRequestChangesQuery(asked ? source.pullRequest : undefined));
 
   const value = heldValue(held);
   const client = useQueryClient();
@@ -1507,18 +1496,6 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
       value,
     );
   }, [value, client, workspaceId, repository, number]);
-
-  const { mutateAsync: retry, isPending: out } = useMutation(
-    repositoryPullRequestPartRetryMutation(),
-  );
-
-  const ask = useCallback(
-    () =>
-      void retry({ part: PULL_REQUEST_PART.CHANGES, workspaceId, repository, number }).catch(
-        () => undefined,
-      ),
-    [retry, workspaceId, repository, number],
-  );
 
   const answer = value ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
@@ -1932,214 +1909,5 @@ export function AgentChangesTab({
       />
     </>,
     shownFile.path,
-  );
-}
-
-const NO_TURN_FILES: readonly AgentChangedFile[] = [];
-
-const UNANSWERED_TURN_CHANGES: AgentTurnChangesAnswerView = {
-  failure: AGENT_CALL_FAILURE.UNANSWERED,
-};
-
-const SELECT_TURN_CHANGES = selectExperiment(EXPERIMENT.TURN_CHANGES);
-
-interface TurnChangesRead {
-  readonly answer: AgentTurnChangesAnswerView | undefined;
-  readonly retry: () => void;
-}
-
-function useQueriedTurnChanges(
-  agentId: string,
-  messageId: string,
-  shown: boolean,
-  on: boolean,
-): TurnChangesRead {
-  const reads = useShownWhileKept(shown);
-
-  const changes = useQuery({
-    ...agentTurnChangesQueryOptions(agentId, messageId),
-    enabled: on && reads,
-  });
-
-  const { refetch } = changes;
-  const retry = useCallback(() => void refetch(), [refetch]);
-
-  return {
-    answer: changes.data ?? (changes.error === null ? undefined : UNANSWERED_TURN_CHANGES),
-    retry,
-  };
-}
-
-function useHeldTurnChanges(
-  agentId: string,
-  messageId: string,
-  shown: boolean,
-  on: boolean,
-): TurnChangesRead {
-  const [asked, setAsked] = useState(false);
-
-  if (on && shown && !asked) setAsked(true);
-
-  const held = useHeld(agentTurnChangesQuery(on && asked ? agentId : undefined, messageId));
-  const { mutateAsync } = useMutation(agentTurnChangesRetryMutation());
-
-  const retry = useCallback(
-    () => void mutateAsync({ agentId, messageId }).catch(() => undefined),
-    [mutateAsync, agentId, messageId],
-  );
-
-  const answer =
-    heldValue(held) ??
-    (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED_TURN_CHANGES : undefined);
-
-  return { answer, retry };
-}
-
-export function TurnChangesTab({
-  agentId,
-  messageId,
-  shown,
-  tree,
-}: {
-  agentId: string;
-  messageId: string;
-  shown: boolean;
-  tree: TreeShown;
-}): React.JSX.Element {
-  const kept = useAppStateSlice(SELECT_TURN_CHANGES) === true;
-  const queried = useQueriedTurnChanges(agentId, messageId, shown, !kept);
-  const held = useHeldTurnChanges(agentId, messageId, shown, kept);
-  const { answer, retry } = kept ? held : queried;
-  const files = answer !== undefined && "files" in answer ? answer.files : NO_TURN_FILES;
-
-  const changed = useMemo(() => {
-    const paths = files.map((file) => file.path);
-
-    return { paths, ordered: treeOrder(files), folders: changedFolders(paths) };
-  }, [files]);
-
-  const room = usePaneRoom(tree);
-  const edge = useTreeEdge(tree);
-  const [diffBox, setDiffBox] = useState<HTMLDivElement | null>(null);
-  const roomy = useSplitRoom(diffBox);
-  const viewSettings = useFileViewSettings();
-
-  const minimize = () =>
-    viewSettings.change("diffMinimizeComments", !viewSettings.settings.diffMinimizeComments);
-
-  const list = useChangesList(files, undefined, minimize, room.toggle);
-  const marks = useMemo(() => changeMarks(files, { viewed: list.viewed }), [files, list.viewed]);
-  const { hideKeys, go } = list;
-  useEffect(() => {
-    if (!shown) hideKeys();
-  }, [shown, hideKeys]);
-  const openTab = useOpenFileTab();
-  const { closeOver } = room;
-
-  const choose = useCallback(
-    (path: string, newTab: boolean) => {
-      if (newTab && openTab !== undefined) return openTab(path);
-      closeOver();
-      go(path);
-    },
-    [closeOver, go, openTab],
-  );
-
-  const texts = useFileTexts(null, null, null, files);
-  const settings = useViewSettingsSheet({ kind: VIEW_SETTINGS_SCOPE.DIFF, roomy });
-  const phone = usePhoneRoom();
-  const shownFile = shownFileOf(files, list.current);
-  useTabActions(
-    shown && shownFile !== undefined
-      ? [[paneToggleAction(room), settings.action, foldAllAction(list)]]
-      : undefined,
-  );
-
-  if (answer === undefined) return <ChangesSkeleton label={TURN_CHANGES_WORDS.READING} />;
-
-  if ("failure" in answer) {
-    if (answer.failure === AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING) {
-      return (
-        <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />} title={TURN_CHANGES_WORDS.GONE}>
-          {TURN_CHANGES_WORDS.GONE_WHY}
-        </EmptyState>
-      );
-    }
-
-    return (
-      <ErrorState
-        failure={failureShown({ surface: FAILURE_SURFACE.AGENT_TURN_CHANGES_READ, cause: answer })}
-        onRetry={retry}
-        placement={ERROR_STATE_PLACEMENT.CENTERED}
-      >
-        {answer.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED
-          ? localAgentRefusalWords(answer.localAgentRefusal, answer.refusedDevice)
-          : TURN_CHANGES_WORDS.FAILED}
-      </ErrorState>
-    );
-  }
-
-  if (shownFile === undefined) {
-    return (
-      <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{TURN_CHANGES_WORDS.EMPTY}</EmptyState>
-    );
-  }
-
-  return (
-    <Fill
-      className="file-view"
-      {...room.root}
-      onKeyDown={(event) => {
-        room.root.onKeyDown(event);
-        list.onKeyDown(event);
-      }}
-    >
-      {settings.sheet}
-      {phone ? null : <TreeRoomProbe toggles={room.toggles} />}
-      {answer.truncated ? (
-        <TabNotice>
-          <p>{TURN_CHANGES_WORDS.TRUNCATED}</p>
-        </TabNotice>
-      ) : null}
-      <Fill flow={FILL_FLOW.ROW} clip className="file-view-body relative" {...room.body}>
-        <FilesList
-          list={list}
-          threads={undefined}
-          images={undefined}
-          commenting={undefined}
-          texts={texts}
-          filterShown={room.drawn}
-          roomy={roomy}
-          boxRef={setDiffBox}
-          reveal={undefined}
-          flash={undefined}
-          overscroll={undefined}
-        />
-        <FileTreePane
-          file={shownFile.path}
-          only={changed.paths}
-          marks={marks}
-          label="Changed files"
-          listFolder={changed.folders}
-          search={{ query: list.query, onQuery: list.onQuery }}
-          onOpen={choose}
-          onViewed={list.markViewed}
-          over={room.docked ? undefined : room.over}
-          narrow={room.narrow}
-          pane={room.beside.pane}
-          width={tree.width?.width}
-          edge={edge}
-        />
-        {tree.open ? null : (
-          <ChangesStrip
-            files={changed.ordered}
-            current={shownFile.path}
-            viewed={list.viewed}
-            peek={room.strip}
-          />
-        )}
-      </Fill>
-      <FilesChangedKeysSheet open={shown && list.keysShown} onDismiss={hideKeys} />
-    </Fill>
   );
 }

@@ -1,22 +1,38 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { ORPCError } from "@orpc/client";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
+  FAILURE_KIND,
   FAILURE_SURFACE,
+  type ShownFailureReport,
   type ShownFailureSentry,
   sendShownFailure,
 } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { TasksPinParams } from "@repo/features/tasks-view";
+import { ACT_KIND } from "@repo/host/acts";
+import { ACT_ERROR } from "@repo/host/contract";
 import { STATUS_TONE } from "@repo/ui";
+import { useMutation } from "@tanstack/react-query";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { pressMutation } from "./act-mutations.js";
 import { installShownFailureReporter } from "./failure-report.js";
-import { testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
+import { useRunActionPress } from "./tasks/run-actions-button.js";
+import { fakeActPort } from "./testing/app-bridge.js";
+import { settledWrites, testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
 import { listedTaskRows } from "./testing/history-rows.js";
 import { standingToastWords } from "./testing/toast.js";
-import { type ToastNotice, useToast, useToastsOwner, useWorkingToast } from "./toast.js";
+import {
+  divertDangerToasts,
+  type ToastNotice,
+  useToast,
+  useToastsOwner,
+  useWorkingToast,
+} from "./toast.js";
 import { ToastHost } from "./toast-host.js";
 import { forgetUndo, type PressedRows, pressRows, ROW_WRITE } from "./undo-stack.js";
 
@@ -229,6 +245,26 @@ test("a failure toast reports what failed: an unexpected one as an error line an
   assert.ok(!beneath.stack?.includes("fixture-secret"));
 });
 
+test("a diverted failure toast goes to the divert instead of the screen, and draws again once the divert is withdrawn", () => {
+  mount();
+  let divertedTo = false;
+
+  const withdraw = divertDangerToasts(() => {
+    divertedTo = true;
+  });
+
+  act(() => show?.(unheardStop()));
+  act(() => show?.(persisting("Retry the webhook finished")));
+
+  expect(divertedTo).toBe(true);
+  expect(standing()).toEqual(["Retry the webhook finished"]);
+
+  withdraw();
+  act(() => show?.(unheardStop()));
+
+  expect(standing()).toContain("The agent could not be stopped.");
+});
+
 test("another account signing in sends the last one's toasts away", () => {
   const signIn = mount("ada");
   act(() => show?.(persisting("Retry the webhook finished")));
@@ -260,4 +296,86 @@ test("a working toast that settles with a chip keeps the focus it held", () => {
 
   assert.deepEqual(standing(), ["Opened Teammate invitations"]);
   assert.equal(document.activeElement, dismiss);
+});
+
+test("a refused run-action or stop-action act is reported as a refusal, not an unexpected error", async () => {
+  const reports: ShownFailureReport[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_RUN_ACTION]: () =>
+      Promise.reject(new ORPCError(ACT_ERROR.REFUSED, { message: "Refused" })),
+    [ACT_KIND.AGENTS_RUN_ACTION_STOP]: () =>
+      Promise.reject(new ORPCError(ACT_ERROR.REFUSED, { message: "Refused" })),
+  });
+
+  const uninstall = installShownFailureReporter((report) => {
+    reports.push(report);
+
+    return undefined;
+  }, testQueryClientNow());
+
+  let press: ReturnType<typeof useRunActionPress> | undefined;
+
+  function Runner(): null {
+    press = useRunActionPress("agent-fixture", false);
+
+    return null;
+  }
+
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  act(() => root?.render(withQueryClient(createElement(Runner))));
+
+  act(() => press?.run({ id: "action-1" }));
+  await settledWrites();
+  act(() => press?.stop({ id: "action-1" }));
+  await settledWrites();
+  uninstall();
+
+  expect(reports.map((report) => ({ act: report.act, kind: report.kind }))).toEqual([
+    { act: ACT_KIND.AGENTS_RUN_ACTION, kind: FAILURE_KIND.REFUSED },
+    { act: ACT_KIND.AGENTS_RUN_ACTION_STOP, kind: FAILURE_KIND.REFUSED },
+  ]);
+});
+
+test("a pressed act that answers a failure ends in one toast that carries its cause", async () => {
+  const signIn = mount("ada");
+  signIn("grace");
+  const reports: ShownFailureReport[] = [];
+  const answer = { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+  fakeActPort({ [ACT_KIND.AGENTS_BOOT]: () => Promise.resolve(answer) });
+
+  const uninstall = installShownFailureReporter((report) => {
+    reports.push(report);
+
+    return undefined;
+  }, testQueryClientNow());
+
+  let boot: ((agent: { agentId: string }) => void) | undefined;
+
+  function Booter(): null {
+    boot = useMutation(
+      pressMutation(ACT_KIND.AGENTS_BOOT, { words: ({ failure }) => `Not started: ${failure}` }),
+    ).mutate;
+
+    return null;
+  }
+
+  const booter = createRoot(document.createElement("div"));
+  act(() => booter.render(withQueryClient(createElement(Booter))));
+  act(() => boot?.({ agentId: "agent-fixture" }));
+  await settledWrites();
+  uninstall();
+  act(() => booter.unmount());
+
+  expect(standing()).toEqual([`Not started: ${answer.failure}`]);
+  expect(reports).toMatchObject([
+    {
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.AGENTS_BOOT,
+      kind: FAILURE_KIND.REFUSED,
+      cause: answer,
+      about: { agentId: "agent-fixture" },
+    },
+  ]);
 });

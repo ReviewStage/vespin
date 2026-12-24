@@ -1,9 +1,5 @@
-import {
-  AGENT_FAILURE,
-  type AgentFailure,
-  type AgentPullRequest,
-  type AgentStatus,
-} from "@repo/features/agent-wire";
+import { turnHeld } from "@repo/features/agent-status";
+import type { AgentPullRequest, AgentStatus, AgentTurn } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import {
   agentGlyphState,
@@ -13,6 +9,8 @@ import {
 } from "@repo/features/glyph-state";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { PullRequestMarked } from "@repo/features/pull-request-model";
+import { agentFailedByFault } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
 import {
@@ -31,10 +29,10 @@ import { StateGlyph, stateEndMark } from "../state-glyph.js";
 import type { TaskListRows } from "../task-list-collections.js";
 import { providerOf } from "./agent-model.js";
 import { fileLook } from "./file-look.js";
-import { PullRequestMark, type PullRequestMarked } from "./pull-request-mark.js";
+import { PullRequestMark } from "./pull-request-mark.js";
 import { type RunTabLook, runActionGlyph, runningGlyph } from "./run-action-shells.js";
+import { SIDE_PANEL_TAB_KIND } from "./side-panel-tab-kinds.js";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB } from "./task-tab-model.js";
-import { SIDE_PANEL_TAB_KIND } from "./use-side-panel.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 export const TAB_KIND = {
@@ -57,6 +55,7 @@ export const TAB_KIND = {
 interface AgentStanding {
   readonly model: string;
   readonly status?: AgentStatus | undefined;
+  readonly turn?: AgentTurn | undefined;
   readonly face?: ManagerFaceValue | undefined;
 }
 
@@ -112,7 +111,7 @@ export type TabSubject =
 export interface KindLook {
   readonly icon: React.JSX.Element;
   readonly label: string;
-  readonly labelReplayPrivate?: boolean;
+  readonly labelReplayMasked?: boolean;
 }
 
 export function PlanGlyph({ status }: { status: TaskStatus | undefined }) {
@@ -163,12 +162,14 @@ export function AgentGlyph({
   agent: AgentStanding | undefined;
   showsManagerWork?: boolean;
 }) {
+  const status = turnHeld(agent?.turn) ? undefined : agent?.status;
+
   if (agent?.face !== undefined) {
-    return <ManagerGlyph face={agent.face} status={agent.status} showsWork={showsManagerWork} />;
+    return <ManagerGlyph face={agent.face} status={status} showsWork={showsManagerWork} />;
   }
 
   const provider = agent === undefined ? undefined : providerOf(agent.model);
-  const state = agent?.status === undefined ? GLYPH_STATE.REST : agentGlyphState(agent.status);
+  const state = status === undefined ? GLYPH_STATE.REST : agentGlyphState(status);
 
   return <StateGlyph glyph={<AgentMark provider={provider} />} state={state} />;
 }
@@ -215,12 +216,10 @@ function SubagentGlyph({ model, state }: { model: string | undefined; state: Gly
 }
 
 export function agentEndMark(
-  agent: { readonly status: AgentStatus; readonly turn?: { readonly failure?: AgentFailure } },
+  agent: Parameters<typeof agentFailedByFault>[0],
   hinted: boolean,
 ): React.JSX.Element | undefined {
-  if (agent.turn?.failure === AGENT_FAILURE.PLAN_LIMIT) return undefined;
-
-  return stateEndMark(agentGlyphState(agent.status), hinted);
+  return agentFailedByFault(agent) ? stateEndMark(GLYPH_STATE.FAILED, hinted) : undefined;
 }
 
 function terminalGlyph(run: RunTabLook | undefined): React.JSX.Element {
@@ -240,7 +239,7 @@ export function tabLook(subject: TabSubject): KindLook {
         return {
           icon: <PlanGlyph status={plan.status} />,
           label: plan.name,
-          labelReplayPrivate: true,
+          labelReplayMasked: true,
         };
       }
 
@@ -257,7 +256,7 @@ export function tabLook(subject: TabSubject): KindLook {
       return {
         icon: <PlanGlyph status={subject.status} />,
         label: subject.name,
-        labelReplayPrivate: true,
+        labelReplayMasked: true,
       };
     case TAB_KIND.INBOX:
       return { icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />, label: TAB_WORDS.INBOX };
@@ -269,11 +268,13 @@ export function tabLook(subject: TabSubject): KindLook {
       return {
         icon: <AgentGlyph agent={subject.agent} />,
         label: subject.name ?? TAB_WORDS.AGENT,
+        labelReplayMasked: subject.name !== undefined,
       };
     case TAB_KIND.SUBAGENT:
       return {
         icon: <SubagentGlyph model={subject.model} state={subject.state} />,
         label: subject.name,
+        labelReplayMasked: true,
       };
     case TAB_KIND.CHANGES:
       return {
@@ -287,20 +288,33 @@ export function tabLook(subject: TabSubject): KindLook {
           subject.pullRequest === undefined
             ? TAB_WORDS.PULL_REQUEST
             : pullRequestLabelOf(subject.pullRequest),
+        labelReplayMasked: subject.pullRequest !== undefined,
       };
     case TAB_KIND.TERMINAL:
     case TAB_KIND.LOCAL:
-      return { icon: terminalGlyph(subject.action), label: subject.title };
+      return {
+        icon: terminalGlyph(subject.action),
+        label: subject.title,
+        labelReplayMasked: true,
+      };
     case TAB_KIND.FILE: {
       const { icon, label } = fileLook(subject.path);
 
-      return { icon, label };
+      return { icon, label, labelReplayMasked: true };
     }
 
     case TAB_KIND.PAGE:
-      return { icon: <EntityGlyph kind={ENTITY_KIND.PAGE} />, label: subject.title };
+      return {
+        icon: <EntityGlyph kind={ENTITY_KIND.PAGE} />,
+        label: subject.title,
+        labelReplayMasked: true,
+      };
     case TAB_KIND.BROWSER:
-      return { icon: <GLYPH.WEBSITE />, label: subject.title ?? TAB_WORDS.BROWSER };
+      return {
+        icon: <GLYPH.WEBSITE />,
+        label: subject.title ?? TAB_WORDS.BROWSER,
+        labelReplayMasked: subject.title !== undefined,
+      };
     case TAB_KIND.THREAD:
       return { icon: <EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />, label: TAB_WORDS.THREAD };
   }

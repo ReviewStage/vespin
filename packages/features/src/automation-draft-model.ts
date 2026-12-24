@@ -7,10 +7,12 @@ import {
   readSchedule,
   SCHEDULE_REFUSAL,
   type ScheduleRefusal,
+  scheduleRunsPerDay,
 } from "./automation-schedule.js";
 import type { AutomationChangeParams, AutomationCreateParams } from "./automation-view.js";
 import {
   AUTOMATION_ACTION,
+  AUTOMATION_ACTION_UNREAD,
   AUTOMATION_BOUNDS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -117,6 +119,7 @@ export interface AutomationDraft {
   readonly choice: ModelChoice | null;
   readonly archiveSuccessful: boolean;
   readonly disabledServers: readonly string[];
+  readonly unread: boolean;
 }
 
 export interface GitHubTriggerSettings {
@@ -164,7 +167,6 @@ const NEW_SCHEDULE: ScheduleDraft = {
 const SCHEDULE_REFUSAL_WORDS = {
   [SCHEDULE_REFUSAL.CRON]: `That isn't a schedule ${PRODUCT_NAME} can read.`,
   [SCHEDULE_REFUSAL.TIMEZONE]: "Pick a time zone.",
-  [SCHEDULE_REFUSAL.TOO_FREQUENT]: "It can run at most every 15 minutes.",
   [SCHEDULE_REFUSAL.AT]: "Pick a date.",
   [SCHEDULE_REFUSAL.PAST]: "Pick a time in the future.",
 } as const satisfies Record<ScheduleRefusal, string>;
@@ -451,6 +453,7 @@ export function automationDraft(
       choice: null,
       archiveSuccessful: true,
       disabledServers: [],
+      unread: false,
     };
   }
 
@@ -487,6 +490,7 @@ export function automationDraft(
     choice: automation.action.choice ?? null,
     archiveSuccessful: automation.archiveSuccessful ?? false,
     disabledServers: automation.action.disabledServers ?? [],
+    unread: automation.action.kind === AUTOMATION_ACTION_UNREAD,
   };
 }
 
@@ -517,12 +521,15 @@ export function draftProblems(
     `Keep the name under ${AUTOMATION_BOUNDS.MAX_NAME_CHARS} characters.`,
   );
 
-  const prompt = textProblem(
-    draft.prompt,
-    AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
-    "Tell the agent what to do.",
-    `Keep the prompt under ${formatCount(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS)} characters.`,
-  );
+  const prompt =
+    opened?.unread === true
+      ? `This automation uses a setting this version cannot read. Update ${PRODUCT_NAME} to change it.`
+      : textProblem(
+          draft.prompt,
+          AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
+          "Tell the agent what to do.",
+          `Keep the prompt under ${formatCount(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS)} characters.`,
+        );
 
   const read = readSchedule(scheduleOf(draft), now);
 
@@ -588,6 +595,8 @@ function githubSettingsProblem(draft: AutomationDraft): string | undefined {
   return undefined;
 }
 
+const DAILY_RUNS_SHOWN_FROM = 2;
+
 export function draftNextRuns(draft: AutomationDraft, now: Date, count: number): readonly number[] {
   if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return [];
   const schedule = scheduleOf(draft);
@@ -603,6 +612,22 @@ export function draftNextRuns(draft: AutomationDraft, now: Date, count: number):
   }
 
   return runs;
+}
+
+export function draftDailyRuns(draft: AutomationDraft, now: Date): number | undefined {
+  if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return undefined;
+
+  if (draft.schedule.kind === SCHEDULE_KIND.ONCE) return undefined;
+
+  const perDay = scheduleRunsPerDay(
+    { cron: cronOf(draft.schedule), timezone: draft.timezone },
+    now,
+  );
+
+  if (perDay === undefined) return undefined;
+  const rounded = Math.round(perDay);
+
+  return rounded >= DAILY_RUNS_SHOWN_FROM ? rounded : undefined;
 }
 
 export function createRequestOf(

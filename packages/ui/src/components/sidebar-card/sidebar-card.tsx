@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CloseIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { useMotionHeld } from "../../use-motion-held.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
@@ -52,7 +51,13 @@ function usePageLook(): PageLook {
   return useSyncExternalStore(onPageLookChange, pageLook, () => PAGE_LOOK.HIDDEN);
 }
 
-function SidebarCardVideo({ clip }: { clip: SidebarCardClip }): React.JSX.Element {
+function SidebarCardVideo({
+  clip,
+  onFailed,
+}: {
+  clip: SidebarCardClip;
+  onFailed: () => void;
+}): React.JSX.Element {
   const look = usePageLook();
   const video = useRef<HTMLVideoElement>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | undefined>(undefined);
@@ -81,12 +86,18 @@ function SidebarCardVideo({ clip }: { clip: SidebarCardClip }): React.JSX.Elemen
       loop
       playsInline
       preload="none"
+      onError={onFailed}
     />
   );
 }
 
-function SidebarCardClipArea({ clip }: { clip: SidebarCardClip }): React.JSX.Element {
+function SidebarCardClipArea({ clip }: { clip: SidebarCardClip }): React.JSX.Element | null {
   const held = useMotionHeld();
+  const [failedClip, setFailedClip] = useState<SidebarCardClip | undefined>(undefined);
+
+  if (failedClip?.src === clip.src && failedClip.poster === clip.poster) return null;
+
+  const markFailed = () => setFailedClip(clip);
 
   return (
     <div
@@ -99,9 +110,10 @@ function SidebarCardClipArea({ clip }: { clip: SidebarCardClip }): React.JSX.Ele
           src={clip.poster}
           alt=""
           draggable={false}
+          onError={markFailed}
         />
       ) : (
-        <SidebarCardVideo clip={clip} />
+        <SidebarCardVideo clip={clip} onFailed={markFailed} />
       )}
     </div>
   );
@@ -134,13 +146,12 @@ export function SidebarCard({
         aria-label={label}
       >
         <div className="ui-sidebar-card-head flex min-w-0 items-start gap-tight-gap pt-tight-gap pl-item-gap">
-          <ReplayUnmask>
-            <span className="ui-sidebar-card-title min-w-0 flex-1">
-              <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
-                {title}
-              </Text>
-            </span>
-          </ReplayUnmask>
+          <span className="ui-sidebar-card-title min-w-0 flex-1">
+            <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
+              {title}
+            </Text>
+          </span>
+
           <span className="ui-sidebar-card-dismiss flex h-section-leading flex-none items-center">
             <IconButton
               variant={BUTTON_VARIANT.QUIET}
@@ -152,20 +163,19 @@ export function SidebarCard({
           </span>
         </div>
         {clip === undefined ? null : <SidebarCardClipArea clip={clip} />}
-        <ReplayUnmask>
-          <span className="ui-sidebar-card-words flex min-w-0 flex-col gap-tight-gap px-item-gap pb-tight-gap">
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-              {line}
-            </Text>
-            {action === undefined ? null : (
-              <span className="ui-sidebar-card-action">
-                <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
-                  {action.label}
-                </TextButton>
-              </span>
-            )}
-          </span>
-        </ReplayUnmask>
+
+        <span className="ui-sidebar-card-words flex min-w-0 flex-col gap-tight-gap px-item-gap pb-tight-gap">
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+            {line}
+          </Text>
+          {action === undefined ? null : (
+            <span className="ui-sidebar-card-action">
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
+                {action.label}
+              </TextButton>
+            </span>
+          )}
+        </span>
       </Card>
     </Reveal>
   );

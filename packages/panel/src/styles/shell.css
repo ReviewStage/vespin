@@ -483,9 +483,10 @@
   transition: none;
 }
 
-:where(:root)[data-ui-room="narrow"] .desktop-shell[data-mobile-bar="true"] {
+:where(:root)[data-ui-room="narrow"] .desktop-shell[data-mobile-bar] {
   position: relative;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--ui-color-ground);
 }
 
 .mobile-bar {

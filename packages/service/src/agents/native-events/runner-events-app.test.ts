@@ -13,8 +13,8 @@ import {
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
+  readAgent,
   readAgentRouting,
-  recordAgentPayer,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
@@ -29,12 +29,20 @@ import {
   type SettledTurnListener,
   type StartedTurnListener,
   storeWriter,
+  TURN_PAUSE,
 } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
+import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
-import { AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import {
+  AGENT_ARCHIVER,
+  AGENT_FAILURE,
+  AGENT_KIND,
+  AGENT_PAYER,
+  type AgentPayer,
+} from "@repo/features/agent-wire";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -57,6 +65,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { DUE_CHECK_ACTED } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
+import { HostedEnvironment } from "../../environment.js";
 import {
   recordingProductAnalytics,
   SERVER_EVENT,
@@ -65,7 +74,10 @@ import {
 } from "../../events/server-events.js";
 import type { AfterResponse } from "../../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
+import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
+import { agentPaidBy } from "../../testing/agent-payer.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
 import {
@@ -74,6 +86,8 @@ import {
   RUNNER_CHOICE,
   TURN_HANDOVER,
 } from "../coder-host/runtime-sessions.js";
+import { settledTurnListener } from "../coder-host/settled-turns.js";
+import { agentFailureOf } from "../coder-host/status.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import {
   MACHINE_UP,
@@ -87,6 +101,9 @@ import {
   type RunnerEventsOptions,
   runnerEventsApp,
 } from "./runner-events-app.js";
+
+const CURSOR_FREE_PLAN_DETAIL =
+  "[plan_required] Cloud Agent is not available for free users. Please upgrade to Pro.";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -221,6 +238,7 @@ const agentOn = (
 
     return {
       userId,
+      workspaceId: task.workspaceId,
       agentId: agent.id,
       taskId: task.id,
       target,
@@ -429,6 +447,43 @@ it.layer(SUITE)("the runner events route", (it) => {
           ],
         );
       }),
+  );
+
+  it.effect("one batch that starts and ends a turn reopens a done task and keeps its agent", () =>
+    Effect.gen(function* () {
+      const agent = yield* agentWithBearer;
+
+      const post = yield* standingWith(
+        {},
+        settledTurnListener.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NO_GITHUB,
+              Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
+              Layer.succeed(SlackBot, slackBotOver(undefined)),
+              memorySandbox().layer,
+            ),
+          ),
+        ),
+      );
+
+      yield* Database.use((db) =>
+        db
+          .update(taskTable)
+          .set({
+            status: TASK_STATUS.DONE,
+            doneBy: { by: AGENT_ARCHIVER.MEMBER, userId: agent.userId },
+          })
+          .where(eq(taskTable.id, agent.taskId)),
+      );
+
+      const landed = yield* post(agent.bearer, workflowTurn(agent.lineId));
+      const kept = Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId));
+
+      expect(landed.status).toBe(HOSTED_HTTP_STATUS.OK);
+      expect(yield* taskStatusOf(agent.userId, agent.taskId)).toBe(TASK_STATUS.IN_PROGRESS);
+      expect(kept.archivedAt).toBeNull();
+    }),
   );
 
   it.effect(
@@ -654,9 +709,10 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       }),
   );
 
-  const signedIn = (userId: string, at = new Date(0)) =>
+  const signedIn = (userId: string, workspaceId: string, at = new Date(0)) =>
     saveProviderKey(
       userId,
+      workspaceId,
       PROVIDER_KEY_PROVIDER.OPENAI,
       PROVIDER_KEY_KIND.CHATGPT_OAUTH,
       { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-sign-in" },
@@ -698,7 +754,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         const post = yield* standingWith({}, reporting);
         const leftOut = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
-        yield* signedIn(leftOut.userId);
+        yield* signedIn(leftOut.userId, leftOut.workspaceId);
         yield* post(
           leftOut.bearer,
           refusedLaunch(leftOut.lineId, 0, {
@@ -710,7 +766,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
 
         const unknown = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
-        yield* signedIn(unknown.userId);
+        yield* signedIn(unknown.userId, unknown.workspaceId);
         yield* post(
           unknown.bearer,
           refusedLaunch(unknown.lineId, 0, {
@@ -724,12 +780,31 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           transcriptOf(agent.target.conversationId),
         );
 
-        const rows = yield* listProviderKeyRows(leftOut.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+        const db = yield* Database;
+
+        const wordsOf = yield* Effect.forEach([leftOut, unknown], (agent) =>
+          db
+            .select({
+              status: turns.status,
+              failure: turns.failure,
+              failureDetail: turns.failureDetail,
+            })
+            .from(turns)
+            .where(eq(turns.conversationId, agent.target.conversationId))
+            .pipe(Effect.map((rows) => rows.map(agentFailureOf))),
+        );
+
+        const rows = yield* listProviderKeyRows(
+          leftOut.userId,
+          leftOut.workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
 
         assert.deepEqual(
           turnsOf.map((each) => each.turns.map((turn) => turn.status)),
           [[TURN_STATUS.FAILED], [TURN_STATUS.FAILED]],
         );
+        assert.deepEqual(wordsOf, [[AGENT_FAILURE.MODEL_NOT_IN_PLAN], [AGENT_FAILURE.MODEL]]);
         assert.deepEqual(
           rows.map((row) => row.status),
           [PROVIDER_KEY_STATUS.UNVERIFIED],
@@ -744,10 +819,11 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       Effect.gen(function* () {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.CODEX, ["Find the queue."]);
-        yield* signedIn(agent.userId);
+        yield* signedIn(agent.userId, agent.workspaceId);
 
         const second = yield* saveProviderKey(
           agent.userId,
+          agent.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.CHATGPT_OAUTH,
           { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-second-sign-in" },
@@ -758,12 +834,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           { add: true },
         );
 
-        yield* recordAgentPayer(
-          agent.userId,
-          agent.agentId,
-          AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-          second,
-        );
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.CHATGPT_SUBSCRIPTION, second);
 
         const resetsAt = Date.UTC(2026, 9, 22, 9);
         yield* post(
@@ -796,7 +867,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             ],
           ),
         );
-        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
 
         assert.deepEqual(
           rows.map((row) => [
@@ -837,6 +913,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
       resetsAt: GEMINI_RESET.FIVE_HOUR,
+      turn: [TURN_STATUS.PAUSED, GEMINI_RESET.FIVE_HOUR, null],
     },
     {
       said: "its guess where only another group's window is spent",
@@ -845,21 +922,24 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
       resetsAt: GEMINI_RESET.GUESSED,
+      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
     {
       said: "its guess where the spent Gemini window's reset has passed",
       windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: 0 }],
       resetsAt: GEMINI_RESET.GUESSED,
+      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
   ])(
-    "a Gemini plan's limit waits for $said, and agy's read replaces the plan's bars",
-    ({ windows, resetsAt }) =>
+    "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset agy read, and agy's read replaces the plan's bars",
+    ({ windows, resetsAt, turn }) =>
       Effect.gen(function* () {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
 
         const plan = yield* saveProviderKey(
           agent.userId,
+          agent.workspaceId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           PROVIDER_KEY_KIND.GEMINI_PLAN,
           { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
@@ -868,7 +948,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           new Date(0),
         );
 
-        yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
 
         yield* setPlanUsage(
           agent.userId,
@@ -899,12 +979,41 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             (message, sequence) => ({ sequence, message }) as RunnerEvent,
           ),
         );
-        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.GEMINI_PLAN);
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
 
         assert.deepEqual(
           rows.map((row) => [row.status, row.limitResetsAt?.getTime() ?? null, row.usageWindows]),
           [[PROVIDER_KEY_STATUS.LIMIT_REACHED, resetsAt, windows]],
         );
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({
+            status: turns.status,
+            waitsUntil: turns.waitsUntil,
+            failure: turns.failure,
+          })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        expect(
+          written.map((row) => [row.status, row.waitsUntil?.getTime() ?? null, row.failure]),
+        ).toEqual([turn]);
+        expect(
+          ANALYTICS.recorded.flatMap((event) =>
+            event.userId === agent.userId &&
+            event.name === SERVER_EVENT.TURN_PAUSE &&
+            "reason" in event.properties
+              ? [event.properties.reason]
+              : [],
+          ),
+        ).toEqual(turn[0] === TURN_STATUS.PAUSED ? [TURN_PAUSE.PLAN_LIMIT] : []);
       }),
   );
   it.effect.each([
@@ -916,6 +1025,16 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
       },
       status: PROVIDER_KEY_STATUS.INVALID,
+      failed: true,
+    },
+    {
+      said: "refuses for its account's free plan marks the key ineligible",
+      ending: {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: CURSOR_FREE_PLAN_DETAIL,
+      },
+      status: PROVIDER_KEY_STATUS.INELIGIBLE,
       failed: true,
     },
     {
@@ -941,6 +1060,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
       const key = yield* saveProviderKey(
         agent.userId,
+        agent.workspaceId,
         PROVIDER_KEY_PROVIDER.CURSOR,
         PROVIDER_KEY_KIND.API_KEY,
         { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
@@ -949,7 +1069,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         new Date(0),
       );
 
-      yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.API_KEY, key);
+      yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
 
       yield* post(
         agent.bearer,
@@ -964,7 +1084,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         ),
       );
 
-      const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.API_KEY);
+      const rows = yield* listProviderKeyRows(
+        agent.userId,
+        agent.workspaceId,
+        PROVIDER_KEY_KIND.API_KEY,
+      );
+
       const { turns: written } = yield* transcriptOf(agent.target.conversationId);
 
       assert.deepEqual(
@@ -982,9 +1107,101 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     }),
   );
 
-  it.effect(
-    "a Cursor API key refused before the launch accepts its line fails as a model error, marks the key invalid, and opens no issue",
-    () =>
+  it.effect.each([
+    {
+      status: 403,
+      error: "authentication_failed",
+      result: "API Error: 403 Request not allowed",
+      word: AGENT_FAILURE.PROVIDER_KEY,
+    },
+    {
+      status: 404,
+      error: "model_not_found",
+      result: "There's an issue with the selected model (claude-opus-5-5).",
+      word: AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+    },
+  ])(
+    "a turn Anthropic answers $status on the member's own key reads as $word and leaves the key's status alone",
+    ({ status, error, result, word }) =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
+
+        const key = yield* saveProviderKey(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_KIND.API_KEY,
+          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-anthropic-key" },
+          "…wxyz",
+          null,
+          new Date(0),
+        );
+
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
+
+        yield* post(
+          agent.bearer,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+              {
+                type: "assistant",
+                message: { id: "msg_refused", content: [{ type: "text", text: result }] },
+                error,
+                api_error_status: status,
+              },
+              {
+                type: "result",
+                subtype: "success",
+                is_error: true,
+                api_error_status: status,
+                result,
+              },
+              { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one Claude Code or the runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({
+            status: turns.status,
+            failure: turns.failure,
+            failureDetail: turns.failureDetail,
+          })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
+
+        expect(written.map(agentFailureOf)).toEqual([word]);
+        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.UNVERIFIED]);
+      }),
+  );
+
+  it.effect.each([
+    {
+      said: "refused",
+      detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+      status: PROVIDER_KEY_STATUS.INVALID,
+    },
+    {
+      said: "on Cursor's free plan",
+      detail: CURSOR_FREE_PLAN_DETAIL,
+      status: PROVIDER_KEY_STATUS.INELIGIBLE,
+    },
+  ])(
+    "a Cursor API key $said before the launch accepts its line fails as a model error, marks the key $status, and opens no issue",
+    ({ detail, status }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
 
@@ -999,6 +1216,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         const key = yield* saveProviderKey(
           agent.userId,
+          agent.workspaceId,
           PROVIDER_KEY_PROVIDER.CURSOR,
           PROVIDER_KEY_KIND.API_KEY,
           { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
@@ -1007,7 +1225,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           new Date(0),
         );
 
-        yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.API_KEY, key);
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
 
         yield* post(
           agent.bearer,
@@ -1016,7 +1234,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
               {
                 type: RUNNER_EVENT.END,
                 reason: RUNNER_END.FAILED,
-                detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+                detail,
               },
             ] satisfies readonly WireValue[]
           ).map(
@@ -1025,7 +1243,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           ),
         );
 
-        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.API_KEY);
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
+
         const db = yield* Database;
 
         const written = yield* db
@@ -1037,12 +1260,13 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           .from(turns)
           .where(eq(turns.conversationId, agent.target.conversationId));
 
-        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.INVALID]);
         expect(written.map((turn) => [turn.status, turn.failure])).toEqual([
           [TURN_STATUS.FAILED, TURN_FAILURE.MODEL],
         ]);
         expect(written[0]?.failureDetail).toContain(CODER_REFUSAL.ACCOUNT_KEY_REFUSED);
         expect(written[0]?.failureDetail).not.toContain(CURSOR_KEY_REFUSED);
+        expect(written.map(agentFailureOf)).toEqual([AGENT_FAILURE.PROVIDER_KEY]);
+        expect(rows.map((row) => row.status)).toEqual([status]);
         expect(reported).toEqual([]);
       }),
   );
@@ -1111,6 +1335,98 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             [TURN_STATUS.SETTLED, null, false],
           ],
         );
+      }),
+  );
+
+  it.effect.each([
+    {
+      said: "offers no such model for",
+      detail: "agy offers no model gemini-4-neon, only gemini-3.1-pro, gemini-3-flash",
+      failure: TURN_FAILURE.MODEL,
+      word: AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+      issues: 0,
+    },
+    {
+      said: "refuses the model for",
+      detail: 'agy refused the model gemini-4-neon-high: Model "gemini-4-neon" is not available',
+      failure: TURN_FAILURE.MODEL,
+      word: AGENT_FAILURE.MODEL_NOT_IN_PLAN,
+      issues: 0,
+    },
+    {
+      said: "errs on the model choice of",
+      detail: "agy refused the model gemini-4-neon: Internal error",
+      failure: TURN_FAILURE.RUNNER_LOST,
+      word: AGENT_FAILURE.RUNNER_LOST,
+      issues: 1,
+    },
+    {
+      said: "never answers the model choice of",
+      detail: "agy refused the model gemini-4-neon: agy did not answer in time",
+      failure: TURN_FAILURE.RUNNER_LOST,
+      word: AGENT_FAILURE.RUNNER_LOST,
+      issues: 1,
+    },
+  ])(
+    "a launch agy $said a Gemini plan before it takes its line reads as $word and leaves the plan's status alone",
+    ({ detail, failure, word, issues }) =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+        const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
+
+        const plan = yield* saveProviderKey(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_PROVIDER.GOOGLE,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
+          "…mnop",
+          null,
+          new Date(0),
+        );
+
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
+
+        yield* post(agent.bearer, [
+          // SAFETY: the message is one the Gemini runner emits, written in its JSON shape.
+          {
+            sequence: 0,
+            message: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
+          } as RunnerEvent,
+        ]);
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({
+            status: turns.status,
+            failure: turns.failure,
+            failureDetail: turns.failureDetail,
+          })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
+        expect(written.map((turn) => [turn.status, turn.failure])).toEqual([
+          [TURN_STATUS.FAILED, failure],
+        ]);
+        expect(written.map(agentFailureOf)).toEqual([word]);
+        expect(written[0]?.failureDetail).toContain(detail);
+        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.UNVERIFIED]);
+        expect(reported).toHaveLength(issues);
       }),
   );
 

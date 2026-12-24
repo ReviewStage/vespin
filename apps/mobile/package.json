@@ -27,6 +27,7 @@
     "@formatjs/intl-pluralrules": "7.0.3",
     "@formatjs/intl-segmenter": "12.3.2",
     "@orpc/client": "catalog:",
+    "@posthog/react-native-plugin": "3.0.2",
     "@react-native-community/netinfo": "12.0.1",
     "@repo/brand": "workspace:*",
     "@repo/credentials": "workspace:*",
@@ -64,6 +65,7 @@
     "expo-updates": "58.0.21",
     "expo-video": "catalog:",
     "expo-web-browser": "58.0.7",
+    "posthog-react-native": "5.4.5",
     "react": "catalog:mobile",
     "react-native": "catalog:",
     "react-native-safe-area-context": "catalog:",
@@ -78,9 +80,12 @@
     "@expo/code-signing-certificates": "0.0.7",
     "@repo/wire": "workspace:*",
     "@types/react": "catalog:mobile",
+    "@types/react-test-renderer": "19.3.1",
     "babel-preset-expo": "58.0.24",
+    "react-test-renderer": "19.3.0",
     "tsx": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "2.9.1"
   }
 }

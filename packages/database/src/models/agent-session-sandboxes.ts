@@ -20,7 +20,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { BASE_SNAPSHOT_STATE } from "../base-snapshot-vocabulary.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentSandboxTable } from "../schemas/agent-sandbox.js";
+import { AGENT_SANDBOX_STATE, agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { baseSnapshotTable } from "../schemas/base-snapshot.js";
 import { sandboxReleaseTombstoneTable } from "../schemas/sandbox-release-tombstone.js";
@@ -232,6 +232,49 @@ const findReadied = SqlSchema.findOneOption({
     ),
 });
 
+const markCheckedOut = SqlSchema.void({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    instanceId: Schema.String,
+    running: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ sessionId, instanceId, running }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ checkoutRunning: running })
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+          ),
+        ),
+    ),
+});
+
+const findCheckedOut = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    instanceId: Schema.String,
+    running: Schema.String,
+  }),
+  Result: Schema.Struct({ sessionId: Schema.String }),
+  execute: ({ sessionId, instanceId, running }) =>
+    Database.use((db) =>
+      db
+        .select({ sessionId: agentSessionSandboxTable.sessionId })
+        .from(agentSessionSandboxTable)
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+            eq(agentSessionSandboxTable.checkoutRunning, running),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 const SandboxHomeSchema = Schema.Struct({
   provider: Schema.String,
   namespace: Schema.String,
@@ -303,7 +346,32 @@ const findReferencedDriveSandboxNames = SqlSchema.findAll({
           .select({ name: agentSandboxTable.sandboxName })
           .from(agentSandboxTable)
           .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
-          .where(and(isNull(agentSandboxTable.deletePendingSince), isNull(agentTable.archivedAt))),
+          .where(
+            and(
+              isNull(agentSandboxTable.deletePendingSince),
+              isNull(agentTable.archivedAt),
+              ne(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASED),
+              eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+              or(
+                isNull(agentTable.sandboxProvider),
+                eq(sql`${agentTable.sandboxProvider}`, provider),
+              ),
+              notExists(
+                db
+                  .select({ sessionId: agentSessionSandboxTable.sessionId })
+                  .from(agentSessionSandboxTable)
+                  .where(
+                    and(
+                      eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+                      or(
+                        ne(agentSessionSandboxTable.provider, provider),
+                        ne(agentSessionSandboxTable.namespace, namespace),
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          ),
       ),
     ),
 });
@@ -1148,6 +1216,25 @@ export function sessionSandboxReadiedRunner(
     findReadied(running),
     Option.map((found) => found.runner),
   );
+}
+
+export function recordSessionSandboxCheckedOut(
+  running: SessionSandboxRunning,
+): SessionSandboxEffect<void> {
+  return markCheckedOut(running);
+}
+
+export function forgetSessionSandboxCheckedOut(
+  sessionId: string,
+  instanceId: string,
+): SessionSandboxEffect<void> {
+  return markCheckedOut({ sessionId, instanceId, running: null });
+}
+
+export function sessionSandboxCheckedOut(
+  running: SessionSandboxRunning,
+): SessionSandboxEffect<boolean> {
+  return Effect.map(findCheckedOut(running), Option.isSome);
 }
 
 export function forgetSessionSandbox(

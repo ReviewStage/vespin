@@ -99,6 +99,7 @@ export function DockedPane({
 
   return (
     <KeyboardDockArea
+      bottomEdge={false}
       style={[styles.pane, { backgroundColor: colors.GROUND }]}
       onOverlap={(event) => {
         setMetrics({
@@ -221,11 +222,7 @@ export function DockedTray({
 
   const bottomInset = metrics.inset ?? safe.bottom;
 
-  const columnWidth = trayColumnWidth({
-    windowWidth: paneWidth,
-    safeLeft: safe.left,
-    safeRight: safe.right,
-  });
+  const columnWidth = trayColumnWidth(paneWidth);
 
   const bodyContentWidth = trayBodyContentWidth(columnWidth);
 
@@ -262,8 +259,6 @@ export function DockedTray({
           borderTopColor: colors.CHIP_EDGE,
           backgroundColor: open ? colors.GROUND : colors.GROUPED,
           paddingBottom: bottomInset,
-          paddingLeft: safe.left,
-          paddingRight: safe.right,
         },
       ]}
     >

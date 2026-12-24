@@ -55,6 +55,7 @@ import {
   listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
+  readSessionEntryOfUuid,
   type SessionEntry,
   type SessionEntryPage,
 } from "../claude-session-entries.js";
@@ -62,6 +63,7 @@ import {
   keepConversationPicture,
   type PictureToKeep,
   readConversationPicture,
+  readConversationPictureHashes,
 } from "../conversation-pictures.js";
 import { REWIND_REFUSAL, rewindConversation } from "../conversation-rewind.js";
 import {
@@ -81,7 +83,7 @@ import {
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
 import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
-import { type ConversationTarget, storeWriter } from "../writer.js";
+import { type ConversationTarget, readSentLine, storeWriter, unsentTurnLines } from "../writer.js";
 
 it.layer(getTestDB())(
   "an agent's conversation and its lines, which no account outside its reach reads or writes",
@@ -423,6 +425,52 @@ it.layer(getTestDB())(
         }),
       );
 
+      it.effect(
+        "an account reads a line its own agent's turn took, and never a queued line or another's",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAgent;
+            const other = yield* openAgent;
+            const db = yield* Database;
+            const clientId = randomUUID();
+            const turnId = randomUUID();
+
+            const [line] = yield* db
+              .insert(messages)
+              .values({
+                userId: owner.userId,
+                conversationId: owner.conversationId,
+                seq: 1,
+                clientId,
+                role: MESSAGE_ROLE.USER,
+                parts: [{ type: "text", text: "Ship it" }],
+                placedAt: new Date(0),
+              })
+              .returning({ id: messages.id });
+
+            const id = line?.id ?? "";
+            const read = (target: ConversationTarget) => readSentLine(target, id);
+
+            expect(yield* read(owner)).toStrictEqual(Option.none());
+
+            yield* db.insert(turns).values({
+              id: turnId,
+              userId: owner.userId,
+              conversationId: owner.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.SETTLED,
+            });
+            yield* db.update(messages).set({ turnId }).where(eq(messages.id, id));
+
+            expect(
+              yield* read({ userId: other.userId, conversationId: owner.conversationId }),
+            ).toStrictEqual(Option.none());
+            expect(Option.map(yield* read(owner), (sent) => sent.clientId)).toStrictEqual(
+              Option.some(clientId),
+            );
+          }),
+      );
+
       it.effect("an account reads and writes its own agent's transcript, and never another's", () =>
         Effect.gen(function* () {
           const owner = yield* openAgent;
@@ -447,6 +495,15 @@ it.layer(getTestDB())(
             [],
           );
           assert.deepEqual(yield* loaded(owner.userId, owner.conversationId, MAIN), [entry("a")]);
+          expect(
+            yield* readSessionEntryOfUuid(other.userId, owner.conversationId, "a"),
+          ).toStrictEqual(Option.none());
+          expect(
+            Option.map(
+              yield* readSessionEntryOfUuid(owner.userId, owner.conversationId, "a"),
+              (stored) => stored.entry,
+            ),
+          ).toStrictEqual(Option.some(entry("a")));
         }),
       );
 
@@ -653,6 +710,11 @@ it.layer(getTestDB())(
               yield* readConversationPicture(other.conversationId, first.value.id),
               Option.none(),
               "a picture is not read through another account's conversation",
+            );
+            assert.deepEqual(
+              yield* readConversationPictureHashes(other.conversationId, [first.value.id]),
+              new Set(),
+              "a picture's hash is not read through another account's conversation",
             );
           }),
       );
@@ -1150,6 +1212,15 @@ it.layer(getTestDB())(
           const owner = yield* openAccount;
           const other = yield* openAccount;
           const lineId = yield* lineSent(owner, "theirs");
+
+          const unsentTo = (userId: string) =>
+            Effect.map(
+              unsentTurnLines({ userId, conversationId: owner.conversationId }, owner.agentId),
+              (lines) => lines.map((line) => line.clientId),
+            );
+
+          assert.deepEqual(yield* unsentTo(other.userId), []);
+          assert.deepEqual(yield* unsentTo(owner.userId), [lineId]);
           yield* queueRunnerLine(owner.userId, {
             agentId: owner.agentId,
             launch: LAUNCH.FIRST,
@@ -1163,6 +1234,7 @@ it.layer(getTestDB())(
             text: "intruder",
           });
 
+          assert.deepEqual(yield* unsentTo(owner.userId), []);
           assert.ok(Option.isNone(foreign));
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.FIRST), []);
           yield* acceptRunnerLine(other.userId, owner.agentId, lineId);

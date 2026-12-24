@@ -52,6 +52,10 @@ export * from "./components/banner/banner.js";
 
 export * from "./components/banner/connection-lost-notice.js";
 
+export * from "./components/banner/demo-banner.js";
+
+export * from "./components/banner/demo-invite-dialog.js";
+
 export * from "./components/banner/notice-card.js";
 
 export * from "./components/banner/usage-limit-notice.js";
@@ -106,8 +110,6 @@ export * from "./components/code-card/code-editor.js";
 
 export * from "./components/code-card/code-preview.js";
 
-export * from "./components/code-card/file-code-card.js";
-
 export * from "./components/collection-page/collection-page.js";
 
 export * from "./components/combobox/combobox.js";
@@ -123,6 +125,8 @@ export * from "./components/comment/comment-pin.js";
 export * from "./components/comment/comment-quote.js";
 
 export * from "./components/comment/media-comment-surface.js";
+
+export * from "./components/comment/media-comment-thumb.js";
 
 export * from "./components/composer-frame/composer-body.js";
 
@@ -261,8 +265,6 @@ export * from "./components/list-row/list-row-hint.js";
 export * from "./components/mac-app-card/mac-app-card.js";
 
 export * from "./components/mac-download-link/mac-download-link.js";
-
-export * from "./components/machine-card/machine-card.js";
 
 export * from "./components/mark-strip/mark-strip.js";
 
@@ -438,8 +440,6 @@ export * from "./components/selection/selection-bar.js";
 
 export * from "./components/selection/selection-menu.js";
 
-export * from "./components/selection/selection-picker.js";
-
 export * from "./components/selection/selection-region.js";
 
 export * from "./components/selection/selection-toolbar.js";
@@ -463,6 +463,8 @@ export * from "./components/settings-section/settings-section.js";
 export * from "./components/setup-card/setup-card.js";
 
 export * from "./components/setup-change-card/setup-change-card.js";
+
+export * from "./components/share-picker/share-picker.js";
 
 export * from "./components/shortcut/shortcut.js";
 
@@ -519,6 +521,8 @@ export * from "./components/text-field/text-field.js";
 export * from "./components/text-link/outside-link.js";
 
 export * from "./components/text-link/text-link.js";
+
+export * from "./components/text-popover/text-popover.js";
 
 export * from "./components/thumb-strip/thumb-strip.js";
 
@@ -585,6 +589,8 @@ export * from "./face/glyphs.js";
 export * from "./icons/lucide-glyphs.js";
 
 export * from "./join-refs.js";
+
+export * from "./keyboard-modality.js";
 
 export * from "./marks/firing-glyph.js";
 

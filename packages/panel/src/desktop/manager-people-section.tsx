@@ -1,7 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
-  AGENT_FOLLOWER_FAILURE,
-  type AgentFollowersAnswerView,
+  type AgentFollowerFailure,
   MANAGER_PEOPLE_WORDS,
   managerFollowerMachinesSentence,
   managerFollowerRefusedNote,
@@ -20,28 +19,20 @@ import {
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
-  STATUS_TONE,
 } from "@repo/ui";
 import { actorName, personActor } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
-import { type Unreached, unreachedAs } from "../act.js";
-import { actMutation } from "../act-mutations.js";
+import { pressMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import {
-  agentFollowersQuery,
-  agentFollowersRetryMutation,
-  machinesQuery,
-  useHeld,
-} from "../live-reads.js";
+import { agentFollowersQuery, machinesQuery, useLiveRead } from "../live-reads.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { AddMenuButton } from "../settings/add-menu-button.js";
 import { ReadFailed } from "../settings/marks.js";
 import { MenuRow } from "../settings/menu-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
-import { useToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 
 function followerRowSkeleton(): SettingsRowSkeletonLayout {
@@ -55,68 +46,62 @@ function followerRowSkeleton(): SettingsRowSkeletonLayout {
 
 const FOLLOWERS_SKELETON_ROWS = 2;
 
-type FollowerAnswer =
-  | AgentFollowersAnswerView
-  | Unreached<typeof AGENT_FOLLOWER_FAILURE.UNANSWERED>;
-
-const followerUnreached = unreachedAs(AGENT_FOLLOWER_FAILURE.UNANSWERED);
+const FOLLOWERS_REFUSED = {
+  words: ({ failure }: { readonly failure: AgentFollowerFailure }) =>
+    managerFollowerRefusedNote(failure),
+  surface: FAILURE_SURFACE.MANAGER_SETTINGS,
+};
 
 function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
-  const toast = useToast();
-  const held = useHeld(agentFollowersQuery(workspaceId, agentId));
-  const { mutate: retryHeld } = useMutation(agentFollowersRetryMutation());
+  const { held, retry: retryHeld } = useLiveRead(agentFollowersQuery(workspaceId, agentId));
 
   const chained = useRef<{ canceled: boolean } | undefined>(undefined);
 
-  const { mutateAsync: sendFollow } = useMutation(actMutation(ACT_KIND.AGENTS_FOLLOW));
-  const { mutateAsync: sendUnfollow } = useMutation(actMutation(ACT_KIND.AGENTS_UNFOLLOW));
-
-  const { mutateAsync: sendMachines } = useMutation(
-    actMutation(ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES),
+  const { mutateAsync: sendFollow } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_FOLLOW, FOLLOWERS_REFUSED),
   );
 
-  const { mutateAsync: sendAdd } = useMutation(actMutation(ACT_KIND.AGENTS_ADD_FOLLOWER));
-  const { mutateAsync: sendRemove } = useMutation(actMutation(ACT_KIND.AGENTS_REMOVE_FOLLOWER));
+  const { mutate: sendUnfollow } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_UNFOLLOW, FOLLOWERS_REFUSED),
+  );
 
-  const asked = (sent: () => Promise<AgentFollowersAnswerView>): Promise<boolean> =>
-    sent()
-      .catch(followerUnreached)
-      .then((answer: FollowerAnswer) => {
-        if (!("failure" in answer)) return true;
+  const { mutate: sendMachines } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES, FOLLOWERS_REFUSED),
+  );
 
-        toast({
-          replayUnmasked: true,
-          words: managerFollowerRefusedNote(answer.failure),
-          tone: STATUS_TONE.DANGER,
-          failure: { surface: FAILURE_SURFACE.MANAGER_SETTINGS, cause: answer, about: { agentId } },
-        });
+  const { mutate: sendAdd } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_ADD_FOLLOWER, FOLLOWERS_REFUSED),
+  );
 
-        return false;
-      });
+  const { mutate: sendRemove } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_REMOVE_FOLLOWER, FOLLOWERS_REFUSED),
+  );
+
+  const follow = (): Promise<boolean> =>
+    sendFollow({ agentId }).then(
+      (answer) => !("failure" in answer),
+      () => false,
+    );
 
   return {
     held,
-    retryHeld: () => {
-      if (workspaceId !== undefined) retryHeld({ workspaceId, agentId });
-    },
-    follow: () => asked(() => sendFollow({ agentId })),
+    retryHeld,
+    follow: () => void follow(),
     followWithMachines: () => {
       const request = { canceled: false };
       chained.current = request;
 
-      return asked(() => sendFollow({ agentId })).then(
-        (followed) =>
-          followed && !request.canceled && asked(() => sendMachines({ agentId, machines: true })),
-      );
+      void follow().then((followed) => {
+        if (followed && !request.canceled) sendMachines({ agentId, machines: true });
+      });
     },
     unfollow: () => {
       if (chained.current !== undefined) chained.current.canceled = true;
-
-      return asked(() => sendUnfollow({ agentId }));
+      sendUnfollow({ agentId });
     },
-    setMachines: (machines: boolean) => asked(() => sendMachines({ agentId, machines })),
-    add: (userId: string) => asked(() => sendAdd({ agentId, userId })),
-    remove: (userId: string) => asked(() => sendRemove({ agentId, userId })),
+    setMachines: (machines: boolean) => sendMachines({ agentId, machines }),
+    add: (userId: string) => sendAdd({ agentId, userId }),
+    remove: (userId: string) => sendRemove({ agentId, userId }),
   };
 }
 
@@ -131,6 +116,27 @@ function readerFirst(
   return [...reader, ...followers.filter((each) => each.userId !== readerId)];
 }
 
+export function useWorkspacePerson(
+  userId: string,
+  workspaceId: string | undefined,
+  readerId: string | undefined,
+) {
+  const { members, former } = useWorkspaceDirectory(
+    workspaceId === undefined ? undefined : { id: workspaceId },
+  );
+
+  const name = members?.find((member) => member.userId === userId)?.name;
+
+  const actor = personActor(
+    name === undefined ? undefined : { userId, name },
+    members,
+    readerId,
+    former,
+  );
+
+  return { actor, name: name ?? actorName(actor), you: userId === readerId };
+}
+
 function FollowerRow({
   follower,
   workspaceId,
@@ -142,20 +148,7 @@ function FollowerRow({
   readerId: string | undefined;
   writes: FollowerWrites;
 }): React.JSX.Element {
-  const { members, former } = useWorkspaceDirectory(
-    workspaceId === undefined ? undefined : { id: workspaceId },
-  );
-
-  const name = members?.find((member) => member.userId === follower.userId)?.name;
-
-  const actor = personActor(
-    name === undefined ? undefined : { userId: follower.userId, name },
-    members,
-    readerId,
-    former,
-  );
-
-  const you = follower.userId === readerId;
+  const { actor, name, you } = useWorkspacePerson(follower.userId, workspaceId, readerId);
   const shown = you ? FOLLOWING_WORDS.YOU : actorName(actor);
   const whose = you ? "your" : actorName(actor, { possessive: true });
 
@@ -163,11 +156,11 @@ function FollowerRow({
     ? []
     : [
         you
-          ? { label: FOLLOWING_WORDS.UNFOLLOW, onSelect: () => void writes.unfollow() }
+          ? { label: FOLLOWING_WORDS.UNFOLLOW, onSelect: () => writes.unfollow() }
           : {
               label: MANAGER_PEOPLE_WORDS.REMOVE,
               danger: true,
-              onSelect: () => void writes.remove(follower.userId),
+              onSelect: () => writes.remove(follower.userId),
             },
       ];
 
@@ -177,12 +170,14 @@ function FollowerRow({
       actions={acts}
       row={{
         leading: (
-          <ReplayMask>
+          <ReplayPrivate>
             <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />
-          </ReplayMask>
+          </ReplayPrivate>
         ),
-        label: <PersonName name={name ?? actorName(actor)} you={you} />,
-        description: <ReplayMask>{managerFollowerMachinesSentence(follower, whose)}</ReplayMask>,
+        label: <PersonName name={name} you={you} />,
+        description: (
+          <ReplayPrivate>{managerFollowerMachinesSentence(follower, whose)}</ReplayPrivate>
+        ),
         control: follower.owner ? (
           <SettingsRowValue>{managerFollowerRole(follower)}</SettingsRowValue>
         ) : null,
@@ -191,24 +186,24 @@ function FollowerRow({
   );
 }
 
-function AddPerson({
-  followers,
+export function AddPerson({
+  taken,
   workspaceId,
-  writes,
+  onPick,
 }: {
-  followers: readonly AgentFollowerWire[];
+  taken: readonly { readonly userId: string }[];
   workspaceId: string | undefined;
-  writes: FollowerWrites;
+  onPick: (userId: string) => void;
 }): React.JSX.Element {
   const directory = useWorkspaceDirectory(
     workspaceId === undefined ? undefined : { id: workspaceId },
   );
 
-  const following = new Set(followers.map((each) => each.userId));
+  const present = new Set(taken.map((each) => each.userId));
 
   const rows: readonly PickedRow[] = memberRows(directory.members, directory.readerId).flatMap(
     (row) =>
-      following.has(row.member.userId)
+      present.has(row.member.userId)
         ? []
         : [
             {
@@ -222,9 +217,6 @@ function AddPerson({
           ],
   );
 
-  const pick = (userId: string) =>
-    void (userId === directory.readerId ? writes.follow() : writes.add(userId));
-
   return (
     <AddMenuButton
       label={MANAGER_PEOPLE_WORDS.ADD}
@@ -233,7 +225,7 @@ function AddPerson({
       rows={rows}
       note={memberReadNote(directory)}
       onOpen={directory.refused ? directory.retry : undefined}
-      onPick={pick}
+      onPick={onPick}
       replayUnmasked
     />
   );
@@ -252,23 +244,71 @@ function OwnMachines({
 
   const turn = (on: boolean) => {
     if (reader === undefined) {
-      if (on) void writes.followWithMachines();
+      if (on) writes.followWithMachines();
 
       return;
     }
 
-    void writes.setMachines(on);
+    writes.setMachines(on);
   };
 
   return (
     <SwitchRow
       label={FOLLOWING_WORDS.MACHINES}
-      labelReplayUnmasked
       detail={noneSetUp ? FOLLOWING_WORDS.NONE_SET_UP : undefined}
       checked={reader?.machines ?? false}
       locked={reader?.owner === true ? MANAGER_PEOPLE_WORDS.OWNER_MACHINES : undefined}
       onChange={turn}
     />
+  );
+}
+
+function FollowersUnread({
+  line,
+  agentId,
+  writes,
+}: {
+  line: string;
+  agentId: string;
+  writes: FollowerWrites;
+}): React.JSX.Element {
+  return (
+    <ReadFailed
+      line={line}
+      surface={FAILURE_SURFACE.MANAGER_SETTINGS}
+      about={{ agentId }}
+      error={writes.held}
+      onRetry={writes.retryHeld}
+    />
+  );
+}
+
+export function ManagerMachinesSection({
+  agentId,
+  workspaceId,
+  readerId,
+}: {
+  agentId: string;
+  workspaceId: string | undefined;
+  readerId: string | undefined;
+}): React.JSX.Element | null {
+  const writes = useManagerFollowers(agentId, workspaceId);
+  const followers = heldValue(writes.held);
+
+  if (followers === undefined && writes.held.standing !== HELD_STANDING.NEVER_FAILED) return null;
+
+  return (
+    <SettingsSection>
+      {followers === undefined ? (
+        <FollowersUnread
+          line={MANAGER_PEOPLE_WORDS.MACHINES_UNREAD}
+          agentId={agentId}
+          writes={writes}
+        />
+      ) : (
+        <OwnMachines reader={followers.find((each) => each.userId === readerId)} writes={writes} />
+      )}
+    </SettingsSection>
   );
 }
 
@@ -299,13 +339,7 @@ export function ManagerPeopleSection({
         />
       ))
     ) : writes.held.standing === HELD_STANDING.NEVER_FAILED ? (
-      <ReadFailed
-        line={MANAGER_PEOPLE_WORDS.UNREAD}
-        surface={FAILURE_SURFACE.MANAGER_SETTINGS}
-        about={{ agentId }}
-        error={writes.held}
-        onRetry={writes.retryHeld}
-      />
+      <FollowersUnread line={MANAGER_PEOPLE_WORDS.UNREAD} agentId={agentId} writes={writes} />
     ) : (
       <SettingsRowsSkeleton
         label={MANAGER_PEOPLE_WORDS.READING}
@@ -320,7 +354,11 @@ export function ManagerPeopleSection({
         caption={MANAGER_PEOPLE_WORDS.CAPTION}
         action={
           followers === undefined ? undefined : (
-            <AddPerson followers={followers} workspaceId={workspaceId} writes={writes} />
+            <AddPerson
+              taken={followers}
+              workspaceId={workspaceId}
+              onPick={(userId) => (userId === readerId ? writes.follow() : writes.add(userId))}
+            />
           )
         }
       >

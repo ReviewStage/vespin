@@ -1,10 +1,29 @@
 appId: dev.vespin.ios
+tags: [task-list]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
+    arguments:
+      fixture: inbox
+      agent: 93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 30000
+- tapOn:
+    id: "composer-field"
+- inputText: "Update the onboarding guide before Friday."
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: draft-typed
+- stopApp
+- launchApp:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
@@ -34,10 +53,10 @@ env:
       - tapOn:
           id: "home-tile-drafts"
       - extendedWaitUntil:
-          visible: "Drafts & sent"
+          visible: "Sent"
           timeout: 15000
       - assertVisible: "Update the onboarding guide.*"
-      - assertVisible: "Group the iOS crash reports.*"
+      - assertNotVisible: "Group the iOS crash reports.*"
       - waitForAnimationToEnd
       - takeScreenshot: drafts-list
       - tapOn: "Update the onboarding guide.*"
@@ -49,7 +68,7 @@ env:
       - tapOn:
           id: "BackButton"
       - extendedWaitUntil:
-          visible: "Drafts & sent"
+          visible: "Sent"
           timeout: 15000
       - tapOn: "Sent"
       - extendedWaitUntil:

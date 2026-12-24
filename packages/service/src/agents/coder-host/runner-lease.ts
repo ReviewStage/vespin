@@ -8,6 +8,7 @@ import { Clock, Data, Duration, Effect, Option } from "effect";
 import { agentLogIds } from "./agent-log.js";
 import { CODER } from "./bounds.js";
 
+/** @public */
 export class RunnerLeaseBusy extends Data.TaggedError("RunnerLeaseBusy") {}
 
 const claimRunnerLease = (

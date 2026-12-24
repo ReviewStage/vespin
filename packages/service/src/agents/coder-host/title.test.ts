@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -7,6 +8,7 @@ import {
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { readTaskHeader, updateTask } from "@repo/database/models/task-store";
+import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import {
@@ -20,13 +22,16 @@ import {
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { MockLanguageModelV4 } from "ai/test";
-import { Clock, Effect, Layer, Option } from "effect";
+import { eq, sql } from "drizzle-orm";
+import { Clock, Effect, Layer, Option, Result } from "effect";
 import { expect } from "vitest";
 import { executeAutomationRun } from "../../automations/automation-runs.js";
 import { recordingProductAnalytics } from "../../events/server-events.js";
 import { modelCatalogOf, type OfferedModel } from "../../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
+import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -160,12 +165,13 @@ function defined<Value>(value: Value | null | undefined): Value {
 const openWebhookAutomation = (prompt = TEMPLATE_PROMPT) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
-    yield* connectAgentApiKeys(owner);
 
     const task = yield* startTask(owner, {
       name: "Workspace seed",
       repository: `${RELAY.owner}/${RELAY.name}`,
     });
+
+    yield* connectAgentApiKeys(owner);
 
     const installation = defined(INSTALLATIONS[installationsConnected++]);
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
@@ -323,6 +329,30 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
       }),
   );
 
+  it.effect("writes no title from a conversation whose stored message does not read", () =>
+    Effect.gen(function* () {
+      const { owner, automation } = yield* openWebhookAutomation();
+      const firedAt = new Date("2026-12-11T20:34:00Z");
+      const agentId = yield* startWebhookRun(automation, WEBHOOK_PAYLOAD, firedAt);
+      const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
+      yield* transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [text("Done.")]);
+      const db = yield* Database;
+      yield* db
+        .update(messages)
+        .set({ parts: sql`'[{"type":"text"}]'::jsonb` })
+        .where(eq(messages.conversationId, agent.conversationId));
+
+      const { model } = scriptedTitleModel("Fix ENG-1492 save crash");
+
+      const titled = yield* Effect.result(
+        titleAgent(model, { userId: owner, conversationId: agent.conversationId }, agent),
+      );
+
+      expect(Result.isFailure(titled) ? titled.failure._tag : undefined).toBe("MessagesUnreadable");
+      expect(Option.getOrThrow(yield* readAgent(owner, agentId)).title).toBeNull();
+    }),
+  );
+
   it.effect(
     "strips a commit-style prefix from a generated title and from a first-words title of at most four words, keeping a plain word before a colon and a brand's casing",
     () =>
@@ -380,12 +410,13 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner);
 
         const seed = yield* startTask(owner, {
           name: "PR seed",
           repository: `${RELAY.owner}/${RELAY.name}`,
         });
+
+        yield* connectAgentApiKeys(owner);
 
         const installation = defined(INSTALLATIONS[installationsConnected++]);
         yield* connectWorkspaceGitHub(seed.workspaceId, installation);

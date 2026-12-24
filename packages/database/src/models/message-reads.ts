@@ -6,8 +6,6 @@ import {
   type SchemaPath,
   type SchemaRead,
   type SchemaRefusal,
-  TURN_ORIGIN,
-  TURN_STATUS,
   unparsedWire,
   type WireBoundaryInput,
   WireValueSchema,
@@ -42,7 +40,14 @@ import {
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  MessagesUnreadable,
+  queryBuilder,
+  type StoreFailure,
+} from "../core/query.js";
+import { findRows, type RowOf, type SelectedRow } from "../core/rows.js";
 import {
   conversations,
   messages,
@@ -61,8 +66,6 @@ import {
 import { claimExpiredBefore } from "./dispatch-claim.js";
 import { HANDED_SWITCH_KEY } from "./handed-switch.js";
 
-const TurnOriginSchema = Schema.Literals(Object.values(TURN_ORIGIN));
-const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
 const MessageRoleSchema = Schema.Literals(Object.values(MESSAGE_ROLE));
 
 const MAXIMUM_READ_PAGE = 200;
@@ -89,6 +92,15 @@ export type MessageListRead =
       readonly seq: number;
       readonly path: SchemaPath;
     };
+
+export function readRecords(
+  read: MessageListRead,
+): Effect.Effect<readonly StoredMessageRecord[], MessagesUnreadable> {
+  if (read.ok) return Effect.succeed(read.value);
+  const { conversationId, seq, refusal } = read;
+
+  return Effect.fail(new MessagesUnreadable({ conversationId, seq, refusal }));
+}
 
 type MessageRow = {
   readonly id: string;
@@ -182,24 +194,12 @@ const MESSAGE_FIELDS = {
   revision: messages.revision,
 };
 
-const SELECTED_MESSAGE_FIELDS = {
-  id: Schema.String,
-  conversationId: Schema.String,
-  seq: EpochMillisColumnSchema,
-  turnId: Schema.NullOr(Schema.String),
-  clientId: Schema.String,
-  role: MessageRoleSchema,
+const MESSAGE_ROW_DECODERS = {
   parts: WireValueSchema,
   metadata: Schema.NullOr(WireValueSchema),
-  createdAt: InstantColumnSchema,
-  placedAt: InstantColumnSchema,
-  finishedAt: Schema.NullOr(InstantColumnSchema),
-  revision: Schema.NullOr(EpochMillisColumnSchema),
-} as const;
+};
 
-const SelectedMessageRowSchema = Schema.Struct(SELECTED_MESSAGE_FIELDS);
-
-type SelectedMessage = typeof SelectedMessageRowSchema.Type;
+type SelectedMessage = SelectedRow<typeof MESSAGE_FIELDS, typeof MESSAGE_ROW_DECODERS>;
 
 function readSelected(
   selected: readonly SelectedMessage[],
@@ -243,13 +243,13 @@ function readSelected(
   });
 }
 
-const findRecentMessages = SqlSchema.findAll({
+const findRecentMessages = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
     limit: Schema.Number,
   }),
-  Result: SelectedMessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
       db
@@ -281,13 +281,13 @@ export function listRecentMessages(
   );
 }
 
-const findTurnOpeners = SqlSchema.findAll({
+const findTurnOpeners = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
     turnIds: Schema.Array(Schema.String),
   }),
-  Result: SelectedMessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
       db
@@ -323,14 +323,14 @@ export function listTurnOpeners(
   );
 }
 
-const findMessagesBefore = SqlSchema.findAll({
+const findMessagesBefore = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
     before: Schema.Number,
     limit: Schema.Number,
   }),
-  Result: SelectedMessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
       db
@@ -367,14 +367,14 @@ export function listMessagesBefore(
   );
 }
 
-const findMessagesFrom = SqlSchema.findAll({
+const findMessagesFrom = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
     from: Schema.Number,
     limit: Schema.Number,
   }),
-  Result: SelectedMessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
       db
@@ -460,7 +460,7 @@ export interface MessagePagePast {
 
 const RANKED_PAST = "ranked_past";
 
-const findMessagesPast = SqlSchema.findAll({
+const findMessagesPast = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
@@ -468,11 +468,7 @@ const findMessagesPast = SqlSchema.findAll({
     revision: Schema.Number,
     limit: Schema.Number,
   }),
-  Result: Schema.Struct({
-    ...SELECTED_MESSAGE_FIELDS,
-    changed: Schema.Boolean,
-    place: EpochMillisColumnSchema,
-  }),
+  decode: { ...MESSAGE_ROW_DECODERS, place: EpochMillisColumnSchema },
   execute: (options) =>
     Database.use((db) => {
       const ranked = db.$with(RANKED_PAST).as(
@@ -591,14 +587,14 @@ export function listMessagesPast(
   });
 }
 
-const findCallLines = SqlSchema.findAll({
+const findCallLines = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
     callId: Schema.String,
     limit: Schema.Number,
   }),
-  Result: SelectedMessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
       db
@@ -715,12 +711,12 @@ function partsTail(tail: number) {
   );
 }
 
-const findNewestJournalOf = SqlSchema.findAll({
+const findNewestJournalOf = findRows({
   Request: Schema.Struct({
     conversationIds: Schema.Array(Schema.String),
     tailParts: Schema.optional(Schema.Int),
   }),
-  Result: SelectedMessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: ({ conversationIds, tailParts }) =>
     Database.use((db) =>
       db
@@ -764,13 +760,13 @@ export function newestJournalsOfReached(
   );
 }
 
-const findMessageByClientIdRow = SqlSchema.findAll({
+const findMessageByClientIdRow = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
     clientId: Schema.String,
   }),
-  Result: SelectedMessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
       db
@@ -799,13 +795,13 @@ export function readMessageByClientId(
   );
 }
 
-const findMessageByIdRow = SqlSchema.findAll({
+const findMessageByIdRow = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
     messageId: Schema.String,
   }),
-  Result: SelectedMessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
       db
@@ -846,37 +842,25 @@ export interface LatestTurn {
   readonly settledAt: Date | null;
   readonly leaseUntil?: Date | null;
   readonly waitsUntil?: Date | null;
+  readonly waitsOnCap?: boolean;
+  readonly waitsOnDevice?: boolean;
   readonly model: string | null;
   readonly usage: StoredTurnUsage | null;
   readonly fastRefused: boolean;
 }
 
-const LatestTurnRowSchema = Schema.Struct({
-  conversationId: Schema.String,
-  id: Schema.String,
-  status: Schema.String,
-  runtimeTurnId: Schema.NullOr(Schema.String),
-  failure: Schema.NullOr(Schema.String),
-  failureDetail: Schema.NullOr(Schema.String),
-  cancelRequestedAt: Schema.NullOr(InstantColumnSchema),
-  queuedAt: InstantColumnSchema,
-  startedAt: Schema.NullOr(InstantColumnSchema),
-  settledAt: Schema.NullOr(InstantColumnSchema),
-  leaseUntil: Schema.NullOr(InstantColumnSchema),
-  waitsUntil: Schema.NullOr(InstantColumnSchema),
-  model: Schema.NullOr(Schema.String),
+const LATEST_TURN_ROW_DECODERS = {
   usage: Schema.NullOr(TurnUsageColumnSchema),
-  fastRefused: Schema.Boolean,
-});
+};
 
 const ConversationsReadSchema = Schema.Struct({
   userId: Schema.NullOr(Schema.String),
   conversationIds: Schema.Array(Schema.String),
 });
 
-const findLatestTurns = SqlSchema.findAll({
+const findLatestTurns = findRows({
   Request: ConversationsReadSchema,
-  Result: LatestTurnRowSchema,
+  decode: LATEST_TURN_ROW_DECODERS,
   execute: ({ userId, conversationIds }) =>
     Database.use((db) =>
       db
@@ -893,6 +877,8 @@ const findLatestTurns = SqlSchema.findAll({
           settledAt: turns.settledAt,
           leaseUntil: turns.leaseUntil,
           waitsUntil: turns.waitsUntil,
+          waitsOnCap: turns.waitsOnCap,
+          waitsOnDevice: turns.waitsOnDevice,
           model: turns.model,
           usage: turns.usage,
           fastRefused: turns.fastRefused,
@@ -970,6 +956,19 @@ export function latestTurnsOfReached(
   conversationIds: readonly string[],
 ): Effect.Effect<ReadonlyMap<string, LatestTurn>, StoreFailure, DatabaseServices> {
   return latestTurnsRead(null, conversationIds);
+}
+
+export function latestTurnOf(
+  userId: string,
+  conversationId: string,
+): Effect.Effect<LatestTurn | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(latestTurnsOf(userId, [conversationId]), (turns) => turns.get(conversationId));
+}
+
+export function latestTurnOfReached(
+  conversationId: string,
+): Effect.Effect<LatestTurn | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(latestTurnsOfReached([conversationId]), (turns) => turns.get(conversationId));
 }
 
 const findTurnStoppedUnder = SqlSchema.findAll({
@@ -1098,14 +1097,13 @@ export function lastMessagedByReaderAt(
     )})`;
 }
 
-const LastSettledTurnRowSchema = Schema.Struct({
-  conversationId: Schema.String,
+const LAST_SETTLED_TURN_ROW_DECODERS = {
   settledAt: InstantColumnSchema,
-});
+};
 
-const findLastSettledTurns = SqlSchema.findAll({
+const findLastSettledTurns = findRows({
   Request: Schema.Struct({ conversationIds: Schema.Array(Schema.String) }),
-  Result: LastSettledTurnRowSchema,
+  decode: LAST_SETTLED_TURN_ROW_DECODERS,
   execute: ({ conversationIds }) =>
     Database.use((db) =>
       db
@@ -1228,39 +1226,18 @@ const TURN_FIELDS = {
   files: turns.files,
 };
 
-const TurnRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  conversationId: Schema.String,
-  origin: TurnOriginSchema,
-  status: TurnStatusSchema,
-  runtimeTurnId: Schema.NullOr(Schema.String),
-  model: Schema.NullOr(Schema.String),
-  reasoningEffort: Schema.NullOr(Schema.String),
-  promptHash: Schema.NullOr(Schema.String),
-  toolSetHash: Schema.NullOr(Schema.String),
+const TURN_ROW_DECODERS = {
   responseIds: Schema.NullOr(Schema.Array(Schema.String)),
   usage: Schema.NullOr(WireValueSchema),
-  queuedAt: InstantColumnSchema,
-  startedAt: Schema.NullOr(InstantColumnSchema),
-  settledAt: Schema.NullOr(InstantColumnSchema),
-  failure: Schema.NullOr(Schema.String),
-  cancelRequestedAt: Schema.NullOr(InstantColumnSchema),
-  fastRefused: Schema.Boolean,
   files: Schema.NullOr(WireValueSchema),
-});
+};
 
-export type StoredTurnRecord = typeof TurnRowSchema.Type;
+export type StoredTurnRecord = RowOf<typeof findTurnsBefore>;
 
-const TurnRowsSchema = Schema.Array(TurnRowSchema);
-
-export function turnsNamed(
-  userId: string,
-  turnIds: readonly string[],
-): Effect.Effect<readonly StoredTurnRecord[], StoreFailure, DatabaseServices> {
-  if (turnIds.length === 0) return Effect.succeed([]);
-
-  return Effect.flatMap(
+const findTurnsNamed = findRows({
+  Request: Schema.Struct({ userId: Schema.String, turnIds: Schema.Array(Schema.String) }),
+  decode: TURN_ROW_DECODERS,
+  execute: ({ userId, turnIds }) =>
     Database.use((db) =>
       db
         .select(TURN_FIELDS)
@@ -1269,8 +1246,13 @@ export function turnsNamed(
         .where(and(eq(turns.userId, userId), inArray(turns.id, [...turnIds])))
         .orderBy(asc(TURN_CHANGED_AT), asc(turns.id)),
     ),
-    (rows) => Schema.decodeUnknownEffect(TurnRowsSchema)(rows),
-  );
+});
+
+export function turnsNamed(
+  userId: string,
+  turnIds: readonly string[],
+): Effect.Effect<readonly StoredTurnRecord[], StoreFailure, DatabaseServices> {
+  return turnIds.length === 0 ? Effect.succeed([]) : findTurnsNamed({ userId, turnIds });
 }
 
 const findTurnQueuedAt = SqlSchema.findOneOption({
@@ -1295,14 +1277,14 @@ const findTurnQueuedAt = SqlSchema.findOneOption({
     ),
 });
 
-const findTurnsBefore = SqlSchema.findAll({
+const findTurnsBefore = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     conversationId: Schema.String,
     limit: Schema.Number,
     before: Schema.optionalKey(Schema.Struct({ queuedAt: Schema.Date, id: Schema.String })),
   }),
-  Result: TurnRowSchema,
+  decode: TURN_ROW_DECODERS,
   execute: ({ userId, conversationId, limit, before }) =>
     Database.use((db) =>
       db
@@ -1360,23 +1342,15 @@ export function turnsBefore(
   });
 }
 
-const GitHubPullRequestWakeRowSchema = Schema.Struct({
-  id: Schema.String,
-  clientId: Schema.String,
-  event: Schema.String,
-  by: Schema.String,
-});
+export type GitHubPullRequestWakeRow = RowOf<typeof findGitHubPullRequestWakes>;
 
-export type GitHubPullRequestWakeRow = typeof GitHubPullRequestWakeRowSchema.Type;
-
-const findGitHubPullRequestWakes = SqlSchema.findAll({
+const findGitHubPullRequestWakes = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     conversationId: Schema.String,
     repository: Schema.String,
     pullRequest: Schema.String,
   }),
-  Result: GitHubPullRequestWakeRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db

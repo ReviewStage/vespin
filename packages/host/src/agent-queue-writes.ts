@@ -8,13 +8,13 @@ import {
   AGENT_CALL_FAILURE,
   type AgentAgentAnswer,
   type AgentMessageAnswerView,
-  type AgentMessageParams,
   type AgentMessageRefusal,
   type AgentQueueAnswerView,
   type AgentQueueParams,
   type AgentRewindParams,
   type AgentUnsendParams,
   agentAgentAnswerSchema,
+  agentMessageParamsSchema,
   type SendingMessage,
 } from "@repo/features/agent-view";
 import {
@@ -23,11 +23,11 @@ import {
   type AgentQueueChange,
   type AgentSummary,
   type AgentTranscriptMessage,
-  type MessageAttachment,
   messageCommentSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { composerDraftClearSchema } from "@repo/features/composer-draft-clear";
+import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import {
   type EntityPool,
   ephemeral,
@@ -37,7 +37,6 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
-import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
   Effect,
@@ -52,6 +51,7 @@ import {
 } from "effect";
 import type { AppTranscript } from "./app-state.js";
 import { type CarriedWaits, carriedWaits, type HeldAnswers } from "./live-collection.js";
+import { filesOf, landedLines, sendingOf } from "./sending-line.js";
 import type { HeldTranscript } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 
@@ -94,29 +94,15 @@ type QueuedWrite = QueueWrite & {
   readonly steered?: SendingMessage;
 };
 
-type MessageWrite = AgentMessageParams & {
-  readonly sentAt: number;
-  readonly sentBy: string | undefined;
-};
+const AGENT_MESSAGE_QUEUED_WRITE = "agents.message";
 
-function filesOf(
-  attachments: readonly MessageAttachment[] | undefined,
-  pictures: readonly string[] | undefined,
-): Pick<QueuedMessage, "files"> {
-  if (attachments === undefined || attachments.length === 0) return {};
+const messageWriteSchema = Schema.Struct({
+  params: agentMessageParamsSchema,
+  sentAt: Schema.Number,
+  sentBy: Schema.NullOr(Schema.String),
+});
 
-  return {
-    files: attachments.map((file, index) => {
-      const id = pictures?.[index];
-
-      return {
-        name: file.name,
-        mediaType: file.mediaType,
-        ...(id === undefined ? undefined : { id }),
-      };
-    }),
-  };
-}
+type MessageWrite = typeof messageWriteSchema.Type;
 
 function names(message: QueuedMessage, id: string): boolean {
   return message.id === id || message.sendKey === id;
@@ -251,61 +237,22 @@ function answeredOver(answered: AgentQueue): (queue: AgentQueue) => AgentQueue {
   return (queue) => (queue.revision >= answered.revision ? queue : answered);
 }
 
-function sendingOf({
-  clientKey,
-  text,
-  attachments,
-  pictures,
-  steers,
-  rewinds,
-  sentAt,
-  taskId,
-  sentBy,
-  comment,
-  clearsDraft,
-}: MessageWrite): SendingMessage {
-  return {
-    id: sentLineId(clientKey),
-    clientKey,
-    text,
-    ...filesOf(attachments, pictures),
-    sentAt,
-    steers: steers === true,
-    ...(rewinds === undefined ? undefined : { rewinds: rewinds.messageId }),
-    ...(rewinds?.restoreFiles === true ? { restoresFiles: true } : undefined),
-    ...(taskId === undefined ? undefined : { taskId }),
-    ...(sentBy === undefined ? undefined : { sentBy }),
-    ...(comment === undefined ? undefined : { comment }),
-    ...(clearsDraft === undefined ? undefined : { clearsDraft }),
-  };
-}
-
-function queuedWith(queue: AgentQueue, write: MessageWrite): AgentQueue {
-  if (queue.messages.some((message) => message.sendKey === write.clientKey)) return queue;
+function queuedWith(queue: AgentQueue, { params, sentBy }: MessageWrite): AgentQueue {
+  if (queue.messages.some((message) => message.sendKey === params.clientKey)) return queue;
 
   return {
     ...queue,
     messages: [
       ...queue.messages,
       {
-        id: write.clientKey,
-        text: write.text,
-        queuedBy: write.sentBy ?? "",
-        sendKey: write.clientKey,
-        ...filesOf(write.attachments, write.pictures),
+        id: params.clientKey,
+        text: params.text,
+        queuedBy: sentBy ?? "",
+        sendKey: params.clientKey,
+        ...filesOf(params.attachments, params.pictures),
       },
     ],
   };
-}
-
-function landedLines(messages: readonly AgentTranscriptMessage[]): ReadonlySet<string> {
-  return new Set(
-    messages.flatMap((message) =>
-      message.role === MESSAGE_ROLE.USER && message.clientId !== undefined
-        ? [message.clientId]
-        : [],
-    ),
-  );
 }
 
 function laid(
@@ -350,11 +297,7 @@ export interface OutboxSends {
     agentId: string,
     request: AgentMessageRequest,
   ) => Effect.Effect<AgentMessageAnswerView>;
-  readonly rewind: (
-    agentId: string,
-    messageId: string,
-    restoreFiles: boolean,
-  ) => Effect.Effect<AgentAgentAnswer>;
+  readonly rewind: (agentId: string, messageId: string) => Effect.Effect<AgentAgentAnswer>;
 }
 
 export interface AgentQueues {
@@ -422,7 +365,6 @@ function keptOf(
     sentAt: message.sentAt,
     steers: message.steers,
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
-    ...(message.restoresFiles === undefined ? undefined : { restoresFiles: message.restoresFiles }),
     ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
     ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
@@ -441,7 +383,7 @@ const unchanged: OutboxStep = (outbox) => outbox;
 export function agentQueues(
   pool: EntityPool,
   accountId: () => string | undefined,
-  agentListed: (agentId: string) => AgentSummary | undefined = () => undefined,
+  agentListed: (agentId: string) => AgentSummary | undefined,
 ): Effect.Effect<AgentQueues, never, Scope.Scope> {
   return Effect.flatMap(PubSub.unbounded<void>(), (moves) =>
     Effect.sync(() => {
@@ -708,30 +650,31 @@ export function agentQueues(
         sends: OutboxSends,
       ): WriteDeclaration<OutboxRow, OutboxChange, MessageWrite, AgentAgentAnswer> => ({
         kind: AGENT_OUTBOX,
-        keys: ({ agentId }) => [agentId],
+        keys: ({ params }) => [params.agentId],
         change: (input) => ({
-          agentId: input.agentId,
-          step: holdsLines(input.agentId)
+          agentId: input.params.agentId,
+          step: holdsLines(input.params.agentId)
             ? queueChanged((queue) => queuedWith(queue, input))
             : (outbox) => ({ ...outbox, sending: sendingWith(outbox.sending, sendingOf(input)) }),
         }),
-        send: (input) =>
+        send: (input, { waited }) =>
           Effect.gen(function* () {
             const {
-              agentId,
-              pictures: _pictures,
-              steers: _steers,
-              taskId: _taskId,
-              rewinds,
-              sentAt: _sentAt,
+              params: {
+                agentId,
+                pictures: _pictures,
+                steers: _steers,
+                taskId: _taskId,
+                rewinds,
+                ...request
+              },
               sentBy: sender,
-              ...request
             } = input;
 
             const line = sendingOf(input);
 
-            if (sender === undefined || sender !== accountId()) {
-              yield* refusedChanged(sender, agentId, (was) => [
+            if (sender === null || sender !== accountId()) {
+              yield* refusedChanged(sender ?? undefined, agentId, (was) => [
                 ...without(line.id)(was),
                 { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } },
               ]);
@@ -741,14 +684,21 @@ export function agentQueues(
               } satisfies Refused<AgentAgentAnswer>;
             }
 
-            if (rewinds !== undefined) {
-              const rewound = yield* sends.rewind(
-                agentId,
-                rewinds.messageId,
-                rewinds.restoreFiles === true,
-              );
+            const alreadyRewound = refusedOf(agentId).some(
+              (each) => each.id === line.id && each.refused?.rewound === true,
+            );
+
+            if (rewinds !== undefined && !alreadyRewound) {
+              const rewound = yield* sends.rewind(agentId, rewinds.messageId);
 
               if ("failure" in rewound) {
+                if (waited && writeUntakenOf(rewound.cause) === WRITE_UNTAKEN.UNANSWERED) {
+                  return {
+                    refused: rewound,
+                    unanswered: true as const,
+                  } satisfies Refused<AgentAgentAnswer>;
+                }
+
                 yield* refusedChanged(sender, agentId, (was) => [
                   ...without(line.id)(was),
                   { ...line, refused: rewound },
@@ -774,17 +724,20 @@ export function agentQueues(
               } satisfies Refused<AgentAgentAnswer>;
             }
 
-            const answer = yield* sentUntilAnswered(sends.message(agentId, request), {
-              still: () => sender === accountId(),
-              waiting: (unanswered) =>
-                refusedChanged(sender, agentId, (was) => [
-                  ...without(line.id)(was),
-                  {
-                    ...line,
-                    refused: rewinds === undefined ? unanswered : { ...unanswered, rewound: true },
-                  },
-                ]),
-            });
+            const answer = waited
+              ? yield* sends.message(agentId, request)
+              : yield* sentUntilAnswered(sends.message(agentId, request), {
+                  still: () => sender === accountId(),
+                  waiting: (unanswered) =>
+                    refusedChanged(sender, agentId, (was) => [
+                      ...without(line.id)(was),
+                      {
+                        ...line,
+                        refused:
+                          rewinds === undefined ? unanswered : { ...unanswered, rewound: true },
+                      },
+                    ]),
+                });
 
             if ("failure" in answer) {
               const said: AgentMessageRefusal =
@@ -794,6 +747,13 @@ export function agentQueues(
                 ...without(line.id)(was),
                 { ...line, refused: said },
               ]);
+
+              if (waited && writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED) {
+                return {
+                  refused: said,
+                  unanswered: true as const,
+                } satisfies Refused<AgentAgentAnswer>;
+              }
 
               return { refused: said } satisfies Refused<AgentAgentAnswer>;
             }
@@ -824,6 +784,12 @@ export function agentQueues(
               carried: lineCarried(agentId, line.id),
             } satisfies Written<OutboxChange, AgentAgentAnswer>;
           }),
+        queue: {
+          name: AGENT_MESSAGE_QUEUED_WRITE,
+          input: messageWriteSchema,
+          queued: () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+          holds: () => true,
+        },
       });
 
       const rewind = (
@@ -832,9 +798,9 @@ export function agentQueues(
         kind: AGENT_OUTBOX,
         keys: ({ agentId }) => [agentId],
         change: ({ agentId }) => ({ agentId, step: unchanged }),
-        send: ({ agentId, messageId, restoreFiles }) =>
+        send: ({ agentId, messageId }) =>
           Effect.map(
-            sends.rewind(agentId, messageId, restoreFiles === true),
+            sends.rewind(agentId, messageId),
             (answer): Written<OutboxChange, AgentAgentAnswer> | Refused<AgentAgentAnswer> =>
               "failure" in answer
                 ? { refused: answer }
@@ -876,8 +842,8 @@ export function agentQueues(
         const line = sendingOf(input);
 
         return refusedChanged(
-          input.sentBy,
-          input.agentId,
+          input.sentBy ?? undefined,
+          input.params.agentId,
           (was) => [
             ...without(line.id)(was),
             { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } },

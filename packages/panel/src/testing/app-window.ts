@@ -2,6 +2,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { AppPlatform } from "../app-platform.js";
 import { fakeAppBridge, fakeAppBridgeCalls } from "./app-bridge.js";
 import { DESKTOP_LINKS, fakeAppPlatform, QUIET_PANEL } from "./app-platform.js";
 import { readAppState, settleQueries, withQueryClient, writeAppState } from "./copy-feedback.js";
@@ -42,16 +43,24 @@ export function layAppState(
   });
 }
 
-export async function drawAppWindow(): Promise<(address: string) => Promise<void>> {
+export async function drawAppWindow(
+  platform: Partial<AppPlatform> = {},
+): Promise<(address: string) => Promise<void>> {
   fakeAppBridge({
     ...fakeAppBridgeCalls(),
     onShowLink: () => () => undefined,
     onChime: () => () => undefined,
     notifyReady: () => () => undefined,
     onVoiceCallPress: () => () => undefined,
+    onSharePicker: () => () => undefined,
   });
 
-  fakeAppPlatform({ ...QUIET_PANEL, ...DESKTOP_LINKS, applySessionReplay: () => undefined });
+  fakeAppPlatform({
+    ...QUIET_PANEL,
+    ...DESKTOP_LINKS,
+    applySessionReplay: () => undefined,
+    ...platform,
+  });
   const router = windowRouter(createMemoryHistory({ initialEntries: ["/app"] }));
   shown = router;
   root = createRoot(document.body.appendChild(document.createElement("div")));

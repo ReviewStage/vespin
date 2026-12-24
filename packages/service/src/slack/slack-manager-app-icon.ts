@@ -1,18 +1,21 @@
 import type { ManagerFace } from "@repo/features/manager-face";
-import { Duration, Effect, Option, Redacted, Schema } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { Effect, type Redacted } from "effect";
+import type { HttpClient } from "effect/http";
 import { managerFacePictureUrl } from "./manager-face-picture-app.js";
-
-const SLACK_ICON_SET_URL = "https://slack.com/api/apps.icon.set";
-
-const ICON_SET_DEADLINE = Duration.seconds(10);
+import {
+  SLACK_CALL_AUTH,
+  SLACK_CALL_DEADLINE,
+  SLACK_CALL_OUTCOME,
+  SLACK_METHOD,
+  type SlackCallFailure,
+  slackCall,
+} from "./slack-web-api.js";
 
 const ICON_UNANSWERED = "unanswered";
 
-const IconAnswerSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  error: Schema.optionalKey(Schema.String),
-});
+function errorOf({ outcome, code }: SlackCallFailure): string {
+  return outcome === SLACK_CALL_OUTCOME.REFUSED ? (code ?? ICON_UNANSWERED) : ICON_UNANSWERED;
+}
 
 export function setManagerAppIcon(
   token: Redacted.Redacted<string>,
@@ -20,31 +23,18 @@ export function setManagerAppIcon(
   origin: string,
   face: ManagerFace,
 ): Effect.Effect<void, never, HttpClient.HttpClient> {
-  const request = HttpClientRequest.post(SLACK_ICON_SET_URL).pipe(
-    HttpClientRequest.acceptJson,
-    HttpClientRequest.bearerToken(Redacted.value(token)),
-    HttpClientRequest.bodyUrlParams({ app_id: appId, url: managerFacePictureUrl(origin, face) }),
+  return slackCall(
+    SLACK_METHOD.APPS_ICON_SET,
+    { app_id: appId, url: managerFacePictureUrl(origin, face) },
+    SLACK_CALL_AUTH.bearer(token),
+    SLACK_CALL_DEADLINE,
+  ).pipe(
+    Effect.asVoid,
+    Effect.catch((failure) =>
+      Effect.logWarning("A Manager's Slack app icon was not set", {
+        appId,
+        error: errorOf(failure),
+      }),
+    ),
   );
-
-  return Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-
-    const said = yield* client
-      .execute(request)
-      .pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(IconAnswerSchema)),
-        Effect.scoped,
-        Effect.timeout(ICON_SET_DEADLINE),
-        Effect.option,
-      );
-
-    if (Option.isSome(said) && said.value.ok) return;
-
-    const error = Option.match(said, {
-      onNone: () => ICON_UNANSWERED,
-      onSome: (answer) => answer.error ?? ICON_UNANSWERED,
-    });
-
-    yield* Effect.logWarning("A Manager's Slack app icon was not set", { appId, error });
-  });
 }

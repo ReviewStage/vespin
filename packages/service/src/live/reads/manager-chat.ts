@@ -12,7 +12,9 @@ import {
   inboxMessageSync,
   managerChatPinSync,
   managerChatReactionSync,
+  managerMemberSync,
   memberSync,
+  slackAgentThreadSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -33,8 +35,9 @@ import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   managerChatThreadColumns,
-  noteHidden,
+  messageShown,
   SLACK_THREAD_COLUMNS,
+  settlesAsk,
 } from "../manager-chat-rows.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 
@@ -52,19 +55,15 @@ interface PageSpan {
   readonly summarized: boolean;
 }
 
-function shown(): SQL {
-  return sql`not ${noteHidden(inboxMessage)}`;
-}
-
 function chatSpan(before: string, paging: string): PageSpan {
   return paging === MANAGER_CHAT_PAGING.TOP
     ? {
-        from: and(isNull(chatColumns.threadRoot), beforeOf(before)),
+        from: and(isNull(chatColumns.threadRoot), beforeOf(before), messageShown(inboxMessage)),
         limit: MANAGER_CHAT_TOP_PAGE + 1,
         summarized: true,
       }
     : {
-        from: and(beforeOf(before), shown()),
+        from: and(beforeOf(before), messageShown(inboxMessage)),
         limit: MANAGER_CHAT_PAGE + 1,
         summarized: false,
       };
@@ -80,7 +79,7 @@ function threadSpans(agentId: string, message: string, before: string) {
 
   return {
     replies: {
-      from: and(eq(chatColumns.threadRoot, root), beforeOf(before), shown()),
+      from: and(eq(chatColumns.threadRoot, root), beforeOf(before), messageShown(inboxMessage)),
       limit: MANAGER_CHAT_THREAD_PAGE + 1,
       summarized: false,
     } satisfies PageSpan,
@@ -96,7 +95,12 @@ function messagesStatement(userId: string, agentId: string, span: PageSpan) {
     MANAGER_CHAT_READ.parts.messages,
     {
       ordered: false,
-      columns: { ...message.columns, ...thread.columns, ...SLACK_THREAD_COLUMNS },
+      columns: {
+        ...message.columns,
+        ...thread.columns,
+        ...SLACK_THREAD_COLUMNS,
+        settlesAsk: settlesAsk(inboxMessage),
+      },
       instants: { ...message.instants, ...thread.instants },
     },
     (selection) =>
@@ -154,15 +158,17 @@ function asksStatements(userId: string, agentId: string, span: PageSpan) {
   return { askItems: items, askMessages: messages, askFiles: files };
 }
 
-const CHAT_READS = [
+export const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
   managerChatPinSync,
+  slackAgentThreadSync,
   agentSync,
   memberSync,
   userSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   ...SCOPE_INBOX_READS,
 ];
 
@@ -204,10 +210,6 @@ export function admitManagerTopics(key: ManagerKey) {
         ? Effect.succeed(managerTopicsIn(key, Option.some(home.value.workspaceId)))
         : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
   );
-}
-
-export function admitManager(key: ManagerKey) {
-  return Effect.asVoid(admitManagerTopics(key));
 }
 
 export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {

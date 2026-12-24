@@ -2,14 +2,17 @@ import {
   FAST_ACCESS,
   type FastAccess,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
   type ProviderKeyProvider,
+  type ProviderKeyStatus,
   pastedKeyHint,
 } from "@repo/features/provider-key-wire";
-import { Duration, Effect, Option, Redacted } from "effect";
+import { Duration, Effect, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-const FAST_CHECK = {
+const ANTHROPIC_CHECK = {
   URL: "https://api.anthropic.com/v1/messages",
   VERSION: "2023-06-01",
   BETA: "fast-mode-2026-02-01",
@@ -24,17 +27,31 @@ const FAST_CHECK = {
 
 const FAST_LIMIT_ZERO = /rate limit of 0 fast mode/iu;
 
-const FAST_CHECK_TIMEOUT = Duration.seconds(8);
+const CREDIT_SPENT = /credit balance is too low/iu;
+
+const ANTHROPIC_CHECK_TIMEOUT = Duration.seconds(8);
+
+const REFUSED_STATUS: ReadonlyMap<string, ProviderKeyStatus> = new Map([
+  ["authentication_error", PROVIDER_KEY_STATUS.INVALID],
+  ["permission_error", PROVIDER_KEY_STATUS.INVALID],
+  ["billing_error", PROVIDER_KEY_STATUS.QUOTA_EXCEEDED],
+]);
+
+const AnthropicRefusalSchema = Schema.Struct({
+  error: Schema.Struct({ type: Schema.String, message: Schema.String }),
+});
+
+export interface AnthropicKeyChecked {
+  readonly fastAccess?: FastAccess;
+  readonly refused?: ProviderKeyStatus;
+}
 
 const ANTHROPIC_KEY_PREFIX = "sk-ant-";
 const OPENAI_KEY_PREFIX = "sk-";
 const CURSOR_KEY_PREFIX = "crsr_";
 const GOOGLE_KEY_PREFIX = "AIza";
 
-const HTTP_STATUS = {
-  OK: 200,
-  TOO_MANY_REQUESTS: 429,
-} as const;
+const HTTP_OK = 200;
 
 export function spelledForOther(
   provider: ProviderKeyProvider,
@@ -62,33 +79,41 @@ export function providerKeyHint(key: Redacted.Redacted<string>): string {
   return pastedKeyHint(Redacted.value(key));
 }
 
-export const checkFastAccess = /* @__PURE__ */ Effect.fnUntraced(function* (
+function refusalRead({ error }: typeof AnthropicRefusalSchema.Type): AnthropicKeyChecked {
+  if (FAST_LIMIT_ZERO.test(error.message)) return { fastAccess: FAST_ACCESS.NOT_ENABLED };
+
+  const refused = CREDIT_SPENT.test(error.message)
+    ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
+    : REFUSED_STATUS.get(error.type);
+
+  return refused === undefined ? {} : { refused };
+}
+
+export const checkAnthropicKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   key: Redacted.Redacted<string>,
-): Effect.fn.Return<FastAccess | undefined, never, HttpClient.HttpClient> {
-  if (spelledForOther(PROVIDER_KEY_PROVIDER.ANTHROPIC, key)) return undefined;
+): Effect.fn.Return<AnthropicKeyChecked, never, HttpClient.HttpClient> {
   const client = yield* HttpClient.HttpClient;
 
-  const request = HttpClientRequest.post(FAST_CHECK.URL).pipe(
+  const request = HttpClientRequest.post(ANTHROPIC_CHECK.URL).pipe(
     HttpClientRequest.setHeaders({
       "x-api-key": Redacted.value(key),
-      "anthropic-version": FAST_CHECK.VERSION,
-      "anthropic-beta": FAST_CHECK.BETA,
+      "anthropic-version": ANTHROPIC_CHECK.VERSION,
+      "anthropic-beta": ANTHROPIC_CHECK.BETA,
     }),
-    HttpClientRequest.bodyJsonUnsafe(FAST_CHECK.BODY),
+    HttpClientRequest.bodyJsonUnsafe(ANTHROPIC_CHECK.BODY),
   );
 
-  const answered = yield* client.execute(request).pipe(
+  return yield* client.execute(request).pipe(
     Effect.flatMap((response) =>
-      response.status === HTTP_STATUS.TOO_MANY_REQUESTS
-        ? Effect.map(response.text, (text) =>
-            FAST_LIMIT_ZERO.test(text) ? FAST_ACCESS.NOT_ENABLED : undefined,
-          )
-        : Effect.succeed(response.status === HTTP_STATUS.OK ? FAST_ACCESS.ENABLED : undefined),
+      response.status === HTTP_OK
+        ? Effect.succeed<AnthropicKeyChecked>({ fastAccess: FAST_ACCESS.ENABLED })
+        : Effect.map(
+            HttpClientResponse.schemaBodyJson(AnthropicRefusalSchema)(response),
+            refusalRead,
+          ),
     ),
     Effect.scoped,
-    Effect.timeout(FAST_CHECK_TIMEOUT),
-    Effect.option,
+    Effect.timeout(ANTHROPIC_CHECK_TIMEOUT),
+    Effect.orElseSucceed((): AnthropicKeyChecked => ({})),
   );
-
-  return Option.getOrUndefined(answered);
 });

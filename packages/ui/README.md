@@ -46,18 +46,18 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
 
   | Role | Desktop | Web | Web, compact |
   | --- | ---: | ---: | ---: |
-  | `--ui-control-height` | 30px | 44px | 32px |
+  | `--ui-control-height` | 32px | 44px | 32px |
   | `--ui-control-radius` | 10px | 10px | 10px |
-  | `--ui-pane-bar-height` (`PaneBar`) | 39px | 53px | 41px |
+  | `--ui-pane-bar-height` (`PaneBar`) | 41px | 53px | 41px |
   | `--ui-control-icon` | 16px | 16px | 16px |
-  | `--ui-type-body-*` (size / leading) | 13 / 20 | 16 / 24 | 14 / 20 |
-  | `--ui-type-label-*` | 13 / 18 | 14 / 20 | 13 / 18 |
-  | `--ui-type-caption-*` | 12 / 16 | 12 / 16 | 12 / 16 |
-  | `--ui-type-section-*` | 13 / 18 | 16 / 24 | 16 / 24 |
-  | `--ui-type-dialog-*` | 15 / 20 | 20 / 28 | 20 / 28 |
-  | `--ui-type-title-*` | 26 / 34 | 28 / 36 | 22 / 30 |
-  | `--ui-type-group-*`, `--ui-type-tag-*` | 12 / 16 | 12 / 16 | 12 / 16 |
-  | `--ui-type-toolbar-title-*` | 15 / 20 | 15 / 20 | 15 / 20 |
+  | `--ui-type-body-*` (size / leading) | 15 / 22 | 16 / 24 | 15 / 22 |
+  | `--ui-type-label-*` | 15 / 20 | 14 / 20 | 15 / 20 |
+  | `--ui-type-caption-*` | 13 / 18 | 12 / 16 | 13 / 18 |
+  | `--ui-type-section-*` | 15 / 20 | 16 / 24 | 15 / 20 |
+  | `--ui-type-dialog-*` | 18 / 24 | 20 / 28 | 18 / 24 |
+  | `--ui-type-title-*` | 28 / 36 | 28 / 36 | 28 / 36 |
+  | `--ui-type-group-*`, `--ui-type-tag-*` | 13 / 18 | 12 / 16 | 13 / 18 |
+  | `--ui-type-toolbar-title-*` | 17 / 22 | 15 / 20 | 17 / 22 |
   | `--ui-page-inset` | 48px (24px under 480px of content) | 24px | 24px |
   | `--ui-control-gap`, `--ui-icon-gap` | 8px | 8px | 8px |
   | `--ui-icon-gap-compact`, `--ui-icon-gap-regular` (with `--ui-icon-gap` the row step) | 4 / 6px | 4 / 6px | 4 / 6px |
@@ -65,7 +65,7 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
   | `--ui-page-section-gap` | 32px | 32px | 32px |
   | `--ui-tight-gap`, `--ui-item-gap`, `--ui-block-gap` | 4 / 6 / 12px | 4 / 6 / 12px | 4 / 6 / 12px |
   | `--ui-row-inset`, `--ui-list-inset` | 8 / 12px | 8 / 12px | 8 / 12px |
-  | `--ui-menu-row-height` | 32px | 44px | 32px |
+  | `--ui-menu-row-height` | 34px | 44px | 34px |
   | `--ui-touch-target` | 44px | 44px | 44px |
   | `--ui-scroll-band` | 32px | 32px | 32px |
 
@@ -139,6 +139,11 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
   utilities, as the desktop's `tailwind.css`, the web's `app.css`, and the
   catalog's `catalog.css` do, so the utilities `@repo/ui`'s components spell
   are compiled.
+- **Keyboard modality** (`keyboard-modality.ts`): an app calls
+  `useKeyboardModality` once at its root. It sets `data-keyboard` on the
+  document root when Tab or an arrow key moves focus and clears it on a
+  press. Rows, tabs, and hints read it to show on keyboard focus what they
+  show on hover, and without the call they never do.
 - **Placement hooks**: the few properties an app may set on a component's
   container, each the one way a measurement of the app's reaches inside.
   `--ui-combobox-list-max` caps a `ComboboxList`'s height (280px where
@@ -158,7 +163,7 @@ by the shadcn CLI (style `base-nova`, base `base`) and drawn in the Tailwind
 theme above; the `@repo/ui` component an app imports wraps it. Moved so far:
 `Switch`; `Menu` and its submenus, on Base UI's menu (`useMenu`'s
 `contextMenu` stays a spread, the same menu hung at the pointer); and
-`Combobox` and `Calendar`, drawn in shadcn's combobox and calendar classes
+`ComboboxList` and `Calendar`, drawn in shadcn's combobox and calendar classes
 over engines of their own, since each one's caller owns what Base UI's
 combobox or react-day-picker would (the open list, its filter and
 highlight; a controlled `YYYY-MM-DD` month in UTC). What a component's
@@ -172,7 +177,11 @@ theme adds that tailwind-merge cannot read as a size is listed in `cn.ts`, or
 
 The overlays: `Dialog` and `ConfirmDialog` stand on shadcn's dialog, and
 `TooltipPill` and `TooltipCard` on its tooltip and hover card, placed by
-Base UI. When a hint shows and goes stays `Tooltip`'s own (`hint.tsx`), and
+Base UI. A tooltip is masked in a session replay unless `Tooltip`'s
+`fixedCopy` marks its label as fixed product copy, never one carrying a name,
+title, path, or row text; a hover card masks its name, sub, notes, and row
+labels, and words drawn beside those parts need their own `ReplayPrivate`.
+When a hint shows and goes stays `Tooltip`'s own (`hint.tsx`), and
 `AnchoredPopover` keeps its own placement (`popover-place.ts`), which holds
 an open menu by the edge of the button it hangs from as that button grows;
 it, `PopoverPanel`, the hover card's parts, `DrawerScrim`, and `PortalFence`
@@ -228,8 +237,7 @@ which a strip's chosen tab is held to; a fold's frame and chevron; a
 toolbar's row, which the window's custom properties and a style
 query restyle; and every keyframe. A fold's summary takes its classes from
 its look in React, trimmed where a `DisclosureFrame` lays it out. The
-combobox's field wears shadcn's input classes (`INPUT_FIELD`,
-`INPUT_CONTROL`), and the last `.ui-text-field` is gone.
+last `.ui-text-field` is gone.
 
 The content and text components are drawn the same way: `Text` and
 `TextLink` read one table of the type roles' utilities
@@ -380,10 +388,10 @@ What the barrel holds (`src/index.ts`):
 | Type and layout | `Text`, `Stack`, `Inline`, `ScrollArea`, `Card`, `Prose`, `FileText`, `GlyphSlot` |
 | Actions | `Button`, `IconButton`, `ButtonLink`, `FoldingButton`, `RetryButton`, `MoreButton` (a header's ⋯; a row's is `ListRow`'s `menu`), `Chip`, `AttachmentChip`, `InlineRef`, `NavItem`, `NavItemLink` |
 | Press shortcuts | `HoldPress`, `MarkStrip`, `CommandLink`: a pointer's second way in beside a control's own (a held press, a strip standing for a hidden rail, a ⌘-click) |
-| Entry | `FormField` (with `LengthCounter`), `TextField`, `TextArea`, `SearchField`, `Checkbox`, `ChoiceList`, `Switch` (and `LabeledSwitch`, with its name beside it), `ChoiceBar` (with `CountPart`, `linesCount`), `Combobox` (with `ComboboxList`, `ComboboxListBox`, `ComboboxOptionItem`), `Calendar` |
+| Entry | `FormField` (with `LengthCounter`), `TextField`, `TextArea`, `SearchField`, `Checkbox`, `ChoiceList`, `Switch`, `ChoiceBar` (with `CountPart`, `linesCount`), `ComboboxList` (with `useComboboxField`, `ComboboxListBox`, `ComboboxOptionItem`), `Calendar` |
 | Status | `Badge`, `Avatar`, `Spinner`, `BusyLabel`, `SavedTick`, `Skeleton`, `EmptyState`, `ErrorState`, `NoteLine` |
 | Overlays | `Dialog`, `ConfirmDialog` (with `useConfirmDialog`), `AnchoredPopover`, `Menu` (with `useMenu`), `TooltipPill`, `TooltipCard`, `HoverCard` |
-| Patterns | `Toolbar` (a workspace's top bar, with `NotFound` under it), `PageHeader` (a document's own, which `SettingsPage`, `CollectionPage`, and `DetailPage` head themselves with), `SettingsRow` (with `SettingsLinkRow`, a row that opens a page), `SettingsSection` (with `SettingsRowsSkeleton`, `SettingsSectionsSkeleton`), `SettingsPage`, `ListRow`, `CollectionPage`, `DetailPage`, `AuthPage`, `PublicPage` (with `PublicSection`, `PublicMedia`), `SidebarCard` (a card in a sidebar's foot over a looping clip, such as a tip or an announcement) |
+| Patterns | `Toolbar` (a workspace's top bar, with `NotFound` under it), `PageHeader` (a document's own, which `SettingsPage`, `CollectionPage`, and `DetailPage` head themselves with), `SettingsRow` (with `SettingsLinkRow`, a row that opens a page), `SettingsSection` (with `SettingsRowsSkeleton`, `SettingsSectionsSkeleton`), `SettingsPage`, `ListRow`, `CollectionPage`, `DetailPage`, `AuthPage`, `PublicPage` (with `PublicSection`), `SidebarCard` (a card in a sidebar's foot over a looping clip, such as a tip or an announcement) |
 | Brand | `ProductMark`, the glyphs (`face/glyphs.tsx`), `ProviderMark` |
 
 Each component's design comment, at the top of its `.tsx`, says what it owns

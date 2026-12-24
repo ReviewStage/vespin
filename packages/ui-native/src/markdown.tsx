@@ -1,3 +1,4 @@
+import { CHIP_REACH, type ChipReach, reachedChipName } from "@repo/features/chip-reach";
 import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
 import { readerZone } from "@repo/features/date-mention";
 import { entityWordHeard } from "@repo/features/entity-kind";
@@ -10,10 +11,12 @@ import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
   type ComponentRef,
+  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,11 +36,13 @@ import {
 } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
-import { type ChipPreview, useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
+import { useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
-import { chipStanding, type StandingLook } from "./chip-standing-model.js";
+import { chipStanding } from "./chip-standing-model.js";
+import { type ChipWithin, chipWithin } from "./chip-within-model.js";
+import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { type ExcerptRow, excerptGutter, excerptRowHeard } from "./diff-excerpt-model.js";
@@ -56,6 +61,8 @@ import {
 import { inlineChipDrop } from "./inline-chip-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
+import { linkCardFacts } from "./link-card-model.js";
+import { useLinkStanding } from "./link-standings.js";
 import {
   COLUMN_ALIGN,
   type ColumnAlign,
@@ -64,7 +71,6 @@ import {
   type LinkTarget,
   lineLinkCard,
   lineWords,
-  linkCardLine,
   MARKDOWN_BLOCK,
   MARKDOWN_LOOK,
   MARKDOWN_RUN,
@@ -91,12 +97,11 @@ import {
 } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
-import type { LongPressGroup } from "./row-menu-model.js";
+import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
   LAYOUT_SIZE,
-  LINK_CARD_SIZE,
   MARK_SIZE,
   RADIUS,
   RADIUS_OFF_GRID,
@@ -242,7 +247,6 @@ interface Drawing {
   readonly videoAt: (written: string) => MarkdownVideo | undefined;
   readonly fileAt: (written: string) => MarkdownFile | undefined;
   readonly headings: boolean;
-  readonly linkStanding: (page: string) => LinkStanding | undefined;
   readonly markOf: ChipMarkOf;
   readonly heardNamed: (chip: MarkdownChip) => string | undefined;
   readonly onNamed: (chip: MarkdownChip, heard: string) => void;
@@ -253,32 +257,28 @@ interface Drawing {
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
 }
 
-function standingLook(chip: MarkdownChip, drawing: Drawing): StandingLook | undefined {
-  return chipStanding(chip, drawing.linkStanding);
-}
-
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
-  return standingLook(chip, drawing)?.heard ?? drawing.heardNamed(chip) ?? chip.heard;
+  return drawing.heardNamed(chip) ?? chip.heard;
 }
 
 function useChipMenu(
   target: LinkTarget,
   onOpen: (() => void) | undefined,
-): readonly LongPressGroup[] {
-  return useLinkHoldMenu(target.kind === LINK_TARGET.NONE ? undefined : target.href, onOpen);
-}
-
-function useChipPreview(
-  chip: MarkdownChip,
+  within: readonly ChipWithin[],
   drawing: Drawing,
-  onOpen: (() => void) | undefined,
-): ChipPreview | undefined {
-  return usePullRequestHoldPreview({
-    page: chip.github,
-    written: chip.written,
-    standing: chip.github === undefined ? undefined : drawing.linkStanding(chip.github),
-    onOpen,
-  });
+): readonly LongPressGroup[] {
+  const held = useLinkHoldMenu(target.kind === LINK_TARGET.NONE ? undefined : target.href, onOpen);
+
+  if (within.length === 0 || held.length === 0) return held;
+
+  const rows = within.map((row) => ({
+    label: row.label,
+    symbol: row.glyph,
+    tone: ROW_ACTION_TONE.NEUTRAL,
+    onPress: () => drawing.openLink(row.href),
+  }));
+
+  return [rows, ...held];
 }
 
 function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
@@ -291,21 +291,84 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   }
 }
 
-type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & { readonly mark?: ChipMark };
+type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & {
+  readonly mark?: ChipMark;
+  readonly reach: ChipReach;
+  readonly within: readonly ChipWithin[];
+};
 
-function useNamedChip(chip: MarkdownChip): NamedChip {
+function useNamedChip(chip: MarkdownChip, standing: LinkStanding | undefined): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
-  const { names: known, foundTaskId, mark } = useChipNames(chip.of, workspace);
+  const named = useChipNames(chip.of, workspace);
+  const { names: known, foundTaskId, mark } = named;
+  const reach = named.reach ?? CHIP_REACH.OPEN;
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
-  const held = mark === undefined ? { of } : { of, mark };
+  const within = reach === CHIP_REACH.OPEN ? chipWithin(chip, known, standing) : [];
 
-  if (known === undefined || chip.of === undefined) return { ...chip, ...held };
-  const name = heldChipName(chip.of, chip.name, chip.bare === true, known);
+  const held =
+    mark === undefined || reach !== CHIP_REACH.OPEN
+      ? { of, reach, within }
+      : { of, mark, reach, within };
+
+  const live =
+    known === undefined || chip.of === undefined
+      ? chip.name
+      : heldChipName(chip.of, chip.name, chip.bare === true, known);
+
+  const name = reachedChipName(reach, live, chip.name, chip.entity);
 
   if (name === chip.name) return { ...chip, ...held };
   const word = entityWordHeard(chip.entity, name);
 
   return { name, heard: word === undefined ? name : `${word} ${name}`, ...held };
+}
+
+function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
+  const { colors } = drawing;
+  const read = useLinkStanding(chip.github);
+  const standing = chipStanding(chip, read);
+  const named = useNamedChip(chip, read);
+  const closed = named.reach === CHIP_REACH.CLOSED;
+  const onPress = closed ? undefined : open(chip.target, drawing);
+  const name = standing?.name ?? named.name;
+  const menu = useChipMenu(chip.target, onPress, named.within, drawing);
+
+  const preview = usePullRequestHoldPreview({
+    page: chip.github,
+    written: chip.written,
+    standing: read,
+    onOpen: onPress,
+  });
+
+  const mark =
+    standing === undefined && named.of !== undefined && !closed
+      ? (named.mark ?? drawing.markOf(named.of))
+      : undefined;
+
+  return {
+    name,
+    read,
+    heard: standing?.heard ?? named.heard,
+    closed,
+    onPress,
+    menuKey: chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href,
+    menu: {
+      groups: closed ? closedChipMenu(chip.entity) : menu,
+      title: preview === undefined || closed ? name : undefined,
+      preview: closed ? undefined : preview,
+      onPress,
+    },
+    lead: (size: number) =>
+      mark === undefined ? (
+        <ChipSymbol
+          glyph={closed ? GLYPH.CLOSED_CHIP : (standing?.glyph ?? ENTITY_GLYPH[chip.entity])}
+          size={size}
+          color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
+        />
+      ) : (
+        <ChipMarkView mark={mark} size={size} colors={colors} />
+      ),
+  };
 }
 
 function MentionChip({
@@ -315,42 +378,21 @@ function MentionChip({
   readonly chip: MarkdownChip;
   readonly drawing: Drawing;
 }) {
-  const { colors, fontScale } = drawing;
-  const onPress = open(chip.target, drawing);
+  const { colors, fontScale, onNamed } = drawing;
+  const { name, heard, closed, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
   const size = ROLE_SIZE.ROW_LINE;
-  const standing = standingLook(chip, drawing);
-  const named = useNamedChip(chip);
-  const { onNamed } = drawing;
-
-  const heardNow = named.heard;
-
-  useEffect(() => onNamed(chip, heardNow), [chip, heardNow, onNamed]);
-  const heard = standing?.heard ?? named.heard;
-  const name = standing?.name ?? named.name;
-  const menu = useChipMenu(chip.target, onPress);
-  const preview = useChipPreview(chip, drawing, onPress);
-
-  const mark =
-    standing === undefined && named.of !== undefined
-      ? (named.mark ?? drawing.markOf(named.of))
-      : undefined;
-
   const markSize = size * fontScale;
+
+  useEffect(() => onNamed(chip, heard), [chip, heard, onNamed]);
 
   return (
     <View style={chipDrop(drawing, markSize)}>
-      <ContextMenu
-        key={chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href}
-        groups={menu}
-        title={preview === undefined ? name : undefined}
-        preview={preview}
-        corner={RADIUS.S}
-      >
-        <Press
-          onPress={onPress}
-          disabled={onPress === undefined}
+      <ContextMenu key={menuKey} {...menu} corner={RADIUS.S}>
+        <View
+          accessible
           accessibilityRole={onPress === undefined ? "text" : "link"}
           accessibilityLabel={heard}
+          onAccessibilityTap={onPress}
           style={[
             styles.chip,
             {
@@ -359,22 +401,19 @@ function MentionChip({
             },
           ]}
         >
-          {mark === undefined ? (
-            <ChipSymbol
-              glyph={standing?.glyph ?? ENTITY_GLYPH[chip.entity]}
-              size={markSize}
-              color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
-            />
-          ) : (
-            <ChipMarkView mark={mark} size={markSize} colors={colors} />
-          )}
+          {lead(markSize)}
           <Text
             numberOfLines={1}
-            style={{ flexShrink: 1, fontSize: size, color: colors.TEXT, fontWeight: "500" }}
+            style={{
+              flexShrink: 1,
+              fontSize: size,
+              color: closed ? colors.TEXT_MUTED : colors.TEXT,
+              fontWeight: "500",
+            }}
           >
             {name}
           </Text>
-        </Press>
+        </View>
       </ContextMenu>
     </View>
   );
@@ -387,44 +426,15 @@ function MentionCard({
   readonly chip: MarkdownChip;
   readonly drawing: Drawing;
 }) {
-  const { colors } = drawing;
-  const onPress = open(chip.target, drawing);
-  const standing = standingLook(chip, drawing);
-  const named = useNamedChip(chip);
-  const menu = useChipMenu(chip.target, onPress);
-  const preview = useChipPreview(chip, drawing, onPress);
-  const glyph = useScaledSize(LINK_CARD_SIZE.GLYPH);
-  const name = standing?.name ?? named.name;
-
-  const mark =
-    standing === undefined && named.of !== undefined
-      ? (named.mark ?? drawing.markOf(named.of))
-      : undefined;
+  const { name, read, heard, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
+  const glyph = useScaledSize(MARK_SIZE.INLINE_GLYPH);
 
   return (
-    <ContextMenu
-      key={chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href}
-      groups={menu}
-      title={preview === undefined ? name : undefined}
-      preview={preview}
-      corner={CARD_SIZE.RADIUS}
-    >
+    <ContextMenu key={menuKey} {...menu} corner={CARD_SIZE.RADIUS}>
       <LinkCard
-        tile={
-          mark === undefined ? (
-            <ChipSymbol
-              glyph={standing?.glyph ?? ENTITY_GLYPH[chip.entity]}
-              size={glyph}
-              color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
-            />
-          ) : (
-            <ChipMarkView mark={mark} size={glyph} colors={colors} />
-          )
-        }
-        title={name}
-        line={linkCardLine(chip)}
-        heard={standing?.heard ?? named.heard}
-        onPress={onPress}
+        mark={lead(glyph)}
+        facts={linkCardFacts(chip, { name, heard }, read)}
+        onOpen={onPress}
       />
     </ContextMenu>
   );
@@ -931,7 +941,7 @@ function ItemNumber({
   readonly firstLine: FirstLine | undefined;
   readonly drawing: Drawing;
 }) {
-  const [own, setOwn] = useState<number | undefined>(undefined);
+  const [own, setOwn] = useRecycledRowState<number | undefined>(undefined);
 
   const drop =
     firstLine === undefined || own === undefined ? 0 : Math.max(0, firstLine.baseline - own);
@@ -990,7 +1000,7 @@ function ListItem({
   readonly indent: number;
   readonly drawing: Drawing;
 }) {
-  const [firstLine, setFirstLine] = useState<FirstLine | undefined>(undefined);
+  const [firstLine, setFirstLine] = useRecycledRowState<FirstLine | undefined>(undefined);
 
   const onFirstLine = (line: FirstLine) =>
     setFirstLine((held) =>
@@ -1043,11 +1053,16 @@ function SidewaysScroll({
   readonly children: ReactNode;
 }) {
   const scroller = useRef<ScrollViewInstance>(null);
+  const row = useRecycledRow();
   const [card, setCard] = useState(0);
   const [content, setContent] = useState(0);
-  const [atStart, setAtStart] = useState(true);
-  const [atEnd, setAtEnd] = useState(false);
+  const [atStart, setAtStart] = useRecycledRowState(true);
+  const [atEnd, setAtEnd] = useRecycledRowState(false);
   const wider = card > 0 && content > card + EDGE_SLACK;
+
+  useLayoutEffect(() => {
+    if (row !== undefined) scroller.current?.scrollTo({ x: 0, animated: false });
+  }, [row]);
 
   useEffect(() => {
     if (wider) scroller.current?.flashScrollIndicators();
@@ -1081,13 +1096,22 @@ function SidewaysScroll({
   );
 }
 
-function TableView({
-  block,
-  drawing,
-}: {
+type TableViewProps = {
   readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.TABLE }>;
   readonly drawing: Drawing;
-}) {
+};
+
+function RecycledTableView({ block, drawing }: TableViewProps) {
+  const row = useRecycledRow();
+
+  return (
+    <Fragment key={row}>
+      <TableView key={drawing.fontScale} block={block} drawing={drawing} />
+    </Fragment>
+  );
+}
+
+function TableView({ block, drawing }: TableViewProps) {
   const { colors, fontScale } = drawing;
   const [widths, setWidths] = useState<readonly number[]>([]);
 
@@ -1303,10 +1327,11 @@ export function Picture({
 }: PictureProps) {
   const colors = useColors();
   const source = usePictureRef(ref);
-  const [natural, setNatural] = useState<MediaSize | undefined>(undefined);
   const heard = alt === "" ? "Picture" : alt;
 
   const uri = source == null ? source : pictureUri(source);
+
+  const [natural, setNatural] = useRecycledRowState<MediaSize | undefined>(undefined, [uri]);
 
   const kept: Kept | undefined =
     uri == null ? undefined : { kind: KEPT_KIND.PICTURE, source: uri, name: heard };
@@ -1503,7 +1528,7 @@ function DetailsView({
   readonly drawing: Drawing;
 }) {
   const { colors, fontScale } = drawing;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRecycledRowState(false);
   const chevron = ROLE_SIZE.TIME * fontScale;
 
   return (
@@ -1584,7 +1609,7 @@ function BlockView({
     case MARKDOWN_BLOCK.ALERT:
       return <AlertView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.TABLE:
-      return <TableView key={drawing.fontScale} block={block} drawing={drawing} />;
+      return <RecycledTableView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
       return <CodeView text={block.text} title={block.title} rows={block.rows} drawing={drawing} />;
     case MARKDOWN_BLOCK.DIAGRAM:
@@ -1662,7 +1687,7 @@ function Blocks({
   ));
 }
 
-export { MARKDOWN_LOOK, type MarkdownLook } from "./markdown-model.js";
+export { MARKDOWN_LOOK } from "./markdown-model.js";
 
 function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
   const size = style?.fontSize;
@@ -1692,7 +1717,6 @@ type MarkdownProps = {
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   readonly fileAt?: ((written: string) => MarkdownFile | undefined) | undefined;
   readonly headings?: boolean | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   readonly width?: number | undefined;
   readonly diagrams?: boolean | undefined;
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
@@ -1731,10 +1755,6 @@ function noPictureSize(): undefined {
   return undefined;
 }
 
-function noStanding(): undefined {
-  return undefined;
-}
-
 function noVideo(): undefined {
   return undefined;
 }
@@ -1761,7 +1781,6 @@ export function Markdown({
   videoAt = noVideo,
   fileAt = noFile,
   headings = false,
-  linkStanding = noStanding,
   width: known,
   diagrams = false,
   wordPictures,
@@ -1776,7 +1795,6 @@ export function Markdown({
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
   const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
-  const row = useRecycledRow();
 
   const blocks = useMemo(
     () =>
@@ -1831,7 +1849,6 @@ export function Markdown({
     videoAt,
     fileAt,
     headings,
-    linkStanding,
     markOf,
     heardNamed: (chip) => named.chips.get(chip),
     onNamed,
@@ -1855,15 +1872,10 @@ export function Markdown({
       >
         {diagrams ? (
           <DiagramRenderer>
-            <Blocks
-              key={row}
-              blocks={blocks}
-              drawing={drawing}
-              after={runsOn ? after : undefined}
-            />
+            <Blocks blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
           </DiagramRenderer>
         ) : (
-          <Blocks key={row} blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
+          <Blocks blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
         )}
         {after === undefined || runsOn ? null : (
           <Text

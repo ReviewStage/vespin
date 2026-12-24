@@ -24,6 +24,7 @@ import {
   deviceAgentLineSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   messagesSync,
   taskSync,
@@ -213,7 +214,7 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnUsage: turns.usage,
         turnFailure: turns.failure,
         turnFastRefused: outerJoined(turns.fastRefused),
-        turnSnapshotCommit: outerJoined(turns.snapshotCommit),
+        turnSnapshotCommit: sql<string | null>`null::text`,
         turnFiles: turns.files,
         seq: asNumber(sql`${messages.seq}`),
         partCount: sql<number>`(
@@ -569,6 +570,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
     agentQueueSync,
     deviceAgentLineSync,
     agentBootSync,
@@ -661,7 +663,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
                 );
 
           return yield* head.pipe(
-            Effect.map((answered) => (answered === undefined ? {} : { head: answered })),
+            Effect.map((answered) => ({ head: answered })),
             Effect.catch((failure) =>
               Effect.as(
                 Effect.logWarning(`an agent's transcript head could not be read: ${failure.error}`),

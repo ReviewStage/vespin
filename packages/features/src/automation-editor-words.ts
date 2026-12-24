@@ -16,6 +16,7 @@ import {
   type PullRequestMoment,
 } from "./automation-wire.js";
 import { AUTOMATION_SAVE_REFUSAL_WORDS } from "./automation-words.js";
+import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   LINEAR_TRIGGER_EVENT,
@@ -225,8 +226,12 @@ export function workspaceOwnerDetail(workspaceName: string, changers: string): s
   return `Everyone in ${workspaceName} can see and run it. ${changers}, owners, and admins can change it.`;
 }
 
-export function nextRunWords(when: string): string {
-  return `Next: ${when}`;
+export function nextRunWords(when: string, dailyRuns?: number): string {
+  const next = `Next: ${when}`;
+
+  return dailyRuns === undefined
+    ? next
+    : `${next} · Runs about ${formatCount(dailyRuns)} times a day`;
 }
 
 export const WEBHOOK_WORDS = {
@@ -266,7 +271,7 @@ export const WEBHOOK_WORDS = {
 export const SENTRY_WORDS = {
   NOT_INSTALLED: "Sentry isn't installed",
   INSTALL: "Install Sentry",
-  ASK_TO_INSTALL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, which an owner or admin installs in Settings › Workspace under Workspace connections.`,
+  ASK_TO_INSTALL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, which an owner or admin installs in Settings › Workspace under Connections.`,
   INSTALL_DETAIL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, installed on the workspace's Settings page on the web.`,
   WITHHELD: `${PRODUCT_NAME} cannot receive Sentry events here. Choose another trigger.`,
   PROJECTS: "Projects",
@@ -296,10 +301,18 @@ export const SLACK_WORDS = {
   NOT_CONNECTED: "Slack isn't connected",
   OPEN_SETTINGS: "Open workspace settings",
   CONNECT: "Connect Slack",
-  NOT_CONNECTED_DETAIL: `Its messages reach ${PRODUCT_NAME} through the workspace's Slack bot, which an owner or admin connects, here or in Settings › Workspace under Workspace connections.`,
+  NOT_CONNECTED_DETAIL: `Its messages reach ${PRODUCT_NAME} through the workspace's Slack bot, which an owner or admin connects, here or in Settings › Workspace under Connections.`,
   CHANNELS: "Channels",
   CHANNELS_DETAIL:
     "Channel names, comma-separated, such as #feedback. Leave empty for every channel the bot is in.",
+  CHANNELS_PICKED_DETAIL: "Leave empty for every channel the bot is in.",
+  SELECT_CHANNELS: "Select channels",
+  SEARCH_CHANNELS: "Search channels",
+  LOADING_CHANNELS: "Loading channels",
+  NO_CHANNELS: "No channels match",
+  UNLISTED_CHANNEL: "Unlisted channel",
+  ALREADY_IN_CHANNEL: "Already in channel",
+  PRIVATE_CHANNELS: `Private channel? Run /invite @${PRODUCT_NAME} in Slack.`,
 } as const;
 
 export const RUNS_AGENT_WORDS = {

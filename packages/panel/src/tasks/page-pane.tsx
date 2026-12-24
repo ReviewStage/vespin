@@ -21,7 +21,12 @@ import {
   type PagePicked,
   pagePickAnswerSchema,
 } from "@repo/features/page-pick";
-import type { PageLine, PagePlace } from "@repo/features/page-wire";
+import {
+  PAGE_FILE_EXTENSION,
+  type PageLine,
+  type PagePlace,
+  pageFileStem,
+} from "@repo/features/page-wire";
 import {
   PAGE_ZOOM_ACTUAL,
   PAGE_ZOOM_KEY,
@@ -30,6 +35,7 @@ import {
   pageZoomWords,
 } from "@repo/features/page-zoom";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
 import { countWords, loadingWords, TERM } from "@repo/features/words";
@@ -40,6 +46,7 @@ import {
   CornerCount,
   cn,
   cssCustomProperties,
+  DownloadIcon,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -53,13 +60,18 @@ import {
   ResizeEdge,
   Skeleton,
   SkeletonRegion,
+  STATUS_TONE,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
   Tooltip,
   useResizeEdge,
 } from "@repo/ui";
-import { commentsHome, type DescriptionCommentsControl } from "@repo/ui/description-comments";
+import {
+  commentsHome,
+  type DescriptionCommentsControl,
+  openThread,
+} from "@repo/ui/description-comments";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -121,6 +133,7 @@ import {
 import { openPageInBrowserItem } from "../open-in-browser-item.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { useToast } from "../toast.js";
 import {
   COMMENTS_FILTER,
   type CommentsFilter,
@@ -136,6 +149,7 @@ import {
 } from "./comment-focus.js";
 import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
 import type { PageComments } from "./description-comments.js";
+import { useSaveText } from "./file-menu.js";
 import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";
 import { PageOutline, usePageOutline } from "./page-outline.js";
@@ -146,6 +160,13 @@ import {
   usePageReview,
 } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
+import {
+  settlePageComment,
+  settlePageVersion,
+  useAnsweredAsk,
+  usePageCommentAsk,
+  usePageVersionAsk,
+} from "./page-section-ask.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
@@ -533,6 +554,8 @@ function sourceRead(source: UseQueryResult<TasksPageSourceAnswer>): SourceRead {
 
 const PAGE_SOURCE_NAME = "page.html";
 
+const SOURCE_UNREAD = "Couldn't load the page's source.";
+
 const NO_NOTES: readonly WholeFileNote[] = [];
 
 function PageSource({
@@ -562,7 +585,7 @@ function PageSource({
         onRetry={onRetry}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
       >
-        Couldn't load the page's source.
+        {SOURCE_UNREAD}
       </ErrorState>
     );
   }
@@ -585,18 +608,41 @@ function PageSource({
   );
 }
 
-function copySourceAction(
-  read: SourceRead | undefined,
-  copy: (text: string, words: string) => void,
-): MenuAction {
-  return {
-    label: "Copy source",
-    icon: <GLYPH.COPY />,
-    disabled: read?.kind !== SOURCE_READ.READY,
-    onSelect: () => {
-      if (read?.kind === SOURCE_READ.READY) copy(sourceText(read.lines), "Source copied");
+function useSourceActions(place: PagePlace, page: PageLine, version: number): MenuAction[] {
+  const queryClient = useQueryClient();
+  const copyWithToast = useCopyToast();
+  const saveText = useSaveText();
+  const show = useToast();
+
+  const withSource = (use: (text: string) => void) =>
+    queryClient.fetchQuery(pageSourceQueryOptions(place, page.id, version)).then(
+      ({ lines }) => use(sourceText(lines)),
+      (cause: unknown) =>
+        show({
+          words: SOURCE_UNREAD,
+          tone: STATUS_TONE.DANGER,
+          failure: { surface: FAILURE_SURFACE.PAGE_READ, cause },
+        }),
+    );
+
+  return [
+    {
+      label: "Copy source",
+      icon: <GLYPH.COPY />,
+      onSelect: () => void withSource((text) => copyWithToast(text, "Source copied")),
     },
-  };
+    {
+      label: "Download HTML",
+      icon: <DownloadIcon />,
+      onSelect: () =>
+        void withSource((text) =>
+          saveText(
+            `${pageFileStem(page.title)}${PAGE_FILE_EXTENSION}`,
+            standalonePageDocument(page.title, text),
+          ),
+        ),
+    },
+  ];
 }
 
 const VERSION_ROW = "Version";
@@ -843,7 +889,13 @@ function PagePaneBody({
   const pageZoom = usePageZoom(frame);
   const threads = comments?.control.threads;
   const [chosen, setChosen] = useState<number | undefined>(undefined);
-  const version = chosen === undefined ? page.version : Math.min(chosen, page.version);
+  const versionAsk = usePageVersionAsk(page.id);
+
+  useAnsweredAsk(versionAsk, settlePageVersion, true, (ask) =>
+    setChosen(ask.version >= page.version ? undefined : ask.version),
+  );
+
+  const version = Math.min(versionAsk?.version ?? chosen ?? page.version, page.version);
   const phone = usePhoneRoom();
   const review = usePageReview(comments?.control, page.id, version);
   const reviewing = phone ? undefined : review;
@@ -858,6 +910,7 @@ function PagePaneBody({
     [pins.hidden, threads, reviewing?.held, draftedOn],
   );
 
+  const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const [hinted, setHinted] = useState<readonly string[] | undefined>(undefined);
   const [showing, setShowing] = useState<string | undefined>(undefined);
 
@@ -883,7 +936,26 @@ function PagePaneBody({
     },
   });
 
-  const copyWithToast = useCopyToast();
+  const commentAsk = usePageCommentAsk(page.id);
+  const askedThread = threads?.find((thread) => thread.id === commentAsk?.threadId);
+  const [linkedThreadId, setLinkedThreadId] = useState<string | undefined>(undefined);
+
+  useAnsweredAsk(commentAsk, settlePageComment, askedThread !== undefined, ({ threadId }) => {
+    setLinkedThreadId(threadId);
+    setShowing(undefined);
+    setCommentsFilter(
+      askedThread !== undefined && openThread(askedThread)
+        ? COMMENTS_FILTER.OPEN
+        : COMMENTS_FILTER.RESOLVED,
+    );
+    commenting.setOpen([threadId]);
+  });
+
+  const linkedOpen =
+    linkedThreadId !== undefined && commenting.open?.includes(linkedThreadId) === true;
+
+  const columnShown = commenting.column || (pins.hidden && linkedOpen);
+
   const queryClient = useQueryClient();
   const step = (to: number) => setChosen(to === page.version ? undefined : to);
   const showingSource = view === PAGE_VIEW.SOURCE;
@@ -893,15 +965,13 @@ function PagePaneBody({
     enabled: showingSource,
   });
 
-  const source = showingSource || sourceQuery.isSuccess ? sourceRead(sourceQuery) : undefined;
   const toggleLabel = showingSource ? "View page" : "View source";
   const toggleView = () => setView(showingSource ? PAGE_VIEW.PAGE : PAGE_VIEW.SOURCE);
-  const commentsLabel = commenting.column ? "Hide comments" : "Show comments";
+  const commentsLabel = columnShown ? "Hide comments" : "Show comments";
 
   const unreadThreads =
     comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
 
-  const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 
@@ -999,7 +1069,7 @@ function PagePaneBody({
     void queryClient.resetQueries({ queryKey: pageSourcesKey(place, page.id) });
   };
 
-  const copySource = copySourceAction(source, copyWithToast);
+  const sourceActions = useSourceActions(place, page, version);
 
   const viewSourceAction: MenuAction = {
     label: toggleLabel,
@@ -1034,13 +1104,13 @@ function PagePaneBody({
           versionSteps,
           [...commentsAction, ...pinsAction, viewSourceAction, reloadAction],
           zoom,
-          showingSource ? [settings.action, copySource] : [],
+          showingSource ? [settings.action, ...sourceActions] : sourceActions,
           linkActions,
         ].filter((group) => group.length > 0)
       : [
           versionSteps,
           bar?.menu === false ? linkActions : inBrowser,
-          showingSource ? [copySource] : [],
+          sourceActions,
           zoom,
           [...pinsAction, viewSourceAction, reloadAction],
         ].filter((group) => group.length > 0),
@@ -1049,7 +1119,7 @@ function PagePaneBody({
   const barMenuGroups = [
     versionSteps,
     [...pinsAction, viewSourceAction, reloadAction],
-    showingSource ? [copySource] : [],
+    sourceActions,
     zoom,
     linkActions,
   ].filter((group) => group.length > 0);
@@ -1060,7 +1130,7 @@ function PagePaneBody({
   const tools = (
     <>
       {showingSource || pageZoom.zoom === PAGE_ZOOM_ACTUAL ? null : (
-        <Tooltip label="Actual size">
+        <Tooltip label="Actual size" fixedCopy>
           <Button
             variant={BUTTON_VARIANT.QUIET}
             onClick={() => pageZoom.zoomBy(PAGE_ZOOM_KEY.ACTUAL)}
@@ -1072,7 +1142,7 @@ function PagePaneBody({
       {showingSource ? <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.LINES }} /> : null}
       {comments === undefined ? null : (
         <>
-          <Tooltip label={PAGE_COMMENT_WORDS.COMMENT}>
+          <Tooltip label={PAGE_COMMENT_WORDS.COMMENT} fixedCopy>
             <IconButton
               icon={<MessageSquarePlusIcon aria-hidden="true" />}
               label={PAGE_COMMENT_WORDS.COMMENT}
@@ -1098,7 +1168,7 @@ function PagePaneBody({
               )}
             />
           ) : null}
-          <Tooltip label={unreadLabel(commentsLabel, unreadThreads)}>
+          <Tooltip label={unreadLabel(commentsLabel, unreadThreads)} fixedCopy>
             <IconButton
               icon={
                 <CornerCount count={unreadThreads}>
@@ -1106,7 +1176,7 @@ function PagePaneBody({
                 </CornerCount>
               }
               label={unreadLabel(commentsLabel, unreadThreads)}
-              aria-expanded={commenting.column}
+              aria-expanded={columnShown}
               onClick={commenting.toggleColumn}
             />
           </Tooltip>
@@ -1143,7 +1213,7 @@ function PagePaneBody({
             <PageSource
               title={page.title}
               version={`${page.id}@${version}`}
-              read={source ?? SOURCE_READING}
+              read={sourceRead(sourceQuery)}
               onRetry={() => void sourceQuery.refetch()}
             />
           ) : (
@@ -1173,7 +1243,7 @@ function PagePaneBody({
                   picking={commenting.picking}
                   pending={commenting.pending}
                   open={commenting.open}
-                  floats={!commenting.column}
+                  floats={!columnShown}
                   pinsHidden={pins.hidden}
                   onOpen={commenting.setOpen}
                   onHint={setHinted}
@@ -1194,7 +1264,7 @@ function PagePaneBody({
               <PageOutline outline={outline} marks={outlineMarks} />
             </PageFrame>
           )}
-          {comments === undefined || !commenting.column ? null : (
+          {comments === undefined || !columnShown ? null : (
             <aside
               className="page-comments-column"
               aria-label="Comments"

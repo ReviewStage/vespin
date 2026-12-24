@@ -15,11 +15,14 @@ import {
   decodedStep,
   encodedPath,
   encodedStep,
+  GITHUB_COMMENT,
   GITHUB_DEFAULT_BRANCH,
   GITHUB_ORIGIN,
   GITHUB_PAGE,
+  type GitHubCommentKind,
   gitHubFilePageRepositoryOf,
   gitHubPageLink,
+  githubCommentOf,
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
@@ -62,6 +65,7 @@ export const MENTION_KIND = {
   COMPUTER: "computer",
   MACHINE: "machine",
   SLACK_USER: "slack-user",
+  SLACK_USERGROUP: "slack-usergroup",
 } as const;
 
 const MENTION_BOUNDS = {
@@ -122,6 +126,11 @@ const taskIdSchema = EffectSchema.String.check(
 const slackUserIdSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(32),
   EffectSchema.isPattern(/^[UW][A-Z0-9]+$/u),
+);
+
+const slackUsergroupIdSchema = EffectSchema.String.check(
+  EffectSchema.isMaxLength(32),
+  EffectSchema.isPattern(/^S[A-Z0-9]+$/u),
 );
 
 const slackAvatarSchema = EffectSchema.String.check(
@@ -269,6 +278,10 @@ const mentionSchema = EffectSchema.Union([
     avatar: EffectSchema.optionalKey(slackAvatarSchema),
   }),
   EffectSchema.Struct({
+    kind: EffectSchema.Literal(MENTION_KIND.SLACK_USERGROUP),
+    slackUsergroupId: slackUsergroupIdSchema,
+  }),
+  EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.DATE),
     start: dateMomentSchema,
     end: EffectSchema.optionalKey(dateMomentSchema),
@@ -410,6 +423,17 @@ function schemeFields({ host, steps, hash, search }: SchemeLink) {
       return avatar === undefined ? person : { ...person, avatar: decodedStep(avatar) };
     }
 
+    case SCHEME_LINK_HOST.SLACK_USERGROUP: {
+      const [slackUsergroupId, ...rest] = steps;
+
+      if (rest.length > 0 || hash !== "" || search !== "") return undefined;
+
+      return {
+        kind: MENTION_KIND.SLACK_USERGROUP,
+        slackUsergroupId: decodedStep(slackUsergroupId ?? ""),
+      };
+    }
+
     case SCHEME_LINK_HOST.PLAN: {
       const taskId = decodedStep(steps.join("/"));
 
@@ -440,7 +464,6 @@ function placeFields(place: LinkDestination, hash: string) {
 
   switch (place.kind) {
     case LINK_DESTINATION.TASK:
-    case LINK_DESTINATION.COMMENT:
       return { kind: MENTION_KIND.TASK, taskId: place.taskId };
     case LINK_DESTINATION.SECTION:
       return { kind: MENTION_KIND.SECTION, taskId: place.taskId, anchor: place.anchor };
@@ -718,6 +741,8 @@ export function encodeMention(mention: Mention, place: MentionPlace): string {
           ? encodedStep(mention.slackUserId)
           : `${encodedStep(mention.slackUserId)}/${encodedStep(mention.avatar)}`,
       );
+    case MENTION_KIND.SLACK_USERGROUP:
+      return schemeLinkOf(SCHEME_LINK_HOST.SLACK_USERGROUP, encodedStep(mention.slackUsergroupId));
     case MENTION_KIND.DATE:
       return schemeLinkOf(
         SCHEME_LINK_HOST.DATE,
@@ -733,6 +758,10 @@ export function slackUserMention(slackUserId: string, avatar: string | undefined
   return picture !== undefined && EffectSchema.is(slackAvatarSchema)(picture)
     ? { ...mention, avatar: picture }
     : mention;
+}
+
+export function slackUsergroupMention(slackUsergroupId: string): Mention {
+  return { kind: MENTION_KIND.SLACK_USERGROUP, slackUsergroupId };
 }
 
 export function decodeMention(target: string, repository: string | null): Mention | undefined {
@@ -800,6 +829,7 @@ const BARE_NAME = {
   COMPUTER: "Computer",
   MACHINE: "Machine",
   SLACK_USER: "Slack user",
+  SLACK_USERGROUP: "Slack user group",
 } as const;
 
 function linesName(path: string, lines: MentionLines | undefined): string {
@@ -851,6 +881,8 @@ function bareName(mention: Mention): string {
       return BARE_NAME.MACHINE;
     case MENTION_KIND.SLACK_USER:
       return BARE_NAME.SLACK_USER;
+    case MENTION_KIND.SLACK_USERGROUP:
+      return BARE_NAME.SLACK_USERGROUP;
   }
 }
 
@@ -919,14 +951,36 @@ export function linkChipOf(
   return { kind: LINK_CHIP.PLACE, link, name };
 }
 
+const GITHUB_COMMENT_WORDS: Readonly<Record<GitHubCommentKind, string>> = {
+  [GITHUB_COMMENT.COMMENT]: "Comment on",
+  [GITHUB_COMMENT.REVIEW]: "Review on",
+};
+
+export function githubCommentLabel(url: string, key: string): string {
+  const comment = githubCommentOf(url);
+
+  return comment === undefined ? key : `${GITHUB_COMMENT_WORDS[comment.kind]} ${key}`;
+}
+
+function commentWordsIn(url: string, name: string): string {
+  const comment = githubCommentOf(url);
+
+  if (comment === undefined) return "";
+  const words = `${GITHUB_COMMENT_WORDS[comment.kind]} `;
+
+  return name.startsWith(words) ? words : "";
+}
+
 export function mentionChipLabel(mention: Mention, name: string): string {
   if (mention.kind !== MENTION_KIND.LINK) return name;
   const page = readGitHubPage(mention.url);
 
   if (page?.kind !== GITHUB_PAGE.PULL_REQUEST) return name;
-  const [key = ""] = name.split(/\s/u, 1);
+  const words = commentWordsIn(mention.url, name);
+  const named = name.slice(words.length);
+  const [key = ""] = named.split(/\s/u, 1);
 
-  return key.length < name.length && key.endsWith(`#${page.number}`) ? key : name;
+  return key.length < named.length && key.endsWith(`#${page.number}`) ? `${words}${key}` : name;
 }
 
 export function mentionWrittenTitle(mention: Mention, name: string): string | undefined {
@@ -934,8 +988,10 @@ export function mentionWrittenTitle(mention: Mention, name: string): string | un
   const page = readGitHubPage(mention.url);
 
   if (page?.kind !== GITHUB_PAGE.PULL_REQUEST) return undefined;
-  const shown = mentionChipLabel(mention, name);
-  const title = shown === name ? name.trim() : name.slice(shown.length).trim();
+  const words = commentWordsIn(mention.url, name);
+  const named = name.slice(words.length);
+  const shown = mentionChipLabel(mention, named);
+  const title = shown === named ? named.trim() : named.slice(shown.length).trim();
 
   return title === "" || /^\S*#\d+$/u.test(title) ? undefined : title;
 }

@@ -1,7 +1,6 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -50,19 +49,20 @@ import {
   useScrollKept,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
+import { domMax, LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
+import { inviteFromDemo } from "../demo-invite.js";
+import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
-import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import {
   endWindowSpan,
@@ -95,17 +95,14 @@ import {
   useStepRouting,
 } from "../places/window-steps.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
-import { useFailedRuns } from "../tasks/use-inbox-slices.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
-import { useFailedRunsMark } from "./failed-runs.js";
 import { type FoldedGroups, useFoldedGroups } from "./folded-groups.js";
 import { type HoverPane, useHoverPane } from "./hover-pane.js";
 import { MacResourcesButton } from "./mac-resources.js";
@@ -114,6 +111,7 @@ import { PhoneHead } from "./phone-head.js";
 import { usePlacePreload } from "./place-preload.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
+import { useSectionDialogs } from "./section-dialogs.js";
 import { SidebarAgentContexts, standsUnderFold, withNested } from "./sidebar-agent-rows.js";
 import { type SidebarAgentLists, useShownAgent, useSidebarAgents } from "./sidebar-agents.js";
 import {
@@ -126,6 +124,7 @@ import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
   ChiefOfStaffGroup,
+  chiefLineage,
   MANAGERS_DROP_ZONE,
   OtherAgents,
   SidebarManagers,
@@ -145,7 +144,6 @@ import {
   LIST_SKELETON,
   PINNED_DROP_ZONE,
   SidebarSections,
-  useSectionDialogs,
   useSectionEdits,
 } from "./sidebar-sections.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
@@ -277,7 +275,7 @@ function HistoryButton({
         if (menu.open === undefined) openList();
       }}
     >
-      <Tooltip label={label} command={command}>
+      <Tooltip label={label} command={command} fixedCopy>
         <IconButton
           ref={button}
           icon={icon}
@@ -291,7 +289,6 @@ function HistoryButton({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={`${label} history`}
-          replayUnmasked
           menu={menu.drawn}
           groups={historyGroups(steps, routing, onGoTo)}
           onClose={menu.close}
@@ -342,7 +339,6 @@ function SidebarMoreRow({
   inDrafts,
   inTasks,
   inAutomations,
-  failed,
   running,
   disabled,
   onDrafts,
@@ -355,7 +351,6 @@ function SidebarMoreRow({
   inDrafts: boolean;
   inTasks: boolean;
   inAutomations: boolean;
-  failed: boolean;
   running: number;
   disabled: boolean;
   onDrafts: () => void;
@@ -406,7 +401,6 @@ function SidebarMoreRow({
         icon={<EllipsisIcon />}
         current={inDrafts || inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
         count={{ value: drafts, noun: DRAFTS_NOUN }}
-        mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
         disabled={disabled}
         onPointerEnter={preload}
         menu={menu.trigger(dropBelowStart)}
@@ -416,7 +410,6 @@ function SidebarMoreRow({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={MORE_WORDS.MENU}
-          replayUnmasked
           menu={menu.drawn}
           groups={groups}
           onClose={menu.close}
@@ -477,20 +470,20 @@ function walkedAgents(
     ).map(({ agent }) => agent);
 
   return [
-    ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
     ...drawn(
       lists.pinned.map(({ agent }) => agent),
       folds.pinnedFolded,
     ),
+    ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
     ...lists.sections.flatMap((section) =>
       drawn(
         section.managers.map(({ agent }) => agent),
         folds.sectionFolded(section.section.id),
       ),
     ),
-    ...drawn(managers, folds.managersFolded),
+    ...(lists.chief === undefined ? drawn(managers, folds.managersFolded) : []),
     ...drawn(lists.other, folds.folded(OTHER_AGENTS_FOLD)),
-  ];
+  ].filter((agent) => !isPendingManager(agent));
 }
 
 function SidebarWalk({
@@ -570,6 +563,10 @@ function useFirstUsableSpan(tasks: SidebarTasksControl): void {
   }, [listStanding, collections]);
 }
 
+const GLIDE = { duration: 0.2, ease: "easeOut" } as const;
+
+const STILL = { duration: 0 } as const;
+
 const HeldChiefOfStaff = memo(ChiefOfStaffGroup);
 
 const HeldPinned = memo(PinnedSection);
@@ -646,10 +643,6 @@ function SidebarColumn({
 
   const automationsOpen = useAutomationsPlaceOf((standing) => standing.open);
 
-  const automationOpen = useAutomationsPlaceOf(({ open, place: page }) =>
-    open && page.kind === AUTOMATIONS_PAGE.EDIT ? page.automationId : undefined,
-  );
-
   const inAdmin = place === ROUTED_PLACE.ADMIN;
   const inInbox = onTasks && !inAdmin && place === ROUTED_PLACE.INBOX;
   const inAutomations = onTasks && automationsOpen;
@@ -662,22 +655,12 @@ function SidebarColumn({
   );
 
   const automationsRunning = runningRuns(workspaceRuns);
-  const failedRuns = useFailedRuns();
-
-  const automationFailed = useFailedRunsMark(
-    failedRuns,
-    tasks.workspace?.id,
-    onTasks ? automationOpen : undefined,
-    sidebar.staged,
-  );
-
   const inSearch = onTasks && !inAdmin && place === ROUTED_PLACE.SEARCH;
 
   const standingIn =
     inInbox || inAutomations || inBoard || inPerson || inDrafts || inSearch || inAdmin;
 
   const inboxCount = useInboxViewCount(tasks);
-  const inboxOn = useInboxOn();
 
   const arriveFor = (door: () => void, landed?: () => void) =>
     tasks.placeLeave.arrive(door, () => {
@@ -725,7 +708,19 @@ function SidebarColumn({
     }),
   );
 
-  const folds = useFoldedGroups(sidebar.staged);
+  const demo = useAppStateSlice(selectDemoRun) === true;
+  const folds = useFoldedGroups(sidebar.staged, demo ? chief?.id : undefined);
+  const workspaceId = tasks.workspace?.id;
+  const settled = useRef({ folds, inSight: overlay.inSight, workspaceId });
+
+  const still =
+    settled.current.folds !== folds ||
+    settled.current.inSight !== overlay.inSight ||
+    settled.current.workspaceId !== workspaceId;
+
+  useEffect(() => {
+    settled.current = { folds, inSight: overlay.inSight, workspaceId };
+  });
   const newSectionButton = useRef<HTMLButtonElement | null>(null);
   const edge = useSidebarEdge(sidebar, sidebar.onToggle);
   const marking = onTasks && !standingIn && placeStands;
@@ -741,7 +736,13 @@ function SidebarColumn({
   });
 
   const managerTops = useManagerTops(tasks, tasks.taskAgentPins, lists.sectioned);
-  const { pinned: pinnedAgents, sections: sectionsDrawn, other, groups } = lists;
+
+  const groups = useMemo(
+    () => chiefLineage(lists.groups, chief, managerTops.sorted, folds),
+    [lists.groups, chief, managerTops.sorted, folds],
+  );
+
+  const { pinned: pinnedAgents, sections: sectionsDrawn, other } = lists;
 
   const walked = useMemo(
     () =>
@@ -827,6 +828,12 @@ function SidebarColumn({
   const askNewSection = useSteadyDoor(() => {
     const { workspace } = tasks;
 
+    if (demo) {
+      inviteFromDemo();
+
+      return;
+    }
+
     if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, newSectionButton.current);
   });
 
@@ -848,6 +855,7 @@ function SidebarColumn({
       runs: runsPlace,
       onDropAgent: dropOut,
       onCarried: setCarrying,
+      carrying,
     }),
     [
       tasks,
@@ -858,6 +866,7 @@ function SidebarColumn({
       folds.toggleSection,
       runsPlace,
       dropOut,
+      carrying,
     ],
   );
 
@@ -882,16 +891,14 @@ function SidebarColumn({
   const places = phone ? null : (
     <>
       <SidebarPlaces>
-        {inboxOn ? (
-          <HeldInboxRow
-            count={inboxCount.count}
-            unread={inboxCount.unread}
-            current={inInbox}
-            disabled={!tasks.signedIn}
-            onOpen={placeDoors.onInbox}
-            onOpenInTab={placeDoors.onInboxInTab}
-          />
-        ) : null}
+        <HeldInboxRow
+          count={inboxCount.count}
+          unread={inboxCount.unread}
+          current={inInbox}
+          disabled={!tasks.signedIn}
+          onOpen={placeDoors.onInbox}
+          onOpenInTab={placeDoors.onInboxInTab}
+        />
         <HeldMoreRow
           inSight={overlay.inSight}
           workspaceId={tasks.workspace?.id}
@@ -899,7 +906,6 @@ function SidebarColumn({
           onDrafts={placeDoors.onDrafts}
           inTasks={inBoard}
           inAutomations={inAutomations}
-          failed={automationFailed}
           running={automationsRunning}
           disabled={!tasks.signedIn}
           onTasks={placeDoors.onBoard}
@@ -941,13 +947,12 @@ function SidebarColumn({
               <PhoneAccount
                 tasks={tasks}
                 account={account}
-                onSettings={chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
+                onSettings={demo ? undefined : chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
                 onSignOut={onSignOut}
               />
             ) : null
           }
           title="Agents"
-          titleReplayUnmasked
           end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (
@@ -962,85 +967,97 @@ function SidebarColumn({
         <ProductIdentity />
       )}
 
-      <ReplayUnmask>
-        <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
-          <ScrollArea ref={scroller}>
-            <SidebarAgentContexts groups={lists.groups}>
-              <div
-                {...roving}
-                ref={bodyRef}
-                className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
-              >
-                {places}
-                <HeldChiefOfStaff
-                  chief={chief}
-                  tasks={tasks}
-                  drops={drops}
-                  inSight={overlay.inSight}
-                  runs={runsPlace}
-                />
-                {listUnread}
-                {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
-                  <HeldPinned
-                    pinned={pinned}
-                    tasks={tasks}
-                    folds={folds}
-                    inSight={overlay.inSight}
-                    runs={runsPlace}
-                    onDropOut={drops?.onDropOut}
-                    onCarried={setCarrying}
-                    carried={carrying}
-                  />
-                ) : null}
-                <HeldSections
-                  sections={lists.sections}
-                  workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
-                  context={sectionsContext}
-                />
-                <HeldManagers
-                  tasks={tasks}
-                  tops={managerTops}
-                  drops={drops}
-                  folds={folds}
-                  inSight={overlay.inSight}
-                  runs={runsPlace}
-                  newSection={newSection}
-                  foldered={lists.sections.length > 0}
-                  onOpen={onOpenManager}
-                />
-                <HeldOtherAgents
-                  agents={lists.other}
-                  tasks={tasks}
-                  drops={drops}
-                  folds={folds}
-                  inSight={overlay.inSight}
-                  runs={runsPlace}
-                />
-                {tasks.signedIn && tasks.listStanding === HELD_STANDING.NEVER && !tasks.listKept ? (
-                  <AgentRowsSkeleton widths={LIST_SKELETON} />
-                ) : null}
-                {tasks.signedIn ? null : (
-                  <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
-                )}
-              </div>
-            </SidebarAgentContexts>
-          </ScrollArea>
-        </Fill>
+      <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
+        <ScrollArea ref={scroller}>
+          <SidebarAgentContexts groups={groups}>
+            <LazyMotion features={domMax}>
+              <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
+                <LayoutGroup>
+                  <div
+                    {...roving}
+                    ref={bodyRef}
+                    className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
+                  >
+                    {places}
+                    {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
+                      <HeldPinned
+                        pinned={pinned}
+                        tasks={tasks}
+                        folds={folds}
+                        inSight={overlay.inSight}
+                        runs={runsPlace}
+                        onDropOut={drops?.onDropOut}
+                        onCarried={setCarrying}
+                        carried={carrying}
+                      />
+                    ) : null}
+                    <HeldChiefOfStaff
+                      chief={chief}
+                      tasks={tasks}
+                      tops={managerTops}
+                      drops={drops}
+                      inSight={overlay.inSight}
+                      runs={runsPlace}
+                      newSection={newSection}
+                      onOpen={onOpenManager}
+                    />
+                    {listUnread}
+                    <HeldSections
+                      sections={lists.sections}
+                      workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
+                      context={sectionsContext}
+                    />
+                    {chief === undefined ? (
+                      <HeldManagers
+                        tasks={tasks}
+                        tops={managerTops}
+                        drops={drops}
+                        folds={folds}
+                        inSight={overlay.inSight}
+                        runs={runsPlace}
+                        newSection={newSection}
+                        foldered={lists.sections.length > 0}
+                        onOpen={onOpenManager}
+                      />
+                    ) : null}
+                    <HeldOtherAgents
+                      agents={lists.other}
+                      tasks={tasks}
+                      drops={drops}
+                      folds={folds}
+                      inSight={overlay.inSight}
+                      runs={runsPlace}
+                    />
+                    {tasks.signedIn &&
+                    tasks.listStanding === HELD_STANDING.NEVER &&
+                    !tasks.listKept ? (
+                      <AgentRowsSkeleton widths={LIST_SKELETON} />
+                    ) : null}
+                    {tasks.signedIn ? null : (
+                      <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
+                    )}
+                  </div>
+                </LayoutGroup>
+              </MotionConfig>
+            </LazyMotion>
+          </SidebarAgentContexts>
+        </ScrollArea>
+      </Fill>
 
-        {phone ? null : (
-          <HeldSidebarFoot
-            account={account}
-            updates={updates}
-            shown={overlay.inSight}
-            settingsOpen={tab === APP_PANEL_TAB.SETTINGS}
-            callDocked={!sidebar.collapsed}
-            workspaceId={tasks.workspace?.id}
-            onSettings={placeDoors.onSettings}
-            onSettingsPreload={placeDoors.onSettingsPreload}
-            onSignOut={placeDoors.onSignOut}
-          />
-        )}
-      </ReplayUnmask>
+      {phone ? null : (
+        <HeldSidebarFoot
+          account={account}
+          updates={updates}
+          shown={overlay.inSight}
+          settingsOpen={tab === APP_PANEL_TAB.SETTINGS}
+          callDocked={!sidebar.collapsed}
+          workspaceId={tasks.workspace?.id}
+          onSettings={demo ? undefined : placeDoors.onSettings}
+          onSettingsPreload={placeDoors.onSettingsPreload}
+          onSignOut={placeDoors.onSignOut}
+        />
+      )}
+
       {sectionDialogs.dialog}
       {sidebar.collapsed ? null : <ResizeEdge edge={edge} />}
     </PanePin>

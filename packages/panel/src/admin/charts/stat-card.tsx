@@ -2,6 +2,8 @@ import {
   CARD_PADDING,
   Card,
   GAP,
+  Inline,
+  RetryButton,
   SETTINGS_SECTION_FRAME,
   SettingsSection,
   Skeleton,
@@ -94,6 +96,7 @@ function StatCard({
   value,
   hint,
   title,
+  onRetry,
   grouped = false,
   grid = false,
 }: {
@@ -101,12 +104,20 @@ function StatCard({
   value: string;
   hint?: React.ReactNode;
   title?: string | undefined;
+  onRetry?: (() => void) | undefined;
   grouped?: boolean;
   grid?: boolean;
 }): React.JSX.Element {
   return (
     <MetricCard label={label} hint={hint} title={title} grouped={grouped} grid={grid}>
-      <MetricFigure>{value}</MetricFigure>
+      {onRetry === undefined ? (
+        <MetricFigure>{value}</MetricFigure>
+      ) : (
+        <Inline gap={GAP.CONTROL}>
+          <MetricFigure>{value}</MetricFigure>
+          <RetryButton name={label} onRetry={onRetry} />
+        </Inline>
+      )}
     </MetricCard>
   );
 }
@@ -182,6 +193,7 @@ export interface StatSpec<T> {
   value: (data: T) => string;
   hint?: ((data: T) => React.ReactNode) | undefined;
   title?: ((data: T) => string) | undefined;
+  retry?: ((data: T) => (() => void) | undefined) | undefined;
 }
 
 export const STAT_LAYOUT = {
@@ -222,6 +234,7 @@ export function StatCards<T>({
         value={stat.value(data)}
         hint={stat.hint?.(data)}
         title={stat.title?.(data)}
+        onRetry={stat.retry?.(data)}
         grouped={grouped}
         grid={grid}
       />

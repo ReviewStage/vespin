@@ -2,8 +2,9 @@
 
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
+import { PRODUCT_EVENT } from "@repo/features/analytics";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
-import { CHOICE_SELECT, ChoiceList, useFilePicker } from "@repo/ui";
+import { CHOICE_SELECT, ChoiceList, TabCard, useFilePicker } from "@repo/ui";
 import { writeWithheldSheet } from "@repo/ui/session-replay-marks";
 import {
   isRecord,
@@ -17,7 +18,7 @@ import posthog, { type CaptureResult } from "posthog-js/dist/module.no-external"
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { applySessionReplay } from "./session-replay";
+import { desktopReplay } from "./session-replay";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -53,7 +54,6 @@ const WORDS = [
   "Folder",
   "private-token",
   "acme/launch-plans",
-  "thread-9b1c",
   "budget-2027.pdf",
   "workspace-71a2",
   "workspace-8c4d",
@@ -61,7 +61,10 @@ const WORDS = [
   "task-5a6b",
   "launch-review",
   "thread-04aa",
+  "thread-9b1c",
+  "message-2d7e",
   "standup-notes",
+  "c25hcHNob3Q",
 ];
 
 const GZIP_MAGIC = "\u001f\u008b";
@@ -78,23 +81,25 @@ function drawPage(): void {
     <!-- standup-notes -->
     <main>
       <h1>Settings</h1>
-      <p class="replay-private">Quarterly roadmap</p>
+      <p class="ph-mask">Quarterly roadmap</p>
       <a href="https://example.test/invite?token=private-token">Open the invite</a>
       <svg><use href="#file-icon-ts" /></svg>
       <p title="feature-branch" aria-label="Folder">Branch</p>
       <button type="button">Archive</button>
-      <input value="typed-secret" placeholder="Folder" />
+      <input value="typed-secret" placeholder="Filter branches" />
+      <span class="ph-mask"><input placeholder="Folder" /></span>
       <div contenteditable="true" role="textbox" aria-placeholder="Delete">
         <p>typed-secret <span contenteditable="false" data-chip="skill"><span class="skill-chip">/feature-branch</span></span></p>
       </div>
       <ul>
         <li class="sidebar-repository">
-          <span id="thread-9b1c" data-thread="thread-9b1c">Sidebar</span>
-          <label for="thread-9b1c" aria-describedby="thread-9b1c">Name</label>
+          <span data-thread="thread-9b1c" data-message-id="message-2d7e">Sidebar</span>
+          <span class="ph-mask" id="thread-9b1c">Thread</span>
+          <label class="ph-mask" for="thread-9b1c" aria-describedby="thread-9b1c">Name</label>
         </li>
       </ul>
       <svg>
-        <rect name="thread-9b1c" width="8" height="8" />
+        <rect class="ph-mask" name="thread-9b1c" width="8" height="8" />
         <a xlink:href="https://example.test/ticket?token=private-token"><text>Ticket</text></a>
       </svg>
       <data value="thread-9b1c">Value</data>
@@ -126,6 +131,14 @@ function Controls(): React.JSX.Element {
       ],
       value: [],
       onChange: () => undefined,
+    }),
+    createElement(TabCard, {
+      icon: null,
+      picture: "data:image/jpeg;base64,c25hcHNob3Q=",
+      label: "Inbox",
+      chosen: false,
+      onPoint: () => undefined,
+      onPick: () => undefined,
     }),
     picker.input,
   );
@@ -204,17 +217,17 @@ test("the recorder loads before anything records, a stop while it loads holds, a
   const landing = Promise.withResolvers<void>();
   const importRecorder = () => landing.promise;
 
-  applySessionReplay(bootstrap(true), importRecorder);
+  desktopReplay.apply(bootstrap(true), importRecorder);
   assert.equal(posthog.sessionRecordingStarted(), false);
 
-  applySessionReplay(bootstrap(false), importRecorder);
+  desktopReplay.apply(bootstrap(false), importRecorder);
   await import("posthog-js/dist/posthog-recorder");
   landing.resolve();
   await vi.advanceTimersByTimeAsync(10_000);
   assert.equal(posthog.sessionRecordingStarted(), false);
   assert.deepEqual(requests, []);
 
-  applySessionReplay(bootstrap(true), importRecorder);
+  desktopReplay.apply(bootstrap(true), importRecorder);
   assert.equal(posthog.sessionRecordingStarted(), true);
 
   const sent: CaptureResult[] = [];
@@ -227,7 +240,7 @@ test("the recorder loads before anything records, a stop while it loads holds, a
   const snapshots = jsonRoundTrip(sent.filter((event) => event.event === "$snapshot"));
   const recording = JSON.stringify(snapshots === undefined ? undefined : opened(snapshots));
 
-  for (const tag of ["h1", "a", "button", "input", "div"]) {
+  for (const tag of ["h1", "a", "button", "img", "input", "div"]) {
     assert.ok(recording.includes(`"tagName":"${tag}"`), tag);
   }
 
@@ -235,14 +248,53 @@ test("the recorder loads before anything records, a stop while it loads holds, a
   assert.ok(recording.includes("#file-icon-ts"), "the icon's symbol");
   assert.ok(recording.includes("own-sheet-rule"), "the panel's own adopted sheet");
 
-  for (const word of ["Settings", "Archive", "Board"]) assert.ok(recording.includes(word), word);
+  for (const word of ["Settings", "Archive", "Board", "Filter branches"])
+    assert.ok(recording.includes(word), word);
 
   for (const word of WORDS) assert.ok(!recording.includes(word), word);
 
-  applySessionReplay(bootstrap(false), importRecorder);
-  applySessionReplay(bootstrap(true, "user-4"), importRecorder);
+  desktopReplay.apply(bootstrap(false), importRecorder);
+  desktopReplay.apply(bootstrap(true, "user-4"), importRecorder);
   await vi.advanceTimersByTimeAsync(10_000);
   const identify = sent.find((event) => event.event === "$identify");
   assert.equal(identify?.properties.app_version, "1.2.3");
   assert.equal(identify?.properties.packaged, true);
+});
+
+test("a product event waits for the signed-in member, carries their workspace and session, and stops with usage data", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+  const importRecorder = () => import("posthog-js/dist/posthog-recorder");
+
+  const count = () =>
+    desktopReplay.capture({ name: PRODUCT_EVENT.CALL_SHARE_START, at: Date.now(), properties: {} });
+
+  const sent: CaptureResult[] = [];
+  posthog.on("eventCaptured", (event) => sent.push(event));
+  const counted = () => sent.filter((event) => event.event === PRODUCT_EVENT.CALL_SHARE_START);
+
+  desktopReplay.apply(bootstrap(false), importRecorder);
+  count();
+  desktopReplay.apply({ permitted: true, appVersion: "1.2.3", packaged: true }, importRecorder);
+  count();
+  assert.equal(counted().length, 0);
+
+  requests.length = 0;
+  desktopReplay.apply({ ...bootstrap(true, "user-7"), workspaceId: "workspace-1" }, importRecorder);
+  await vi.advanceTimersByTimeAsync(10_000);
+  const [event, ...rest] = counted();
+  assert.deepEqual(rest, []);
+  assert.equal(event?.properties.distinct_id, "user-7");
+  assert.deepEqual(event?.properties.$groups, { workspace: "workspace-1" });
+  assert.ok(event?.properties.$session_id);
+  assert.equal(event?.properties.platform, "desktop");
+  assert.ok(requests.length > 0);
+
+  for (const url of requests) assert.ok(url.startsWith("https://vespin.dev/k7x2/"), url);
+
+  desktopReplay.apply(bootstrap(false, "user-7"), importRecorder);
+  count();
+  desktopReplay.apply(bootstrap(true, "user-7"), importRecorder);
+  await vi.advanceTimersByTimeAsync(10_000);
+  assert.equal(counted().length, 1);
 });

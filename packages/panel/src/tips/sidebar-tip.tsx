@@ -9,9 +9,8 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { FIXTURE_STAGE, fixtureStageApplies, fixtureStageNamed } from "@repo/host/fixture-stage";
 import {
   APP_SETTING_SCHEMA,
-  EXPERIMENT,
-  tipsSeenFrom,
-  tipsSeenWith,
+  seenIdsFrom,
+  seenIdsWith,
   WORKING_STYLE_DEFAULT,
 } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
@@ -26,7 +25,7 @@ import { appPlatform } from "../app-platform.js";
 import { useDrawnDark } from "../drawn-dark.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useFirstAgentStartedAt } from "../task-list-collections.js";
-import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
 import { useCommandsRun } from "./command-log.js";
@@ -52,8 +51,6 @@ const TIP_WAIT_MS = 60_000;
 const TIP_SCHEDULE = keptKey("app.tipSchedule", Schema.fromJsonString(tipScheduleSchema));
 
 const TIP_LABEL = "Tip";
-
-const SELECT_TIPS_EXPERIMENT = selectExperiment(EXPERIMENT.TIPS);
 
 function selectTipSettings(state: AppStateSnapshot) {
   const stored = state.settings?.stored;
@@ -148,7 +145,6 @@ export function SidebarTip({
   workspaceId: string | undefined;
   roomy: boolean;
 }): React.JSX.Element | null {
-  const experiment = useAppStateSlice(SELECT_TIPS_EXPERIMENT) === true;
   const settings = useAppStateSlice(selectTipSettings);
   const staged = useAppStateSlice(selectTipsStaged) === true;
   const firstAgentAt = useFirstAgentStartedAt(accountId);
@@ -161,10 +157,10 @@ export function SidebarTip({
   const held = useRef<HTMLDivElement>(null);
 
   const world: TipWorld = {
-    experiment: experiment && settings?.read === true,
+    read: settings?.read === true,
     staged,
     firstAgentAt,
-    seen: tipsSeenFrom(settings?.seen),
+    seen: seenIdsFrom(settings?.seen),
     used,
     now,
   };
@@ -172,7 +168,7 @@ export function SidebarTip({
   const markSeen = (tip: Tip) =>
     updateSetting({
       field: APP_SETTING_SCHEMA.tipsSeen.field,
-      value: tipsSeenWith(settings?.seen, tip),
+      value: seenIdsWith(settings?.seen, tip),
     });
 
   const due = roomy && tipDue(world, schedule);

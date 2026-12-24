@@ -65,6 +65,7 @@ type LaterChoice = {
 
 type LaterPick = {
   readonly menuOf: (choice: LaterChoice) => LaterMenu;
+  readonly pickOf: (choice: Omit<LaterChoice, "onRemove">) => void;
   readonly sheet: ReactNode;
 };
 
@@ -83,6 +84,12 @@ export function useLaterPick(): LaterPick {
     () =>
       REMIND_TIMES.map((time) => (time.steady ? remindWords(time.at(today), today) : undefined)),
     [today],
+  );
+
+  const pickOf = useCallback(
+    ({ onLater, standing }: Omit<LaterChoice, "onRemove">) =>
+      setHeld({ send: onLater, at: Date.now(), opensAt: standing }),
+    [],
   );
 
   const menuOf = useCallback(
@@ -109,7 +116,7 @@ export function useLaterPick(): LaterPick {
         heard: LATER_WORDS.PICK,
         symbol: GLYPH.TIME,
         tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: () => setHeld({ send: onLater, at: Date.now(), opensAt: standing }),
+        onPress: () => pickOf({ onLater, standing }),
       };
 
       const remove: RowAction[] =
@@ -132,7 +139,7 @@ export function useLaterPick(): LaterPick {
         actions: [setAside, ...times, pick, ...remove],
       };
     },
-    [details],
+    [details, pickOf],
   );
 
   const openedAt = held?.at ?? Date.now();
@@ -156,7 +163,7 @@ export function useLaterPick(): LaterPick {
     />
   ) : null;
 
-  return { menuOf, sheet };
+  return { menuOf, pickOf, sheet };
 }
 
 export function useRemind(): UseRemindResult {

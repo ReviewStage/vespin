@@ -7,4 +7,6 @@ export const openedPullRequest = (
   pullRequest: StoredPullRequest,
   repository = "acme/api",
   headBranch = `agent/${pullRequest.number}`,
-) => recordAgentPullRequests(userId, agentId, [{ repository, headBranch, pullRequest }]);
+  failedChecks: readonly string[] = [],
+) =>
+  recordAgentPullRequests(userId, agentId, [{ repository, headBranch, pullRequest, failedChecks }]);

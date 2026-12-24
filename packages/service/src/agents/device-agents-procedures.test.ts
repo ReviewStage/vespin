@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, latestTurnsOf } from "@repo/database/models/agent-store";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { hostSandboxNamed, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import { lapsedTurnsOf } from "@repo/database/models/turn-state";
@@ -10,11 +10,12 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
+import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_ARCH,
+  DEVICE_CAPABILITY,
   DEVICE_LAUNCH_STEP,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
@@ -27,7 +28,7 @@ import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOST_VERSION } from "../auth/device-secret.js";
-import { TURN_ORIGIN } from "../core.js";
+import { TURN_ORIGIN, TURN_STATUS } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import {
   recordingProductAnalytics,
@@ -36,9 +37,12 @@ import {
 } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { connectWorkspaceGitHub, githubReaching } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deviceAgentsProcedures } from "./device-agents-procedures.js";
+import { HostSeedBuilds } from "./host-workspace-seed.js";
 import { hostsProcedures } from "./hosts-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -62,16 +66,8 @@ const PATH = {
 } as const;
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -108,7 +104,7 @@ function request(
   });
 }
 
-const answerOf = (incoming: Request) =>
+const answerOf = (incoming: Request, extra: Layer.Layer<never> = Layer.empty) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -116,6 +112,7 @@ const answerOf = (incoming: Request) =>
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, yield* HostedEnvironment),
       ANALYTICS.layer,
+      extra,
     );
 
     const context = yield* Effect.context<SqlClient.SqlClient>().pipe(Effect.provide(services));
@@ -246,6 +243,26 @@ const pairedHost = (userId: string) =>
     return { deviceId, secret };
   });
 
+const agentOn = (userId: string, deviceId: string) =>
+  Effect.gen(function* () {
+    const task = yield* startTask(userId, { name: "Invitations" });
+
+    const started = yield* createAgent(userId, {
+      taskId: task.id,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      descriptionSnapshot: "# Invitations\n",
+      prompt: null,
+      repository: null,
+      machine: AGENT_MACHINE.DEVICE,
+      deviceId,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+    });
+
+    return Option.getOrThrow(started).agent;
+  });
+
 function unusedCode(last: string) {
   return `BBBB-BBB${last}`;
 }
@@ -355,6 +372,62 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         expect(yield* hostSandboxNamed(deleted.name)).toEqual(Option.some(deleted));
         expect(yield* hostSandboxNamed(theirVm.name)).toEqual(Option.some(theirVm));
       }),
+  );
+
+  it.effect("a Mac's workspace seed is warmed when its host starts and when it wakes", () =>
+    Effect.gen(function* () {
+      const owner = yield* account();
+      const organizationId = yield* openWorkspace(owner);
+      const deviceId = randomUUID();
+      const installation = { id: randomInt(100_000, 1_000_000_000), login: "Acme" };
+      yield* connectWorkspaceGitHub(organizationId, {
+        ...installation,
+        repositories: [{ owner: "Acme", name: "Relay" }],
+      });
+      const secret: string = (yield* answerOf(enrollOwn(owner, deviceId))).body.deviceSecret;
+      const asked: unknown[] = [];
+
+      const services = Layer.merge(
+        githubReaching([{ ...installation, repositories: [{ owner: "Acme", name: "Relay" }] }])
+          .layer,
+        Layer.succeed(HostSeedBuilds, {
+          started: (key) => Effect.sync(() => void asked.push(key)),
+        }),
+      );
+
+      const start = (setup?: DeviceSetup) =>
+        answerOf(
+          request(secret, PATH.DEVICES, {
+            version: HOST_VERSION.FLOOR,
+            body: {
+              ...registered(deviceId),
+              capabilities: [DEVICE_CAPABILITY.VM_SEEDS],
+              ...(setup === undefined ? undefined : { setup }),
+            },
+          }),
+          services,
+        );
+
+      const key = { userId: owner, deviceId, organizationId };
+
+      yield* start(DEVICE_SETUP.PREPARING);
+      expect(asked).toEqual([]);
+      yield* start();
+      expect(asked).toEqual([key]);
+      yield* answerOf(hostBeat(secret, deviceId), services);
+      expect(asked).toEqual([key]);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* answerOf(hostBeat(secret, deviceId), services);
+      expect(asked).toEqual([key, key]);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* start();
+      expect(asked).toEqual([key, key, key]);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* start(DEVICE_SETUP.PREPARING);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* answerOf(hostBeat(secret, deviceId), services);
+      expect(asked).toEqual([key, key, key]);
+    }),
   );
 
   it.effect(
@@ -548,22 +621,7 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
       Effect.gen(function* () {
         const owner = yield* account();
         const host = yield* pairedHost(owner);
-        const task = yield* startTask(owner, { name: "Invitations" });
-
-        const started = yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          descriptionSnapshot: "# Invitations\n",
-          prompt: null,
-          repository: null,
-          machine: AGENT_MACHINE.DEVICE,
-          deviceId: host.deviceId,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
-
-        const { agent } = Option.getOrThrow(started);
+        const agent = yield* agentOn(owner, host.deviceId);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
         const target = { userId: owner, conversationId: agent.conversationId };
         const queuedAt = yield* Clock.currentTimeMillis;
@@ -608,6 +666,51 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         assert.equal(yield* lapsedAt(11), 0);
         assert.equal(yield* lapsedAt(39), 0);
         assert.equal(yield* lapsedAt(41), 1);
+      }),
+  );
+
+  it.effect(
+    "a turn queued for a relaunch stays queued when the runner stopped to make way for it ends",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* account();
+        const host = yield* pairedHost(owner);
+        const agent = yield* agentOn(owner, host.deviceId);
+
+        const launch = Option.getOrThrow(
+          yield* queueDeviceAgentLine(owner, {
+            agentId: agent.id,
+            kind: DEVICE_AGENT_LINE_KIND.LAUNCH,
+            payload: {},
+          }),
+        );
+
+        const onHost = (path: string, body: Readonly<Record<string, string | number>>) =>
+          statusOf(
+            request(host.secret, path, {
+              version: HOST_VERSION.FLOOR,
+              body: { deviceId: host.deviceId, id: launch.id, ...body },
+            }),
+          );
+
+        expect(yield* onHost(PATH.LINE_CLAIM, {})).toBe(HOSTED_HTTP_STATUS.OK);
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const target = { userId: owner, conversationId: agent.conversationId };
+        yield* writer.enqueueTurn(target, { origin: TURN_ORIGIN.TYPED, runtimeTurnId: "turn_0" });
+        yield* queueDeviceAgentLine(owner, {
+          agentId: agent.id,
+          kind: DEVICE_AGENT_LINE_KIND.STOP,
+          payload: {},
+        });
+
+        expect(yield* onHost(PATH.LINES, { exitCode: 1 })).toBe(HOSTED_HTTP_STATUS.OK);
+
+        const turn = (yield* latestTurnsOf(owner, [agent.conversationId])).get(
+          agent.conversationId,
+        );
+
+        expect(turn).toMatchObject({ status: TURN_STATUS.QUEUED, failure: null });
       }),
   );
 });

@@ -20,6 +20,13 @@ const AgentRunnerRecordSchema = Schema.Struct({
 
 export type AgentRunnerRecord = typeof AgentRunnerRecordSchema.Type;
 
+const AgentRunnerRecordWriteSchema = Schema.Struct({
+  ...AgentRunnerRecordSchema.fields,
+  commandId: Schema.optionalKey(AgentRunnerRecordSchema.fields.commandId),
+});
+
+export type AgentRunnerRecordWrite = typeof AgentRunnerRecordWriteSchema.Type;
+
 const SessionFields = { userId: Schema.String, sessionId: Schema.String };
 
 const ownRecord = (userId: string, sessionId: string) =>
@@ -47,7 +54,7 @@ const findRecord = SqlSchema.findOneOption({
 });
 
 const upsertRecord = SqlSchema.void({
-  Request: Schema.Struct({ ...SessionFields, ...AgentRunnerRecordSchema.fields }),
+  Request: Schema.Struct({ ...SessionFields, ...AgentRunnerRecordWriteSchema.fields }),
   execute: ({ userId, sessionId, ...record }) =>
     Database.use((db) =>
       db
@@ -80,7 +87,7 @@ export function readAgentRunnerRecord(
 export function writeAgentRunnerRecord(
   userId: string,
   sessionId: string,
-  record: AgentRunnerRecord,
+  record: AgentRunnerRecordWrite,
 ): RecordEffect<void> {
   return upsertRecord({ userId, sessionId, ...record });
 }

@@ -8,10 +8,10 @@ working through a task with coding agents.
 | Command | What it does |
 | --- | --- |
 | `./scripts/bootstrap.sh` | Install pinned workspace dependencies |
-| `pnpm check:affected` | Portable checks for what changed since `origin/main`, cached; optional, CI runs every check |
 | `./scripts/check.sh` | Every portable check: for a release, a broad refactor, or on request |
 | `./scripts/run.sh` | Run the desktop app against live sessions (`--fixture smoke`, `--keep-running`, `--instance <name>`, `--preview`) |
 | `pnpm see <profile>` | Drive the web fixture in a sandbox or Mac (`--list`, `--stage`, `--step`, `--video`) and write PNG, a11y, and console output under `artifacts/see/` |
+| `pnpm test:e2e` | Run the Playwright web user-journey tests in Chromium against seeded fixtures |
 | `./scripts/evidence.sh` | Write the fixture PNG under `artifacts/` |
 | `pnpm release:macos` | Local signed, notarized DMG, zip, and update manifest |
 | `pnpm lint:fix` | Formatting and safe lint fixes |
@@ -22,6 +22,10 @@ nightly on `main`; a PR's iOS flows run on the Mac mini, and nothing tests the
 desktop app on a Mac. No push builds a Vercel
 Preview (`vercel deploy`). Releases are dated in America/New_York
 (`.github/RELEASE.md`).
+
+Locally, run `pnpm exec vitest run <path>` on the tests you touched,
+`pnpm exec biome check <path>` on the files you changed, and
+`pnpm --filter <package> typecheck`; CI runs every other check in parallel.
 
 ## Layout
 
@@ -64,7 +68,8 @@ never hand-build one. A missing control or variant is added there.
 - A member's message that links to a Vespin chat or thread message keeps a
   copy of that message's author, time, words, and the name of its chat or
   thread, as the sender could read it, for anyone who can read the member's
-  message, unless the sender chose Only show link.
+  message, unless the sender chose Only show link. A link to a private Manager's
+  message keeps that copy only inside the same private Manager.
 - Stored files are shown only to those who can open what they belong to, and
   become unreachable once it is deleted. Saved secrets are sealed at rest.
   Disconnecting a Google account purges its results, as Google requires.
@@ -81,9 +86,13 @@ never hand-build one. A missing control or variant is added there.
   user content or secrets wrapped in `@repo/ui`'s `ReplayPrivate` (inherited
   across shadow roots). Wrap any new surface showing user content or secrets
   in `ReplayPrivate`.
-- The iOS app's replay (`apps/mobile/src/crash-reports.ts`) masks everything.
-- PR media goes only to the `pr-assets` branch and shows only fixture or test
-  data: never a transcript, customer data, a credential, or a member's screen.
+- The iOS app's replay (`apps/mobile/src/session-replay.ts`) masks all text
+  and media by default and unmasks only static app chrome (never member
+  content, names, or secrets); inputs and secrets also wear
+  `@repo/ui-native`'s `ReplayPrivate` or `replayPrivate()`.
+- PR media goes to the public Vercel Blob store for a public repository and to
+  the `pr-assets` branch for a private one, and shows only fixture or test data:
+  never a transcript, customer data, a credential, or a member's screen.
 - Never add to this file (`AGENTS.md`, which `CLAUDE.md` links to) unless the
   user explicitly approved the addition. Keep entries in AGENTS.md and
   PRIVACY.md to 1–2 plain sentences by category or invariant — never

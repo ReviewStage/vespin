@@ -2,6 +2,7 @@ import { Schema as EffectSchema, Struct } from "effect";
 import {
   automationChangeRequestSchema,
   automationCreateRequestSchema,
+  automationDaySchema,
   automationDeletedAnswerSchema,
   automationRunAnswerSchema,
   webhookPayloadSchema,
@@ -106,6 +107,20 @@ export const automationRunsOlderViewSchema = EffectSchema.Union([
 ]);
 
 export type AutomationRunsOlderView = typeof automationRunsOlderViewSchema.Type;
+
+export const automationRunsDailyParamsSchema = EffectSchema.Struct({
+  automationId: wireUuidSchema,
+  from: EffectSchema.optionalKey(automationDaySchema),
+  to: EffectSchema.optionalKey(automationDaySchema),
+});
+
+export type AutomationRunsDailyParams = typeof automationRunsDailyParamsSchema.Type;
+
+export const automationRunsDailyViewSchema = answerView(automationsContract.runsDaily, {
+  as: AUTOMATION_RENAMES,
+});
+
+export type AutomationRunsDailyView = typeof automationRunsDailyViewSchema.Type;
 
 const automationWorkspaceRunsViewSchema = answerView(automationsContract.workspaceRuns, {
   as: AUTOMATION_RENAMES,

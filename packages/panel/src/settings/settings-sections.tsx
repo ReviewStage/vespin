@@ -1,8 +1,8 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
+import { MEMORY_GROUP } from "@repo/features/memory-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { PULL_REQUEST_FOOTER_WORDS } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTING_SECTION } from "@repo/settings";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
@@ -19,7 +19,7 @@ import {
   FILES_CHANGED_GROUP_TITLE,
   WRITING_GROUP_TITLE,
 } from "@repo/settings/shortcuts";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import type { SettingsSearchEntry, SettingsSearchInput } from "../settings-search.js";
 import { CUSTOM_MCP_WORDS } from "./custom-mcp-form.js";
@@ -107,10 +107,9 @@ function accountDrawn(input: SettingsSearchInput): boolean {
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
-  WORKSPACE_PULL_REQUESTS: SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
-  SLACK_CHANNELS: "workspace-slack-channels",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
+  YOUR_SLACK: "your-slack",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_DAILY: "usage-daily",
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
@@ -125,6 +124,7 @@ export const SECTION = {
   ENVIRONMENT_SANDBOX: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
   ENVIRONMENT_VARIABLES: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
   ENVIRONMENT_INSTALL: SETTINGS_SEARCH_ROW.ENVIRONMENT_INSTALL,
+  ENVIRONMENT_REPOSITORIES: SETTINGS_SECTION.ENVIRONMENT_REPOSITORIES,
   ENVIRONMENT_SETUP: SETTINGS_SEARCH_ROW.ENVIRONMENT_SETUP,
   ENVIRONMENT_RUN_ACTIONS: SETTINGS_SEARCH_ROW.ENVIRONMENT_RUN_ACTIONS,
   ADD_HOSTS: SETTINGS_SEARCH_ROW.ADD_HOSTS,
@@ -133,23 +133,23 @@ export const SECTION = {
   CLI_SIGN_IN: SETTINGS_SEARCH_ROW.CLI_SIGN_IN,
   SKILLS_FIRST: SETTINGS_SEARCH_ROW.ADD_SKILL,
   SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
+  MEMORY_PINNED: "memory-pinned",
+  MEMORY_OTHER: "memory-other",
   EXPERIMENTS_WORKSPACE: SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
   EXPERIMENTS_ACCOUNT: SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
   PREFERENCES_GENERAL: "preferences-general",
-  PREFERENCES_AGENTS: "preferences-agents",
   PRIVACY: "privacy",
   MANAGERS: "managers",
-  NEW_AGENTS: "new-agents",
-  ALWAYS_ALLOWED: SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
+  AGENT_PREFERENCES: "agent-preferences",
+  PROVIDERS: "providers",
+  VOICE: "voice",
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
-  APPEARANCE_GROUP: "appearance-group",
   INTEGRATIONS_GROUP: "integrations-group",
   CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
   INTEGRATION_ACCOUNTS: "integration-accounts",
   ABOUT_UPDATES: "about-updates",
-  ABOUT_DEVELOPER: "about-developer",
   SHORTCUTS_GROUP: "shortcuts-group",
   SHORTCUTS_WRITING: "shortcuts-writing",
   SHORTCUTS_FILES_CHANGED: "shortcuts-files-changed",
@@ -163,11 +163,6 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
     head: PREFERENCES_SECTION_HEAD[SETTING_SECTION.GENERAL],
-  },
-  [SECTION.PREFERENCES_AGENTS]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
-    head: PREFERENCES_SECTION_HEAD[SETTING_SECTION.AGENTS],
   },
   [SECTION.PRIVACY]: {
     found: SECTION_FOUND.ROWS,
@@ -197,24 +192,17 @@ const SETTINGS_SECTIONS = {
     words: "integrations GitHub repositories connect choose manage disconnect organization",
     drawn: workspaceShown,
   },
-  [SECTION.WORKSPACE_PULL_REQUESTS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.WORKSPACE,
-    head: PULL_REQUEST_FOOTER_WORDS.HEADING,
-    words: "footer started from agent requested by description GitHub",
-    drawn: workspaceShown,
-  },
   [SECTION.GITHUB_ACCOUNTS]: {
     found: SECTION_FOUND.PAGE,
-    head: "Accounts and repositories",
-  },
-  [SECTION.SLACK_CHANNELS]: {
-    found: SECTION_FOUND.PAGE,
-    head: "Channels",
+    head: "Repositories",
   },
   [SECTION.SLACK_CONFIG_TOKENS]: {
     found: SECTION_FOUND.PAGE,
-    head: "Slack apps for Managers",
+    head: "Configuration",
+  },
+  [SECTION.YOUR_SLACK]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Your Slack",
   },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,
@@ -316,37 +304,44 @@ const SETTINGS_SECTIONS = {
     words: `install script sudo apt packages tools ${CLOUD_WORDS}`,
     drawn: workspaceShown,
   },
-  [SECTION.ENVIRONMENT_SETUP]: {
+  [SECTION.ENVIRONMENT_REPOSITORIES]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.ENVIRONMENT,
-    head: CLOUD_ENVIRONMENT_HEAD.SETUP,
-    words: `setup script repository checkout ${CLOUD_WORDS}`,
+    head: CLOUD_ENVIRONMENT_HEAD.REPOSITORIES,
+    label: `${CLOUD_ENVIRONMENT_HEAD.SETUP} and ${CLOUD_ENVIRONMENT_HEAD.ACTIONS.toLowerCase()}`,
+    words: `repositories repository repo setup script checkout actions action command run menu run button terminal ${CLOUD_WORDS}`,
     drawn: workspaceShown,
   },
+  [SECTION.ENVIRONMENT_SETUP]: {
+    found: SECTION_FOUND.PAGE,
+    head: CLOUD_ENVIRONMENT_HEAD.REPOSITORY_SETUP,
+  },
   [SECTION.ENVIRONMENT_RUN_ACTIONS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.ENVIRONMENT,
-    head: "Run actions",
-    words: `run action command run menu run button terminal ${CLOUD_WORDS}`,
-    drawn: workspaceShown,
+    found: SECTION_FOUND.PAGE,
+    head: CLOUD_ENVIRONMENT_HEAD.ACTIONS,
   },
   [SECTION.MANAGERS]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
     head: "Managers",
   },
-  [SECTION.NEW_AGENTS]: {
+  [SECTION.AGENT_PREFERENCES]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
-    head: "New agents",
+    head: "Preferences",
   },
-  [SECTION.ALWAYS_ALLOWED]: {
+  [SECTION.PROVIDERS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.AGENTS,
-    head: "Always allowed",
+    head: "Providers",
     words:
-      "always allow allowlist allowed commands permissions approval ask run without asking shell bash claude code",
-    drawn: accountDrawn,
+      "providers harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
+    drawn: () => true,
+  },
+  [SECTION.VOICE]: {
+    found: SECTION_FOUND.ROWS,
+    rows: SECTION_ROWS.SCHEMA,
+    head: "Voice",
   },
   [SECTION.PERMISSIONS]: {
     found: SECTION_FOUND.PAGE,
@@ -417,9 +412,13 @@ const SETTINGS_SECTIONS = {
     words: "skills skill personal mine just me",
     drawn: (input) => input.workspace !== undefined && input.workspace.personal !== true,
   },
-  [SECTION.APPEARANCE_GROUP]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
+  [SECTION.MEMORY_PINNED]: {
+    found: SECTION_FOUND.PAGE,
+    head: MEMORY_GROUP.PINNED,
+  },
+  [SECTION.MEMORY_OTHER]: {
+    found: SECTION_FOUND.PAGE,
+    head: MEMORY_GROUP.OTHER,
   },
   [SECTION.EXPERIMENTS_WORKSPACE]: {
     found: SECTION_FOUND.HEAD,
@@ -441,11 +440,6 @@ const SETTINGS_SECTIONS = {
   [SECTION.ABOUT_UPDATES]: {
     found: SECTION_FOUND.PAGE,
     head: "Updates",
-  },
-  [SECTION.ABOUT_DEVELOPER]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
-    head: "Developer",
   },
   [SECTION.SHORTCUTS_GROUP]: {
     found: SECTION_FOUND.ROWS,
@@ -496,7 +490,7 @@ function drawnWords(words: SectionWords): ReactNode {
   return (
     <>
       {words.text.slice(0, words.maskedFrom)}
-      <ReplayMask>{words.text.slice(words.maskedFrom)}</ReplayMask>
+      <ReplayPrivate>{words.text.slice(words.maskedFrom)}</ReplayPrivate>
     </>
   );
 }
@@ -522,12 +516,6 @@ export function settingsSectionHead(
   if (section.found !== SECTION_FOUND.HEAD) return { title: section.head ?? naming.group };
 
   return { title: drawnWords(headWords(section, naming.workspace)), anchor: key };
-}
-
-export function settingsSectionDrawn(key: SettingsSectionKey, input: SettingsSearchInput): boolean {
-  const section: SectionDeclaration = SETTINGS_SECTIONS[key];
-
-  return section.found !== SECTION_FOUND.HEAD || section.drawn(input);
 }
 
 export function settingsSectionEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[] {

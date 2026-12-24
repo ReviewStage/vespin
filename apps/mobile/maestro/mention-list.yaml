@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [composer]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -15,7 +16,7 @@ env:
     id: "composer-field"
 - inputText: "@"
 - extendedWaitUntil:
-    visible: "(Suggested|Browse)"
+    visible: "(People|Suggested|Browse)"
     timeout: 5000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -37,6 +38,21 @@ env:
 - takeScreenshot: mention-agents
 - eraseText: 8
 - assertNotVisible: "All kinds"
+- inputText: "a ` b @"
+- extendedWaitUntil:
+    visible: "(People|Suggested|Browse)"
+    timeout: 5000
+- eraseText: 7
+- inputText: "    ```\n@"
+- extendedWaitUntil:
+    visible: "(People|Suggested|Browse)"
+    timeout: 5000
+- eraseText: 9
+- inputText: "```\n~~~\n@"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "(People|Suggested|Browse)"
+- takeScreenshot: mention-in-fence
 - launchApp:
     clearState: true
     arguments:
@@ -56,7 +72,7 @@ env:
     id: "composer-field"
 - inputText: "@"
 - extendedWaitUntil:
-    visible: "(Suggested|Browse)"
+    visible: "(People|Suggested|Browse)"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000

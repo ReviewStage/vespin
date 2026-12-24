@@ -1,4 +1,4 @@
-import { arrayReadingKnown, itemKind, literalsReadingUnknown } from "@repo/wire";
+import { arrayReadingKnown, itemKind, literalsReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Effect, Schema as EffectSchema, Option } from "effect";
 import { deviceMachineFields, machineSignUpFields } from "./device-agent-wire.js";
 import { RECORDING_FAILURE, RECORDING_LIMITS } from "./recording-wire.js";
@@ -586,7 +586,7 @@ export const machineCommandClaimRequestSchema = EffectSchema.Struct({
 });
 
 export const machineCommandClaimAnswerSchema = EffectSchema.Struct({
-  command: machineCommandReadSchema,
+  command: readingUnknownAs(EffectSchema.NullOr(machineCommandReadSchema), null),
 });
 
 export const machineCommandListeningAnswerSchema = EffectSchema.Struct({

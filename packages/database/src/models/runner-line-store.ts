@@ -1,12 +1,5 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import {
-  isUuid,
-  TURN_OPEN,
-  TURN_STATUS,
-  type TurnStatus,
-  type WireValue,
-  WireValueSchema,
-} from "@repo/wire";
+import { isUuid, TURN_UNFINISHED, type WireValue, WireValueSchema } from "@repo/wire";
 import {
   and,
   asc,
@@ -33,6 +26,7 @@ import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { NATIVE_RUNTIMES } from "../storage-vocabulary.js";
+import { startedTurn } from "./turn-standing.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -125,10 +119,10 @@ const deleteExpired = SqlSchema.void({
 });
 
 function awaitsOpenTurn() {
-  return awaitsTurnIn(TURN_OPEN);
+  return awaitsTurnIn(inArray(turns.status, [...TURN_UNFINISHED]));
 }
 
-function awaitsTurnIn(statuses: readonly TurnStatus[]) {
+function awaitsTurnIn(standing: SQL | undefined) {
   return exists(
     queryBuilder
       .select({ id: messages.id })
@@ -139,7 +133,7 @@ function awaitsTurnIn(statuses: readonly TurnStatus[]) {
         and(
           eq(agentTable.id, runnerLine.agentId),
           sql`${messages.clientId} = ${runnerLine.lineId}::text`,
-          inArray(turns.status, [...statuses]),
+          standing,
         ),
       ),
   );
@@ -172,7 +166,7 @@ function launchOnAgentMode(launch: number) {
 }
 
 function reachesInStandingMode(launch: number) {
-  return or(awaitsTurnIn([TURN_STATUS.RUNNING]), launchOnAgentMode(launch));
+  return or(awaitsTurnIn(startedTurn()), launchOnAgentMode(launch));
 }
 
 function bearerStands(runnerTokenHash: string) {
@@ -481,7 +475,7 @@ function agentTurnAtWork(): SQL {
               queryBuilder
                 .select({ id: turns.id })
                 .from(turns)
-                .where(and(turnOf, inArray(turns.status, [...TURN_OPEN]))),
+                .where(and(turnOf, inArray(turns.status, [...TURN_UNFINISHED]))),
             ),
           ),
         ),
@@ -590,9 +584,14 @@ function agentLockedWithoutWait(userId: string, agentId: string) {
   );
 }
 
+export const IDLE_RUNNER_TOKEN = { CLEARED: "cleared", KEPT: "kept" } as const;
+
+type IdleRunnerToken = (typeof IDLE_RUNNER_TOKEN)[keyof typeof IDLE_RUNNER_TOKEN];
+
 export function retireIdleRunner(
   userId: string,
   agentId: string,
+  token: IdleRunnerToken = IDLE_RUNNER_TOKEN.CLEARED,
 ): RunnerLineEffect<RunnerRetirement> {
   if (!isUuid(agentId)) return Effect.succeed({ retired: true, bearer: null });
 
@@ -607,12 +606,19 @@ export function retireIdleRunner(
         return { retired: false, heldBy: RUNNER_RETIRE_HOLD.AGENT_HELD } as const;
       }
 
-      const cleared = yield* clearIdleRunnerToken({ userId, agentId });
+      if (token === IDLE_RUNNER_TOKEN.CLEARED) {
+        const cleared = yield* clearIdleRunnerToken({ userId, agentId });
 
-      if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+        if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+      }
+
       const holds = yield* findRetireHolds({ userId, agentId });
 
       if (Option.isNone(holds)) return { retired: true, bearer: null } as const;
+
+      if (token === IDLE_RUNNER_TOKEN.KEPT && !holds.value.lineWaiting && !holds.value.turnAtWork) {
+        return { retired: true, bearer: null } as const;
+      }
 
       if (holds.value.lineWaiting && !holds.value.turnAtWork) {
         return { retired: false, heldBy: RUNNER_RETIRE_HOLD.LINE_WAITING } as const;

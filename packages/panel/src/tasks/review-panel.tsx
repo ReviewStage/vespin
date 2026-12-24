@@ -15,7 +15,6 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { GLYPH, ListChecksIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { type ReactNode, type RefObject, useId, useMemo, useRef } from "react";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { useHandedWords } from "./box-words.js";
@@ -128,9 +127,7 @@ function ReviewPanel({
       onDismiss={onClose}
       onLeave={onLeave}
     >
-      <p className="m-0 -mt-ui-8 text-muted-foreground">
-        <ReplayUnmask>{words.lead(count)}</ReplayUnmask>
-      </p>
+      <p className="m-0 -mt-ui-8 text-muted-foreground">{words.lead(count)}</p>
       {pending.length === 0 ? null : (
         <BlockList as={BLOCK_LIST_ELEMENT.OL} label={PENDING_WORDS.PENDING}>
           {pending.map((item) => (
@@ -145,7 +142,7 @@ function ReviewPanel({
         className="review-summary"
         tools={
           onDiscard === undefined ? undefined : (
-            <Tooltip label={REVIEW_PANEL_WORDS.DISCARD}>
+            <Tooltip label={REVIEW_PANEL_WORDS.DISCARD} fixedCopy>
               <IconButton
                 variant={BUTTON_VARIANT.DANGER_QUIET}
                 icon={<GLYPH.DELETE />}
@@ -158,7 +155,7 @@ function ReviewPanel({
         }
         beforeSend={
           <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
-            <ReplayUnmask>{REVIEW_PANEL_WORDS.CANCEL}</ReplayUnmask>
+            {REVIEW_PANEL_WORDS.CANCEL}
           </Button>
         }
         send={{

@@ -6,8 +6,10 @@ import { LINK_DESTINATION, type ShownLink } from "@repo/features/link-grammar";
 import { PAGE_SCHEME } from "@repo/features/page-frame";
 import { NO_TASK_LIST, type TaskListParts } from "@repo/features/tasks-view";
 import {
+  type SharePick,
   type StandingCall,
   VOICE_CALL_PRESS,
+  VOICE_CALL_STAGE,
   type VoiceCallPress,
 } from "@repo/features/voice-wire";
 import {
@@ -24,6 +26,7 @@ import {
 import type { AppStateStore, OperatorClient } from "@repo/host/client";
 import { PUSH } from "@repo/host/contract";
 import type { DesktopService } from "@repo/host/desktop-service";
+import { sharePicking, systemPickerAnswers } from "@repo/host/share-picking";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { devBuildBadge } from "@repo/settings/dev-build";
 import type { PermissionCoach } from "@repo/settings/mac-permissions";
@@ -47,9 +50,16 @@ import type { BuildLabelMenu } from "../app-menu";
 import { whenPageGone } from "../ipc/page-gone";
 import { appBundlePath, appNotificationSettings } from "../native/app-bundle";
 import { permissionGuideHelper } from "../native/permission-guide-helper";
+import {
+  answerDisplayMedia,
+  type CapturedSource,
+  listShareSources,
+} from "../screen-share/display-media";
+import { FIXTURE_SHARE_SOURCES } from "../screen-share/fixture-sources";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
 import { drawDockIconWithBand } from "../window/dock-icon";
+import { introduce, MAIN_WINDOW_FILE, takeFirstLaunch } from "../window/introduction";
 import { askForNotifications } from "../window/notice-doors";
 import { NotificationPrompt } from "../window/notification-prompt";
 import { pageResponse } from "../window/page-protocol";
@@ -82,6 +92,7 @@ export interface WindowServiceDependencies {
   run: <A>(effect: Effect.Effect<A>) => Promise<A>;
   launchStanding: () => boolean;
   notificationsAnswered: (status: NotificationsStatus) => void;
+  screenRecording: () => boolean;
   quietLaunch: boolean;
 }
 
@@ -97,6 +108,7 @@ export interface WindowService extends DesktopService {
   reporterOf: (sender: WebContents) => string;
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
+  pickShare: (sender: WebContents, pick: SharePick) => boolean;
   readonly permissionGuide: PermissionGuideWindow;
   readonly notificationPrompt: NotificationPrompt;
   trustedSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
@@ -104,8 +116,16 @@ export interface WindowService extends DesktopService {
 }
 
 export function createWindowService(dependencies: WindowServiceDependencies): WindowService {
-  const { config, state, operator, run, launchStanding, notificationsAnswered, quietLaunch } =
-    dependencies;
+  const {
+    config,
+    state,
+    operator,
+    run,
+    launchStanding,
+    notificationsAnswered,
+    screenRecording,
+    quietLaunch,
+  } = dependencies;
 
   const { runMode } = config;
 
@@ -123,7 +143,13 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
   const preloadPath = path.join(config.resourceDirectory, "preload.js");
   const rendererHtmlPath = path.join(config.resourceDirectory, "renderer", "index.html");
-  const rendererUrl = pathToFileURL(rendererHtmlPath).href;
+  const { scenario } = config.launch;
+  const rendererSearch = scenario === undefined ? undefined : new URLSearchParams({ scenario });
+  const rendererFileUrl = pathToFileURL(rendererHtmlPath).href;
+
+  const rendererUrl =
+    rendererSearch === undefined ? rendererFileUrl : `${rendererFileUrl}?${rendererSearch}`;
+
   const callHtmlPath = path.join(config.resourceDirectory, "renderer", "call.html");
   const callUrl = pathToFileURL(callHtmlPath).href;
 
@@ -135,11 +161,16 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     instance: config.instance,
     preloadPath,
     rendererHtmlPath,
+    rendererSearch: rendererSearch?.toString(),
     rendererUrl,
     zoomFactor: () => zoomFactorOf(state.snapshot().settings?.stored.zoom),
-    placementPath: runMode.takesFocus ? path.join(config.stateRoot, "main-window.json") : undefined,
+    placementPath: runMode.takesFocus ? path.join(config.stateRoot, MAIN_WINDOW_FILE) : undefined,
     closing: () => !launchStanding(),
     quietFirstShow: quietLaunch,
+    introduce: (panel) =>
+      takeFirstLaunch(config, state.snapshot().account.status, quietLaunch)
+        ? introduce(panel, config)
+        : undefined,
     onAllClosed: () => config.quit(),
     onFullScreenChanged: () => publishAppState(),
     followResponsiveness: (window) => {
@@ -212,6 +243,30 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   let callHolder: WebContents | undefined;
   const callPagesFollowed = new WeakSet<WebContents>();
 
+  const liveCall = () => {
+    const call = state.snapshot().voiceCall;
+
+    return call?.stage === VOICE_CALL_STAGE.LIVE ? call : undefined;
+  };
+
+  const callLiveIn = (page: WebContents) => page === callHolder && liveCall() !== undefined;
+
+  const { fixtureMode } = config.launch;
+
+  const systemPicker =
+    !fixtureMode && systemPickerAnswers(config.platform, process.getSystemVersion());
+
+  const sharePicks = sharePicking<WebContents, CapturedSource>({
+    systemPicker,
+    screenRecording: () => Promise.resolve(fixtureMode || screenRecording()),
+    list: fixtureMode
+      ? () => Promise.resolve(FIXTURE_SHARE_SOURCES)
+      : () => listShareSources((windows) => guideHelper.owners(windows)),
+    agentName: () => liveCall()?.agentName,
+    offer: (page, offer) => windowPushes.push(page, PUSH.SHARE_PICKER, offer),
+    mintId: randomUUID,
+  });
+
   let stopRendererErrors = (): void => undefined;
 
   const withNativeTheme = Effect.provideService(NativeTheme, nativeTheme);
@@ -279,6 +334,9 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     }
 
     state.update({ voiceCall: call });
+    callWindow.protect(call?.share !== undefined);
+
+    if (call?.stage !== VOICE_CALL_STAGE.LIVE) sharePicks.end();
     callPresence.callChanged(call !== null);
   }
 
@@ -359,7 +417,11 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   }
 
   function configurePermissions(): void {
-    grantWindowPermissions(session.defaultSession, (webContents) => panels.owns(webContents));
+    grantWindowPermissions(session.defaultSession, (webContents) => panels.owns(webContents), {
+      live: callLiveIn,
+      ask: sharePicks.ask,
+    });
+    answerDisplayMedia(session.defaultSession, systemPicker, sharePicks);
   }
 
   function handleDisplayChange(): void {
@@ -412,6 +474,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     reporterOf,
     tellVoiceCall,
     pressVoiceCall,
+    pickShare: sharePicks.pick,
     permissionGuide,
     notificationPrompt,
     trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl, coachUrl]),
@@ -505,6 +568,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
         session.defaultSession.protocol.unhandle(PAGE_SCHEME);
       }
 
+      sharePicks.end();
       callWindow.closeForGood();
       permissionGuide.close();
       notificationPrompt.end();

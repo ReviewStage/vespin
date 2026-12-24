@@ -1,9 +1,11 @@
+import { readAgentByKey } from "@repo/database/models/agent-store";
 import { devicesSeenSince } from "@repo/database/models/device-store";
 import { AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import { AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import {
   PROPOSAL_SETUP_KEY,
+  type ProposalSetupKey,
   SETUP_PROPOSAL_KIND,
   setupProposalOf,
 } from "@repo/features/setup-proposal-wire";
@@ -60,6 +62,7 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
         { ...request, id, workspaceId: reach.workspaceId },
         SERVER_AUTOMATION_SOURCE.MEMBER,
         runsOn,
+        null,
       ),
       ({ automation }) =>
         automation.name === request.name ? Effect.void : Effect.fail(HOSTED_REFUSAL.ID_TAKEN),
@@ -86,18 +89,19 @@ const ownRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 });
 
-export const proposedRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
+const openProposalOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string | undefined,
+  key: ProposalSetupKey,
   subject: string,
 ) {
   const open = yield* hostedStoreOrUnavailable(
-    readOpenSetupAsks(userId, PROPOSAL_SETUP_KEY.AUTOMATION, workspaceId ?? null, null, subject),
+    readOpenSetupAsks(userId, key, workspaceId ?? null, null, subject),
   );
 
   const [only] = open;
 
-  if (only === undefined || open.length > 1) return null;
+  if (only === undefined || open.length > 1) return undefined;
 
   const read = Option.getOrUndefined(
     yield* hostedStoreOrUnavailable(readOpenAsk(userId, only.itemId)),
@@ -105,8 +109,36 @@ export const proposedRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const ask = read?.id === only.askId ? read.ask : undefined;
 
-  const proposal =
-    ask?.type === INBOX_ASK.SETUP && ask.subject === subject ? setupProposalOf(ask) : undefined;
+  return ask?.type === INBOX_ASK.SETUP && ask.subject === subject
+    ? setupProposalOf(ask)
+    : undefined;
+});
+
+export const proposedPrivateTo = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  subject: string,
+  idempotencyKey: string,
+) {
+  const proposal = yield* openProposalOf(userId, workspaceId, PROPOSAL_SETUP_KEY.MANAGER, subject);
+
+  if (proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER) return proposal.request.privateTo;
+  const made = yield* hostedStoreOrUnavailable(readAgentByKey(userId, idempotencyKey));
+
+  return Option.isSome(made) ? undefined : yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+});
+
+export const proposedRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string | undefined,
+  subject: string,
+) {
+  const proposal = yield* openProposalOf(
+    userId,
+    workspaceId,
+    PROPOSAL_SETUP_KEY.AUTOMATION,
+    subject,
+  );
 
   const runsOn = proposal?.kind === SETUP_PROPOSAL_KIND.AUTOMATION ? proposal.runsOn : null;
 

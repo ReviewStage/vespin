@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -48,7 +49,7 @@ env:
     text: ".*holds this release's checklist.*"
     point: "6%,50%"
 - waitForAnimationToEnd
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - assertNotVisible: "Files"
 - takeScreenshot: settings-skill-link
 - runFlow:

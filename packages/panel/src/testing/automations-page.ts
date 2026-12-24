@@ -26,6 +26,7 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
+import type { WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -195,7 +196,6 @@ function holdChoices(): void {
           rows: {
             agent: DEFAULT_CHOICE,
             chaptersModel: CHAPTERS_MODEL_DEFAULT,
-            slackNotifications: true,
             sounds: { list: [], choices: { finish: undefined, ask: undefined } },
           },
         },
@@ -210,7 +210,12 @@ function layIntegrations(workspaceId: string): void {
           rows: {
             linear: { configured: false, organizations: [] },
             sentry: world.sentryRead,
-            slack: { configured: true, channelRepositories: {} },
+            slack: {
+              configured: true,
+              ...(world.slackChannels === undefined
+                ? undefined
+                : { team: { id: "T0ACME", name: "Acme" } }),
+            },
           },
         };
 
@@ -230,6 +235,7 @@ class AutomationsWorld {
   unlisted = false;
   heldChanges: (() => void)[] | undefined;
   changes: unknown[] = [];
+  slackChannels: WorkspaceSlackBotChannels["channels"] | undefined;
   creates: AutomationCreateParams[] = [];
   deletes: string[] = [];
   agentsAsked: unknown[] = [];
@@ -286,6 +292,7 @@ class AutomationsWorld {
   deletedNow: (automationId: string) => boolean = () => false;
   shellAsk: ShellLeaveAsk | undefined;
   sendTo: (place: AutomationsPlace) => void = () => undefined;
+  back: () => void = () => undefined;
   moveTo: (workspace: Workspace) => void = () => undefined;
 }
 
@@ -308,6 +315,7 @@ beforeEach(() => {
   world.unlisted = false;
   world.heldChanges = undefined;
   world.changes = [];
+  world.slackChannels = undefined;
   world.creates = [];
   world.deletes = [];
   world.agentsAsked = [];
@@ -476,6 +484,13 @@ beforeEach(() => {
         layIntegrations(request.payload.workspaceId);
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ) {
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: { channels: world.slackChannels ?? [] },
+        });
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_SENTRY_INSTALL) {
@@ -675,6 +690,7 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
     if (landed !== undefined) world.places.push(landed);
   });
   world.sendTo = (place) => pagesRouter.history.push(automationsAddress(place));
+  world.back = () => pagesRouter.history.back();
 
   function Pages() {
     world.deletedNow = useAutomationsRoute({ narrow: false }).deletedNow;
