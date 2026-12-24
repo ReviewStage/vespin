@@ -49,8 +49,6 @@ public final class KeyboardDockModule: Module {
   }
 }
 
-private let overlapStep: CGFloat = 0.5
-
 private let edgeLooks = 20
 private let edgeLookPause: TimeInterval = 0.5
 
@@ -67,7 +65,7 @@ final class KeyboardDockView: ExpoView {
 
   private var announcedLift: CGFloat?
 
-  private var tracking = false
+  private let follower = KeyboardFollower()
 
   private weak var lifted: UIView?
 
@@ -75,12 +73,6 @@ final class KeyboardDockView: ExpoView {
 
   private var looksLeft = edgeLooks
   private var lookPending = false
-
-  private var tracker: KeyboardTracker?
-
-  private var trackerMoves: NSKeyValueObservation?
-
-  private weak var typing: UIResponder?
 
   private var mounted: [UIView] = []
 
@@ -106,6 +98,7 @@ final class KeyboardDockView: ExpoView {
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
+    follower.onMove = { [weak self] in self?.follow() }
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(keyboardWillMove), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
     center.addObserver(self, selector: #selector(keyboardDidMove), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
@@ -117,13 +110,13 @@ final class KeyboardDockView: ExpoView {
   }
 
   @objc private func keyboardWillMove() {
-    typing = FirstResponder.current()
+    follower.readTyping()
     window?.layoutIfNeeded()
     follow()
   }
 
   @objc private func keyboardDidMove() {
-    typing = FirstResponder.current()
+    follower.readTyping()
     follow()
   }
 
@@ -131,40 +124,15 @@ final class KeyboardDockView: ExpoView {
     follow()
   }
 
-  private func trackerMoved() {
-    tracking = true
-    follow()
-    tracking = false
-  }
-
-  private func standTracker(in window: UIWindow) {
-    letTrackerGo()
-    let view = KeyboardTracker(frame: .zero)
-    view.attach(in: window)
-    tracker = view
-    window.layoutIfNeeded()
-    trackerMoves = view.observe(\.center, options: [.new]) { [weak self] _, _ in
-      MainActor.assumeIsolated { self?.trackerMoved() }
-    }
-  }
-
-  private func letTrackerGo() {
-    trackerMoves?.invalidate()
-    trackerMoves = nil
-    tracker?.letGo()
-    tracker = nil
-  }
-
   override func didMoveToWindow() {
     super.didMoveToWindow()
     guard let window else {
-      letTrackerGo()
+      follower.letGo()
       setDown()
       return
     }
     looksLeft = edgeLooks
-    typing = FirstResponder.current()
-    standTracker(in: window)
+    follower.stand(in: window)
     follow()
   }
 
@@ -331,7 +299,7 @@ final class KeyboardDockView: ExpoView {
   @discardableResult
   private func follow() -> CGFloat {
     guard window != nil else { return 0 }
-    let overlap = max(0, bounds.maxY - keyboardTop())
+    let overlap = max(0, bounds.maxY - follower.keyboardTop(in: self))
     let lift = max(0, overlap - safeAreaInsets.bottom)
 
     if let bar = mounted.last, mounted.count > 1 {
@@ -342,9 +310,9 @@ final class KeyboardDockView: ExpoView {
     lastLift = lift
     roomScroll()
 
-    if tracking { keepEdge() } else { standAsEdge() }
+    if follower.tracking { keepEdge() } else { standAsEdge() }
 
-    guard !tracking else { return overlap }
+    guard !follower.tracking else { return overlap }
 
     if abs((announcedLift ?? 0) - lift) >= overlapStep {
       announcedLift = lift
@@ -359,90 +327,6 @@ final class KeyboardDockView: ExpoView {
     toldInset = inset
     onOverlap(["overlap": overlap, "inset": inset])
     return overlap
-  }
-}
-
-extension KeyboardDockView {
-  fileprivate func keyboardTop() -> CGFloat {
-    guard let window, let tracker, tracker.window === window else { return bounds.maxY }
-    let guideTop = convert(tracker.bounds, from: tracker).maxY
-    guard let accessory = typing?.inputAccessoryView, accessory.window != nil, !accessory.isHidden else {
-      return guideTop
-    }
-
-    let placed = accessory.convert(accessory.bounds, to: self)
-    return placed.maxY >= guideTop - overlapStep ? min(guideTop, placed.minY) : guideTop
-  }
-}
-
-private final class KeyboardTracker: UIView {
-  private var held = true
-  private var attaching = false
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    isHidden = true
-    isUserInteractionEnabled = false
-    translatesAutoresizingMaskIntoConstraints = false
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not used")
-  }
-
-  func attach(in window: UIWindow, passingOver leaving: UIView? = nil) {
-    guard held, let host = trackerHost(in: window, passingOver: leaving), host !== superview else { return }
-    attaching = true
-    defer { attaching = false }
-    host.addSubview(self)
-    let guide = host.keyboardLayoutGuide
-    guide.followsUndockedKeyboard = false
-    guide.usesBottomSafeArea = false
-    NSLayoutConstraint.activate([
-      leadingAnchor.constraint(equalTo: host.leadingAnchor),
-      widthAnchor.constraint(equalToConstant: 0),
-      heightAnchor.constraint(equalToConstant: 0),
-      bottomAnchor.constraint(equalTo: guide.topAnchor),
-    ])
-  }
-
-  func letGo() {
-    held = false
-    removeFromSuperview()
-  }
-
-  override func willMove(toWindow newWindow: UIWindow?) {
-    super.willMove(toWindow: newWindow)
-    guard newWindow == nil, held, !attaching, let window else { return }
-    attach(in: window, passingOver: superview)
-  }
-}
-
-@MainActor
-private func trackerHost(in window: UIWindow, passingOver leaving: UIView?) -> UIView? {
-  guard let root = window.rootViewController else { return nil }
-  let standing = sequence(first: root, next: { $0.presentedViewController })
-    .compactMap(\.viewIfLoaded)
-    .filter { $0.window === window && $0 !== leaving }
-  guard let first = standing.first else { return nil }
-
-  return first === root.viewIfLoaded ? first : standing.last
-}
-
-private final class FirstResponder: NSObject {
-  static weak var found: UIResponder?
-
-  static func current() -> UIResponder? {
-    found = nil
-    UIApplication.shared.sendAction(#selector(UIResponder.vespinDockClaimFirstResponder), to: nil, from: nil, for: nil)
-    return found
-  }
-}
-
-extension UIResponder {
-  @objc fileprivate func vespinDockClaimFirstResponder() {
-    FirstResponder.found = self
   }
 }
 
@@ -538,15 +422,13 @@ final class KeyboardDeckView: ExpoView {
   private var toldInset: CGFloat?
   private var announced: CGFloat?
   private var fullOverlap: CGFloat = 0
-  private var tracking = false
-  private var tracker: KeyboardTracker?
-  private var trackerMoves: NSKeyValueObservation?
-  private weak var typing: UIResponder?
+  private let follower = KeyboardFollower()
   private weak var dimmedBar: UINavigationBar?
   private var mounted: [UIView] = []
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
+    follower.onMove = { [weak self] in self?.follow() }
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(keyboardWillMove(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
     center.addObserver(self, selector: #selector(keyboardDidMove), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
@@ -558,7 +440,7 @@ final class KeyboardDeckView: ExpoView {
   }
 
   @objc private func keyboardWillMove(_ note: Notification) {
-    typing = FirstResponder.current()
+    follower.readTyping()
     if let raw = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, let window {
       let local = convert(raw, from: window)
       let nextOverlap = max(0, bounds.maxY - local.minY)
@@ -569,36 +451,12 @@ final class KeyboardDeckView: ExpoView {
   }
 
   @objc private func keyboardDidMove() {
-    typing = FirstResponder.current()
+    follower.readTyping()
     follow()
   }
 
   @objc private func keyboardDidHide() {
     follow()
-  }
-
-  private func trackerMoved() {
-    tracking = true
-    follow()
-    tracking = false
-  }
-
-  private func standTracker(in window: UIWindow) {
-    letTrackerGo()
-    let view = KeyboardTracker(frame: .zero)
-    view.attach(in: window)
-    tracker = view
-    window.layoutIfNeeded()
-    trackerMoves = view.observe(\.center, options: [.new]) { [weak self] _, _ in
-      MainActor.assumeIsolated { self?.trackerMoved() }
-    }
-  }
-
-  private func letTrackerGo() {
-    trackerMoves?.invalidate()
-    trackerMoves = nil
-    tracker?.letGo()
-    tracker = nil
   }
 
   override func willMove(toWindow newWindow: UIWindow?) {
@@ -609,12 +467,11 @@ final class KeyboardDeckView: ExpoView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     guard let window else {
-      letTrackerGo()
+      follower.letGo()
       restoreBar()
       return
     }
-    typing = FirstResponder.current()
-    standTracker(in: window)
+    follower.stand(in: window)
     follow()
   }
 
@@ -671,47 +528,19 @@ final class KeyboardDeckView: ExpoView {
     dimmedBar = progress > 0 ? bar : nil
   }
 
-  private func keyboardTop() -> CGFloat {
-    guard let window, let tracker, tracker.window === window else { return bounds.maxY }
-    let guideTop = convert(tracker.bounds, from: tracker).maxY
-    guard let accessory = typing?.inputAccessoryView, accessory.window != nil, !accessory.isHidden else {
-      return guideTop
-    }
-    let placed = accessory.convert(accessory.bounds, to: self)
-    return placed.maxY >= guideTop - overlapStep ? min(guideTop, placed.minY) : guideTop
-  }
-
-  private func fitCardTree(in deck: UIView, size: CGSize) {
-    let deckBounds = CGRect(origin: .zero, size: size)
-    for slot in deck.subviews {
-      if slot.frame != deckBounds {
-        slot.frame = deckBounds
-        slot.layoutIfNeeded()
-      }
-      for cardHost in slot.subviews {
-        let isSwipeCard = String(describing: type(of: cardHost)) == "SwipeCardView"
-        guard isSwipeCard || slot.subviews.count == 1 else { continue }
-        if cardHost.frame != deckBounds {
-          cardHost.frame = deckBounds
-          cardHost.layoutIfNeeded()
-        }
-        guard isSwipeCard else { continue }
-        if let card = cardHost.subviews.first,
-          let content = card.subviews.first,
-          let face = content.subviews.first,
-          face.frame != content.bounds
-        {
-          face.frame = content.bounds
-          face.layoutIfNeeded()
-        }
-      }
+  private func fitSlots(in deck: UIView) {
+    for slot in deck.subviews where slot.frame != deck.bounds {
+      let filling = slot.subviews.filter { $0.frame == slot.bounds }
+      slot.frame = deck.bounds
+      filling.forEach { $0.frame = slot.bounds }
+      slot.layoutIfNeeded()
     }
   }
 
   @discardableResult
   private func follow() -> CGFloat {
     guard window != nil else { return 0 }
-    let overlap = max(0, bounds.maxY - keyboardTop())
+    let overlap = max(0, bounds.maxY - follower.keyboardTop(in: self))
     if overlap > fullOverlap { fullOverlap = overlap }
     let progress: CGFloat = overlap <= overlapStep ? 0 : fullOverlap > overlapStep ? min(max(overlap / fullOverlap, 0), 1) : 1
 
@@ -733,7 +562,7 @@ final class KeyboardDeckView: ExpoView {
       if deck.frame != target {
         let place = {
           deck.frame = target
-          self.fitCardTree(in: deck, size: target.size)
+          self.fitSlots(in: deck)
         }
         if deck.frame.width != target.width {
           UIView.performWithoutAnimation(place)
@@ -743,7 +572,7 @@ final class KeyboardDeckView: ExpoView {
       }
     }
 
-    guard !tracking else { return overlap }
+    guard !follower.tracking else { return overlap }
 
     if abs((announced ?? 0) - overlap) >= overlapStep {
       announced = overlap
