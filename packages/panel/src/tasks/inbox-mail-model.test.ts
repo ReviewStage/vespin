@@ -19,6 +19,7 @@ import {
   type InboxMessage,
   type InboxStatus,
 } from "@repo/features/inbox-wire";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { threadViewOf } from "@repo/host/thread-view";
 import { describe, expect, it } from "vitest";
 import { messageRow, THREADS_MANAGER, threadRow } from "../testing/manager-threads.js";
@@ -281,7 +282,7 @@ describe("mailRuns", () => {
 describe("mailListed", () => {
   const now = 1_900_000_000_000;
 
-  const chat = (key: string, rootSeq: number, fields: object) => ({
+  const chat = (key: string, rootSeq: number, fields: Partial<ManagerThreadView>) => ({
     ...threadViewOf(threadRow(key, [messageRow(`${key}-reply`, rootSeq + 1, key)])),
     rootSeq,
     unread: false,
