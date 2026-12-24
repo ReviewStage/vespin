@@ -124,6 +124,9 @@
     overflow: hidden;
     white-space: nowrap;
   }
+  .ui-tag__text:last-child {
+    padding-inline-end: 5px;
+  }
   .ui-tag__remove {
     position: relative;
     display: flex;
