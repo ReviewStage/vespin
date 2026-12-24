@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
-import { agentBootsOf } from "@repo/database/models/agent-boot-store";
+import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { readAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import {
@@ -11,7 +11,6 @@ import {
   hasAgentOnHead,
   hasAgentOnPullRequest,
   hasRepository,
-  latestTurnsOfReached,
   listAgentsOnBranches,
   listAgentsOnHead,
   listAgentsOnPullRequest,
@@ -22,6 +21,7 @@ import { cancelAgentWakeupMatching } from "@repo/database/models/agent-wakeups";
 import { linkedGitHubUserIds } from "@repo/database/models/github-token-store";
 import {
   type GitHubPullRequestWakeRow,
+  latestTurnOfReached,
   listGitHubPullRequestWakes,
 } from "@repo/database/models/message-reads";
 import {
@@ -51,7 +51,7 @@ import {
   type UnparsedWireValue,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { Clock, Duration, Effect, Option, Predicate } from "effect";
+import { Array as Arr, Clock, Duration, Effect, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { agentPullRequestReach } from "../agents/coder-host/published.js";
 import { statusOfStanding } from "../agents/coder-host/status.js";
@@ -897,13 +897,13 @@ function outsideWordsFor(
 
 function inlineCommentsOf(
   wake: AgentWake,
-  told: OwnedAgent | undefined,
+  told: OwnedAgent,
 ): Effect.Effect<
   Option.Option<readonly GitHubReviewLineComment[]>,
   never,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
-  if (wake.kind !== AGENT_WAKE.REVIEW || told === undefined || !hasRepository(told.agent)) {
+  if (wake.kind !== AGENT_WAKE.REVIEW || !hasRepository(told.agent)) {
     return Effect.succeed(Option.some([]));
   }
 
@@ -945,7 +945,7 @@ function renderedBodyOf(wake: AgentWake): RenderedBody | undefined {
 
 function renderingOfWake(
   wake: AgentWake,
-  told: OwnedAgent | undefined,
+  told: OwnedAgent,
 ): Effect.Effect<
   Option.Option<string>,
   never,
@@ -953,7 +953,7 @@ function renderingOfWake(
 > {
   const body = renderedBodyOf(wake);
 
-  if (body === undefined || told === undefined || !hasRepository(told.agent)) {
+  if (body === undefined || !hasRepository(told.agent)) {
     return Effect.succeed(Option.none());
   }
 
@@ -1035,10 +1035,8 @@ function headChecksFor(
 
 function checksOfWake(
   wake: AgentWake,
-  told: OwnedAgent | undefined,
+  told: OwnedAgent,
 ): Effect.Effect<Option.Option<HeadChecks>, never, WakeServices> {
-  if (told === undefined) return Effect.succeed(Option.none());
-
   switch (wake.kind) {
     case AGENT_WAKE.CHECKS_COMPLETED:
       return headChecksFor(told, wake.sha, ranHeadChecks);
@@ -1461,42 +1459,54 @@ const notifyManagerOfRedPullRequest = (
     ),
   );
 
+interface ArchivedChoice {
+  readonly unarchivedOnly: boolean;
+}
+
+interface WakeTarget {
+  readonly hasAgent: (
+    choice: ArchivedChoice,
+  ) => Effect.Effect<boolean, StoreFailure, DatabaseServices>;
+  readonly newestAgents: (
+    choice: ArchivedChoice,
+  ) => Effect.Effect<readonly OwnedAgent[], StoreFailure, DatabaseServices>;
+}
+
+function wakeTarget(wake: AgentWake): WakeTarget {
+  const { repository, branches } = wake;
+
+  if (wake.kind === AGENT_WAKE.CHECKS_COMPLETED || wake.kind === AGENT_WAKE.CHECK_FAILED) {
+    const { sha } = wake;
+
+    return {
+      hasAgent: (choice) => hasAgentOnHead(repository, branches, sha, choice),
+      newestAgents: (choice) => listAgentsOnHead(repository, branches, sha, 1, choice),
+    };
+  }
+
+  if (branches.length > 0) {
+    return {
+      hasAgent: (choice) => hasAgentOnBranches(repository, branches, choice),
+      newestAgents: (choice) => listAgentsOnBranches(repository, branches, 1, choice),
+    };
+  }
+
+  return {
+    hasAgent: (choice) => hasAgentOnPullRequest(repository, wake.pullRequest, choice),
+    newestAgents: (choice) => listAgentsOnPullRequest(repository, wake.pullRequest, 1, choice),
+  };
+}
+
 export function wakeHasAgent(
   wake: AgentWake,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  const ofChecks =
-    wake.kind === AGENT_WAKE.CHECKS_COMPLETED || wake.kind === AGENT_WAKE.CHECK_FAILED;
-
-  if (ofChecks) {
-    return hasAgentOnHead(wake.repository, wake.branches, wake.sha, {
-      unarchivedOnly: wake.kind !== AGENT_WAKE.CHECK_FAILED,
-    });
-  }
-
-  const unarchived = { unarchivedOnly: true };
-
-  if (wake.branches.length > 0) {
-    return hasAgentOnBranches(wake.repository, wake.branches, unarchived);
-  }
-
-  return hasAgentOnPullRequest(wake.repository, wake.pullRequest, unarchived);
+  return wakeTarget(wake).hasAgent({ unarchivedOnly: wake.kind !== AGENT_WAKE.CHECK_FAILED });
 }
 
-function agentsOf(wake: AgentWake) {
-  const ofChecks =
-    wake.kind === AGENT_WAKE.CHECKS_COMPLETED || wake.kind === AGENT_WAKE.CHECK_FAILED;
-
-  if (ofChecks) {
-    return listAgentsOnHead(wake.repository, wake.branches, wake.sha, 1, { unarchivedOnly: true });
-  }
-
-  const unarchived = { unarchivedOnly: true };
-
-  if (wake.branches.length > 0) {
-    return listAgentsOnBranches(wake.repository, wake.branches, 1, unarchived);
-  }
-
-  return listAgentsOnPullRequest(wake.repository, wake.pullRequest, 1, unarchived);
+function agentsOf(
+  wake: AgentWake,
+): Effect.Effect<Option.Option<OwnedAgent>, StoreFailure, DatabaseServices> {
+  return Effect.map(wakeTarget(wake).newestAgents({ unarchivedOnly: true }), Arr.head);
 }
 
 function pullRequestNumberOf(
@@ -1563,20 +1573,13 @@ function autoMergeHoldFor(
   );
 }
 
-function cancelCiWakeups(
-  targets: readonly OwnedAgent[],
-): Effect.Effect<void, never, DatabaseServices> {
-  return Effect.forEach(
-    targets,
-    ({ agent }) =>
-      Effect.asVoid(cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt)).pipe(
-        Effect.catch((failure) =>
-          Effect.logWarning("github webhook: a pending wakeup could not be canceled", {
-            failure: failure._tag,
-          }),
-        ),
-      ),
-    { discard: true },
+function cancelCiWakeups({ agent }: OwnedAgent): Effect.Effect<void, never, DatabaseServices> {
+  return Effect.asVoid(cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt)).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning("github webhook: a pending wakeup could not be canceled", {
+        failure: failure._tag,
+      }),
+    ),
   );
 }
 
@@ -1589,94 +1592,67 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
   if (deliveryId === "") return 0;
   const now = yield* Clock.currentTimeMillis;
 
-  const told = yield* Effect.gen(function* () {
-    const agents = yield* agentsOf(wake);
+  return yield* Effect.gen(function* () {
+    const found = yield* agentsOf(wake);
 
-    if (agents.length === 0) {
-      return (yield* notifyManagerOfRedPullRequest(sessionsFor, wake)) > 0 ? [true] : [];
+    if (Option.isNone(found)) return yield* notifyManagerOfRedPullRequest(sessionsFor, wake);
+    const owned = found.value;
+    const { userId, agent, on } = owned;
+
+    if (ENDED_WAKES.has(wake.kind)) yield* cancelCiWakeups(owned);
+    const turn = yield* latestTurnOfReached(agent.conversationId);
+    const boot = Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase;
+
+    if (!agentIsWoken(wake, agent, { turn, boot }, appLogin, now)) return 0;
+
+    if (!(yield* starterTakes(wake, owned))) return 0;
+
+    if (ENDED_WAKES.has(wake.kind) && !(yield* onOpenTask(owned))) return 0;
+    const decision = yield* botReviewCapDecision(owned, wake, deliveryId);
+
+    if (decision.capped) {
+      yield* notifyManagerOfBotReviewCap(sessionsFor, owned, decision.review, decision.sinceKey);
+
+      return 0;
     }
 
-    if (ENDED_WAKES.has(wake.kind)) yield* cancelCiWakeups(agents);
-    const turns = yield* latestTurnsOfReached(agents.map(({ agent }) => agent.conversationId));
-    const boots = yield* agentBootsOf(agents.map(({ agent }) => agent.id));
+    const checks = yield* checksOfWake(wake, owned);
 
-    const admitted = yield* Effect.filter(
-      agents.filter(({ agent }) =>
-        agentIsWoken(
-          wake,
-          agent,
-          { turn: turns.get(agent.conversationId), boot: boots.get(agent.id)?.phase },
-          appLogin,
-          now,
-        ),
-      ),
-      (owned) => starterTakes(wake, owned),
-    );
+    if (wake.kind === AGENT_WAKE.CHECKS_COMPLETED && Option.isNone(checks)) return 0;
 
-    const woken = ENDED_WAKES.has(wake.kind)
-      ? yield* Effect.filter(admitted, onOpenTask)
-      : admitted;
+    const inline = yield* inlineCommentsOf(wake, owned);
+    const rendering = yield* renderingOfWake(wake, owned);
 
-    const checked = yield* Effect.forEach(woken, (owned) =>
-      Effect.map(botReviewCapDecision(owned, wake, deliveryId), (decision) => ({
-        owned,
-        decision,
-      })),
-    );
-
-    const toWake: OwnedAgent[] = [];
-
-    for (const { owned, decision } of checked) {
-      if (decision.capped) {
-        yield* notifyManagerOfBotReviewCap(sessionsFor, owned, decision.review, decision.sinceKey);
-      } else {
-        toWake.push(owned);
-      }
-    }
-
-    if (toWake.length === 0) return [];
-
-    const checks = yield* checksOfWake(wake, toWake[0]);
-
-    if (wake.kind === AGENT_WAKE.CHECKS_COMPLETED && Option.isNone(checks)) return [];
-
-    const inline = yield* inlineCommentsOf(wake, toWake[0]);
-    const rendering = yield* renderingOfWake(wake, toWake[0]);
-
-    if (CHECK_WAKES.has(wake.kind)) yield* cancelCiWakeups(woken);
+    if (CHECK_WAKES.has(wake.kind)) yield* cancelCiWakeups(owned);
 
     const hold =
       wake.kind === AGENT_WAKE.CHECKS_COMPLETED && Option.isSome(checks) && !checks.value.failing
-        ? yield* autoMergeHoldFor(wake, woken[0])
+        ? yield* autoMergeHoldFor(wake, owned)
         : UNHELD;
 
-    if (hold.armed && hold.unresolvedThreads === 0) return [];
+    if (hold.armed && hold.unresolvedThreads === 0) return 0;
 
-    const clientKey = wakeClientKey(wake, checks, hold.unresolvedThreads, deliveryId);
-
-    return yield* Effect.forEach(toWake, ({ userId, agent, on }) =>
-      Effect.gen(function* () {
-        const agentSessions = yield* sessionsFor(userId);
-        const outside = yield* hostedStoreOrUnavailable(outsideWordsFor(wake, inline, userId));
-        yield* steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
-          text: agentWakeText(
-            wake,
-            on.branch,
-            inline,
-            checks,
-            agent.githubAccess,
-            hold.unresolvedThreads,
-          ),
-          clientKey,
-          sender: { kind: MESSAGE_SENDER.GITHUB, login: wake.by },
-          metadata: githubLine(wake, inline, checks, outside, rendering),
-        });
-
-        return true;
-      }).pipe(
-        Effect.catch((refusal) =>
-          Effect.as(Effect.logWarning("github webhook: an agent was not told", { refusal }), false),
+    return yield* Effect.gen(function* () {
+      const agentSessions = yield* sessionsFor(userId);
+      const outside = yield* hostedStoreOrUnavailable(outsideWordsFor(wake, inline, userId));
+      yield* steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
+        text: agentWakeText(
+          wake,
+          on.branch,
+          inline,
+          checks,
+          agent.githubAccess,
+          hold.unresolvedThreads,
         ),
+        clientKey: wakeClientKey(wake, checks, hold.unresolvedThreads, deliveryId),
+        sender: { kind: MESSAGE_SENDER.GITHUB, login: wake.by },
+        metadata: githubLine(wake, inline, checks, outside, rendering),
+      });
+
+      return 1;
+    }).pipe(
+      Effect.catch((refusal) =>
+        Effect.as(Effect.logWarning("github webhook: an agent was not told", { refusal }), 0),
       ),
     );
   }).pipe(
@@ -1685,10 +1661,8 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
         Effect.logWarning("github webhook: the agents to tell could not be read", {
           failure: failure._tag,
         }),
-        [],
+        0,
       ),
     ),
   );
-
-  return told.filter(Boolean).length;
 });
