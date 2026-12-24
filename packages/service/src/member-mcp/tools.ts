@@ -401,6 +401,7 @@ import { deleteTaskOfStoppedAgents } from "../tasks/task-delete.js";
 import { readTaskFile } from "../tasks/task-file.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 import { readTaskTree } from "../tasks/task-tree.js";
+import type { LinearApp } from "../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import {
   deleteWorkspaceVariable,
@@ -491,6 +492,7 @@ export type MemberMcpServices =
   | PullRequestLinks
   | ModelCatalog
   | HostedEnvironment
+  | LinearApp
   | SentryApp
   | IntegrationConnect
   | SlackBot

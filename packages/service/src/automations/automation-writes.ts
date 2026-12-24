@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -16,7 +17,9 @@ import {
   takeOverAutomationCommitted,
   updateAutomationCommitted,
 } from "@repo/database/models/automation-store";
+import { workspaceIntegrationInstallations } from "@repo/database/models/integration-installation-store";
 import { recordOrigin } from "@repo/database/models/origins";
+import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { isWorkspaceMember, personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { AGENT_STATUS, type AgentRunsOnRequest } from "@repo/features/agent-wire";
@@ -38,6 +41,7 @@ import {
   type automationChangeRequestSchema,
   type automationCreateRequestSchema,
 } from "@repo/features/automation-wire";
+import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -65,6 +69,8 @@ import {
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import type { SlackBot } from "../slack/slack-bot.js";
 import { joinTriggerChannels, type SlackChannelStanding } from "../slack/slack-channels.js";
+import { LinearApp } from "../triggers/linear/linear-app-config.js";
+import { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import {
   AutomationCadence,
   cadenceOrUnavailable,
@@ -263,6 +269,62 @@ function checkTriggerRepositories(
     : Effect.void;
 }
 
+const triggerConfigured = /* @__PURE__ */ Effect.fnUntraced(function* (
+  organizationId: string,
+  provider: TriggerProvider,
+): Effect.fn.Return<boolean, never, LinearApp | SentryApp> {
+  switch (provider) {
+    case TRIGGER_PROVIDER.SLACK:
+      return true;
+    case TRIGGER_PROVIDER.SENTRY:
+      return Result.isSuccess(
+        yield* Effect.result((yield* SentryApp).workspaceSettings(organizationId)),
+      );
+    case TRIGGER_PROVIDER.LINEAR:
+      return Result.isSuccess(
+        yield* Effect.result((yield* LinearApp).workspaceSettings(organizationId)),
+      );
+  }
+});
+
+const triggerConnected = /* @__PURE__ */ Effect.fnUntraced(function* (
+  organizationId: string,
+  provider: TriggerProvider,
+): Effect.fn.Return<boolean, HostedRefusal, DatabaseServices> {
+  if (provider === TRIGGER_PROVIDER.SLACK) {
+    return Option.isSome(
+      yield* hostedStoreOrUnavailable(workspaceSlackInstallation(organizationId)),
+    );
+  }
+
+  const installations = yield* hostedStoreOrUnavailable(
+    workspaceIntegrationInstallations(organizationId),
+  );
+
+  return installations.some(
+    (row) => row.provider === provider && row.status === INTEGRATION_INSTALLATION_STATUS.ACTIVE,
+  );
+});
+
+const checkTriggerIntegration = /* @__PURE__ */ Effect.fnUntraced(function* (
+  organizationId: string,
+  trigger: AutomationTrigger,
+  saved?: AutomationTrigger,
+): Effect.fn.Return<void, HostedRefusal, DatabaseServices | LinearApp | SentryApp> {
+  if (trigger.kind !== AUTOMATION_TRIGGER.INTEGRATION) return;
+  const { provider } = trigger;
+
+  if (saved?.kind === AUTOMATION_TRIGGER.INTEGRATION && saved.provider === provider) return;
+
+  if (!(yield* triggerConfigured(organizationId, provider))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.TRIGGER_UNAVAILABLE);
+  }
+
+  if (!(yield* triggerConnected(organizationId, provider))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.TRIGGER_NOT_CONNECTED);
+  }
+});
+
 const reachedRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
   organizationId: string,
   repositories: readonly string[],
@@ -308,7 +370,13 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly changes: AutomationChanges; readonly webhookSecret: string | undefined },
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
+  | DatabaseServices
+  | ModelCatalog
+  | GitHubApp
+  | HttpClient.HttpClient
+  | SandboxRegistry
+  | LinearApp
+  | SentryApp
 > {
   const now = yield* Clock.currentTimeMillis;
 
@@ -325,6 +393,7 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     newTrigger !== undefined || (asked.enabled !== undefined && asked.enabled !== standing.enabled);
 
   const due = yield* firstDue(trigger, now, reschedules && enabled);
+  yield* checkTriggerIntegration(standing.organizationId, trigger, standing.trigger);
 
   const kept =
     asked.action === undefined ||
@@ -385,6 +454,16 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { changes, webhookSecret: webhook?.secret };
 });
 
+type AutomationWriteServices =
+  | DatabaseServices
+  | ModelCatalog
+  | GitHubApp
+  | HttpClient.HttpClient
+  | SandboxRegistry
+  | SlackBot
+  | LinearApp
+  | SentryApp;
+
 export interface AutomationWritten {
   readonly automation: AutomationSummary;
   readonly webhookSecret: string | undefined;
@@ -399,6 +478,7 @@ export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(functio
   const now = yield* Clock.currentTimeMillis;
   const nextRunAt = yield* firstDue(made.trigger, now, true);
   const standing = yield* standingOf(userId, made);
+  yield* checkTriggerIntegration(standing.organizationId, made.trigger);
   const action = yield* checkedAction(userId, standing.organizationId, made.action);
   yield* checkTriggerRepositories(made.trigger, standing.repositories);
 
@@ -423,11 +503,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   source: ServerAutomationSource,
   runsOn: AgentRunsOnRequest | null,
   privateManagerId: string | null,
-): Effect.fn.Return<
-  AutomationWritten,
-  HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry | SlackBot
-> {
+): Effect.fn.Return<AutomationWritten, HostedRefusal, AutomationWriteServices> {
   const { nextRunAt, action, standing, scope, target } = yield* checkedAutomationCreate(
     userId,
     made,
@@ -534,11 +610,7 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   asked: typeof automationChangeRequestSchema.Type,
   source: ServerAutomationSource,
   runsOn: AgentRunsOnRequest | undefined,
-): Effect.fn.Return<
-  AutomationWritten,
-  HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry | SlackBot
-> {
+): Effect.fn.Return<AutomationWritten, HostedRefusal, AutomationWriteServices> {
   if (asked.takeOver === true) return yield* takenOverAs(userId, standing, asked, source);
   const { changes, webhookSecret } = yield* changesOf(userId, standing, asked);
 

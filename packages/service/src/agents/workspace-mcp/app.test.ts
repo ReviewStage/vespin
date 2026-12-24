@@ -38,6 +38,7 @@ import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
 } from "../../testing/integration-connect.js";
+import { LinearApp, linearAppService } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import type { RecordingStart } from "../browser/sandbox-recorder.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
@@ -91,6 +92,7 @@ const doorServices = Effect.gen(function* () {
     modelCatalogOf([]),
     NO_INTEGRATIONS,
     Layer.succeed(HostedEnvironment, noHostedEnvironment),
+    Layer.succeed(LinearApp, linearAppService(undefined, [])),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
     Layer.succeed(SlackBot, slackBotOver(undefined)),
     Layer.succeed(SlackApp, slackAppService(undefined, [])),

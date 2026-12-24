@@ -33,6 +33,9 @@ export const AUTOMATION_SAVE_REFUSAL_WORDS = {
     "The automation could not be saved as written. Check its schedule, its prompt, and that you can run its model.",
   [AUTOMATION_CALL_FAILURE.NOT_PERMITTED]:
     "Only its creator, or the workspace's owners and admins, can change it.",
+  [AUTOMATION_CALL_FAILURE.TRIGGER_UNAVAILABLE]: `${PRODUCT_NAME} cannot receive this trigger's events here. Choose another trigger.`,
+  [AUTOMATION_CALL_FAILURE.TRIGGER_NOT_CONNECTED]:
+    "This workspace has not connected the integration its trigger uses. Connect it in Workspace settings, or choose another trigger.",
 } as const satisfies Record<AutomationCallFailure, string>;
 
 export const AUTOMATION_RUN_REFUSAL_WORDS = {
@@ -50,6 +53,8 @@ export const AUTOMATION_DELETE_REFUSAL_WORDS = {
   [AUTOMATION_CALL_FAILURE.INVALID]: "Couldn't delete the automation.",
   [AUTOMATION_CALL_FAILURE.NOT_PERMITTED]:
     "Only its creator, or the workspace's owners and admins, can delete it.",
+  [AUTOMATION_CALL_FAILURE.TRIGGER_UNAVAILABLE]: "Couldn't delete the automation.",
+  [AUTOMATION_CALL_FAILURE.TRIGGER_NOT_CONNECTED]: "Couldn't delete the automation.",
 } as const satisfies Record<AutomationCallFailure, string>;
 
 export const AUTOMATION_DELETE_WORDS = {

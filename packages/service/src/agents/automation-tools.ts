@@ -1,5 +1,4 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -8,8 +7,6 @@ import {
   readAutomation,
 } from "@repo/database/models/automation-store";
 import { type Device, devicesSeenSince } from "@repo/database/models/device-store";
-import { workspaceIntegrationInstallations } from "@repo/database/models/integration-installation-store";
-import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -72,7 +69,8 @@ import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effec
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import type { SlackBot } from "../slack/slack-bot.js";
 import { joinTriggerChannels, type SlackChannelStanding } from "../slack/slack-channels.js";
-import { SentryApp } from "../triggers/sentry/sentry-app-config.js";
+import type { LinearApp } from "../triggers/linear/linear-app-config.js";
+import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import {
   AGENT_TOOL_REFUSAL,
   type AgentCall,
@@ -506,8 +504,35 @@ type AutomationToolServices =
   | ModelCatalog
   | GitHubApp
   | HttpClient.HttpClient
+  | LinearApp
   | SentryApp
   | SlackBot;
+
+type AskedTrigger = (typeof CREATE_AUTOMATION_INPUT.Type)["trigger"];
+
+type AskedProvider = Extract<
+  AskedTrigger,
+  { kind: typeof AUTOMATION_TRIGGER.INTEGRATION }
+>["provider"];
+
+const TRIGGER_NOT_CONNECTED_WORDS = {
+  [TRIGGER_PROVIDER.SENTRY]: AUTOMATION_TOOL_REFUSAL.SENTRY_NOT_INSTALLED,
+  [TRIGGER_PROVIDER.SLACK]: AUTOMATION_TOOL_REFUSAL.SLACK_TRIGGER_NOT_CONNECTED,
+} as const satisfies Record<AskedProvider, string>;
+
+function writeRefusalWords(refusal: HostedRefusal, trigger: AskedTrigger | undefined): string {
+  if (trigger?.kind === AUTOMATION_TRIGGER.INTEGRATION) {
+    if (refusal.error === HOSTED_API_ERROR.TRIGGER_UNAVAILABLE) {
+      return AUTOMATION_TOOL_REFUSAL.SENTRY_UNCONFIGURED;
+    }
+
+    if (refusal.error === HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED) {
+      return TRIGGER_NOT_CONNECTED_WORDS[trigger.provider];
+    }
+  }
+
+  return refusalWords(refusal);
+}
 
 function refusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
@@ -727,35 +752,6 @@ const scheduleRefused = (
         return AUTOMATION_TOOL_REFUSAL.CRON;
     }
   });
-
-const integrationRefused = Effect.fn("agents/automationIntegrationRefused")(function* (
-  workspaceId: string,
-  trigger: { readonly kind: string; readonly provider?: string },
-) {
-  if (trigger.kind !== AUTOMATION_TRIGGER.INTEGRATION) return undefined;
-
-  if (trigger.provider === TRIGGER_PROVIDER.SLACK) {
-    const installation = yield* workspaceSlackInstallation(workspaceId);
-
-    return Option.isSome(installation)
-      ? undefined
-      : AUTOMATION_TOOL_REFUSAL.SLACK_TRIGGER_NOT_CONNECTED;
-  }
-
-  const app = yield* SentryApp;
-  const configured = yield* Effect.result(app.workspaceSettings(workspaceId));
-
-  if (Result.isFailure(configured)) return AUTOMATION_TOOL_REFUSAL.SENTRY_UNCONFIGURED;
-  const installations = yield* workspaceIntegrationInstallations(workspaceId);
-
-  const installed = installations.some(
-    (row) =>
-      row.provider === TRIGGER_PROVIDER.SENTRY &&
-      row.status === INTEGRATION_INSTALLATION_STATUS.ACTIVE,
-  );
-
-  return installed ? undefined : AUTOMATION_TOOL_REFUSAL.SENTRY_NOT_INSTALLED;
-});
 
 function namedChoice(asked: {
   readonly model?: string;
@@ -979,9 +975,6 @@ const automationPlanned = Effect.fnUntraced(function* (
   const schedule = yield* scheduleRefused(made.trigger);
 
   if (schedule !== undefined) return Result.fail(schedule);
-  const integration = yield* integrationRefused(workspaceId, made.trigger);
-
-  if (integration !== undefined) return Result.fail(integration);
   const choice = namedChoice(made) ?? undefined;
   const model = yield* choiceRefused(userId, workspaceId, choice, "Not made");
 
@@ -1020,11 +1013,11 @@ const automationPlanned = Effect.fnUntraced(function* (
   });
 });
 
-function createRefused(refusal: HostedRefusal, scope: CreateAsked["scope"]): WireRecord {
+function createRefused(refusal: HostedRefusal, made: CreateAsked): WireRecord {
   return agentToolRejected(
-    refusal.error === HOSTED_API_ERROR.INVALID_REQUEST && scope === AUTOMATION_SCOPE.WORKSPACE
+    refusal.error === HOSTED_API_ERROR.INVALID_REQUEST && made.scope === AUTOMATION_SCOPE.WORKSPACE
       ? AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE
-      : refusalWords(refusal),
+      : writeRefusalWords(refusal, made.trigger),
   );
 }
 
@@ -1098,7 +1091,7 @@ function runCreateAutomation(
         privateManagerId,
       ).pipe(Effect.result);
 
-      if (Result.isFailure(written)) return createRefused(written.failure, made.scope);
+      if (Result.isFailure(written)) return createRefused(written.failure, made);
 
       if (written.success.automation.workspaceId !== workspace.value) {
         return agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNAVAILABLE);
@@ -1148,7 +1141,7 @@ function runCreateOrProposeAutomation(
         ...request,
       }).pipe(Effect.result);
 
-      if (Result.isFailure(checked)) return createRefused(checked.failure, made.scope);
+      if (Result.isFailure(checked)) return createRefused(checked.failure, made);
 
       return yield* proposalCardPosted(call, sandbox, {
         subject: calledId(userId, call.clientKey),
@@ -1226,9 +1219,6 @@ function runUpdateAutomation(
         const schedule = yield* scheduleRefused(rest.trigger);
 
         if (schedule !== undefined) return agentToolRejected(schedule);
-        const integration = yield* integrationRefused(workspace.value, rest.trigger);
-
-        if (integration !== undefined) return agentToolRejected(integration);
       }
 
       const model = yield* choiceRefused(userId, workspace.value, choice, "Not changed");
@@ -1290,7 +1280,7 @@ function runUpdateAutomation(
           return agentToolRejected(AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE);
         }
 
-        return agentToolRejected(refusalWords(refusal));
+        return agentToolRejected(writeRefusalWords(refusal, rest.trigger));
       }
 
       return savedAutomation(written.success.automation, false, written.success.slackChannels);

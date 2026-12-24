@@ -66,6 +66,7 @@ import {
   SlackBotUpdateUnconfirmed,
   updateSlackBot,
 } from "../slack/slack-bot-operations.js";
+import type { LinearApp } from "../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import { readWorkspaceSentry } from "../triggers/sentry/sentry-installations.js";
 import { listWorkspaceEnvironment } from "../workspace-environment/workspace-environment.js";
@@ -81,6 +82,7 @@ type SetupServices =
   | IntegrationConnect
   | SlackBot
   | SlackApp
+  | LinearApp
   | SentryApp;
 
 type SetupFailure = HostedRefusal | SlackBotUpdateUnconfirmed;

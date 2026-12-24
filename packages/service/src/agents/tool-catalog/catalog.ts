@@ -41,6 +41,7 @@ import {
   PICTURE_LOOK_STATUS,
   pictureNotLooked,
 } from "../../tasks/picture-look.js";
+import type { LinearApp } from "../../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
 import { READ_AGENT_CHANGES_TOOL, runReadAgentChanges } from "../agent-changes-tool.js";
 import { runSendFeedback, SEND_FEEDBACK_TOOL } from "../agent-feedback-tool.js";
@@ -204,6 +205,7 @@ export type WorkspaceMcpServices =
   | ModelCatalog
   | IntegrationConnect
   | HostedEnvironment
+  | LinearApp
   | SentryApp
   | SlackBot
   | SlackApp
