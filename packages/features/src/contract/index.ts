@@ -1,3 +1,4 @@
+import { type OperationContract, toContract } from "@repo/wire/operation";
 import { accountContract } from "./account.js";
 import { adminContract } from "./admin.js";
 import { agentBrowserTabsContract } from "./agent-browser-tabs.js";
@@ -9,6 +10,7 @@ import { agentPullRequestsContract } from "./agent-pull-requests.js";
 import { agentViewersContract } from "./agent-viewers.js";
 import { agentsContract } from "./agents.js";
 import { automationsContract } from "./automations.js";
+import { declaredProcedure } from "./base.js";
 import { billingContract } from "./billing.js";
 import { composerDraftsContract } from "./composer-drafts.js";
 import { customMcpServersContract } from "./custom-mcp-servers.js";
@@ -32,6 +34,7 @@ import { mcpClientsContract } from "./mcp-clients.js";
 import { mediaCommentsContract } from "./media-comments.js";
 import { messagesContract } from "./messages.js";
 import { modelsContract } from "./models.js";
+import { hostedOperations } from "./operations.js";
 import { pageCommentsContract } from "./page-comments.js";
 import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
@@ -61,7 +64,7 @@ export { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "./agent-ports
 
 export { AGENT_START_STATUS } from "./agents.js";
 
-export { bodyCap, getBodyCap, isNavigable, navigable } from "./base.js";
+export { bodyCap, declaredProcedure, getBodyCap, isNavigable, navigable } from "./base.js";
 
 export { HOSTED_ERRORS } from "./errors.js";
 
@@ -73,7 +76,9 @@ export { TASK_FILE_QUERY_FLAG } from "./task-files.js";
 
 export { TASK_START_STATUS } from "./tasks.js";
 
-export type HostedContract = {
+type DeclaredRefusals = (typeof declaredProcedure)["~orpc"]["errorMap"];
+
+export type HostedContract = OperationContract<typeof hostedOperations, DeclaredRefusals> & {
   account: typeof accountContract;
   admin: typeof adminContract;
   agentBrowserTabs: typeof agentBrowserTabsContract;
@@ -193,4 +198,5 @@ export const hostedContract: HostedContract = {
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,
   workspaces: workspacesContract,
+  ...toContract(hostedOperations, declaredProcedure),
 };

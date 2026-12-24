@@ -36,7 +36,7 @@ type Settle = (
 type Waiting = ReadonlyMap<string, Settle>;
 
 export interface Approvals {
-  readonly sink: EventSink;
+  readonly sink: Pick<EventSink, "emit">;
   readonly waiting: Ref.Ref<Waiting>;
 }
 
@@ -134,7 +134,9 @@ function abortOf(signal: AbortSignal): Effect.Effect<void> {
   });
 }
 
-export const openApprovals = Effect.fn("agent-runner/openApprovals")(function* (sink: EventSink) {
+export const openApprovals = Effect.fn("agent-runner/openApprovals")(function* (
+  sink: Pick<EventSink, "emit">,
+) {
   const waiting = yield* Ref.make<Waiting>(new Map());
 
   return { sink, waiting } satisfies Approvals;
