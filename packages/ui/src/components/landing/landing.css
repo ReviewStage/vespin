@@ -1123,6 +1123,32 @@
     height: var(--ui-landing-key-mark);
   }
 
+  .ui-landing-integration-wall {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--ui-landing-key-gap);
+  }
+
+  .ui-landing-integration-row {
+    display: flex;
+    gap: var(--ui-landing-key-gap);
+  }
+
+  .ui-landing-integrations {
+    mask-image: linear-gradient(to right, transparent, black 18%, black 82%, transparent);
+  }
+
+  .ui-landing-integrations .ui-landing-key-tile:not([data-hub]) {
+    box-shadow: none;
+    color: var(--ui-color-text);
+  }
+
+  .ui-landing-integrations .ui-provider-mark {
+    filter: grayscale(1);
+  }
+
   .ui-landing-manager-head {
     container: landing-manager-head / inline-size;
     display: flex;

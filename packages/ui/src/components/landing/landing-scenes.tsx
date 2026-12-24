@@ -1,3 +1,8 @@
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
+  type IntegrationProvider,
+} from "@repo/features/integration-wire";
 import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
 import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
 import {
@@ -80,6 +85,7 @@ export const LANDING_SCENE = {
   INBOX: "inbox",
   STARTS: "starts",
   KEYS: "keys",
+  INTEGRATIONS: "integrations",
   DEVICES: "devices",
 } as const;
 
@@ -254,6 +260,26 @@ const KEY_TILES: readonly number[] = Array.from(
   { length: KEY_GRID.COLUMNS * KEY_GRID.ROWS },
   (_, place) => place,
 );
+
+const TILE = { HUB: "hub", BLANK: "blank" } as const;
+
+const { HUB, BLANK } = TILE;
+
+const TOOL = INTEGRATION_PROVIDER;
+
+type WallTile = IntegrationProvider | (typeof TILE)[keyof typeof TILE];
+
+const INTEGRATION_WALL: readonly (readonly WallTile[])[] = [
+  [BLANK, BLANK, TOOL.EXECUTOR, TOOL.GOOGLE_CALENDAR, TOOL.MERCURY, BLANK, BLANK],
+  [BLANK, BLANK, TOOL.GRANOLA, TOOL.NOTION, TOOL.SENTRY, TOOL.RESEND, BLANK, BLANK],
+  [BLANK, BLANK, TOOL.STRIPE, TOOL.GITHUB, HUB, TOOL.SLACK, TOOL.POSTHOG, BLANK, BLANK],
+  [BLANK, BLANK, TOOL.NEON, TOOL.LINEAR, TOOL.VERCEL, TOOL.GMAIL, BLANK, BLANK],
+  [BLANK, BLANK, TOOL.SUPABASE, TOOL.GOOGLE_DRIVE, TOOL.YCOMBINATOR, BLANK, BLANK],
+];
+
+const INTEGRATION_NAMES = INTEGRATION_WALL.flat()
+  .flatMap((tile) => (tile === BLANK || tile === HUB ? [] : [INTEGRATION_NAME[tile]]))
+  .join(", ");
 
 function pointerAt(aims: ReadonlyMap<number, string | null>, beat: number): string | null {
   for (let at = beat; at >= 0; at -= 1) {
@@ -794,6 +820,42 @@ function KeysScene(): React.JSX.Element {
   );
 }
 
+function WallMark({ tile }: { tile: WallTile }): ReactNode {
+  if (tile === BLANK) return null;
+
+  if (tile === HUB) return <ProductMark inherit />;
+
+  return <ProviderMark provider={tile} size={PROVIDER_MARK_SIZE.TILE} />;
+}
+
+function IntegrationsScene(): React.JSX.Element {
+  return (
+    <div
+      className="ui-landing-scene ui-landing-keys ui-landing-integrations"
+      role="img"
+      aria-label={`${PRODUCT_NAME}'s mark among the tools it connects to: ${INTEGRATION_NAMES}`}
+      {...DESKTOP_SURFACE}
+    >
+      <div className="ui-landing-integration-wall" inert>
+        {INTEGRATION_WALL.map((row) => (
+          <div key={row.join()} className="ui-landing-integration-row">
+            {row.map((tile, place) => (
+              <span
+                key={place}
+                className="ui-landing-key-tile"
+                data-lit={tile !== BLANK || undefined}
+                data-hub={tile === HUB || undefined}
+              >
+                <WallMark tile={tile} />
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function DesktopChief(): React.JSX.Element {
   return (
     <DesktopFrame
@@ -877,6 +939,7 @@ const SCENES: Readonly<Record<LandingScene, () => React.JSX.Element>> = {
   [LANDING_SCENE.INBOX]: InboxScene,
   [LANDING_SCENE.STARTS]: StartsScene,
   [LANDING_SCENE.KEYS]: KeysScene,
+  [LANDING_SCENE.INTEGRATIONS]: IntegrationsScene,
   [LANDING_SCENE.DEVICES]: DevicesScene,
 };
 

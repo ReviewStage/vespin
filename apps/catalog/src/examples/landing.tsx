@@ -99,6 +99,11 @@ function Landing(): React.JSX.Element {
         lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
         scene={LANDING_SCENE.STARTS}
       />
+      <LandingSection
+        title="Connect the tools you already use."
+        lead="Agents work in GitHub, Slack, Linear, Sentry, and more as you, with the access your own account has."
+        scene={LANDING_SCENE.INTEGRATIONS}
+      />
       <LandingMore
         title="And much more."
         items={[
