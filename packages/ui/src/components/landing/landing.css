@@ -354,6 +354,99 @@
     padding: 0 var(--ui-hero-inset) var(--ui-hero-inset);
   }
 
+  .ui-landing-marks {
+    padding: 40px var(--ui-landing-gutter) 64px;
+  }
+
+  .ui-landing-marks-label {
+    color: var(--ui-color-text-muted);
+    font-size: var(--ui-type-caption-size);
+    text-align: center;
+  }
+
+  .ui-landing-marks-window {
+    --ui-landing-marks-fade: clamp(32px, 12cqw, 160px);
+
+    margin-top: 24px;
+    overflow: clip;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--ui-landing-marks-fade),
+      black calc(100% - var(--ui-landing-marks-fade)),
+      transparent
+    );
+  }
+
+  .ui-landing-marks-track {
+    display: flex;
+    width: max-content;
+    animation: ui-landing-marks-travel 60s linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  .ui-landing-marks-window:hover .ui-landing-marks-track {
+    animation-play-state: paused;
+  }
+
+  .ui-landing-marks-run {
+    display: flex;
+    flex: none;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ui-landing-mark {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding-inline: 24px;
+    color: var(--ui-color-text-muted);
+    font-size: var(--ui-type-section-size);
+    font-weight: var(--ui-type-section-weight);
+    line-height: var(--ui-type-section-leading);
+    white-space: nowrap;
+  }
+
+  .ui-landing-mark > svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .ui-landing-mark path {
+    fill: var(--ui-color-text-muted);
+  }
+
+  @keyframes ui-landing-marks-travel {
+    to {
+      transform: translateX(-50%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-landing-marks-window {
+      mask-image: none;
+    }
+
+    .ui-landing-marks-track {
+      width: auto;
+      animation: none;
+    }
+
+    .ui-landing-marks-run {
+      flex: 1;
+      flex-wrap: wrap;
+      justify-content: center;
+      row-gap: 20px;
+    }
+
+    .ui-landing-marks-run[aria-hidden="true"] {
+      display: none;
+    }
+  }
+
   .ui-landing-section {
     position: relative;
   }
@@ -1385,6 +1478,14 @@
     .ui-landing-hero-stage {
       margin-top: 40px;
       padding: 28px 0 40px;
+    }
+
+    .ui-landing-marks {
+      padding: 0 var(--ui-landing-gutter) 48px;
+    }
+
+    .ui-landing-mark {
+      padding-inline: 16px;
     }
 
     .ui-landing-section-body {
