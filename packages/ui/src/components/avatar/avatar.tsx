@@ -39,6 +39,7 @@ export type AvatarOutline = (typeof AVATAR_OUTLINE)[keyof typeof AVATAR_OUTLINE]
 
 const PICTURE = {
   LOADING: "loading",
+  ARRIVING: "arriving",
   LOADED: "loaded",
   FAILED: "failed",
 } as const;
@@ -194,6 +195,7 @@ function AvatarDisc({
   const [picture, setPicture] = useState<Picture>(PICTURE.LOADING);
   const url = picture === PICTURE.FAILED ? undefined : src;
   const shown = url !== undefined && picture === PICTURE.LOADED;
+  const arriving = picture === PICTURE.ARRIVING;
   const letter = identityLetter(name);
 
   const named =
@@ -233,17 +235,21 @@ function AvatarDisc({
       {url === undefined ? null : (
         <img
           data-slot="avatar-image"
-          className="ui-avatar-picture absolute inset-0 size-full object-cover data-[loaded=false]:invisible"
+          className="ui-avatar-picture absolute inset-0 size-full object-cover data-[loaded=false]:invisible data-arriving:animate-arrive"
           src={url}
           alt=""
           referrerPolicy="no-referrer"
           loading={lazy ? "lazy" : undefined}
           draggable={false}
-          data-loaded={client ? String(shown) : undefined}
+          data-loaded={client ? String(shown || arriving) : undefined}
+          data-arriving={arriving ? "" : undefined}
           ref={(img) => {
             if (picture === PICTURE.LOADING && alreadyLoaded(img)) setPicture(PICTURE.LOADED);
           }}
-          onLoad={() => setPicture(PICTURE.LOADED)}
+          onLoad={() => {
+            if (picture === PICTURE.LOADING) setPicture(PICTURE.ARRIVING);
+          }}
+          onAnimationEnd={() => setPicture(PICTURE.LOADED)}
           onError={() => {
             setPicture(PICTURE.FAILED);
             onFail?.();
