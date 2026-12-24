@@ -250,7 +250,7 @@ const TURNS_A_FRAME = 10;
 async function asPainted(update: () => void, drawn = () => true): Promise<void> {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
   update();
-  await vi.waitFor(() => assert.ok(drawn(), "the update is drawn"), { timeout: 10_000 });
+  await vi.waitFor(() => assert.ok(drawn(), "the update is drawn"), { timeout: 4_000 });
 
   for (let frame = 0; frame < PAINT_FRAMES; frame += 1) {
     await nextFrame();
