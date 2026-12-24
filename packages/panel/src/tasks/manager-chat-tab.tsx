@@ -721,7 +721,7 @@ const CHAT_ROW = {
 type ChatRow =
   | { readonly kind: typeof CHAT_ROW.INTRO; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.DAY; readonly key: string; readonly at: number }
-  | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string }
+  | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string; readonly afterMessage: boolean }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
   | {
       readonly kind: typeof CHAT_ROW.ANSWER;
@@ -874,7 +874,7 @@ function chatRowsOf(
     ...intro,
     ...withDayRows([
       ...laid.slice(0, at),
-      { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
+      { kind: CHAT_ROW.SETUP, key: SETUP_KEY, afterMessage: at > 0 } as const,
       ...laid.slice(at),
       ...sent,
     ]),
@@ -1947,7 +1947,14 @@ function ManagerChatTabBody({
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
 
     if (row.kind === CHAT_ROW.SETUP)
-      return <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />;
+      return (
+        <ChiefStartCard
+          agentId={agent.id}
+          taskId={agent.taskId ?? null}
+          start={start}
+          indented={row.afterMessage}
+        />
+      );
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
