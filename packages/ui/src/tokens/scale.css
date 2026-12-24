@@ -31,12 +31,4 @@
   --ui-weight-medium: 500;
   --ui-weight-semibold: 600;
   --ui-weight-bold: 700;
-
-  --ui-working-label-weight: 450;
-  --ui-working-label-tracking: -0.006em;
-  --ui-working-pill-height: 34px;
-  --ui-working-pill-inset-start: var(--ui-space-12);
-  --ui-working-pill-inset-end: 15px;
-  --ui-working-pill-text: 14px;
-  --ui-working-pill-mark: 15px;
 }
