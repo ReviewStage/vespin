@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
 import { expect, it } from "@effect/vitest";
+import { RUNNER_PROTOCOL } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Cause, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -12,6 +13,7 @@ import { vi } from "vitest";
 import { EventsUndelivered } from "./events.js";
 import { claudeCodeLive } from "./harness/claude-code-adapter.js";
 import { RunnerFailed } from "./launch.js";
+import { CLAUDE_CODE_PIN } from "./pins.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
@@ -880,6 +882,59 @@ it.effect(
         { after: "4", bearer: `Bearer ${BEARER}` },
       ]);
     }),
+);
+
+it.effect("shakes hands with the service once a launch, and marks its events", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const { write, run } = yield* launch(SHORT_TURN, service);
+    yield* write(CONFIG);
+    yield* write(FIRST_MESSAGE);
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    const handshake = { protocol: RUNNER_PROTOCOL, harnessVersion: CLAUDE_CODE_PIN.VERSION };
+    assert.deepEqual(service.handshakes, [handshake]);
+    assert.deepEqual(JSON.parse(service.bodies[0] ?? "").handshake, handshake);
+  }),
+);
+
+it.effect("ends its launch on the service's words when its protocol is refused", () =>
+  Effect.gen(function* () {
+    const protocolRefused = "Rebuild the sandbox image, then send a message to try again.";
+
+    const service = makeFakeService({
+      url: EVENTS_URL,
+      firstSequence: FIRST_SEQUENCE,
+      protocolRefused,
+    });
+
+    const { write, run } = yield* launch(SHORT_TURN, service);
+    yield* write(CONFIG);
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+    assert.deepEqual(
+      service.applied.map(({ message }) => message),
+      [{ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: protocolRefused }],
+    );
+  }),
+);
+
+it.effect("takes a stop while the service does not answer its handshake", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const layer = fakeHttpClientLayer(async (url, init) =>
+      JSON.parse(String(init.body)).events.length === 0
+        ? new Response(null, { status: 503 })
+        : service.respond(url, init),
+    );
+
+    const { write, run } = yield* launch(SHORT_TURN, { ...service, layer });
+    yield* write(CONFIG);
+    yield* write({ type: INPUT_LINE.STOP });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+  }),
 );
 
 it.effect(
