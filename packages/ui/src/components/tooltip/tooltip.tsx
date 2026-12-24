@@ -25,7 +25,7 @@ const HINT_COLLISION = { side: "flip", align: "shift", fallbackAxisSide: "none" 
 const BESIDE_COLLISION = { ...HINT_COLLISION, fallbackAxisSide: "end" } as const;
 
 export const TOOLTIP_CHORD =
-  "ui-tooltip-chord -my-px [--ui-shortcut-depth:transparent] [--ui-shortcut-fill:color-mix(in_srgb,var(--ui-color-tooltip-text)_14%,transparent)] [--ui-shortcut-ink:var(--ui-color-tooltip-chord)] [--ui-shortcut-line:transparent]";
+  "ui-tooltip-chord -my-1 -me-1 h-4 min-w-4 rounded-(--ui-space-4) bg-tooltip-edge px-1 shadow-none [--ui-shortcut-ink:var(--ui-color-tooltip-chord)]";
 
 interface TooltipBase {
   id: string;
@@ -47,11 +47,13 @@ export function TooltipPill({
   label,
   shortcut,
   fixedCopy = false,
+  instant = false,
   ...base
 }: TooltipBase & {
   label: string;
   shortcut?: ReactNode;
   fixedCopy?: boolean | undefined;
+  instant?: boolean | undefined;
 }): React.JSX.Element {
   return (
     <Tooltip open>
@@ -59,9 +61,12 @@ export function TooltipPill({
         anchor={base.anchor}
         collisionAvoidance={HINT_COLLISION}
         role="tooltip"
+        data-instant={instant ? "" : undefined}
         {...hintMarks(base)}
       >
-        <ReplayWords masked={!fixedCopy}>{label}</ReplayWords>
+        <span className="[text-box:trim-both_cap_alphabetic]">
+          <ReplayWords masked={!fixedCopy}>{label}</ReplayWords>
+        </span>
         {shortcut}
       </TooltipContent>
     </Tooltip>

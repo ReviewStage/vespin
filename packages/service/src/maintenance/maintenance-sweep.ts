@@ -1,9 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
-import { Cause, Clock, Data, Effect, type Redacted } from "effect";
-import { cronCallRefusal, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
+import { Cause, Clock, Data, Effect, type Redacted, Result } from "effect";
+import { admittedCronCall, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
 import { type LateCatches, lateCatches } from "./late-catch.js";
+import { CRON_JOB } from "./maintenance-bounds.js";
 
 type SweepFailure = StoreFailure | SandboxUnavailable;
 
@@ -117,9 +118,9 @@ export const handleMaintenanceSweep = /* @__PURE__ */ Effect.fn("web/handleMaint
   ): Effect.fn.Return<Response, SweepFailure, DatabaseServices | SandboxRegistry> {
     const { request } = options;
 
-    const refused = cronCallRefusal(request, "GET", options.cronSecret);
+    const viewer = admittedCronCall(request, "GET", options.cronSecret, CRON_JOB.SWEEP);
 
-    if (refused !== undefined) return refused;
+    if (Result.isFailure(viewer)) return viewer.failure;
 
     const ran: MaintenanceSweepAnswer | SweepsFailed = yield* options.monitor
       .run(

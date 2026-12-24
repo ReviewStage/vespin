@@ -87,7 +87,8 @@ const DELIVERY_HEADER = {
   SIGNATURE: "x-hub-signature-256",
 } as const;
 
-const signatureHolds = hmacVerifier({
+const signedViewer = hmacVerifier({
+  source: "github",
   header: DELIVERY_HEADER.SIGNATURE,
   encoding: "hex",
   prefix: "sha256=",
@@ -544,6 +545,7 @@ export function githubDeliveryReadsHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    GITHUB_DELIVERY_READ.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const decoded = yield* Effect.option(
@@ -588,7 +590,9 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
     if (githubWebhookSecret === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
     const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
 
-    if (!signatureHolds(request, body, githubWebhookSecret)) {
+    const viewer = signedViewer(request, body, githubWebhookSecret);
+
+    if (viewer === undefined) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 

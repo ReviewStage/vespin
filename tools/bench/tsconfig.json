@@ -4,7 +4,7 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["*.ts"],
+  "include": ["*.ts", "first-sync/*.ts"],
   "references": [
     {
       "path": "../../packages/host"
