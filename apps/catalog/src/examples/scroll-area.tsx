@@ -6,6 +6,7 @@ import {
   GAP,
   Inline,
   SCROLL_AXIS,
+  SCROLL_FADE,
   SCROLL_GUTTER,
   SCROLL_OVERSCROLL,
   SCROLL_SIZE,
@@ -106,6 +107,17 @@ function ScrollAreas(): React.JSX.Element {
           {[3, ROWS.length].map((count) => (
             <div key={count} className="catalog-scroll-room">
               <ScrollArea gutter={SCROLL_GUTTER.STABLE}>
+                <Rows count={count} />
+              </ScrollArea>
+            </div>
+          ))}
+        </Inline>
+      </CatalogSection>
+      <CatalogSection id="scroll-area-fade" title="Faded edges, short and long">
+        <Inline gap={GAP.SECTION}>
+          {[3, ROWS.length].map((count) => (
+            <div key={count} className="catalog-scroll-room">
+              <ScrollArea fade={SCROLL_FADE.EDGES}>
                 <Rows count={count} />
               </ScrollArea>
             </div>

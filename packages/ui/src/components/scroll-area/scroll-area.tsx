@@ -1,5 +1,6 @@
-import type { ComponentPropsWithRef, ReactNode } from "react";
-import { ScrollArea as ShadcnScrollArea } from "../../shadcn/scroll-area.js";
+import { type ComponentPropsWithRef, type ReactNode, useRef } from "react";
+import { ScrollBar, ScrollArea as ShadcnScrollArea } from "../../shadcn/scroll-area.js";
+import { BAR_AXIS, type BarAxis, useOverlayBars } from "./use-overlay-bars.js";
 
 export const SCROLL_AXIS = {
   VERTICAL: "vertical",
@@ -31,11 +32,19 @@ export const SCROLL_GUTTER = {
 
 export type ScrollGutter = (typeof SCROLL_GUTTER)[keyof typeof SCROLL_GUTTER];
 
+export const SCROLL_FADE = {
+  NONE: "none",
+  EDGES: "edges",
+} as const;
+
+export type ScrollFade = (typeof SCROLL_FADE)[keyof typeof SCROLL_FADE];
+
 export type ScrollAreaProps = {
   axis?: ScrollAxis | undefined;
   size?: ScrollSize | undefined;
   gutter?: ScrollGutter | undefined;
   overscroll?: ScrollOverscroll | undefined;
+  fade?: ScrollFade | undefined;
   children: ReactNode;
 } & Omit<
   ComponentPropsWithRef<"div">,
@@ -47,6 +56,18 @@ const SIZE_CLASS = {
   [SCROLL_SIZE.CONTENT]: "flex-initial max-block-full",
   [SCROLL_SIZE.ROWS]: "flex-initial max-h-scroll-rows",
 } as const satisfies Record<ScrollSize, string>;
+
+const VIEW_CLASS = {
+  [SCROLL_SIZE.FILL]: "flex-1",
+  [SCROLL_SIZE.CONTENT]: "flex-initial",
+  [SCROLL_SIZE.ROWS]: "flex-initial",
+} as const satisfies Record<ScrollSize, string>;
+
+const AXIS_BARS = {
+  [SCROLL_AXIS.VERTICAL]: [BAR_AXIS.VERTICAL],
+  [SCROLL_AXIS.HORIZONTAL]: [BAR_AXIS.HORIZONTAL],
+  [SCROLL_AXIS.BOTH]: [BAR_AXIS.VERTICAL, BAR_AXIS.HORIZONTAL],
+} as const satisfies Record<ScrollAxis, readonly BarAxis[]>;
 
 const OVERSCROLL_CLASS = {
   [SCROLL_OVERSCROLL.CONTAIN]: "overscroll-contain",
@@ -63,19 +84,33 @@ export function ScrollArea({
   size = SCROLL_SIZE.FILL,
   gutter = SCROLL_GUTTER.AUTO,
   overscroll = SCROLL_OVERSCROLL.CONTAIN,
+  fade = SCROLL_FADE.NONE,
   children,
   ...div
 }: ScrollAreaProps): React.JSX.Element {
+  const frame = useRef<HTMLDivElement>(null);
+  useOverlayBars(frame);
+
   return (
-    <ShadcnScrollArea
-      {...div}
-      className={`ui-scroll-area ${SIZE_CLASS[size]} ${OVERSCROLL_CLASS[overscroll]} ${GUTTER_CLASS[gutter]}`}
+    <div
+      ref={frame}
+      className={`ui-scroll-frame relative box-border flex min-h-0 min-w-0 flex-col ${SIZE_CLASS[size]}`}
       data-axis={axis}
-      data-size={size}
-      data-gutter={gutter}
-      data-overscroll={overscroll}
+      data-fade={fade}
     >
-      {children}
-    </ShadcnScrollArea>
+      <ShadcnScrollArea
+        {...div}
+        className={`ui-scroll-area isolate ${VIEW_CLASS[size]} ${OVERSCROLL_CLASS[overscroll]} ${GUTTER_CLASS[gutter]}`}
+        data-axis={axis}
+        data-size={size}
+        data-gutter={gutter}
+        data-overscroll={overscroll}
+      >
+        {children}
+      </ShadcnScrollArea>
+      {AXIS_BARS[axis].map((bar) => (
+        <ScrollBar key={bar} className="ui-scroll-bar" data-axis={bar} />
+      ))}
+    </div>
   );
 }

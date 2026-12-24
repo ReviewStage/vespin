@@ -12,6 +12,7 @@ export default defineConfig({
           setupFiles: [
             "../wire/src/testing/file-time-cap.ts",
             "../wire/src/testing/duplicate-keys.ts",
+            "src/testing/resize-observer.ts",
           ],
         },
       },

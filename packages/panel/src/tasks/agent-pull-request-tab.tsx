@@ -2601,7 +2601,7 @@ interface PullRequestTabProps {
 }
 
 const VIEW_SCROLLER =
-  ".ui-detail-page-body, .ui-detail-page-main, .pull-request-view > .ui-scroll-area, .diff-list > .ui-scroll-area";
+  ".ui-detail-page-body, .ui-detail-page-main, .pull-request-view > .ui-scroll-frame > .ui-scroll-area, .diff-list > .ui-scroll-frame > .ui-scroll-area";
 
 function viewScroller(box: Element, root: Element): boolean {
   const view = box.closest(".pull-request-view");

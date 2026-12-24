@@ -40,7 +40,7 @@ import { CountFigure } from "../count-figure/count-figure.js";
 import { iconPickerChoiceOf } from "../icon-picker/icon-picker.js";
 import { OneLine } from "../one-line/one-line.js";
 import { ROVING_STOP, rovingItem, useRovingKeys } from "../roving-keys/roving-keys.js";
-import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
+import { SCROLL_FADE, SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
@@ -946,7 +946,7 @@ function SteeredItem({
 
 function MenuRows({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <ScrollArea size={SCROLL_SIZE.CONTENT}>
+    <ScrollArea size={SCROLL_SIZE.CONTENT} fade={SCROLL_FADE.EDGES}>
       <div className="flex flex-col">{children}</div>
     </ScrollArea>
   );
@@ -2043,7 +2043,7 @@ function MenuSheet({
       {page !== undefined && isPanel(page) ? (
         <SheetPanel key={page.label} entry={page} onBack={back} onClose={() => onClose(true)} />
       ) : (
-        <ScrollArea size={SCROLL_SIZE.CONTENT}>
+        <ScrollArea size={SCROLL_SIZE.CONTENT} fade={SCROLL_FADE.EDGES}>
           <div
             ref={listed}
             id={id}

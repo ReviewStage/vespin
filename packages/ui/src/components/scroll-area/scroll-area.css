@@ -1,3 +1,15 @@
+@property --ui-scroll-fade-above {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --ui-scroll-fade-below {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @layer components {
   .ui-scroll-area[tabindex="-1"] {
     outline: none;
@@ -16,5 +28,93 @@
   .ui-scroll-area[data-axis="both"] {
     overflow-x: auto;
     overflow-y: auto;
+  }
+
+  .ui-scroll-frame[data-fade="edges"] > .ui-scroll-area:not([data-axis="horizontal"]) {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--ui-scroll-fade-above),
+      #000 calc(100% - var(--ui-scroll-fade-below)),
+      transparent
+    );
+    transition:
+      --ui-scroll-fade-above var(--ui-duration-quick) var(--ui-motion-exit),
+      --ui-scroll-fade-below var(--ui-duration-quick) var(--ui-motion-exit);
+  }
+
+  .ui-scroll-frame[data-more-above] > .ui-scroll-area {
+    --ui-scroll-fade-above: var(--ui-scroll-fade);
+  }
+
+  .ui-scroll-frame[data-more-below] > .ui-scroll-area {
+    --ui-scroll-fade-below: var(--ui-scroll-fade);
+  }
+
+  .ui-scroll-bar {
+    display: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .ui-scroll-frame > .ui-scroll-area {
+      scrollbar-width: none;
+    }
+
+    .ui-scroll-bar[data-overflows] {
+      display: block;
+      container-type: size;
+    }
+
+    .ui-scroll-bar[data-axis="vertical"] {
+      inset-block: var(--ui-scroll-bar-inset);
+      inset-inline-end: var(--ui-scroll-bar-inset);
+      width: var(--ui-scroll-bar-width);
+    }
+
+    .ui-scroll-bar[data-axis="horizontal"] {
+      inset-inline: var(--ui-scroll-bar-inset);
+      inset-block-end: var(--ui-scroll-bar-inset);
+      height: var(--ui-scroll-bar-width);
+    }
+
+    .ui-scroll-frame[data-axis="both"] > .ui-scroll-bar[data-axis="vertical"] {
+      inset-block-end: calc(2 * var(--ui-scroll-bar-inset) + var(--ui-scroll-bar-width));
+    }
+
+    .ui-scroll-frame[data-axis="both"] > .ui-scroll-bar[data-axis="horizontal"] {
+      inset-inline-end: calc(2 * var(--ui-scroll-bar-inset) + var(--ui-scroll-bar-width));
+    }
+
+    .ui-scroll-bar > * {
+      background: var(--ui-color-scrollbar);
+      opacity: 0;
+      transition: opacity var(--ui-duration-quick) var(--ui-motion-exit);
+    }
+
+    .ui-scroll-bar[data-axis="vertical"] > * {
+      --ui-scroll-thumb: max(
+        var(--ui-scroll-thumb-least),
+        calc(var(--ui-scroll-bar-share) * 100cqh)
+      );
+
+      height: var(--ui-scroll-thumb);
+      transform: translateY(calc(var(--ui-scroll-bar-at) * (100cqh - var(--ui-scroll-thumb))));
+    }
+
+    .ui-scroll-bar[data-axis="horizontal"] > * {
+      --ui-scroll-thumb: max(
+        var(--ui-scroll-thumb-least),
+        calc(var(--ui-scroll-bar-share) * 100cqw)
+      );
+
+      width: var(--ui-scroll-thumb);
+      height: 100%;
+      transform: translateX(calc(var(--ui-scroll-bar-at) * (100cqw - var(--ui-scroll-thumb))));
+    }
+
+    .ui-scroll-frame:is(:hover, [data-scrolling]) > .ui-scroll-bar > *,
+    .ui-scroll-bar > :active {
+      opacity: 1;
+    }
   }
 }
