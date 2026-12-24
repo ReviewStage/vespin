@@ -7,17 +7,16 @@ import type {
   TriggerEvent,
   TriggerProvider,
 } from "@repo/features/trigger-catalog";
-import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
+import { EXCESS_KEYS, type UnparsedWireValue, Viewer } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Duration, type Effect, type Option, Redacted, type Schema } from "effect";
 
-export const TRIGGER_VERIFICATION = {
-  VALID: "valid",
+export const TRIGGER_REFUSAL = {
   INVALID: "invalid",
   UNCONFIGURED: "unconfigured",
 } as const;
 
-type TriggerVerification = (typeof TRIGGER_VERIFICATION)[keyof typeof TRIGGER_VERIFICATION];
+type TriggerRefusal = (typeof TRIGGER_REFUSAL)[keyof typeof TRIGGER_REFUSAL];
 
 export interface TriggerRequest {
   readonly headers: Readonly<Record<string, string | undefined>>;
@@ -53,7 +52,7 @@ export interface TriggerSource<R> {
   readonly verify: (
     request: TriggerRequest,
     body: Uint8Array,
-  ) => Effect.Effect<TriggerVerification, never, R>;
+  ) => Effect.Effect<Viewer | TriggerRefusal, never, R>;
   readonly lifecycle?: (
     delivery: TriggerDelivery,
   ) => Effect.Effect<boolean, TaskStoreFailure, DatabaseServices>;
@@ -75,6 +74,7 @@ interface HmacTimestamp {
 }
 
 export interface HmacSignature {
+  readonly source: string;
   readonly header: string;
   readonly encoding: "hex" | "base64";
   readonly prefix?: string;
@@ -137,29 +137,32 @@ export function readDelivery<S extends Schema.ConstraintDecoder<unknown>>(
 
 export function hmacVerifier(signature: HmacSignature) {
   const name = signature.header.toLowerCase();
+  const viewer = Viewer.cases.Webhook.make({ source: signature.source });
 
   return (
     request: TriggerRequest,
     body: Uint8Array,
     secret: Redacted.Redacted,
     nowMillis?: number,
-  ): boolean => {
+  ): Viewer | undefined => {
     const header = request.headers[name]?.trim();
 
-    if (header === undefined) return false;
+    if (header === undefined) return undefined;
     const signed = signedAheadOf(signature.timestamp, request, nowMillis);
 
-    if (signed === undefined) return false;
+    if (signed === undefined) return undefined;
     const key = Redacted.value(secret);
 
-    if (key.trim().length === 0) return false;
+    if (key.trim().length === 0) return undefined;
     const wanted = createHmac("sha256", key).update(signed).update(body).digest();
 
-    return offeredDigests(signature, header).some((encoded) => {
+    const holds = offeredDigests(signature, header).some((encoded) => {
       const offered = decodedDigest(encoded, signature.encoding);
 
       return offered?.length === wanted.length && timingSafeEqual(offered, wanted);
     });
+
+    return holds ? viewer : undefined;
   };
 }
 

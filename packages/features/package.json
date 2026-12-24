@@ -546,6 +546,7 @@
   },
   "types": "./src/index.ts",
   "scripts": {
+    "contract:shape": "tsx scripts/contract-shape.ts",
     "emoji:data": "tsx scripts/emoji-data.ts",
     "fetched-reads": "tsx scripts/fetched-reads.ts",
     "smoke": "pnpm --filter @repo/agent-runner build && tsx scripts/runner-fits.ts",

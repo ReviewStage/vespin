@@ -1,9 +1,4 @@
-import {
-  cardPutOff,
-  type DeckCard,
-  type DeckView,
-  deckFinished,
-} from "@repo/features/inbox-deck-model";
+import { cardPutOff, type DeckCard, type DeckView } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
 import {
@@ -208,16 +203,12 @@ function cardPinned(card: MailRunCard): boolean {
 
 export function mailListed<Item extends InboxRow>(
   cards: readonly DeckCard<InboxAnyHolder, Item>[],
-  { deck, remaining }: Pick<DeckView<InboxAnyHolder, Item>, "deck" | "remaining">,
+  { remaining }: Pick<DeckView<InboxAnyHolder, Item>, "remaining">,
   now: number,
 ): readonly DeckCard<InboxAnyHolder, Item>[] {
   const left = new Set(remaining.map((card) => card.key));
 
-  return cards.filter(
-    (card) =>
-      left.has(card.key) ||
-      (cardPinned(card) && !deckFinished(deck, card) && !cardPutOff(card, now)),
-  );
+  return cards.filter((card) => left.has(card.key) || (cardPinned(card) && !cardPutOff(card, now)));
 }
 
 interface MailRun<Card> {
