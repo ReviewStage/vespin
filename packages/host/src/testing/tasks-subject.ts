@@ -79,7 +79,6 @@ import {
   type TaskTreeAnswer,
 } from "@repo/features/task-wire";
 import {
-  type BlockCallFailure,
   BROWSER_TAB_OPEN_FAILURE,
   type FollowerCallFailure,
   type HeldTask,
@@ -87,7 +86,6 @@ import {
   listedTasksViewSchema,
   type ParentCallFailure,
   PICTURE_KEEP_FAILURE,
-  type RelationCallFailure,
   type RepositoryCallFailure,
   TASK_CALL_FAILURE,
   type TaskCallFailure,
@@ -204,8 +202,6 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   taskRowAgents: AgentRow[];
   personHiddenAgents: number;
   deleteAnswered: Effect.Effect<void>;
-  relationFails: boolean;
-  relationAnswered: Effect.Effect<void>;
   createAnswer: TaskCallResult<TaskStarted, RepositoryCallFailure>;
   createKeys: (string | undefined)[];
   createRequests: TaskCreateRequest[];
@@ -787,8 +783,6 @@ export function fakeService(tasks: Task[]): FakeService {
     taskRowAgents: [],
     personHiddenAgents: 0,
     deleteAnswered: Effect.void,
-    relationFails: false,
-    relationAnswered: Effect.void,
     createAnswer: { ok: false, failure: TASK_CALL_FAILURE.UNANSWERED },
     createKeys: [],
     createRequests: [],
@@ -1625,16 +1619,7 @@ export function fakeService(tasks: Task[]): FakeService {
         }
 
         if (read.name === TASK_SEARCH_READ.name) {
-          const query = params.query?.toLowerCase() ?? "";
-          const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
-          rows.set({
-            tasks: service.tasks
-              .filter((each) => each.name.toLowerCase().includes(query))
-              .map(rowOfTask),
-            agents: [],
-          });
-
-          return Effect.succeed(rows.first());
+          return Effect.die("no task search in this suite");
         }
 
         if (read.name === TASK_PAGE_READ.name) {
@@ -1862,18 +1847,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: moved } };
       }),
-    block: (taskId, change) =>
-      Effect.sync((): TaskCallResult<TaskWritten, BlockCallFailure> => {
-        const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-        if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
-        const blocked = { ...found, blockedBy: [...(found.blockedBy ?? []), change.taskId] };
-        service.tasks = service.tasks.map((candidate) =>
-          candidate.id === taskId ? blocked : candidate,
-        );
-
-        return { ok: true, answer: { task: blocked } };
-      }),
+    block: () => Effect.die("no block write in this suite"),
     follow: (taskId) =>
       followersWrite(taskId, (followers) =>
         followers.some((each) => each.userId === READER_ID)
@@ -1908,26 +1882,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: parented } };
       }),
-    changeRelation: (taskId, { taskId: otherId }) =>
-      Effect.sync((): TaskCallResult<TaskWritten, RelationCallFailure> => {
-        const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-        if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
-
-        if (service.relationFails) return { ok: false, failure: TASK_CALL_FAILURE.UNANSWERED };
-
-        const moved = {
-          ...found,
-          blockedBy: (found.blockedBy ?? []).filter((id) => id !== otherId),
-          parentTaskId: otherId,
-        };
-
-        service.tasks = service.tasks.map((candidate) =>
-          candidate.id === taskId ? moved : candidate,
-        );
-
-        return { ok: true, answer: { task: moved } };
-      }).pipe(Effect.tap(() => service.relationAnswered)),
+    changeRelation: () => Effect.die("no relation change in this suite"),
     rename: (taskId, { name }, key) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
         service.renameKeys.push(key);
