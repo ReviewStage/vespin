@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DRIZZLE_MIGRATIONS, EFFECT_MIGRATIONS_TABLE } from "@repo/database/core/migrator";
+import { DRIZZLE_MIGRATIONS } from "@repo/database/core/migrator";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import {
@@ -224,7 +224,7 @@ async function publicTableNames(): Promise<readonly string[]> {
 
   return rows
     .map((row) => Schema.decodeUnknownSync(NameRowSchema)(row).name)
-    .filter((name) => name !== DRIZZLE_MIGRATIONS.TABLE && name !== EFFECT_MIGRATIONS_TABLE)
+    .filter((name) => name !== DRIZZLE_MIGRATIONS.TABLE)
     .sort();
 }
 

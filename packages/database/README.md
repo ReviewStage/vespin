@@ -50,24 +50,3 @@ migration, then `sync:render` it with the table's name, which drops the
 table's triggers before the migration's statements and creates them after.
 The drift check (`src/sync/__tests__/capture.test.ts`) fails until the
 migrated database carries exactly what the declarations render.
-
-### The history transfer
-
-Until every database has run it once, the runner first copies the old
-`effect/sql` runner's history across. That runner recorded what it applied in
-`effect_sql_migrations`, under the file tags of the journal the folders
-replaced (`0081_better_auth_1_7`), which Drizzle's migrator never reads. When
-`public.__drizzle_migrations` is absent and `effect_sql_migrations` stands, the
-runner creates Drizzle's table and writes one row per recorded tag, with the
-folder that tag moved to (`src/core/effect-migration-folders.ts`), the
-folder's `migration.sql` hash, and the millis its name carries: what Drizzle's
-migrator would have written had it applied those folders itself. A recorded
-tag with no folder fails the run, naming the tag, and writes nothing.
-
-The folders were made by `drizzle-kit up` from the 0.x journal. 0026 through
-0094 were written by hand while drizzle-kit was out of the repository and had
-no snapshot, so before `up` each was given the one `generate --custom` writes:
-the previous snapshot under a fresh id, its parent the previous id.
-
-The transfer and the map go once production and every preview have migrated,
-together with `effect_sql_migrations`.
