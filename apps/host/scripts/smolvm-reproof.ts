@@ -16,8 +16,6 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { NodeSink, NodeStream } from "@effect/platform-node";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
-import { SANDBOX_IMAGE_REPOSITORY } from "@repo/features/sandbox-request-wire";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
   DARWIN_HOST,
   type GatewayDecider,
@@ -26,7 +24,7 @@ import {
   HOST_VM_EGRESS_RULES,
   HOST_VM_GUEST_GATEWAY,
   HOST_VM_GUEST_SUBNET,
-} from "@repo/host/daemon";
+} from "@repo/device/daemon";
 import {
   SMOLVM_ACTED,
   SMOLVM_EGRESS_ACTION,
@@ -50,7 +48,9 @@ import {
   smolvmResume,
   smolvmStart,
   smolvmStop,
-} from "@repo/host/smolvm";
+} from "@repo/device/smolvm";
+import { SANDBOX_IMAGE_REPOSITORY } from "@repo/features/sandbox-request-wire";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { Cause, Duration, Effect, Exit, Predicate, Result, Schema, Scope, Stream } from "effect";
 import { HttpClientRequest } from "effect/http";
 
