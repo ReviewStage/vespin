@@ -64,7 +64,7 @@ import { installScrollIntoView } from "./scroll-into-view.js";
 import { tasksControl } from "./tasks-control.js";
 import { type TestWindowRouter, windowRouter } from "./window-router.js";
 
-const WORKSPACE: Workspace = {
+export const WORKSPACE: Workspace = {
   id: "workspace-acme",
   name: "Acme",
   role: WORKSPACE_ROLE.MEMBER,
@@ -203,7 +203,7 @@ function holdChoices(): void {
   }).deliverModels;
 }
 
-function layIntegrations(workspaceId: string): void {
+export function layIntegrations(workspaceId: string): void {
   const read =
     world.sentryRefusals > 0
       ? { failed: true as const }
@@ -282,6 +282,7 @@ class AutomationsWorld {
   workspaceIntegrations: AppWorkspaceIntegrations = NO_KEYS_HELD;
   deliverIntegrations: HostReadsHanded["deliverIntegrations"] = () => undefined;
   sentryInstalls: string[] = [];
+  slackInstalls: string[] = [];
   changeRefusal: AutomationCallFailure | undefined;
   deleteRefusal: AutomationCallFailure | undefined;
   secretsAsked: string[] = [];
@@ -354,6 +355,7 @@ beforeEach(() => {
     installations: [{ installationId: "a1b2c3d4-0000-4000-8000-000000000001" }],
   };
   world.sentryInstalls = [];
+  world.slackInstalls = [];
   world.sentryRefusals = 0;
   world.integrationsFollowed = new Set();
   world.workspaceIntegrations = NO_KEYS_HELD;
@@ -493,6 +495,12 @@ beforeEach(() => {
           status: FAKE_ANSWER.DONE,
           value: { channels: world.slackChannels ?? [] },
         });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL) {
+        world.slackInstalls.push(request.payload.workspaceId);
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_SENTRY_INSTALL) {

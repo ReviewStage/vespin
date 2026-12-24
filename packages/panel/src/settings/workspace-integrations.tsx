@@ -121,7 +121,7 @@ export function ConnectButton({
   );
 }
 
-interface Connect {
+export interface Connect {
   readonly running: boolean;
   readonly refusal: string | undefined;
   readonly connect: () => void;

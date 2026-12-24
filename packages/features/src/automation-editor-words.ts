@@ -300,7 +300,8 @@ export const LINEAR_WORDS = {
 export const SLACK_WORDS = {
   NOT_CONNECTED: "Slack isn't connected",
   OPEN_SETTINGS: "Open workspace settings",
-  CONNECT: "Connect Slack",
+  CONNECT_DETAIL: "Connect Slack to run on new messages.",
+  ASK_TO_CONNECT: "An owner or admin needs to connect Slack to this workspace.",
   NOT_CONNECTED_DETAIL: `Its messages reach ${PRODUCT_NAME} through the workspace's Slack bot, which an owner or admin connects, here or in Settings › Workspace under Connections.`,
   CHANNELS: "Channels",
   CHANNELS_DETAIL:
