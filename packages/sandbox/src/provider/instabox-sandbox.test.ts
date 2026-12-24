@@ -4,7 +4,7 @@ import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration, Effect, Option, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
-import { cloudSandboxEntries } from "./sandbox-provider.js";
+import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
 
 const MACHINE_ID = "m_fixture";
 
