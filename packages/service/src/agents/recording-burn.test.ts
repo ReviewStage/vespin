@@ -24,16 +24,16 @@ describe("recording-burn formatting", () => {
 
   it("formats PR evidence GIF block with Vespin link and collapsed steps details", () => {
     const block = formatRecordingEvidenceBlock({
-      caption: "Sign-in and theme toggle",
+      caption: "Ada's sign-in and theme toggle",
       mediaUrl: "https://github.com/Acme/Relay/blob/pr-12/1-sign-in-abc.gif?raw=true",
       vespinUrl: "https://vespin.dev/acme/agent/a1",
       marks: SAMPLE_MARKS,
       asGif: true,
     });
 
-    expect(block).toContain("**Sign-in and theme toggle**");
+    expect(block).toContain("**Ada's sign-in and theme toggle**");
     expect(block).toContain(
-      '<a href="https://vespin.dev/acme/agent/a1"><img src="https://github.com/Acme/Relay/blob/pr-12/1-sign-in-abc.gif?raw=true" alt="Sign-in and theme toggle" width="920"></a>',
+      '<a href="https://vespin.dev/acme/agent/a1"><img src="https://github.com/Acme/Relay/blob/pr-12/1-sign-in-abc.gif?raw=true" alt="Ada&#39;s sign-in and theme toggle" width="920"></a>',
     );
     expect(block).toContain("<details>\n<summary>3 steps · open in Vespin</summary>");
     expect(block).toContain("- **Sign in** (`0:00`)");

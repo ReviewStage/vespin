@@ -26,6 +26,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
+import { shellQuoted } from "@repo/features/shell-quote";
 import {
   type CommandExit,
   type ImageNotReady,
@@ -160,24 +161,20 @@ function sandboxNameOf(loginId: string): string {
   return `${SANDBOX_NAME}${createHash("sha256").update(loginId).digest("hex").slice(0, 32)}`;
 }
 
-function quoted(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
-}
-
 function readFilesScript(): string {
   return [AGY_FILES.TOKEN, AGY_FILES.AUTH_STATE]
     .map(
       (file) =>
-        `if [ -s ${quoted(file)} ] && [ "$(stat -c %s ${quoted(file)})" -le ${MAX_FILE_BYTES} ]; then base64 -w0 ${quoted(file)}; fi; echo`,
+        `if [ -s ${shellQuoted(file)} ] && [ "$(stat -c %s ${shellQuoted(file)})" -le ${MAX_FILE_BYTES} ]; then base64 -w0 ${shellQuoted(file)}; fi; echo`,
     )
     .join("\n");
 }
 
 function loginScript(): string {
   return [
-    `exec > ${quoted(LOGIN_OUTPUT)} 2>&1`,
-    `[ -x ${quoted(agyPath())} ] || sudo -n sh -c ${quoted(agyInstallScript())} < /dev/null || exit`,
-    `exec ${quoted(agyPath())} acp --login`,
+    `exec > ${shellQuoted(LOGIN_OUTPUT)} 2>&1`,
+    `[ -x ${shellQuoted(agyPath())} ] || sudo -n sh -c ${shellQuoted(agyInstallScript())} < /dev/null || exit`,
+    `exec ${shellQuoted(agyPath())} acp --login`,
   ].join("\n");
 }
 
@@ -219,7 +216,7 @@ const asRoot = (sandboxName: string, step: LoginStep, script: string) =>
   );
 
 const outputRead = (sandboxName: string) =>
-  asRoot(sandboxName, LOGIN_STEP.OUTPUT_READ, `cat ${quoted(LOGIN_OUTPUT)}`);
+  asRoot(sandboxName, LOGIN_STEP.OUTPUT_READ, `cat ${shellQuoted(LOGIN_OUTPUT)}`);
 
 const addressIn = (printed: Option.Option<string>) =>
   Option.flatMap(printed, (text) => Option.fromNullishOr(SIGN_IN_ADDRESS.exec(text)?.[0]));
