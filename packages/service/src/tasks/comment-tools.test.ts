@@ -39,8 +39,15 @@ import {
 } from "@repo/features/description-comment-wire";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { sentMessageWords } from "@repo/features/transcript-copy";
+import { commentLineOf } from "@repo/features/transcript-lines";
 import { SandboxRegistry } from "@repo/sandbox";
-import { MESSAGE_ROLE, SANDBOX_PROVIDER, unparsedWire, valueFromJsonText } from "@repo/wire";
+import {
+  COMMENT_LINE_BOUNDS,
+  MESSAGE_ROLE,
+  SANDBOX_PROVIDER,
+  unparsedWire,
+  valueFromJsonText,
+} from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
@@ -762,4 +769,29 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         ]);
       }),
   );
+
+  it("bounds long quote, title, and comment text in commentLineMetadata so transcript decoding succeeds", () => {
+    const metadata = commentLineMetadata({
+      threadId: "22222222-2222-4222-8222-222222222222",
+      mediaId: "11111111-1111-4111-8111-111111111111",
+      quote: "q".repeat(COMMENT_LINE_BOUNDS.QUOTE_CHARS + 50),
+      page: {
+        id: "33333333-3333-4333-8333-333333333333",
+        title: "t".repeat(COMMENT_LINE_BOUNDS.TITLE_CHARS + 50),
+      },
+      words: "w".repeat(COMMENT_LINE_BOUNDS.WORDS_CHARS + 50),
+    });
+
+    const parsed = commentLineOf({
+      id: "msg-1",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: AGENT_PART.TEXT, text: "raw" }],
+      metadata: valueFromJsonText(JSON.stringify(metadata)),
+    });
+
+    expect(parsed).toBeDefined();
+    expect(parsed?.quote?.length).toBeLessThanOrEqual(COMMENT_LINE_BOUNDS.QUOTE_CHARS);
+    expect(parsed?.page_title?.length).toBeLessThanOrEqual(COMMENT_LINE_BOUNDS.TITLE_CHARS);
+    expect(parsed?.words?.length).toBeLessThanOrEqual(COMMENT_LINE_BOUNDS.WORDS_CHARS);
+  });
 });

@@ -1,16 +1,22 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
   hasRepository,
   readAgentOfConversation,
+  readVisibleAgent,
 } from "@repo/database/models/agent-store";
+import { readCommentThreadHolder } from "@repo/database/models/description-comments";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import type { InboxAttachmentRef } from "@repo/features/inbox-attachment-link";
+import { commentPlace, linkOf } from "@repo/features/link-grammar";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
-import { Effect, Option, Result } from "effect";
+import { ACTION_RESULT_STATUS } from "@repo/wire";
+import { Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import type { UnparsedWireValue, WireRecord } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
@@ -45,6 +51,7 @@ import {
 } from "../answer-reach.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { taskIdOfInput } from "../task-ref.js";
+import { workspaceStepOf } from "../written-mentions.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
@@ -54,6 +61,7 @@ import {
   recordDescriptionEdit,
 } from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
+import { turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
 import {
   openPullRequest,
   PULL_REQUEST_UNAVAILABLE,
@@ -285,6 +293,16 @@ export function runAgentPostPullRequestEvidence(
   );
 }
 
+const ACCEPTED_MEDIA_COMMENT_REPLY = Schema.Struct({
+  status: Schema.Literal(ACTION_RESULT_STATUS.ACCEPTED),
+  mediaId: Schema.NonEmptyString,
+  thread: Schema.NonEmptyString,
+});
+
+const COMMENT_REPLY_INPUT = Schema.Struct({
+  words: Schema.NonEmptyString,
+});
+
 export function runAgentComment(
   admitted: AdmittedConversation,
   name: CommentToolName,
@@ -307,8 +325,63 @@ export function runAgentComment(
     const workspaceId = found.success.organizationId;
     const reach: AnswerReach = agentAnswerReach(found.success);
 
-    if (named.success === undefined)
-      return yield* runCommentTool(name, { workspaceId, writer, reach }, input);
+    if (named.success === undefined) {
+      const answered = yield* runCommentTool(name, { workspaceId, writer, reach }, input);
+
+      const mediaReply =
+        name === AGENT_TOOL.REPLY_TO_COMMENT
+          ? Option.getOrUndefined(
+              Schema.decodeUnknownOption(ACCEPTED_MEDIA_COMMENT_REPLY)(answered),
+            )
+          : undefined;
+
+      const replyInput =
+        mediaReply === undefined
+          ? undefined
+          : Option.getOrUndefined(Schema.decodeUnknownOption(COMMENT_REPLY_INPUT)(input));
+
+      const replyWords = replyInput?.words.trim() ?? "";
+
+      if (mediaReply !== undefined && replyWords !== "") {
+        const { mediaId, thread: threadId } = mediaReply;
+
+        yield* Effect.gen(function* () {
+          const holder = yield* readCommentThreadHolder(admitted.caller, threadId);
+
+          if (
+            Option.isNone(holder) ||
+            holder.value.agentId === null ||
+            holder.value.taskId !== null
+          ) {
+            return;
+          }
+
+          const manager =
+            found.success.id === holder.value.agentId
+              ? found.success
+              : Option.getOrUndefined(
+                  yield* readVisibleAgent(admitted.caller, holder.value.agentId),
+                );
+
+          if (manager === undefined || manager.kind !== AGENT_KIND.MANAGER) return;
+          const place = commentPlace({ agentId: manager.id }, threadId, { mediaId });
+
+          if (place === undefined) return;
+          const step = yield* workspaceStepOf(admitted.caller, workspaceId);
+          const href = linkOf(place, step);
+          const inReplyTo = yield* turnThreadOf(manager);
+
+          yield* writeManagerSaid(manager, {
+            clientKey: `comment-reply:${randomUUID()}`,
+            text: `[a picture](${href})\n\n${replyWords}`,
+            attachments: [],
+            inReplyTo,
+          });
+        }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
+      }
+
+      return answered;
+    }
 
     const task = yield* agentTaskOf(admitted, found.success, named.success, {
       opening: "Not run",

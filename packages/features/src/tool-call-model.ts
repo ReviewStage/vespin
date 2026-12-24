@@ -1922,6 +1922,7 @@ export type ToolTarget =
       readonly kind: typeof TOOL_TARGET.COMMENT;
       readonly task: string;
       readonly page: string | undefined;
+      readonly media?: string | undefined;
       readonly thread: string | undefined;
     }
   | { readonly kind: typeof TOOL_TARGET.PULL_REQUEST; readonly url: string }
@@ -1936,7 +1937,13 @@ export function placeOfCommentTarget(
   target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.COMMENT }>,
 ): LinkDestination {
   const taskId = target.task;
-  const on = target.page === undefined ? undefined : { pageId: target.page };
+
+  const on =
+    target.media !== undefined
+      ? { mediaId: target.media }
+      : target.page === undefined
+        ? undefined
+        : { pageId: target.page };
 
   const thread =
     target.thread === undefined ? undefined : commentPlace({ taskId }, target.thread, on);
@@ -2051,13 +2058,14 @@ function commentedOn(call: TargetedCall): ToolTarget {
 
   if (task === undefined) return TASK_TARGET;
   const answer = isRecord(call.output) ? call.output.page : undefined;
-  const onMedia = stringAt(call.output, "mediaId") !== undefined;
+  const media = stringAt(call.input, "media") ?? stringAt(call.output, "mediaId");
 
   return {
     kind: TOOL_TARGET.COMMENT,
     task,
     page: stringAt(call.input, "page") ?? stringAt(answer, "id"),
-    thread: onMedia ? undefined : stringAt(call.input, "thread"),
+    ...(media === undefined ? undefined : { media }),
+    thread: stringAt(call.input, "thread") ?? stringAt(call.output, "thread"),
   };
 }
 

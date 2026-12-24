@@ -53,7 +53,7 @@ const FRAME =
 
 const FRAME_DRAWN = `${FRAME} min-h-0`;
 
-const TILE = "ui-picture-set-tile flex min-w-0 max-w-full flex-col";
+const TILE = "ui-picture-set-tile relative flex min-w-0 max-w-full flex-col";
 const TILE_FEW = "shrink grow-[var(--ui-picture-ratio)] basis-picture-row";
 const TILE_MANY = "w-picture-thumb flex-none";
 
@@ -186,6 +186,7 @@ export function PictureSetTile({
   caption = "",
   why,
   onOpen,
+  onOpenComments,
   tileRef,
   openComments = 0,
   unreadComments,
@@ -197,6 +198,7 @@ export function PictureSetTile({
   caption?: string | undefined;
   why?: string | undefined;
   onOpen?: (() => void) | undefined;
+  onOpenComments?: (() => void) | undefined;
   tileRef?: Ref<HTMLLIElement> | undefined;
   openComments?: number | undefined;
   unreadComments?: boolean | undefined;
@@ -209,6 +211,8 @@ export function PictureSetTile({
 
   const gone = state.kind === PICTURE_STATE.MISSING;
   const failed = state.kind === PICTURE_STATE.FAILED;
+  const interactive = !gone && !failed && onOpen !== undefined;
+  const badgeInteractive = interactive && more === 0 && onOpenComments !== undefined;
 
   const frame = (
     <Card
@@ -221,7 +225,9 @@ export function PictureSetTile({
       className={state.kind === PICTURE_STATE.READY ? FRAME_DRAWN : FRAME}
     >
       <TileFace state={state} words={words} why={why} onDrawn={setDrawn} />
-      {more > 0 ? null : <PictureCommentMark count={openComments} unread={unreadComments} />}
+      {more > 0 || badgeInteractive ? null : (
+        <PictureCommentMark count={openComments} unread={unreadComments} />
+      )}
       {more > 0 && !failed ? (
         <span
           className="ui-picture-set-more absolute inset-0 grid place-items-center bg-veil text-dialog font-dialog text-on-veil"
@@ -240,24 +246,36 @@ export function PictureSetTile({
       </Text>
     );
 
+  const tile = !interactive ? (
+    <span className="ui-picture-set-still flex w-full min-w-0 flex-col gap-ui-4">
+      {frame}
+      {said}
+    </span>
+  ) : (
+    <Tooltip label={many ? words : undefined}>
+      <PictureTile name={words} fill onOpen={() => onOpen()} caption={said}>
+        {frame}
+      </PictureTile>
+    </Tooltip>
+  );
+
   return (
     <li
       ref={tileRef}
       className={`${TILE} ${many ? TILE_MANY : TILE_FEW}`}
       style={cssCustomProperties({ "--ui-picture-ratio": ratio })}
     >
-      {gone || failed || onOpen === undefined ? (
-        <span className="ui-picture-set-still flex w-full min-w-0 flex-col gap-ui-4">
-          {frame}
-          {said}
-        </span>
-      ) : (
-        <Tooltip label={many ? words : undefined}>
-          <PictureTile name={words} fill onOpen={() => onOpen()} caption={said}>
-            {frame}
-          </PictureTile>
-        </Tooltip>
-      )}
+      {tile}
+      {badgeInteractive ? (
+        <PictureCommentMark
+          count={openComments}
+          unread={unreadComments}
+          onPress={(event) => {
+            event.stopPropagation();
+            onOpenComments();
+          }}
+        />
+      ) : null}
     </li>
   );
 }

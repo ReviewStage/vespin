@@ -8,16 +8,27 @@ import {
   createAgent,
   type NewAgent,
 } from "@repo/database/models/agent-store";
+import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
 import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
+  startMediaCommentThread,
 } from "@repo/database/models/description-comments";
+import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+  storedAttachmentOf,
+} from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import {
   DESCRIPTION_COMMENT_ACTOR,
@@ -28,6 +39,8 @@ import { inboxAttachmentAddress } from "@repo/features/inbox-attachment-link";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
+import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
+import { MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { postInboxMessage, readInboxItem, taskInboxItems } from "../../inbox/inbox-store.js";
@@ -320,6 +333,81 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           const [stored] = Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId));
           assert.equal(stored?.entries.length, 1, taskId);
         }
+      }),
+  );
+
+  it.effect(
+    "replying to a media comment on a Manager mirrors a Manager chat message linking the comment thread",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+        const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        const stored = storedAttachmentOf(png.length);
+        blobs.objects.set(stored.blobKey, {
+          bytes: png,
+          contentType: CONVERSATION_MEDIA_TYPE.PNG,
+          etag: stored.id,
+        });
+
+        const mediaId = Option.getOrThrow(
+          yield* keepConversationPicture(
+            { userId, conversationId: manager.conversationId },
+            {
+              stored,
+              sha256: randomUUID().replaceAll("-", "").repeat(2),
+              contentType: CONVERSATION_MEDIA_TYPE.PNG,
+              width: 800,
+              height: 600,
+            },
+          ),
+        ).id;
+
+        const started = yield* startMediaCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
+          {
+            clientKey: randomUUID(),
+            media: { id: mediaId, region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } },
+            quote: "mockup.png",
+            words: "Tighten the header spacing.",
+          },
+        );
+
+        assert.ok("answer" in started && "thread" in started.answer);
+        const threadId = started.answer.thread.id;
+
+        const admitted: AdmittedConversation = {
+          caller: userId,
+          target: { userId, conversationId: manager.conversationId },
+          runtimeSessionId: undefined,
+          timeZone: undefined,
+        };
+
+        const answered = yield* runAgentComment(
+          admitted,
+          AGENT_TOOL.REPLY_TO_COMMENT,
+          unparsedWire({ thread: threadId, words: "Tightened the header spacing." }),
+        );
+
+        assert.equal(answered.status, ACTION_RESULT_STATUS.ACCEPTED);
+
+        const messages = yield* queryManagerChat(userId, manager.id, { limit: 10 });
+
+        const mirrored = messages.find(
+          (message) => mediaCommentReplyOf(message.text) !== undefined,
+        );
+
+        assert.ok(mirrored);
+        assert.deepEqual(mediaCommentReplyOf(mirrored.text), {
+          line: {
+            channel: MESSAGE_CHANNEL.COMMENT,
+            thread_id: threadId,
+            media_id: mediaId,
+            words: "Tightened the header spacing.",
+          },
+          words: "Tightened the header spacing.",
+        });
       }),
   );
 });

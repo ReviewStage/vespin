@@ -332,7 +332,7 @@ function ShownTile({
 }: {
   door: AgentPictureDoor;
   shown: ShownPicture;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, withComments?: boolean) => void;
 }): ReactNode {
   const words = shown.caption === "" ? shown.name : shown.caption;
 
@@ -368,7 +368,7 @@ function KeptTile({
   picture: KeptPicture;
   words: string;
   caption: string;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, withComments?: boolean) => void;
 }): ReactNode {
   const [comments] = useMediaCommentCounts([picture.id]);
 
@@ -381,7 +381,8 @@ function KeptTile({
       height={picture.height}
       words={words}
       caption={caption}
-      onOpen={() => onOpen(picture.id)}
+      onOpen={() => onOpen(picture.id, false)}
+      onOpenComments={() => onOpen(picture.id, true)}
     />
   );
 }

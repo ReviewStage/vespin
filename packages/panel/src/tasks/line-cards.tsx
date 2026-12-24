@@ -119,36 +119,62 @@ export function SuggestionLineHead({
   );
 }
 
-function commentLink(line: CommentLineMetadata, doors: MentionDoors): string | undefined {
-  if (line.task_id === undefined || doors.place.workspace === "") return undefined;
+function commentLink(
+  line: CommentLineMetadata,
+  agentId: string | undefined,
+  doors: MentionDoors,
+): string | undefined {
+  if (doors.place.workspace === "") return undefined;
+
+  const holder =
+    line.task_id !== undefined
+      ? { taskId: line.task_id }
+      : agentId !== undefined
+        ? { agentId }
+        : undefined;
+
+  if (holder === undefined) return undefined;
 
   if (line.media_id !== undefined) {
-    const place = commentPlace({ taskId: line.task_id }, line.thread_id, {
+    const place = commentPlace(holder, line.thread_id, {
       mediaId: line.media_id,
     });
 
     return place === undefined ? undefined : linkOf(place, doors.place.workspace);
   }
 
-  return line.page_id === undefined
-    ? linkOf({ kind: LINK_DESTINATION.TASK, taskId: line.task_id }, doors.place.workspace)
-    : linkOf(
-        { kind: LINK_DESTINATION.PAGE, taskId: line.task_id, pageId: line.page_id },
-        doors.place.workspace,
-      );
+  if (line.page_id !== undefined) {
+    const place = commentPlace(holder, line.thread_id, { pageId: line.page_id });
+
+    if (place !== undefined) return linkOf(place, doors.place.workspace);
+
+    return linkOf(
+      { kind: LINK_DESTINATION.PAGE, ...holder, pageId: line.page_id },
+      doors.place.workspace,
+    );
+  }
+
+  return "taskId" in holder
+    ? linkOf({ kind: LINK_DESTINATION.TASK, taskId: holder.taskId }, doors.place.workspace)
+    : undefined;
 }
 
 export function CommentLineHead({
   line,
   received,
   fit,
+  lead = COMMENT_LINE_LEAD,
+  agentId,
 }: {
   line: CommentLineMetadata;
   received: boolean;
   fit?: SubjectFit | undefined;
+  lead?: LineLead | undefined;
+  agentId?: string | undefined;
 }): React.JSX.Element {
   const doors = useMentionDoors();
-  const href = commentLink(line, doors);
+  const contextAgentId = useContext(TranscriptAgent);
+  const href = commentLink(line, agentId ?? contextAgentId, doors);
 
   const chip =
     href === undefined ? (
@@ -158,7 +184,7 @@ export function CommentLineHead({
     );
 
   return (
-    <SubjectLine lead={leadOf(COMMENT_LINE_LEAD, received)} fit={fit} data-comment-line="">
+    <SubjectLine lead={leadOf(lead, received)} fit={fit} data-comment-line="">
       {chip}
     </SubjectLine>
   );
