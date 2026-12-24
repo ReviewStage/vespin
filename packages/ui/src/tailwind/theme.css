@@ -510,12 +510,14 @@
   --grid-template-columns-usage-meters: auto minmax(0, var(--container-progress)) auto auto;
   --grid-template-columns-usage-meters-fill: auto minmax(0, 1fr) auto auto;
   --spacing-toast-gap: var(--ui-space-8);
-  --spacing-toast-inset: var(--ui-space-12);
-  --spacing-toast-line-gap: var(--ui-space-2);
-  --spacing-toast-glyph-inset: calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
-  --spacing-toast-text-inset: calc((var(--ui-control-height) - var(--ui-type-section-leading)) / 2);
-  --radius-toast: var(--ui-radius-14);
-  --shadow-toast: 0 1px 2px var(--ui-color-shadow-soft), 0 12px 36px var(--ui-color-shadow);
+  --spacing-toast-inline: var(--ui-space-20);
+  --spacing-toast-top: var(--ui-space-16);
+  --spacing-toast-line-gap: var(--ui-space-6);
+  --spacing-toast-actions: var(--ui-space-16);
+  --spacing-toast-dismiss: var(--ui-space-2);
+  --spacing-toast-glyph-inset: calc((var(--ui-type-label-leading) - var(--ui-control-icon)) / 2);
+  --radius-toast: calc(var(--ui-radius-14) + var(--ui-space-6));
+  --shadow-toast: var(--ui-shadow-toast);
   --shadow-toast-dismiss: 0 1px 3px var(--ui-color-shadow-soft);
   --z-index-toast: var(--ui-z-toast);
 

@@ -32,45 +32,56 @@ export function ToastActions({
 }): React.JSX.Element {
   return (
     <>
-      {label === undefined ? null : href === undefined ? (
-        <Button
-          variant={BUTTON_VARIANT.OUTLINE}
-          onClick={() => {
-            onDismiss();
-            onPress();
-          }}
-        >
-          {label}
-        </Button>
-      ) : (
-        <ButtonLink
-          variant={BUTTON_VARIANT.OUTLINE}
-          href={href}
-          onClick={(event) => {
-            event.preventDefault();
-            onDismiss();
-            onPress();
-          }}
-        >
-          {label}
-        </ButtonLink>
-      )}
-      {copy === undefined ? null : (
-        <CopyButton text={copy.text} what={copy.what} copy={copy.copy} />
-      )}
-      <span className="ui-toast-dismiss absolute -top-toast-gap -left-toast-gap flex rounded-full border border-border-strong bg-background shadow-toast-dismiss">
-        <BaseToast.Close
-          render={(close) => (
-            <Tooltip label={dismissLabel}>
-              <IconButton
-                icon={<CloseIcon />}
-                label={dismissLabel}
-                size={BUTTON_SIZE.COMPACT}
-                onClick={close.onClick}
-              />
-            </Tooltip>
+      {label === undefined ? null : (
+        <span className="ui-toast-actions col-start-2 row-start-2 mt-toast-actions flex">
+          {href === undefined ? (
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              onClick={() => {
+                onDismiss();
+                onPress();
+              }}
+            >
+              {label}
+            </Button>
+          ) : (
+            <ButtonLink
+              variant={BUTTON_VARIANT.OUTLINE}
+              href={href}
+              onClick={(event) => {
+                event.preventDefault();
+                onDismiss();
+                onPress();
+              }}
+            >
+              {label}
+            </ButtonLink>
           )}
-        />
+        </span>
+      )}
+      <span className="col-start-3 row-start-1 -mt-toast-dismiss -mr-toast-dismiss flex items-center">
+        {copy === undefined ? null : (
+          <CopyButton
+            text={copy.text}
+            what={copy.what}
+            copy={copy.copy}
+            size={BUTTON_SIZE.COMPACT}
+          />
+        )}
+        <span className="ui-toast-dismiss flex">
+          <BaseToast.Close
+            render={(close) => (
+              <Tooltip label={dismissLabel}>
+                <IconButton
+                  icon={<CloseIcon />}
+                  label={dismissLabel}
+                  size={BUTTON_SIZE.COMPACT}
+                  onClick={close.onClick}
+                />
+              </Tooltip>
+            )}
+          />
+        </span>
       </span>
     </>
   );

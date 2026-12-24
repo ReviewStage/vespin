@@ -29,6 +29,7 @@ export const CARD_CORNER = {
   CONTROL: "control",
   MENU: "menu",
   DIALOG: "dialog",
+  TOAST: "toast",
 } as const;
 
 export type CardCorner = (typeof CARD_CORNER)[keyof typeof CARD_CORNER];
@@ -114,6 +115,8 @@ function cornerClass(look: CardLook, corner: CardCorner): string {
   if (corner === CARD_CORNER.MENU) return "rounded-menu";
 
   if (corner === CARD_CORNER.DIALOG) return "rounded-dialog";
+
+  if (corner === CARD_CORNER.TOAST) return "rounded-toast";
 
   if (look === CARD_LOOK.RAISED) return "rounded-card-raised";
 

@@ -32,12 +32,12 @@ function ClearAll({
   const gaps = heights.length - 1;
 
   const top: CSSProperties & Record<"--ui-toast-stack-top", string> = {
-    "--ui-toast-stack-top": `calc(${total}px + ${gaps} * var(--ui-space-8))`,
+    "--ui-toast-stack-top": `calc(${total}px + ${gaps} * var(--ui-toast-peek))`,
   };
 
   return (
     <span
-      className="ui-toast-clear flex rounded-full border border-border-strong bg-background shadow-toast-dismiss"
+      className="ui-toast-clear flex rounded-full border border-card-edge bg-background shadow-toast"
       style={top}
       aria-live="off"
     >
@@ -66,17 +66,23 @@ function Standing<Data extends object>({
 }): ReactNode {
   const { toasts, close } = BaseToast.useToastManager<Data>();
   const standing = toasts.filter((toast) => toast.transitionStatus !== "ending");
+  const drawn = standing.slice(0, TOAST_LIMIT);
+
+  const behind: CSSProperties & Record<"--ui-toast-behind", number> = {
+    "--ui-toast-behind": Math.max(0, drawn.length - 1),
+  };
 
   return createPortal(
     <BaseToast.Viewport
       className="ui-toast-stack pointer-events-none fixed z-toast"
       aria-label={label}
+      style={behind}
     >
       {toasts.map(draw)}
       {clearLabel === undefined || standing.length < 2 ? null : (
         <ClearAll
           label={clearLabel}
-          heights={standing.slice(0, TOAST_LIMIT).map((toast) => toast.height ?? 0)}
+          heights={drawn.map((toast) => toast.height ?? 0)}
           onClear={() => close()}
         />
       )}

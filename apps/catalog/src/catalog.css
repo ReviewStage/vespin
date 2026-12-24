@@ -977,7 +977,7 @@ body {
 
 .catalog-toast-stage {
   position: relative;
-  height: 340px;
+  height: 480px;
   border: 1px solid var(--ui-color-border);
   border-radius: var(--ui-radius-14);
   transform: translateZ(0);
