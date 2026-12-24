@@ -7,8 +7,9 @@ import { eq, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 import { subjectDelta, subjectStatements, type TaskSubject } from "./task-list-moves.js";
-import { TASK_LIST_TABLES } from "./task-list-statements.js";
+import { TASK_LIST_READS } from "./task-list-statements.js";
 
 function taskNamedBy(id: string): SQL {
   const ofAgent = queryBuilder
@@ -29,9 +30,10 @@ function namedSubject({ id }: { readonly userId: string; readonly id: string }):
 }
 
 export const taskRowsRead = bindLiveRead(TASK_ROWS_READ, {
-  reads: TASK_LIST_TABLES,
+  scope: { of: LIVE_SCOPE.TASKS },
+  reads: TASK_LIST_READS,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: (params) => subjectStatements(params.userId, namedSubject(params)),
+  statements: (params, reached) => subjectStatements(params.userId, reached, namedSubject(params)),
   delta: subjectDelta(namedSubject),
 });
 
@@ -70,8 +72,10 @@ function relatedSubject({ id }: { readonly userId: string; readonly id: string }
 }
 
 export const taskRelationsRead = bindLiveRead(TASK_RELATIONS_READ, {
-  reads: TASK_LIST_TABLES,
+  scope: { of: LIVE_SCOPE.TASKS },
+  reads: TASK_LIST_READS,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: (params) => subjectStatements(params.userId, relatedSubject(params)),
+  statements: (params, reached) =>
+    subjectStatements(params.userId, reached, relatedSubject(params)),
   delta: subjectDelta(relatedSubject),
 });
