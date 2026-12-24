@@ -70,7 +70,7 @@ const ROW =
 const ROW_LOOK = {
   plain: "",
   marked: "",
-  pill: "justify-center gap-icon-gap-regular min-h-choice-segment min-w-choice-segment pointer-coarse:min-h-control py-1 px-3 rounded-choice-chip outline-offset-(--ui-focus-ring-offset) text-caption leading-body transition-[background-color,box-shadow,color,scale] duration-(--ui-duration-quick) ease-motion-pane motion-safe:active:not-disabled:not-aria-disabled:scale-[0.96]",
+  pill: "justify-center gap-icon-gap-regular min-h-choice-segment min-w-choice-segment pointer-coarse:min-h-control py-1 px-3 rounded-choice-chip outline-offset-(--ui-focus-ring-offset) text-caption leading-body [transition:background-color_var(--ui-duration-hover)_var(--ui-motion-exit),box-shadow_var(--ui-duration-hover)_var(--ui-motion-exit),color_var(--ui-duration-hover)_var(--ui-motion-exit),scale_var(--ui-duration-quick)_var(--ui-motion-pane)] motion-safe:active:not-disabled:not-aria-disabled:scale-[0.96]",
   card: "p-0 flex-auto after:absolute after:inset-0 after:rounded-control after:content-['']",
   rows: "p-0 flex-auto",
 } as const satisfies Record<ChoiceLook, string>;
