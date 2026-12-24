@@ -1134,6 +1134,11 @@
     padding-inline: calc(var(--ui-space-12) + var(--ui-row-inset));
   }
 
+  .ui-landing-manager-tabs > .ui-seg[data-variant="underline"] {
+    margin-bottom: -1px;
+    box-shadow: none;
+  }
+
   .ui-landing-manager-head > *,
   .ui-landing-inbox-head[data-ruled="true"] {
     border-bottom: 1px solid var(--ui-color-border);
