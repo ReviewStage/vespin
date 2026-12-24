@@ -172,6 +172,7 @@
     "./chapters-model-choice": "./src/chapters-model-choice.js",
     "./agent-status": "./src/agent-status.js",
     "./turn-deadline": "./src/turn-deadline.js",
+    "./agent-turn-view": "./src/agent-turn-view.js",
     "./agent-view": "./src/agent-view.js",
     "./picture-source-wire": "./src/picture-source-wire.js",
     "./agent-queue-wire": "./src/agent-queue-wire.js",
