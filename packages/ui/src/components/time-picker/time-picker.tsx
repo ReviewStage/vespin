@@ -239,6 +239,7 @@ export function TimePicker({
           align={POPOVER_ALIGN.START}
           side={POPOVER_SIDE.BELOW}
           width={width}
+          onPressAway={settle}
         >
           <MenuSurface
             ref={drawn.ref}

@@ -153,3 +153,15 @@ test("pressing a time in the list picks it", () => {
   assert.equal(held.time, "23:45");
   assert.equal(isOpen(), false);
 });
+
+test("a press outside closes the list and keeps what was typed, even where focus stays", () => {
+  const { held, field, type, isOpen } = drawn("02:00");
+  type("930");
+  act(() => {
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+  assert.equal(document.activeElement, field);
+  assert.equal(isOpen(), false);
+  assert.equal(held.time, "09:30");
+  assert.equal(field.value, "9:30 AM");
+});
