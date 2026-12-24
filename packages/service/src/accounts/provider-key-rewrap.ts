@@ -16,12 +16,13 @@ import {
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { Effect, type Redacted, Result } from "effect";
 import {
-  cronCallRefusal,
+  admittedCronCall,
   errorResponse,
   HOSTED_API_ERROR,
   HOSTED_HTTP_STATUS,
   jsonResponse,
 } from "../http/http.js";
+import { CRON_JOB } from "../maintenance/maintenance-bounds.js";
 
 export interface ProviderKeyRewrap {
   readonly moved: number;
@@ -84,9 +85,14 @@ export const handleProviderKeyRewrap = /* @__PURE__ */ Effect.fn("web/handleProv
   ): Effect.fn.Return<Response, unknown, DatabaseServices> {
     const { request } = options;
 
-    const refused = cronCallRefusal(request, "POST", options.cronSecret);
+    const viewer = admittedCronCall(
+      request,
+      "POST",
+      options.cronSecret,
+      CRON_JOB.PROVIDER_KEYS_REWRAP,
+    );
 
-    if (refused !== undefined) return refused;
+    if (Result.isFailure(viewer)) return viewer.failure;
 
     const ring = parseKeyRing(options.keys);
 

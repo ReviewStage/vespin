@@ -156,6 +156,7 @@ function inProcessDueChecks(): DueChecksService {
         const until = now + Duration.toMillis(sent.retention);
         kept.set(sent.idempotencyKey, until);
         yield* deliveredInProcess({
+          job: DUE_CHECK.TOPIC,
           consume: () => consumeDueCheck(message),
           delay: sent.delay,
           until,
@@ -270,6 +271,7 @@ export function dueChecksHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    DUE_CHECK.TOPIC,
     (message) =>
       consumeDueCheckMessage(message).pipe(
         Effect.tapCause((cause) =>

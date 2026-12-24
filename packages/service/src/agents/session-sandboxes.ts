@@ -624,6 +624,7 @@ export function sandboxReleasesHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    SANDBOX_RELEASE.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const decoded = yield* Effect.option(

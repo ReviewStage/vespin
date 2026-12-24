@@ -8,11 +8,12 @@ import { queueRunnerLine } from "@repo/database/models/runner-line-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
+import { Viewer } from "@repo/wire";
 import { Clock, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
+import { admitRunnerRequest, launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { RUNNER_LINES_PATH, runnerLinesApp } from "./runner-lines-app.js";
 
 const ORIGIN = "https://app.test";
@@ -63,13 +64,13 @@ const agentWithLines = Effect.gen(function* () {
     runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
   });
 
-  const agentId = Option.getOrThrow(started).agent.id;
+  const { id: agentId, conversationId } = Option.getOrThrow(started).agent;
   const bearer = randomBytes(32).toString("base64url");
   yield* recordAgentRunnerToken(userId, agentId, runnerTokenDigest(bearer));
   const first = yield* queueRunnerLine(userId, { agentId, launch: LAUNCH, text: "one" });
   yield* queueRunnerLine(userId, { agentId, launch: LAUNCH, text: "two" });
 
-  return { userId, agentId, bearer, first: Option.getOrThrow(first) };
+  return { userId, agentId, conversationId, bearer, first: Option.getOrThrow(first) };
 });
 
 it.layer(getTestDB())("the runner lines route", (it) => {
@@ -84,6 +85,20 @@ it.layer(getTestDB())("the runner lines route", (it) => {
         read.body.lines.map((line: { text: string }) => line.text),
         ["two"],
       );
+    }),
+  );
+
+  it.effect("a runner's bearer is admitted as the Runner viewer of its own conversation", () =>
+    Effect.gen(function* () {
+      const { userId, conversationId, bearer } = yield* agentWithLines;
+
+      const { viewer } = yield* admitRunnerRequest(
+        new Request(launchUrl(`${ORIGIN}${RUNNER_LINES_PATH}`, RECORDED_LAUNCH), {
+          headers: { authorization: `Bearer ${bearer}` },
+        }),
+      );
+
+      assert.deepEqual(viewer, Viewer.cases.Runner.make({ userId, conversationId }));
     }),
   );
 

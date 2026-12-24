@@ -40,7 +40,8 @@ const DeliverySchema = Schema.Struct({
 
 const readDelivery = readEither(DeliverySchema, { excess: EXCESS_KEYS.DROP });
 
-const signatureHolds = hmacVerifier({
+const signedViewer = hmacVerifier({
+  source: "metronome",
   header: DELIVERY_HEADER.SIGNATURE,
   encoding: "hex",
   timestamp: {
@@ -78,7 +79,9 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/metronomeWebhookEndpoint
 
     const now = yield* Clock.currentTimeMillis;
 
-    if (!signatureHolds(request, body, metronomeWebhookSecret, now)) {
+    const viewer = signedViewer(request, body, metronomeWebhookSecret, now);
+
+    if (viewer === undefined) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 

@@ -21,11 +21,7 @@ import { linearTriggerSource } from "./linear/linear-trigger-source.js";
 import type { SentryApp } from "./sentry/sentry-app-config.js";
 import { sentryTriggerSource } from "./sentry/sentry-trigger-source.js";
 import { queueIntegrationEvent } from "./trigger-queue.js";
-import {
-  TRIGGER_VERIFICATION,
-  type TriggerDelivery,
-  type TriggerSource,
-} from "./trigger-source.js";
+import { TRIGGER_REFUSAL, type TriggerDelivery, type TriggerSource } from "./trigger-source.js";
 
 const MAXIMUM_DELIVERY_BYTES = 1024 * 1024;
 
@@ -51,13 +47,13 @@ function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
     const accepted = source.acceptedStatus ?? HOSTED_HTTP_STATUS.ACCEPTED;
     const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
     const headers = request.headers;
-    const verification = yield* source.verify({ headers }, body);
+    const viewer = yield* source.verify({ headers }, body);
 
-    if (verification === TRIGGER_VERIFICATION.UNCONFIGURED) {
+    if (viewer === TRIGGER_REFUSAL.UNCONFIGURED) {
       return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
     }
 
-    if (verification !== TRIGGER_VERIFICATION.VALID) {
+    if (viewer === TRIGGER_REFUSAL.INVALID) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 

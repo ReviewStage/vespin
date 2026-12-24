@@ -23,13 +23,13 @@ import { openWorkspaceEnvironmentNamingSecrets } from "@repo/database/models/wor
 import { isWireString, type WireValue } from "@repo/wire";
 import { Clock, Effect, Option, type Redacted, Result, Schema } from "effect";
 import {
-  cronCallRefusal,
+  admittedCronCall,
   errorResponse,
   HOSTED_API_ERROR,
   HOSTED_HTTP_STATUS,
   jsonResponse,
 } from "../http/http.js";
-import { TRANSCRIPT_SECRET_SCRUB } from "./maintenance-bounds.js";
+import { CRON_JOB, TRANSCRIPT_SECRET_SCRUB } from "./maintenance-bounds.js";
 
 export const SCRUB_MODE = {
   DRY_RUN: "dry-run",
@@ -469,9 +469,14 @@ export const handleTranscriptSecretScrub = /* @__PURE__ */ Effect.fn(
 ): Effect.fn.Return<Response, never, DatabaseServices> {
   const { request } = options;
 
-  const refused = cronCallRefusal(request, "POST", options.cronSecret);
+  const viewer = admittedCronCall(
+    request,
+    "POST",
+    options.cronSecret,
+    CRON_JOB.TRANSCRIPT_SECRET_SCRUB,
+  );
 
-  if (refused !== undefined) return refused;
+  if (Result.isFailure(viewer)) return viewer.failure;
 
   const ring = parseKeyRing(options.keys);
 

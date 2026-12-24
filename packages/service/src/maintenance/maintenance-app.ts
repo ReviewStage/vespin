@@ -14,11 +14,11 @@ import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { nudgeQuietTasks } from "../tasks/quiet-task-nudges.js";
-import { MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
+import { CRON_JOB, MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
 import { handleMaintenanceSweep } from "./maintenance-sweep.js";
 
 const SWEEP_MONITOR: CronMonitor = {
-  slug: "maintenance-sweep",
+  slug: CRON_JOB.SWEEP,
   crontab: MAINTENANCE_SWEEP.CRONTAB,
   maxRuntimeMinutes: 1,
   checkInMarginMinutes: 1,

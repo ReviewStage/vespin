@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
-import { TRIGGER_VERIFICATION } from "../trigger-source.js";
+import { TRIGGER_REFUSAL } from "../trigger-source.js";
 import { SentryApp, sentryAppService } from "./sentry-app-config.js";
 import { sentryTriggerSource } from "./sentry-trigger-source.js";
 
@@ -35,16 +35,16 @@ it.effect(
       const tampered = body.replace("connection pool exhausted", "all is well");
       assert.equal(
         yield* verify({ "sentry-hook-signature": signed(body) }, tampered),
-        TRIGGER_VERIFICATION.INVALID,
+        TRIGGER_REFUSAL.INVALID,
       );
       assert.equal(
         yield* verify({ "sentry-hook-signature": signed(body, "another-secret") }, body),
-        TRIGGER_VERIFICATION.INVALID,
+        TRIGGER_REFUSAL.INVALID,
       );
-      assert.equal(yield* verify({}, body), TRIGGER_VERIFICATION.INVALID);
+      assert.equal(yield* verify({}, body), TRIGGER_REFUSAL.INVALID);
       assert.equal(
         yield* verify({ "sentry-hook-signature": `zz${signed(body).slice(2)}` }, body),
-        TRIGGER_VERIFICATION.INVALID,
+        TRIGGER_REFUSAL.INVALID,
       );
     }),
 );
@@ -60,6 +60,6 @@ it.effect("a deployment holding no client secret trusts nothing", () =>
       )
       .pipe(Effect.provide(Layer.succeed(SentryApp, sentryAppService(undefined, ["SECRET"]))));
 
-    assert.equal(verdict, TRIGGER_VERIFICATION.UNCONFIGURED);
+    assert.equal(verdict, TRIGGER_REFUSAL.UNCONFIGURED);
   }),
 );

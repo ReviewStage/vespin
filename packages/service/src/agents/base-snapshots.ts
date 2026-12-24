@@ -679,6 +679,7 @@ export function baseSnapshotBuildsHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    BASE_SNAPSHOT_BUILD.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const decoded = yield* Effect.option(decodeBuildMessage(message));

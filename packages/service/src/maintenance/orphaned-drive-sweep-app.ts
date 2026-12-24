@@ -5,13 +5,13 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Result } from "effect";
 import { HttpRouter } from "effect/http";
 import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { DRIVE_TO_DISK, drivesSorted } from "../agents/drive-era.js";
 import { HostedEnvironment } from "../environment.js";
 import {
-  cronCallRefusal,
+  admittedCronCall,
   errorResponse,
   HOSTED_API_ERROR,
   HOSTED_HTTP_STATUS,
@@ -19,7 +19,11 @@ import {
 } from "../http/http.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { MAINTENANCE_ORPHANED_DRIVES_PATH, ORPHANED_DRIVE_SWEEP } from "./maintenance-bounds.js";
+import {
+  CRON_JOB,
+  MAINTENANCE_ORPHANED_DRIVES_PATH,
+  ORPHANED_DRIVE_SWEEP,
+} from "./maintenance-bounds.js";
 import { ownDeploymentNamespace } from "./own-deployment-namespace.js";
 
 interface OrphanedDriveSweep {
@@ -90,9 +94,9 @@ const orphanedDriveSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedDriveSwe
   ): Effect.fn.Return<Response, unknown, DatabaseServices | HostedEnvironment | SandboxRegistry> {
     const { cronSecret } = yield* HostedEnvironment;
 
-    const refused = cronCallRefusal(request, "POST", cronSecret);
+    const viewer = admittedCronCall(request, "POST", cronSecret, CRON_JOB.ORPHANED_DRIVES);
 
-    if (refused !== undefined) return refused;
+    if (Result.isFailure(viewer)) return viewer.failure;
 
     const namespace = yield* ownDeploymentNamespace;
 

@@ -92,7 +92,8 @@ function signatureParts(header: string): readonly (readonly [string, string | un
   });
 }
 
-const signatureHolds = hmacVerifier({
+const signedViewer = hmacVerifier({
+  source: "stripe",
   header: SIGNATURE_HEADER,
   encoding: "hex",
   digests: (header) =>
@@ -233,7 +234,9 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/stripeWebhookEndpoint")(
 
     const now = yield* Clock.currentTimeMillis;
 
-    if (!signatureHolds(request, body, environment.stripeWebhookSecret, now)) {
+    const viewer = signedViewer(request, body, environment.stripeWebhookSecret, now);
+
+    if (viewer === undefined) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 

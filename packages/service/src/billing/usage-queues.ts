@@ -167,6 +167,7 @@ function inProcessQueues(services: Context.Context<UsageQueueServices>): UsageQu
     check: (sandboxName, delay) =>
       Effect.flatMap(Clock.currentTimeMillis, (now) =>
         deliveredInProcess({
+          job: SANDBOX_USAGE_CHECK.TOPIC,
           consume: () => consumeSandboxUsageCheck(sandboxName),
           delay,
           until: now + Duration.toMillis(checkRetentionOf(delay)),
@@ -177,6 +178,7 @@ function inProcessQueues(services: Context.Context<UsageQueueServices>): UsageQu
     send: (chargeIds) =>
       Effect.flatMap(Clock.currentTimeMillis, (now) =>
         deliveredInProcess({
+          job: USAGE_SEND.TOPIC,
           consume: () => sendUsageCharges(chargeIds),
           delay: Duration.zero,
           until: now + Duration.toMillis(USAGE_SEND.RETENTION),
@@ -232,6 +234,7 @@ export function sandboxUsageChecksHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    SANDBOX_USAGE_CHECK.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const check = yield* Effect.option(Schema.decodeUnknownEffect(CheckMessageSchema)(message));
@@ -259,6 +262,7 @@ export function usageSendsHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    USAGE_SEND.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const sent = yield* Effect.option(Schema.decodeUnknownEffect(SendMessageSchema)(message));

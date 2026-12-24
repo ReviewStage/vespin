@@ -17,7 +17,7 @@ import {
   hmacVerifier,
   type NormalizedEvent,
   readDelivery,
-  TRIGGER_VERIFICATION,
+  TRIGGER_REFUSAL,
   type TriggerAttributes,
   type TriggerDelivery,
   type TriggerSource,
@@ -49,7 +49,11 @@ const SUMMARY_VALUE_CHARS = 512;
 
 const DESCRIPTION_CHARS = 1_500;
 
-const verifySignature = hmacVerifier({ header: LINEAR_HEADER.SIGNATURE, encoding: "hex" });
+const verifySignature = hmacVerifier({
+  source: TRIGGER_PROVIDER.LINEAR,
+  header: LINEAR_HEADER.SIGNATURE,
+  encoding: "hex",
+});
 
 const OptionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 
@@ -316,15 +320,13 @@ export const linearTriggerSource: TriggerSource<LinearApp> = {
     Effect.gen(function* () {
       const settings = yield* Effect.option((yield* LinearApp).settings);
 
-      if (Option.isNone(settings)) return TRIGGER_VERIFICATION.UNCONFIGURED;
+      if (Option.isNone(settings)) return TRIGGER_REFUSAL.UNCONFIGURED;
 
-      if (!verifySignature(request, body, settings.value.webhookSecret)) {
-        return TRIGGER_VERIFICATION.INVALID;
-      }
+      const viewer = verifySignature(request, body, settings.value.webhookSecret);
 
-      return (yield* freshDelivery(body))
-        ? TRIGGER_VERIFICATION.VALID
-        : TRIGGER_VERIFICATION.INVALID;
+      if (viewer === undefined) return TRIGGER_REFUSAL.INVALID;
+
+      return (yield* freshDelivery(body)) ? viewer : TRIGGER_REFUSAL.INVALID;
     }),
   lifecycle: (delivery) =>
     Effect.gen(function* () {

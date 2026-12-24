@@ -1,4 +1,4 @@
-import type { WireValue } from "@repo/wire";
+import { Viewer, type WireValue } from "@repo/wire";
 import { handleCallback } from "@vercel/queue";
 import { Cause, type Context, Data, Duration, Effect, Exit } from "effect";
 
@@ -18,13 +18,20 @@ function secondsOf(wait: Duration.Duration): number {
 
 export function queueConsumer<R>(
   services: Context.Context<R>,
-  consume: (message: WireValue, deliveryCount: number) => Effect.Effect<QueueAnswer, unknown, R>,
+  job: string,
+  consume: (
+    message: WireValue,
+    deliveryCount: number,
+    viewer: Viewer,
+  ) => Effect.Effect<QueueAnswer, unknown, R>,
   failedAgain?: Duration.Duration,
 ): (request: Request) => Promise<Response> {
+  const viewer = Viewer.cases.System.make({ job });
+
   return handleCallback<WireValue>(
     async (message, metadata) => {
       const exit = await Effect.runPromiseExitWith(services)(
-        consume(message, metadata.deliveryCount),
+        consume(message, metadata.deliveryCount, viewer),
       );
 
       if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);

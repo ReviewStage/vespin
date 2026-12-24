@@ -278,6 +278,7 @@ export function agentTurnsHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    TURN_DELIVERY.TOPIC,
     (message) =>
       consumeTurnDelivery(message).pipe(
         Effect.tapCause((cause) =>
