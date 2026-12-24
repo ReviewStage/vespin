@@ -457,11 +457,13 @@
   --text-dialog: var(--ui-type-dialog-size);
   --text-dialog--line-height: var(--ui-type-dialog-leading);
   --radius-breadcrumb: var(--ui-radius-6);
-  --spacing-breadcrumb-gap: var(--ui-space-4);
-  --spacing-breadcrumb-pill-block: var(--ui-space-2);
-  --spacing-breadcrumb-pill-inline: var(--ui-space-4);
-  --spacing-breadcrumb-chevron: var(--ui-space-12);
-  --spacing-breadcrumb-title-chevron: 13px;
+  --color-breadcrumb-separator: color-mix(in srgb, var(--ui-color-text-muted) 40%, transparent);
+  --spacing-breadcrumb-block: var(--ui-space-2);
+  --spacing-breadcrumb-glyph: calc(var(--ui-icon-12) + var(--ui-space-2));
+  --spacing-breadcrumb-separator: var(--ui-space-20);
+  --spacing-breadcrumb-more: calc(var(--ui-control-icon) + var(--ui-space-10));
+  --spacing-breadcrumb-more-block: calc(var(--ui-control-icon) + var(--ui-space-6));
+  --spacing-menu-nest: calc(var(--ui-row-inset) + var(--ui-menu-nest) * var(--ui-space-12));
   --spacing-data-table-cell-block: var(--ui-space-12);
   --spacing-data-table-cell-inline: var(--ui-space-20);
   --spacing-data-table-narrow: 520px;

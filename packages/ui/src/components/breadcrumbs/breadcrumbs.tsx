@@ -61,28 +61,24 @@ interface Widths {
 const LOOK = {
   [BREADCRUMBS_VARIANT.CAPTION]: {
     nav: "text-caption",
-    list: "",
     item: "",
     wordsItem: "",
-    separator: "flex-none items-center text-soft-foreground [&>svg]:size-breadcrumb-chevron",
-    words: "",
+    words: "aria-[current=page]:font-ui-medium",
     end: ONE_LINE_END.ELLIPSIS,
   },
   [BREADCRUMBS_VARIANT.TITLE]: {
-    nav: "text-muted-foreground",
-    list: "gap-breadcrumb-gap",
-    item: "min-w-control flex-[0_1000_auto] gap-breadcrumb-gap",
-    wordsItem: "min-w-0 flex-initial gap-breadcrumb-gap",
-    separator: "flex-none items-center [&>svg]:size-breadcrumb-title-chevron",
+    nav: "text-soft-foreground",
+    item: "min-w-control flex-[0_1000_auto]",
+    wordsItem: "min-w-0 flex-initial",
     words: "text-toolbar-title font-toolbar-title",
     end: ONE_LINE_END.FADE,
   },
 } as const;
 
-function Chevron({ at, variant }: { at: Widths; variant: BreadcrumbsVariant }): React.JSX.Element {
+function Chevron({ at }: { at: Widths }): React.JSX.Element {
   return (
     <BreadcrumbSeparator
-      className={`ui-breadcrumb-separator ${LOOK[variant].separator}`}
+      className="ui-breadcrumb-separator"
       data-wide={at.wide}
       data-narrow={at.narrow}
       data-narrowest={at.narrowest}
@@ -116,16 +112,6 @@ function chevronBefore(crumbs: readonly Crumb[], at: number): Widths | undefined
   };
 }
 
-function CrumbChevron({
-  at,
-  variant,
-}: {
-  at: Widths | undefined;
-  variant: BreadcrumbsVariant;
-}): React.JSX.Element | null {
-  return at === undefined ? null : <Chevron at={at} variant={variant} />;
-}
-
 function CrumbFace({
   glyph,
   label,
@@ -142,7 +128,7 @@ function CrumbFace({
   return (
     <>
       {glyph === undefined ? null : (
-        <span className="flex flex-none [&_svg]:size-control-icon" aria-hidden="true">
+        <span className="flex flex-none [&_svg]:size-breadcrumb-glyph" aria-hidden="true">
           {glyph}
         </span>
       )}
@@ -247,6 +233,7 @@ function FoldedCrumbs({
     <Hint label={hidden.map((crumb) => crumb.label).join(FOLDED_SEPARATOR)}>
       <BreadcrumbLink
         {...trigger}
+        className="h-breadcrumb-more-block w-breadcrumb-more flex-none justify-center py-0 hover:bg-muted aria-expanded:bg-muted"
         render={<button type="button" />}
         aria-label={`Show ${hidden.length} more in the path`}
         aria-haspopup={standing?.popup ?? trigger["aria-haspopup"]}
@@ -256,7 +243,7 @@ function FoldedCrumbs({
           else standing.onPress(event.currentTarget);
         }}
       >
-        <span className="flex h-lh items-center [&_svg]:size-control-icon" aria-hidden="true">
+        <span className="flex [&_svg]:size-control-icon" aria-hidden="true">
           <GLYPH.MORE />
         </span>
       </BreadcrumbLink>
@@ -316,7 +303,7 @@ function CrumbItem({
       data-motion={motion}
       inert={presence.leaving}
     >
-      <CrumbChevron at={chevron} variant={variant} />
+      {chevron === undefined ? null : <Chevron at={chevron} />}
       {children}
     </BreadcrumbItem>
   );
@@ -348,7 +335,8 @@ export function Breadcrumbs({
     key: at,
     label: crumb.label,
     replayMasked: crumb.labelReplayMasked,
-    ...(isValidElement(crumb.glyph) && { icon: crumb.glyph }),
+    icon: isValidElement(crumb.glyph) ? crumb.glyph : <GLYPH.NESTED />,
+    nest: at,
     disabled: crumb.onPress === undefined,
     onSelect: () => {
       if (opener !== undefined) crumb.onPress?.(opener);
@@ -362,7 +350,7 @@ export function Breadcrumbs({
       data-variant={variant}
       aria-label={label}
     >
-      <BreadcrumbList className={LOOK[variant].list}>
+      <BreadcrumbList>
         {drawn.map((each, at) => (
           <CrumbItem
             key={each.key}
@@ -375,15 +363,19 @@ export function Breadcrumbs({
             {each.folded ? (
               <FoldedCrumbs hidden={hidden} menu={menu} hint={hint} />
             ) : (
-              <CrumbControl crumb={each.crumb} leaf={at === leaf} variant={variant} hint={hint} />
+              <CrumbControl
+                key={each.crumb.label}
+                crumb={each.crumb}
+                leaf={at === leaf}
+                variant={variant}
+                hint={hint}
+              />
             )}
           </CrumbItem>
         ))}
         {end === undefined ? null : (
           <BreadcrumbItem className={LOOK[variant].wordsItem} data-words="true">
-            {drawn.length === 0 ? null : (
-              <Chevron at={SHOWN_WIDTHS[BREADCRUMB_SHOWN.ALWAYS]} variant={variant} />
-            )}
+            {drawn.length === 0 ? null : <Chevron at={SHOWN_WIDTHS[BREADCRUMB_SHOWN.ALWAYS]} />}
             <span className="flex min-w-0 text-foreground">{end}</span>
           </BreadcrumbItem>
         )}

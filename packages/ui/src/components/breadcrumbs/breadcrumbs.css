@@ -25,7 +25,17 @@
     animation: ui-breadcrumb-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   }
 
+  .ui-breadcrumbs[data-variant="caption"] [aria-current="page"] {
+    animation:
+      ui-breadcrumb-fade var(--ui-duration-pane) var(--ui-motion-pane) backwards,
+      ui-breadcrumb-slide var(--ui-duration-pane) var(--ui-motion-pane) backwards;
+  }
+
   @media (prefers-reduced-motion: reduce) {
+    .ui-breadcrumbs[data-variant="caption"] [aria-current="page"] {
+      animation: none;
+    }
+
     .ui-breadcrumbs li[data-motion="arriving"] {
       animation: ui-breadcrumb-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
     }
@@ -40,6 +50,12 @@
   @keyframes ui-breadcrumb-rise {
     from {
       transform: translateY(var(--ui-space-4));
+    }
+  }
+
+  @keyframes ui-breadcrumb-slide {
+    from {
+      transform: translateX(calc(-1 * var(--ui-space-4)));
     }
   }
 
@@ -62,7 +78,7 @@
   }
 
   .ui-breadcrumbs[data-variant="caption"] li:has(> .ui-breadcrumb-separator) {
-    --ui-breadcrumb-chevron-room: 12px;
+    --ui-breadcrumb-chevron-room: var(--spacing-breadcrumb-separator);
   }
 
   .ui-breadcrumbs[data-variant="caption"] li:has(> .ui-breadcrumb-separator[data-wide="false"]) {
@@ -74,7 +90,7 @@
   }
 
   .ui-breadcrumbs[data-variant="caption"] li:not(:last-child) .ui-breadcrumb-label {
-    max-width: calc(20 * var(--ui-space-12));
+    max-width: calc(10 * var(--ui-space-20));
   }
 
   .ui-breadcrumbs[data-variant="caption"] li:only-child {
@@ -117,7 +133,7 @@
     }
 
     .ui-breadcrumbs[data-variant="caption"] li:has(> .ui-breadcrumb-separator[data-wide="false"]) {
-      --ui-breadcrumb-chevron-room: 12px;
+      --ui-breadcrumb-chevron-room: var(--spacing-breadcrumb-separator);
     }
 
     .ui-breadcrumbs[data-variant="caption"]
@@ -145,7 +161,7 @@
 
     .ui-breadcrumbs[data-variant="caption"]
       li:has(> .ui-breadcrumb-separator[data-narrow="false"]) {
-      --ui-breadcrumb-chevron-room: 12px;
+      --ui-breadcrumb-chevron-room: var(--spacing-breadcrumb-separator);
     }
 
     .ui-breadcrumbs[data-variant="caption"]

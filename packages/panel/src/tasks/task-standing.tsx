@@ -344,7 +344,7 @@ function PathLine({
 
   return (
     <div className="plan-task-path mb-ui-4">
-      <div className="relative -ms-breadcrumb-pill-inline flex min-w-0" ref={room}>
+      <div className="relative flex min-w-0" ref={room}>
         <Breadcrumbs label={PATH_LABEL} crumbs={drawn} />
         {menu}
       </div>

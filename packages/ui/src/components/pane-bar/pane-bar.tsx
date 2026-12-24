@@ -54,7 +54,7 @@ const TITLE_ROW =
 
 const TITLE_SEAT: TitleSeat = { room: ".ui-pane-bar-lead", words: ".ui-pane-bar-title" };
 
-const PATH = "ui-pane-bar-path flex min-w-0 -ml-breadcrumb-pill-inline";
+const PATH = "ui-pane-bar-path flex min-w-0";
 
 export interface PaneBarMenu {
   readonly thing: string;

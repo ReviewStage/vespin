@@ -214,6 +214,7 @@ export const GLYPH = {
   UNARCHIVE: UnarchiveIcon,
   MOVE: lucideGlyph(FolderInput),
   STEER: lucideGlyph(CornerDownRight),
+  NESTED: lucideGlyph(CornerDownRight),
   MODEL: lucideGlyph(BrainCircuit),
   COMPACT: lucideGlyph(FoldVertical),
   NEW_SESSION: lucideGlyph(Eraser),
