@@ -11,9 +11,15 @@ function newestToast(): HTMLElement | undefined {
 }
 
 export function newestToastSays(): string | undefined {
-  return newestToast()?.textContent ?? undefined;
+  const toast = newestToast();
+
+  if (toast === undefined) return undefined;
+
+  return [...toast.querySelectorAll(".ui-ns__title, .ui-ns__text, .ui-ns__btn")]
+    .map((part) => part.textContent)
+    .join("");
 }
 
 export function newestToastAction(): HTMLButtonElement | undefined {
-  return newestToast()?.querySelector<HTMLButtonElement>("button") ?? undefined;
+  return newestToast()?.querySelector<HTMLButtonElement>("button.ui-ns__btn") ?? undefined;
 }
