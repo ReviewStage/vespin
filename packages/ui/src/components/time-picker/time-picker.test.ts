@@ -154,6 +154,18 @@ test("pressing a time in the list picks it", () => {
   assert.equal(isOpen(), false);
 });
 
+test("the chevron opens and closes the list and leaves focus in the field", () => {
+  const { host, field, isOpen } = drawn("09:00");
+  act(() => field.blur());
+  const toggle = host.querySelector("button");
+  act(() => toggle?.click());
+  assert.equal(isOpen(), true);
+  assert.equal(document.activeElement, field);
+  act(() => toggle?.click());
+  assert.equal(isOpen(), false);
+  assert.equal(document.activeElement, field);
+});
+
 test("a press outside closes the list and keeps what was typed, even where focus stays", () => {
   const { held, field, type, isOpen } = drawn("02:00");
   type("930");

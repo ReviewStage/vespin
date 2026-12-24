@@ -646,7 +646,7 @@ export function useDatePicker(room: RefObject<HTMLElement | null>): DatePicker {
 
   const popover =
     opened === undefined ? null : (
-      <RectFloat open anchor={() => boxOf(opened.opening.at)} width={POPOVER_WIDTH.NARROW}>
+      <RectFloat open anchor={() => boxOf(opened.opening.at)} width={POPOVER_WIDTH.REGULAR}>
         <DatePickerPanel
           key={opened.key}
           open={opened.standing}

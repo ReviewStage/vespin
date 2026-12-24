@@ -280,7 +280,14 @@
   --spacing-automation-manager: 136px;
   --spacing-automation-next: 144px;
   --spacing-automation-field: 200px;
-  --spacing-automation-time: calc(10ch + 2 * var(--ui-control-inset));
+  --spacing-automation-time: calc(
+    8ch +
+    var(--ui-control-inset) +
+    var(--ui-control-icon) +
+    2 *
+    var(--ui-icon-gap) +
+    var(--ui-control-height)
+  );
   --spacing-copy-field: calc(240px + var(--ui-space-8) + var(--ui-control-height));
   --spacing-automation-runs: max(280px, calc(100% - 480px));
   --spacing-em: 1em;
@@ -344,10 +351,27 @@
   --animate-menu-in:
     ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-menu-drop var(--ui-duration-fast) var(--ui-spring-fast) both;
+  --color-time-invalid: color-mix(in srgb, var(--ui-color-danger) 5%, var(--ui-color-surface));
+  --animate-time-list-in:
+    ui-menu-arrive var(--ui-duration-pane) var(--ui-motion-pane) both,
+    ui-time-list-in var(--ui-duration-pane) var(--ui-motion-pane) both;
+  --animate-time-tick-draw: ui-time-tick-draw var(--ui-duration-fast) var(--ui-motion-pane) both;
   --animate-tooltip-in:
     ui-tooltip-fade var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-tooltip-grow var(--ui-duration-fast) var(--ui-spring-fast) both;
   --animate-tooltip-leave: ui-tooltip-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
+
+  @keyframes ui-time-list-in {
+    from {
+      transform: translateY(var(--ui-time-list-lift, calc(-1 * var(--ui-space-4)))) scale(0.98);
+    }
+  }
+
+  @keyframes ui-time-tick-draw {
+    from {
+      stroke-dashoffset: -24;
+    }
+  }
 
   @keyframes ui-dialog-fade {
     from {

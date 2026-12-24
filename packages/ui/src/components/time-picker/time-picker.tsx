@@ -3,6 +3,7 @@ import { clockText, clockTime } from "@repo/features/time-format";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../../cn.js";
 import { cssCustomProperties } from "../../css.js";
+import { GLYPH } from "../../icons/glyph-registry.js";
 import { CheckIcon, ChevronDownIcon } from "../../icons/lucide-glyphs.js";
 import { COMBOBOX_ITEM, COMBOBOX_ITEM_END, COMBOBOX_ITEM_LABEL } from "../../shadcn/combobox.js";
 import { useDisclosure } from "../../use-disclosure.js";
@@ -14,7 +15,7 @@ import {
 import { ComboboxListBox, comboboxOptionId } from "../combobox/combobox.js";
 import { useComboboxField } from "../combobox/use-combobox-field.js";
 import { MENU_SURFACE_INSET, MenuSurface } from "../menu/menu-surface.js";
-import { TEXT_FIELD_END, TextField } from "../text-field/text-field.js";
+import { TEXT_FIELD_SIZE, TextField } from "../text-field/text-field.js";
 
 const HOUR_MINUTES = 60;
 
@@ -30,11 +31,25 @@ const TIMES = Array.from({ length: 24 * HOUR_ROWS }, (_, index) => {
 
 const LAST = TIMES.length - 1;
 
-const CHEVRON =
-  "pointer-events-none absolute inset-y-0 end-0 flex items-center pe-ui-12 text-muted-foreground [&>svg]:size-ui-12";
+const FIELD =
+  "ui-time-picker-field flex h-control w-full min-w-0 cursor-text items-center gap-icon-gap rounded-control border border-border bg-surface ps-control-inset pe-ui-2 text-body font-text text-foreground tabular-nums shadow-card-soft transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain not-focus-within:hover:border-border-strong focus-within:border-border-menu-open data-[open=true]:border-border-menu-open has-aria-invalid:border-destructive has-aria-invalid:bg-time-invalid";
+
+const FIELD_CLOCK =
+  "inline-flex flex-none text-soft-foreground [&>svg]:size-control-icon [&>svg]:stroke-[1.5]";
+
+const FIELD_TOGGLE =
+  "m-0 inline-flex size-search-clear flex-none cursor-press items-center justify-center rounded-control-compact border-0 bg-transparent p-0 text-soft-foreground transition-[background-color,color] duration-(--ui-duration-hover) ease-plain hover:bg-muted hover:text-foreground [&>svg]:size-menu-chevron [&>svg]:transition-transform [&>svg]:duration-(--ui-duration-pane) [&>svg]:ease-pane aria-expanded:[&>svg]:rotate-180";
+
+const LIST_SURFACE =
+  "animate-time-list-in origin-top in-data-[side=above]:origin-bottom in-data-[side=above]:[--ui-time-list-lift:var(--ui-space-4)] [--ui-combobox-list-max:min(264px,var(--ui-popover-room,264px))] [--ui-menu-radius:var(--ui-radius-14)] [--ui-menu-row-radius:calc(var(--ui-radius-14)-var(--ui-menu-inset)-1px)] [--ui-row-inset:var(--ui-space-10)] [--ui-menu-shadow:0_18px_40px_-12px_var(--ui-color-shadow-deep),0_4px_12px_-4px_var(--ui-color-shadow-soft)]";
 
 const HIGHLIGHT =
-  "pointer-events-none absolute inset-x-menu-inset top-menu-inset h-menu-row translate-y-[calc(var(--ui-time-picker-active)*var(--ui-menu-row-height))] rounded-menu-row bg-secondary transition-transform duration-(--ui-duration-quick) ease-pane";
+  "pointer-events-none absolute inset-x-menu-inset top-menu-inset h-menu-row translate-y-[calc(var(--ui-time-picker-active)*var(--ui-menu-row-height))] rounded-menu-row bg-muted transition-transform duration-(--ui-duration-quick) ease-pane";
+
+const TIME = "flex-1 font-text tabular-nums group-aria-current/option:font-label";
+
+const TICK =
+  "[&_svg]:size-menu-chevron [&_path]:animate-time-tick-draw [&_path]:[stroke-dasharray:24]";
 
 function timeWords(time: string, hour12: boolean): string {
   const clock = clockOfWords(time);
@@ -112,8 +127,8 @@ function TimeList({
           onMouseMove={index === active ? undefined : () => onActiveChange(index)}
           onClick={() => onPick(index)}
         >
-          <span className={cn(COMBOBOX_ITEM_LABEL, "tabular-nums")}>{timeWords(time, hour12)}</span>
-          <span className={cn(COMBOBOX_ITEM_END, "ml-auto")}>
+          <span className={cn(COMBOBOX_ITEM_LABEL, TIME)}>{timeWords(time, hour12)}</span>
+          <span className={cn(COMBOBOX_ITEM_END, TICK)}>
             {time === value ? <CheckIcon /> : null}
           </span>
         </div>
@@ -145,6 +160,7 @@ export function TimePicker({
   const [typing, setTyping] = useState<Typing | undefined>(undefined);
   const [moved, setMoved] = useState<number | undefined>(undefined);
   const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const [width, setWidth] = useState(0);
   const drawn = useDisclosure(open);
   const listId = useId();
@@ -200,39 +216,61 @@ export function TimePicker({
   });
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: focus is the field's; the box only hears presses on it.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the field reads the keys.
-    <div
-      ref={box}
-      className="ui-time-picker relative w-full min-w-0"
-      onClick={(event) => {
-        if (open || !(event.target instanceof HTMLInputElement)) return;
-
-        if (typing === undefined) event.target.select();
-        show();
-      }}
-    >
-      <TextField
-        label={label}
-        describedBy={describedBy}
-        invalid={invalid}
-        value={typing?.words ?? timeWords(value, hour12)}
-        autoCorrect={false}
-        spellCheck={false}
-        end={TEXT_FIELD_END.PRESS}
-        combobox={keys}
-        onChange={(words) => {
-          const before = typing?.before ?? value;
-          const clock = clockOfWords(words);
-          setTyping({ words, before });
-          change(clock === undefined ? before : clockTime(clock));
-          show();
+    <div ref={box} className="ui-time-picker relative w-full min-w-0">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: focus is the field's; the box only hears presses on it. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the field reads the keys. */}
+      <div
+        className={FIELD}
+        data-open={open}
+        onClick={(event) => {
+          if (event.target !== input.current) {
+            input.current?.focus();
+          } else if (!open) {
+            if (typing === undefined) input.current.select();
+            show();
+          }
         }}
-        onBlur={settle}
-      />
-      <span aria-hidden className={CHEVRON}>
-        <ChevronDownIcon />
-      </span>
+      >
+        <span aria-hidden className={FIELD_CLOCK}>
+          <GLYPH.TIME />
+        </span>
+        <TextField
+          ref={input}
+          label={label}
+          describedBy={describedBy}
+          invalid={invalid}
+          size={TEXT_FIELD_SIZE.INLINE}
+          value={typing?.words ?? timeWords(value, hour12)}
+          autoCorrect={false}
+          spellCheck={false}
+          combobox={keys}
+          onChange={(words) => {
+            const before = typing?.before ?? value;
+            const clock = clockOfWords(words);
+            setTyping({ words, before });
+            change(clock === undefined ? before : clockTime(clock));
+            show();
+          }}
+          onBlur={settle}
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          className={FIELD_TOGGLE}
+          aria-label={open ? "Hide times" : "Show times"}
+          aria-expanded={open}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            event.stopPropagation();
+            input.current?.focus();
+
+            if (open) settle();
+            else show();
+          }}
+        >
+          <ChevronDownIcon />
+        </button>
+      </div>
       {drawn.mounted ? (
         <AnchoredPopover
           open={!drawn.leaving}
@@ -245,7 +283,7 @@ export function TimePicker({
             ref={drawn.ref}
             inset={MENU_SURFACE_INSET.NONE}
             leaving={drawn.leaving}
-            className="[--ui-combobox-list-max:min(232px,var(--ui-popover-room,232px))]"
+            className={LIST_SURFACE}
           >
             <TimeList
               id={listId}
