@@ -6287,7 +6287,12 @@ function membersMoved(
 const serversOfManager = new Map<string, readonly string[]>([
   [
     AGENT.MANAGER,
-    [INTEGRATION_PROVIDER.GITHUB, ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection)],
+    [
+      INTEGRATION_PROVIDER.GITHUB,
+      ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection),
+      "docs-search",
+      "team-wiki",
+    ],
   ],
   [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
 ]);
