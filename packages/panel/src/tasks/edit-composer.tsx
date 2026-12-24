@@ -181,9 +181,9 @@ export function EditComposer({
   };
 
   const confirm = useConfirmDialog(
-    { subject: asks, surfaceOpen: true },
     neverBusyAct(send),
     confirmFailure(FAILURE_SURFACE.MESSAGE_EDIT),
+    { subject: asks },
   );
 
   const submit = () => {

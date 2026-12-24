@@ -267,7 +267,6 @@ function useScriptEdit(workspaceId: string, target: ScriptTarget, script: string
   );
 
   const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     removeAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_SAVE),
   );
@@ -785,7 +784,6 @@ function RunActionRow({
   );
 
   const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     removeAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_SAVE),
   );

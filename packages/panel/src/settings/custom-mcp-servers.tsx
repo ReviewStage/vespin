@@ -553,7 +553,6 @@ function ServerRow({
   });
 
   const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.CUSTOM_MCP_SERVER_REMOVE),
   );

@@ -24,7 +24,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { askAct, toastFailure, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import { ANSWER_ACCEPTED, refusedWith, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -117,15 +117,10 @@ function useLeave({
 
   const act = useConfirmAct(leaving, {
     send: () => leaving.mutateAsync(),
-    answered: sameAnswer,
     failed: refusedWith,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.MANAGER_SETTINGS),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.MANAGER_SETTINGS));
 
   const body = managerLeaveLine(members, heir === undefined ? undefined : heirPerson.name);
 

@@ -88,7 +88,7 @@ import { actFailureWords, sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
@@ -818,15 +818,14 @@ function MemoryList({
     forgettingAll,
     {
       send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: forgetRefusalToast },
   );
 
   const forgetConfirm = useConfirmDialog(
-    { subject: asked.length > 0, surfaceOpen: true },
     forgetConfirmAct,
     confirmFailure(FAILURE_SURFACE.MEMORY_FORGET),
+    { subject: asked.length > 0 },
   );
 
   const askForget = (memories: readonly MemorySummary[]) => {

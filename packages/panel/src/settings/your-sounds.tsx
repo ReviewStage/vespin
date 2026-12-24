@@ -248,7 +248,6 @@ function useNameDialog(
   const valid = trimmed.length > 0 && trimmed.length <= SOUND_CLIP_BOUNDS.MAX_NAME_CHARS;
 
   const confirm = useConfirmDialog(
-    { subject: naming !== undefined, surfaceOpen: true },
     neverBusyAct(() => {
       if (naming === undefined) return;
 
@@ -264,6 +263,7 @@ function useNameDialog(
       );
     }),
     confirmFailure(FAILURE_SURFACE.SOUND_CLIP_WRITE),
+    { subject: naming !== undefined },
   );
 
   const form = useFormDialog(confirm, valid);
@@ -537,11 +537,9 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
     failed: refusedWith,
   });
 
-  const remove = useConfirmDialog(
-    { subject: removing !== undefined, surfaceOpen: true },
-    removeAct,
-    confirmFailure(FAILURE_SURFACE.SOUND_CLIP_WRITE),
-  );
+  const remove = useConfirmDialog(removeAct, confirmFailure(FAILURE_SURFACE.SOUND_CLIP_WRITE), {
+    subject: removing !== undefined,
+  });
 
   const list = sounds?.list ?? [];
 

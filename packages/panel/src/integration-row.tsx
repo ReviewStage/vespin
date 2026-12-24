@@ -59,7 +59,7 @@ import { type ReactNode, useState } from "react";
 import type { ActResult, ActVariables } from "./act.js";
 import { sendAct } from "./act.js";
 import { actMutation } from "./act-mutations.js";
-import { sameAnswer, useConfirmAct } from "./confirm-act.js";
+import { useConfirmAct } from "./confirm-act.js";
 import { useCurrentWorkspaceId } from "./current-workspace.js";
 import { confirmFailure, refusedShown } from "./failure-report.js";
 import { type GitHubConnectControl, useGitHubConnection } from "./github-connect.js";
@@ -374,14 +374,11 @@ function useDisconnect(row: ServerRow, held: boolean, workspaceId: string | unde
 
   const disconnectAct = useConfirmAct(disconnecting, {
     send: () => disconnecting.mutateAsync(),
-    answered: sameAnswer,
   });
 
-  return useConfirmDialog(
-    { subject: held, surfaceOpen: true },
-    disconnectAct,
-    confirmFailure(FAILURE_SURFACE.INTEGRATION_DISCONNECT),
-  );
+  return useConfirmDialog(disconnectAct, confirmFailure(FAILURE_SURFACE.INTEGRATION_DISCONNECT), {
+    subject: held,
+  });
 }
 
 function heldStatus(status: IntegrationStatus | undefined): boolean {

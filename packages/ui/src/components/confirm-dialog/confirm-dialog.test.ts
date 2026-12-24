@@ -53,9 +53,9 @@ function Asked({
   question?: DialogQuestion;
 }): React.JSX.Element {
   const confirm = useConfirmDialog(
-    { subject: true, subjectKey, surfaceOpen: true },
     neverBusyAct(() => undefined),
     () => NO_FAILURE,
+    { subjectKey },
   );
 
   ask = confirm.ask;

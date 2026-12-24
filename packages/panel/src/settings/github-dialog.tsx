@@ -32,7 +32,7 @@ import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
@@ -137,14 +137,9 @@ export function useGitHubTokenDisconnect() {
 
       return Promise.resolve(undefined);
     },
-    answered: sameAnswer,
   });
 
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.GITHUB_TOKEN_REMOVE),
-  );
+  const removal = useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.GITHUB_TOKEN_REMOVE));
 
   return {
     act: {

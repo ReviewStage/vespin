@@ -45,7 +45,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { confirmFailure } from "../failure-report.js";
 import { useSectionWrites, useTaskSections } from "../tasks/use-pin-writes.js";
@@ -242,13 +242,12 @@ export function useSectionDialogs(
 
   const confirmAct = useConfirmAct(writing, {
     send: () => writing.mutateAsync(),
-    answered: sameAnswer,
   });
 
   const confirm: DialogConfirm = useConfirmDialog(
-    { subject: tasks.signedIn, surfaceOpen },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.SECTION_WRITE),
+    { subject: tasks.signedIn, surfaceOpen },
   );
 
   const blank = title.trim() === "";

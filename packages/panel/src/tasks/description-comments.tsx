@@ -691,7 +691,6 @@ function CommentEntry({
   const drafts = useDraftWriter();
 
   const deleting = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     neverBusyAct(() => {
       void doors.control
         .act(
@@ -1281,12 +1280,12 @@ function ReplyField({
   };
 
   const discard = useConfirmDialog(
-    { subject: unsent.length > 0, surfaceOpen: true },
     neverBusyAct(() => {
       dropUnsent();
       attempt.current = undefined;
     }),
     confirmFailure(FAILURE_SURFACE.DESCRIPTION_COMMENT_DISCARD),
+    { subject: unsent.length > 0 },
   );
 
   return (

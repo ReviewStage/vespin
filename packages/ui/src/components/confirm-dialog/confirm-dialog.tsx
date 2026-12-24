@@ -51,11 +51,11 @@ export interface DialogQuestion {
 export type DialogConfirm = HeldConfirm;
 
 export function useConfirmDialog(
-  surroundings: ConfirmSurroundings,
   act: ConfirmAct,
   failure: ConfirmFailure,
+  surroundings?: ConfirmSurroundings,
 ): DialogConfirm {
-  const held = useConfirm(surroundings, act, failure);
+  const held = useConfirm(act, failure, surroundings);
 
   if (!held.standing && held.rejection !== undefined && held.stage !== CONFIRM_STAGE.ACTING) {
     held.forget();

@@ -311,7 +311,6 @@ export function PullRequestDescription({
     note?.kind === WRITE_NOTE.WORDS && note.reason === PULL_REQUEST_REFUSAL.DESCRIPTION_CHANGED;
 
   const reload = useConfirmDialog(
-    { subject: changed, surfaceOpen: editing.kind === EDITING.OPEN },
     neverBusyAct(() => {
       if (editing.kind === EDITING.OPEN) {
         draft.current = undefined;
@@ -328,6 +327,7 @@ export function PullRequestDescription({
       }
     }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_DESCRIPTION),
+    { subject: changed, surfaceOpen: editing.kind === EDITING.OPEN },
   );
 
   const read = drawn ?? (

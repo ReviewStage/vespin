@@ -152,11 +152,7 @@ function SkillRowView({
     },
   );
 
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.SKILL_REMOVE),
-  );
+  const removal = useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.SKILL_REMOVE));
 
   const press = {
     [SKILL_ACTION.VIEW]: () => setViewing(true),

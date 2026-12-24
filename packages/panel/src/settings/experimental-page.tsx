@@ -125,11 +125,9 @@ function WorkspaceExperimentRow({
     failed: (error) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason: error.message }),
   });
 
-  const confirm = useConfirmDialog(
-    { subject: asked !== undefined, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_EXPERIMENT),
-  );
+  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_EXPERIMENT), {
+    subject: asked !== undefined,
+  });
 
   return (
     <>

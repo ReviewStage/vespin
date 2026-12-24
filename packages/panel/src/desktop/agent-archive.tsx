@@ -15,7 +15,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { useRefusalToast } from "../settings/instant-writes.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
@@ -79,15 +79,14 @@ export function useAgentArchive(
     archiving,
     {
       send: () => archiving.mutateAsync({ agentId: agent.id, archived: true, asked: true }),
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: refusalToast },
   );
 
   const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: shown },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.AGENT_ARCHIVE, { agentId: agent.id }),
+    { surfaceOpen: shown },
   );
 
   const [reading, setReading] = useState(false);

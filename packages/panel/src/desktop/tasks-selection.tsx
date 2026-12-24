@@ -170,11 +170,10 @@ export function useTasksSelection(
     { answered: (sent) => sent ?? ACCEPTED, said: deleteRefusalToast },
   );
 
-  const deletion = useConfirmDialog(
-    { subject: doomed.length > 0, surfaceOpen: tasks.shown },
-    deletionAct,
-    confirmFailure(FAILURE_SURFACE.TASK_DELETE),
-  );
+  const deletion = useConfirmDialog(deletionAct, confirmFailure(FAILURE_SURFACE.TASK_DELETE), {
+    subject: doomed.length > 0,
+    surfaceOpen: tasks.shown,
+  });
 
   const acts = selectionActs(rows, [...selected], {
     standing,

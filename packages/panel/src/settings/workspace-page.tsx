@@ -232,9 +232,9 @@ function MemberRow({
   const answered = () => ANSWER_ACCEPTED;
 
   const remove = useConfirmDialog(
-    { subject: may.remove, surfaceOpen: true },
     neverBusyAct(() => sendWorkspaceMemberRemove({ workspaceId, userId })),
     confirmFailure(FAILURE_SURFACE.WORKSPACE_MEMBER_REMOVE, { workspaceId }),
+    { subject: may.remove },
   );
 
   const makeOwnerAct = useConfirmAct(transferring, {
@@ -244,9 +244,9 @@ function MemberRow({
   });
 
   const makeOwner = useConfirmDialog(
-    { subject: may.transfer, surfaceOpen: true },
     makeOwnerAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_TRANSFER, { workspaceId }),
+    { subject: may.transfer },
   );
 
   const giveRole = (role: WorkspaceInvitation["role"]) => {
@@ -384,11 +384,7 @@ function MemberLeave({
     failed: refusedWith,
   });
 
-  const leave = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    leaveAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_LEAVE),
-  );
+  const leave = useConfirmDialog(leaveAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_LEAVE));
 
   const ownAutomations = useOwnAutomations(workspaceId, leave.stage !== CONFIRM_STAGE.RESTING);
 
@@ -527,9 +523,9 @@ function OwnerLeave({
   });
 
   const transfer = useConfirmDialog(
-    { subject: heir !== undefined, surfaceOpen: true },
     transferAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_TRANSFER),
+    { subject: heir !== undefined },
   );
 
   return (
@@ -601,11 +597,7 @@ function WorkspaceDelete({
     failed: refusedWith,
   });
 
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    deleteAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_DELETE),
-  );
+  const removal = useConfirmDialog(deleteAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_DELETE));
 
   return (
     <>
@@ -778,14 +770,11 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
   const [canceling, setCanceling] = useState<WorkspaceInvitation>();
 
   const cancellation = useConfirmDialog(
-    {
-      subject: canceling !== undefined && (pending ?? []).some((one) => one.id === canceling.id),
-      surfaceOpen: true,
-    },
     neverBusyAct(() => {
       if (canceling !== undefined) cancel(canceling.id);
     }),
     confirmFailure(FAILURE_SURFACE.WORKSPACE_INVITATION_CANCEL),
+    { subject: canceling !== undefined && (pending ?? []).some((one) => one.id === canceling.id) },
   );
 
   return (
@@ -892,9 +881,9 @@ function useSlugDialog(workspace: Workspace): SlugAsk {
   const shown = problem === undefined ? undefined : WORKSPACE_SLUG_REFUSAL[problem];
 
   const confirm = useConfirmDialog(
-    { subject: workspace.role === WORKSPACE_ROLE.OWNER, surfaceOpen: true },
     neverBusyAct(() => sendWorkspaceSlugSet({ workspaceId, slug })),
     confirmFailure(FAILURE_SURFACE.WORKSPACE_WRITE, { workspaceId }),
+    { subject: workspace.role === WORKSPACE_ROLE.OWNER },
   );
 
   const form = useFormDialog(confirm, problem === undefined && slug !== standing);
@@ -983,11 +972,9 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
     failed: refusedWith,
   });
 
-  const remove = useConfirmDialog(
-    { subject: manages && set, surfaceOpen: true },
-    removeAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_WRITE),
-  );
+  const remove = useConfirmDialog(removeAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_WRITE), {
+    subject: manages && set,
+  });
 
   const end = ({ value: name }: InlineEditEnd) => {
     rename.end(name === workspace.name ? undefined : name);

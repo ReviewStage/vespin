@@ -12,15 +12,15 @@ export const CONFIRM_STAGE = {
 export type ConfirmStage = (typeof CONFIRM_STAGE)[keyof typeof CONFIRM_STAGE];
 
 export interface ConfirmSurroundings {
-  subject: boolean;
-  surfaceOpen: boolean;
+  subject?: boolean;
+  surfaceOpen?: boolean;
   subjectKey?: string | undefined;
   askedFromStart?: boolean | undefined;
 }
 
 function confirmStage(
   held: ConfirmStage,
-  { subject, surfaceOpen }: ConfirmSurroundings,
+  { subject, surfaceOpen }: { subject: boolean; surfaceOpen: boolean },
 ): ConfirmStage {
   if (held === CONFIRM_STAGE.ACTING) return held;
 
@@ -77,21 +77,21 @@ export interface HeldConfirm {
 }
 
 export function useConfirm(
-  surroundings: ConfirmSurroundings,
   act: ConfirmAct,
   failure: ConfirmFailure,
+  { subject = true, surfaceOpen = true, subjectKey, askedFromStart }: ConfirmSurroundings = {},
 ): HeldConfirm {
   const [held, setHeld] = useState<ConfirmStage>(
-    surroundings.askedFromStart ? CONFIRM_STAGE.ASKING : CONFIRM_STAGE.RESTING,
+    askedFromStart ? CONFIRM_STAGE.ASKING : CONFIRM_STAGE.RESTING,
   );
 
-  const [heldKey, setHeldKey] = useState(surroundings.subjectKey);
+  const [heldKey, setHeldKey] = useState(subjectKey);
   const [answered, setAnswered] = useState(false);
   const [ran, setRan] = useState(false);
   const newestRan = useRef(ran);
 
-  if (heldKey !== surroundings.subjectKey) {
-    setHeldKey(surroundings.subjectKey);
+  if (heldKey !== subjectKey) {
+    setHeldKey(subjectKey);
     setHeld(CONFIRM_STAGE.RESTING);
     setAnswered(false);
     setRan(false);
@@ -103,8 +103,8 @@ export function useConfirm(
   }
 
   const onScreen = useKeptShownWhile(held !== CONFIRM_STAGE.RESTING || ran);
-  const onSurface = surroundings.subject && surroundings.surfaceOpen && onScreen;
-  const stage = confirmStage(held, { subject: surroundings.subject, surfaceOpen: onSurface });
+  const onSurface = subject && surfaceOpen && onScreen;
+  const stage = confirmStage(held, { subject, surfaceOpen: onSurface });
 
   if (stage !== held) setHeld(stage);
   const standing = useRef(stage);

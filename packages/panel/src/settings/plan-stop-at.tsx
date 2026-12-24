@@ -66,7 +66,7 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     failed: () => STOP_AT_REFUSED,
   });
 
-  const confirm = useConfirmDialog({ subject: true, surfaceOpen: true }, confirmAct, (refused) =>
+  const confirm = useConfirmDialog(confirmAct, (refused) =>
     failureShown({
       surface: FAILURE_SURFACE.ACT,
       act: ACT_KIND.SUBSCRIPTION_STOP_AT,
