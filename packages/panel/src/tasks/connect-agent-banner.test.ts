@@ -135,7 +135,11 @@ test("the composer uses the agent workspace for provider offers, copying and set
   await vi.waitFor(() =>
     expect(sent).toContainEqual({
       kind: ACT_KIND.PROVIDER_KEYS_COPY,
-      payload: { workspaceId, sourceWorkspaceId: "ws-stage" },
+      payload: {
+        workspaceId,
+        sourceWorkspaceId: "ws-stage",
+        providers: [MODEL_PROVIDER.ANTHROPIC],
+      },
     }),
   );
 });

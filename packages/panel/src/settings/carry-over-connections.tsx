@@ -34,8 +34,17 @@ export const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
 
 export function connectionSources(
   answer: ProviderKeysAnswer | undefined,
+  onboarding = false,
 ): readonly OtherWorkspaceProviders[] {
-  return answer === undefined || hasConnectedProvider(answer) ? [] : (answer.otherWorkspaces ?? []);
+  if (answer === undefined || (!onboarding && hasConnectedProvider(answer))) return [];
+
+  return (answer.otherWorkspaces ?? []).flatMap((source) => {
+    const providers = source.providers.filter(
+      (provider) => !hasConnectedProvider(answer, provider),
+    );
+
+    return providers.length === 0 ? [] : [{ ...source, providers }];
+  });
 }
 
 export function useCopyConnections(workspaceId: string | undefined, onCopied?: () => void) {
@@ -48,7 +57,7 @@ export function useCopyConnections(workspaceId: string | undefined, onCopied?: (
     copy(source: OtherWorkspaceProviders) {
       if (workspaceId === undefined || mutation.isPending) return;
       mutation.mutate(
-        { sourceWorkspaceId: source.workspaceId, workspaceId },
+        { sourceWorkspaceId: source.workspaceId, workspaceId, providers: source.providers },
         {
           onError: failed,
           onSuccess: (answer) => {
@@ -60,11 +69,9 @@ export function useCopyConnections(workspaceId: string | undefined, onCopied?: (
               refusalToast(
                 rejectedWith("Some connections are no longer available. Check your providers."),
               );
-
-              return;
             }
 
-            onCopied?.();
+            if (hasConnectedProvider(answer)) onCopied?.();
           },
         },
       );

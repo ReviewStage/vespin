@@ -260,13 +260,18 @@ const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
   }
 
-  const otherWorkspaces = hasConnectedProvider({ keys, subscriptions })
-    ? []
-    : otherWorkspacesOf(
-        yield* hostedStoreOrUnavailable(
-          listOtherWorkspaceProviderKeys(reader.userId, reader.workspaceId, reader.ring),
-        ),
-      );
+  const missing = Object.values(PROVIDER_KEY_PROVIDER).filter(
+    (provider) => !hasConnectedProvider({ keys, subscriptions }, provider),
+  );
+
+  const otherWorkspaces =
+    missing.length === 0
+      ? []
+      : otherWorkspacesOf(
+          yield* hostedStoreOrUnavailable(
+            listOtherWorkspaceProviderKeys(reader.userId, reader.workspaceId, missing, reader.ring),
+          ),
+        );
 
   return {
     keys,
@@ -510,7 +515,14 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const now = yield* DateTime.nowAsDate;
 
       const result = yield* hostedStoreOrUnavailable(
-        copyProviderKeysToWorkspace(userId, sourceWorkspaceId, workspaceId, ring, now),
+        copyProviderKeysToWorkspace(
+          userId,
+          sourceWorkspaceId,
+          workspaceId,
+          input.providers,
+          ring,
+          now,
+        ),
       );
 
       if (Option.isNone(result)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

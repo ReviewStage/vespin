@@ -1315,6 +1315,12 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             ),
           );
 
+        const copyRequest = {
+          sourceWorkspaceId,
+          workspaceId: targetWorkspaceId,
+          providers: Object.values(PROVIDER_KEY_PROVIDER),
+        };
+
         const targetBefore = yield* ask(
           request(owner, { query: `workspaceId=${targetWorkspaceId}` }),
         );
@@ -1339,7 +1345,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           request(owner, {
             method: "POST",
             path: "/api/account/provider-keys/copy",
-            body: { sourceWorkspaceId, workspaceId: targetWorkspaceId },
+            body: copyRequest,
           }),
         );
 
@@ -1363,7 +1369,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           request(owner, {
             method: "POST",
             path: "/api/account/provider-keys/copy",
-            body: { sourceWorkspaceId, workspaceId: targetWorkspaceId },
+            body: copyRequest,
           }),
         );
 
@@ -1452,7 +1458,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             request(owner, {
               method: "POST",
               path: "/api/account/provider-keys/copy",
-              body: { sourceWorkspaceId, workspaceId: targetWorkspaceId },
+              body: copyRequest,
             }),
           ),
         );
@@ -1467,7 +1473,11 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           request(owner, {
             method: "POST",
             path: "/api/account/provider-keys/copy",
-            body: { sourceWorkspaceId: otherOnlyWorkspaceId, workspaceId: targetWorkspaceId },
+            body: {
+              sourceWorkspaceId: otherOnlyWorkspaceId,
+              workspaceId: targetWorkspaceId,
+              providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+            },
           }),
         );
 
@@ -1477,7 +1487,11 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           request(owner, {
             method: "POST",
             path: "/api/account/provider-keys/copy",
-            body: { sourceWorkspaceId, workspaceId: otherOnlyWorkspaceId },
+            body: {
+              sourceWorkspaceId,
+              workspaceId: otherOnlyWorkspaceId,
+              providers: [PROVIDER_KEY_PROVIDER.CURSOR],
+            },
           }),
         );
 
@@ -1487,7 +1501,11 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           request(other, {
             method: "POST",
             path: "/api/account/provider-keys/copy",
-            body: { sourceWorkspaceId, workspaceId: otherOnlyWorkspaceId },
+            body: {
+              sourceWorkspaceId,
+              workspaceId: otherOnlyWorkspaceId,
+              providers: [PROVIDER_KEY_PROVIDER.CURSOR],
+            },
           }),
         );
 
@@ -1499,6 +1517,65 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         ]);
         expect(otherCopiedKeys.subscriptions).toBeUndefined();
       }),
+  );
+
+  it.effect("a manual plan leaves only missing providers to offer and copy", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
+      const sourceWorkspaceId = yield* openWorkspace(owner);
+      const workspaceId = yield* openWorkspace(owner);
+      const { ANTHROPIC, OPENAI, CURSOR } = PROVIDER_KEY_PROVIDER;
+
+      const savePlan = (id: string, key: string) =>
+        ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              workspaceId: id,
+              provider: ANTHROPIC,
+              kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+              key,
+              add: true,
+            },
+          }),
+        );
+
+      yield* savePlan(sourceWorkspaceId, SETUP_TOKEN);
+      yield* ask(
+        request(owner, {
+          method: "PUT",
+          body: { workspaceId: sourceWorkspaceId, provider: OPENAI, key: KEY.OPENAI },
+        }),
+      );
+      const saved = keysOf(yield* savePlan(workspaceId, SETUP_TOKEN.replace("tokn", "mine")));
+      expect(saved.subscriptions).toHaveLength(1);
+      expect(saved.otherWorkspaces).toMatchObject([
+        { workspaceId: sourceWorkspaceId, providers: [OPENAI] },
+      ]);
+
+      yield* ask(
+        request(owner, {
+          method: "PUT",
+          body: { workspaceId: sourceWorkspaceId, provider: CURSOR, key: KEY.CURSOR },
+        }),
+      );
+
+      const copied = keysOf(
+        yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: { sourceWorkspaceId, workspaceId, providers: [ANTHROPIC, OPENAI] },
+          }),
+        ),
+      );
+
+      expect(copied.subscriptions).toEqual(saved.subscriptions);
+      expect(copied.keys.map((key) => key.provider)).toEqual([OPENAI]);
+      expect(copied.otherWorkspaces).toMatchObject([
+        { workspaceId: sourceWorkspaceId, providers: [CURSOR] },
+      ]);
+    }),
   );
 
   it.effect(
@@ -1535,7 +1612,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             request(owner, {
               method: "POST",
               path: "/api/account/provider-keys/copy",
-              body: { sourceWorkspaceId, workspaceId },
+              body: { sourceWorkspaceId, workspaceId, providers: [PROVIDER_KEY_PROVIDER.OPENAI] },
             }),
           );
 
@@ -1746,7 +1823,11 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             request(owner, {
               method: "POST",
               path: "/api/account/provider-keys/copy",
-              body: { sourceWorkspaceId, workspaceId: targetWorkspaceId },
+              body: {
+                sourceWorkspaceId,
+                workspaceId: targetWorkspaceId,
+                providers: Object.values(PROVIDER_KEY_PROVIDER),
+              },
             }),
           );
 

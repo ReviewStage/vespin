@@ -33,6 +33,7 @@ import {
   CREDENTIAL_SAVE_KIND,
   type CredentialSaveKind,
   GATEWAY_BASE_URL_MAX_CHARS,
+  hasConnectedProvider,
   KEY_REJECTION_STAGE,
   type KeyRejectionStage,
   type PastedKeyKind,
@@ -1917,12 +1918,10 @@ function CredentialLists({
   gap,
   folds,
   onConnected,
-  onCopied,
 }: {
   signedIn: boolean;
   gap: Gap;
   folds: boolean;
-  onCopied?: (() => void) | undefined;
   onConnected?: ((connected: boolean) => void) | undefined;
 }): React.JSX.Element {
   const { answer, workspaceId, readFailed, readError, retry } = useCredentials({
@@ -1932,10 +1931,7 @@ function CredentialLists({
 
   const [open, setOpen] = useState<(OpenSteps & { joined: boolean }) | undefined>(undefined);
 
-  const copying = useCopyConnections(workspaceId, () => {
-    setOpen(undefined);
-    onCopied?.();
-  });
+  const copying = useCopyConnections(workspaceId, () => setOpen(undefined));
 
   if (!signedIn) {
     return (
@@ -1967,8 +1963,8 @@ function CredentialLists({
   }
 
   const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
-  const sources = connectionSources(answer);
-  const joined = open?.joined ?? sources.length > 0;
+  const sources = connectionSources(answer, folds);
+  const joined = open?.joined ?? (sources.length > 0 && !hasConnectedProvider(answer));
 
   const rows = HARNESSES_DRAWN.map((provider) => (
     <HarnessCredentials
@@ -1998,20 +1994,18 @@ function CredentialLists({
     <KeysWorkspaceProvider value={workspaceId}>
       <ReplayPrivate>
         <Stack gap={joined ? GAP.BLOCK : gap}>
+          {folds ? cards : null}
           {joined ? (
-            <>
-              {folds ? cards : null}
-              <SettingsSection>
-                {folds ? null : cards}
-                <SettingsRowsFold
-                  label={CONNECT_ANOTHER_PROVIDER}
-                  head={(chevron) => (
-                    <SettingsRow label={CONNECT_ANOTHER_PROVIDER} end={() => chevron} />
-                  )}
-                  rows={rows}
-                />
-              </SettingsSection>
-            </>
+            <SettingsSection>
+              {folds ? null : cards}
+              <SettingsRowsFold
+                label={CONNECT_ANOTHER_PROVIDER}
+                head={(chevron) => (
+                  <SettingsRow label={CONNECT_ANOTHER_PROVIDER} end={() => chevron} />
+                )}
+                rows={rows}
+              />
+            </SettingsSection>
           ) : (
             rows
           )}
@@ -2027,18 +2021,8 @@ export function AgentAuthSection({ signedIn }: { signedIn: boolean }): React.JSX
 
 export function AgentConnectSection({
   onConnected,
-  onCopied,
 }: {
   onConnected?: (connected: boolean) => void;
-  onCopied?: () => void;
 }): React.JSX.Element {
-  return (
-    <CredentialLists
-      signedIn
-      gap={GAP.SECTION}
-      folds
-      onConnected={onConnected}
-      onCopied={onCopied}
-    />
-  );
+  return <CredentialLists signedIn gap={GAP.SECTION} folds onConnected={onConnected} />;
 }

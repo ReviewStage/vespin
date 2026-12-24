@@ -321,8 +321,12 @@ export const providerKeysAnswerSchema = EffectSchema.Struct({
 
 export type ProviderKeysAnswer = typeof providerKeysAnswerSchema.Type;
 
-export function hasConnectedProvider(answer: ProviderKeysAnswer): boolean {
+export function hasConnectedProvider(
+  answer: ProviderKeysAnswer,
+  provider?: ProviderKeyProvider,
+): boolean {
   const connected = (row: ProviderKeySummary) =>
+    (provider === undefined || provider === row.provider) &&
     CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status);
 
   return answer.keys.some(connected) || answer.subscriptions?.some(connected) === true;
@@ -330,6 +334,10 @@ export function hasConnectedProvider(answer: ProviderKeysAnswer): boolean {
 
 export const providerKeysCopyRequestSchema = EffectSchema.Struct({
   sourceWorkspaceId: workspaceIdSchema,
+  providers: EffectSchema.Array(providerSchema).check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(Object.values(PROVIDER_KEY_PROVIDER).length),
+  ),
   workspaceId: workspaceIdSchema,
 });
 

@@ -521,6 +521,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
               owner,
               ownerWorkspace,
               destination,
+              [provider],
               ring,
               now,
             );

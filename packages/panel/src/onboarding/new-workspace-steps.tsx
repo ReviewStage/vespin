@@ -98,7 +98,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
         }
       >
         <PreferencesWorkspaceProvider value={made}>
-          <AgentConnectSection onCopied={next} />
+          <AgentConnectSection />
         </PreferencesWorkspaceProvider>
       </AuthPage>
     );

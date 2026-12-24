@@ -938,7 +938,11 @@ const COPY_COLUMNS = {
 };
 
 const findOtherWorkspaceProviders = findRows({
-  Request: Schema.Struct({ userId: Schema.String, excludeWorkspaceId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    excludeWorkspaceId: Schema.String,
+    providers: Schema.Array(ProviderSchema),
+  }),
   execute: (read) =>
     Database.use((db) =>
       db
@@ -960,6 +964,7 @@ const findOtherWorkspaceProviders = findRows({
           and(
             eq(accountProviderKey.userId, read.userId),
             ne(accountProviderKey.organizationId, read.excludeWorkspaceId),
+            inArray(accountProviderKey.provider, read.providers),
             ne(accountProviderKey.kind, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
             inArray(accountProviderKey.status, CONNECTED_PROVIDER_KEY_STATUSES),
             known(),
@@ -1093,20 +1098,23 @@ function openedKey(
 export function listOtherWorkspaceProviderKeys(
   userId: string,
   excludeWorkspaceId: string,
+  providers: readonly ProviderKeyProvider[],
   ring: KeyRing,
 ): TaskStoreEffect<readonly OtherWorkspaceProviderRow[]> {
-  return Effect.map(findOtherWorkspaceProviders({ userId, excludeWorkspaceId }), (rows) =>
-    rows.flatMap((row) =>
-      openedKey(ring, userId, row) === undefined
-        ? []
-        : [
-            {
-              workspaceId: row.workspaceId,
-              workspaceName: row.workspaceName,
-              provider: row.provider,
-            },
-          ],
-    ),
+  return Effect.map(
+    findOtherWorkspaceProviders({ userId, excludeWorkspaceId, providers }),
+    (rows) =>
+      rows.flatMap((row) =>
+        openedKey(ring, userId, row) === undefined
+          ? []
+          : [
+              {
+                workspaceId: row.workspaceId,
+                workspaceName: row.workspaceName,
+                provider: row.provider,
+              },
+            ],
+      ),
   );
 }
 
@@ -1116,6 +1124,7 @@ export function copyProviderKeysToWorkspace(
   userId: string,
   sourceWorkspaceId: string,
   workspaceId: string,
+  providers: readonly ProviderKeyProvider[],
   ring: KeyRing,
   now: Date,
 ): TaskStoreEffect<
@@ -1134,7 +1143,11 @@ export function copyProviderKeysToWorkspace(
         if (memberships.length !== 2) return Option.none();
 
         const rows = yield* lockCopyRows(pair);
-        const source = rows.filter((row) => row.organizationId === sourceWorkspaceId);
+
+        const source = rows.filter(
+          (row) => row.organizationId === sourceWorkspaceId && providers.includes(row.provider),
+        );
+
         const destination = rows.filter((row) => row.organizationId === workspaceId);
 
         const existing = destination.map((row) => ({
@@ -1147,6 +1160,12 @@ export function copyProviderKeysToWorkspace(
           usageWindows: row.usageWindows,
           replaceId: CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status) ? null : row.id,
         }));
+
+        const covered = new Set(
+          existing
+            .filter((entry) => entry.replaceId === null && entry.secret !== undefined)
+            .map((entry) => entry.provider),
+        );
 
         const copied: ProviderKeyProvider[] = [];
         const connected = new Set<ProviderKeyProvider>();
@@ -1163,6 +1182,8 @@ export function copyProviderKeysToWorkspace(
 
           if (secret === undefined) continue;
           connected.add(provider);
+
+          if (covered.has(provider)) continue;
           const providerRows = existing.filter((entry) => entry.provider === provider);
 
           const matches = providerRows.filter(
