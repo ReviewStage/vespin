@@ -83,9 +83,13 @@ export function ManagerSlackAppSection({
     retry: false,
   });
 
-  if (read.data === undefined && read.isError) {
+  if (read.isError) {
     return (
-      <ListSection title={SLACK_MANAGER_APP_WORDS.LABEL}>
+      <ListSection
+        title={SLACK_MANAGER_APP_WORDS.LABEL}
+        footer={note}
+        footerTone={FOOTER_TONE.FAILURE}
+      >
         <FailedReadRow
           label={SLACK_MANAGER_APP_WORDS.READ_FAILED}
           act={TRY_AGAIN_WORDS}
