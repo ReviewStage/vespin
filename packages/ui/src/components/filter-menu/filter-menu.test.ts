@@ -150,3 +150,9 @@ test("removing a chip and clearing all leave the menu open with focus in its lis
   assert.equal(document.activeElement, named("Status"));
   assert.ok(named("Clear all").matches(":disabled"));
 });
+
+test("a pick whose option is no longer offered can still be cleared", () => {
+  const heard = openMenu({ creator: ["gone"] });
+  press(named("Clear all"));
+  assert.deepEqual(heard.mock.lastCall, [{}]);
+});

@@ -141,7 +141,7 @@ export function FilterMenu({
           <button
             type="button"
             className="ui-filter-menu__clear"
-            disabled={chips.length === 0}
+            disabled={Object.values(value).every((picked) => picked.length === 0)}
             onClick={() => {
               moveTo(stop);
               onChange({});

@@ -4,6 +4,7 @@
     flex-direction: column;
     width: 100%;
     max-width: 420px;
+    min-height: 0;
     max-height: var(--ui-popover-room);
     padding: 6px;
     border-radius: var(--ui-filter-menu-radius-tray);
