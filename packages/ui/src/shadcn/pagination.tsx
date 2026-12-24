@@ -1,17 +1,51 @@
 import type * as React from "react";
 import { cn } from "../cn.js";
 
-export const PAGINATION_ITEM =
-  "ui-pagination-item box-border inline-flex h-pagination-item min-w-pagination-item items-center justify-center rounded-control border border-transparent px-pagination-item-inset font-mono text-caption tabular-nums text-muted-foreground no-underline whitespace-nowrap transition-[background-color,color] duration-(--ui-duration-hover) ease-plain [@media(hover:hover)]:[a&:hover]:bg-muted [@media(hover:hover)]:[a&:hover]:text-foreground [a&:active]:bg-muted [a&:active]:text-foreground aria-[current=page]:border-border aria-[current=page]:bg-muted aria-[current=page]:font-emphasis aria-[current=page]:text-foreground data-[idle=true]:cursor-default data-[idle=true]:select-none data-[idle=true]:opacity-disabled";
+const PAGINATION_ITEM =
+  "ui-pagination-item box-border inline-flex h-pagination-item pointer-coarse:h-pagination-item-touch items-center justify-center rounded-control text-inherit no-underline whitespace-nowrap select-none transition-[background-color,color] duration-(--ui-duration-hover) ease-plain";
+
+export const PAGINATION_NUMBER = `${PAGINATION_ITEM} min-w-pagination-number pointer-coarse:min-w-pagination-number-touch px-pagination-item-inset [@media(hover:hover)]:[a&:hover]:bg-muted [@media(hover:hover)]:[a&:hover]:text-foreground [a&:active]:bg-muted [a&:active]:text-foreground aria-[current=page]:cursor-default aria-[current=page]:bg-fill-strong aria-[current=page]:font-label aria-[current=page]:text-foreground`;
+
+export const PAGINATION_STEP = `${PAGINATION_ITEM} min-w-pagination-item pointer-coarse:min-w-pagination-item-touch gap-pagination-gap [&>svg]:size-ui-16 border border-solid border-border bg-surface text-soft-foreground shadow-card-soft data-[worded=true]:px-pagination-item-inset [@media(hover:hover)]:[a&:hover]:bg-chip-hover [@media(hover:hover)]:[a&:hover]:text-foreground [a&:active]:bg-chip-hover [a&:active]:text-foreground data-[idle=true]:cursor-default data-[idle=true]:opacity-disabled data-[idle=true]:shadow-none`;
 
 function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
   return (
     <nav
       data-slot="pagination"
       className={cn(
-        "ui-pagination items-center data-[numbered=true]:grid data-[numbered=true]:w-fit data-[numbered=true]:auto-cols-[minmax(0,1fr)] data-[numbered=true]:grid-flow-col data-[numbered=true]:gap-pagination-gap max-[360px]:data-[numbered=true]:*:min-w-0 not-data-[numbered=true]:flex not-data-[numbered=true]:justify-between not-data-[numbered=true]:gap-pagination-steps-gap",
+        "ui-pagination @container/ui-pagination w-full min-w-0 font-ui text-label font-text tabular-nums text-pagination-ink",
         className,
       )}
+      {...props}
+    />
+  );
+}
+
+function PaginationRow({ ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="pagination-row"
+      className="flex flex-wrap items-center justify-between gap-x-pagination-steps-gap gap-y-pagination-item-inset"
+      {...props}
+    />
+  );
+}
+
+function PaginationList({ ...props }: React.ComponentProps<"ul">) {
+  return (
+    <ul
+      data-slot="pagination-list"
+      className="m-0 ms-auto flex list-none items-center gap-pagination-gap p-0"
+      {...props}
+    />
+  );
+}
+
+function PaginationSlot({ ...props }: React.ComponentProps<"li">) {
+  return (
+    <li
+      data-slot="pagination-slot"
+      className="flex @max-pagination-strip/ui-pagination:hidden"
       {...props}
     />
   );
@@ -21,12 +55,10 @@ function PaginationEllipsis({ ...props }: React.ComponentProps<"span">) {
   return (
     <span
       data-slot="pagination-ellipsis"
-      data-idle="true"
-      aria-hidden="true"
-      className={PAGINATION_ITEM}
+      className={`${PAGINATION_NUMBER} cursor-default text-soft-foreground opacity-disabled`}
       {...props}
     />
   );
 }
 
-export { Pagination, PaginationEllipsis };
+export { Pagination, PaginationEllipsis, PaginationList, PaginationRow, PaginationSlot };

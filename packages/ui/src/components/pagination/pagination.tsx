@@ -1,7 +1,13 @@
+import { cssCustomProperties } from "../../css.js";
+import { ChevronLeftIcon, ChevronRightIcon } from "../../icons/icons.js";
 import {
-  PAGINATION_ITEM,
+  PAGINATION_NUMBER,
+  PAGINATION_STEP,
   PaginationEllipsis,
-  Pagination as PaginationRow,
+  PaginationList,
+  Pagination as PaginationNav,
+  PaginationRow,
+  PaginationSlot,
 } from "../../shadcn/pagination.js";
 
 const PAGINATION_SLOTS = 7;
@@ -52,25 +58,58 @@ function Step({
   step: PaginationStep | undefined;
   rel: "prev" | "next";
 }): React.JSX.Element {
-  const arrow = rel === "prev" ? "←" : "→";
+  const arrow = rel === "prev" ? <ChevronLeftIcon /> : <ChevronRightIcon />;
 
   if (step === undefined) {
     return (
-      <span className={PAGINATION_ITEM} data-idle="true" aria-hidden="true">
+      <span className={PAGINATION_STEP} data-idle="true" aria-hidden="true">
         {arrow}
       </span>
     );
   }
 
-  let words = arrow;
+  return (
+    <a
+      className={PAGINATION_STEP}
+      href={step.href}
+      rel={rel}
+      aria-label={step.label}
+      data-worded={step.text === undefined ? undefined : "true"}
+    >
+      {rel === "prev" ? arrow : null}
+      {step.text}
+      {rel === "next" ? arrow : null}
+    </a>
+  );
+}
 
-  if (step.text !== undefined)
-    words = rel === "prev" ? `${arrow} ${step.text}` : `${step.text} ${arrow}`;
+function PageSlot({
+  slot,
+  pages,
+}: {
+  slot: number | ElisionSide;
+  pages: PaginationPages;
+}): React.JSX.Element {
+  if (slot === ELISION_SIDE.BEFORE || slot === ELISION_SIDE.AFTER) {
+    return (
+      <PaginationSlot aria-hidden="true">
+        <PaginationEllipsis>…</PaginationEllipsis>
+      </PaginationSlot>
+    );
+  }
 
   return (
-    <a className={PAGINATION_ITEM} href={step.href} rel={rel} aria-label={step.label}>
-      {words}
-    </a>
+    <PaginationSlot>
+      {slot === pages.current ? (
+        <span className={PAGINATION_NUMBER} aria-current="page">
+          {slot}
+        </span>
+      ) : (
+        <a className={PAGINATION_NUMBER} href={pages.href(slot)}>
+          {slot}
+        </a>
+      )}
+    </PaginationSlot>
   );
 }
 
@@ -85,33 +124,40 @@ export function Pagination({
   next: PaginationStep | undefined;
   pages?: PaginationPages | undefined;
 }): React.JSX.Element | null {
-  if (pages !== undefined && pages.count < 2) return null;
+  if (pages === undefined) {
+    return (
+      <PaginationNav aria-label={label}>
+        <PaginationRow>
+          <Step step={previous} rel="prev" />
+          <Step step={next} rel="next" />
+        </PaginationRow>
+      </PaginationNav>
+    );
+  }
+
+  if (pages.count < 2) return null;
 
   return (
-    <PaginationRow aria-label={label} data-numbered={pages ? "true" : undefined}>
-      <Step step={previous} rel="prev" />
-      {pages
-        ? pageSlots(pages.current, pages.count).map((number) => {
-            if (number === ELISION_SIDE.BEFORE || number === ELISION_SIDE.AFTER) {
-              return <PaginationEllipsis key={number}>…</PaginationEllipsis>;
-            }
-
-            if (number === pages.current) {
-              return (
-                <span key={number} className={PAGINATION_ITEM} aria-current="page">
-                  {number}
-                </span>
-              );
-            }
-
-            return (
-              <a key={number} className={PAGINATION_ITEM} href={pages.href(number)}>
-                {number}
-              </a>
-            );
-          })
-        : null}
-      <Step step={next} rel="next" />
-    </PaginationRow>
+    <PaginationNav
+      aria-label={label}
+      style={cssCustomProperties({ "--ui-pagination-digits": String(pages.count).length })}
+    >
+      <PaginationRow>
+        <span className="whitespace-nowrap">
+          Page {pages.current} <span className="text-soft-foreground">of</span> {pages.count}
+        </span>
+        <PaginationList>
+          <li className="flex">
+            <Step step={previous} rel="prev" />
+          </li>
+          {pageSlots(pages.current, pages.count).map((slot) => (
+            <PageSlot key={slot} slot={slot} pages={pages} />
+          ))}
+          <li className="flex">
+            <Step step={next} rel="next" />
+          </li>
+        </PaginationList>
+      </PaginationRow>
+    </PaginationNav>
   );
 }
