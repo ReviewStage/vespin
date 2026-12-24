@@ -40,11 +40,17 @@ function names(): (string | null)[] {
   return [...document.querySelectorAll("button")].map((tile) => tile.getAttribute("aria-label"));
 }
 
+function count(): string | null | undefined {
+  return document.querySelector(".ui-landing-beam-count")?.textContent;
+}
+
 test("a press pauses one provider's beam and the next resumes it", () => {
   expect(names()).toEqual(["Pause Claude", "Pause Codex", "Pause Gemini", "Pause Cursor"]);
+  expect(count()).toBe("4 connected");
 
   act(() => document.querySelector("button")?.click());
   expect(names()).toEqual(["Resume Claude", "Pause Codex", "Pause Gemini", "Pause Cursor"]);
+  expect(count()).toBe("3 connected");
 
   act(() => document.querySelector("button")?.click());
   expect(names()).toEqual(["Pause Claude", "Pause Codex", "Pause Gemini", "Pause Cursor"]);
