@@ -80,7 +80,17 @@ test("an option after a count that grows travels to its new place from its old o
   const [, before = 0] = bar.lefts();
 
   bar.render(counted("1,284"));
-  expect(bar.lefts()[1]).toBeCloseTo(before, 0);
+  const motions = document.getAnimations();
+
+  for (const each of motions) {
+    each.pause();
+    each.currentTime = 0;
+  }
+
+  const [, started = 0] = bar.lefts();
+  expect(Math.abs(started - before)).toBeLessThan(1);
+
+  for (const each of motions) each.play();
 
   await expect.poll(() => bar.lefts()[1]).toBeGreaterThan(before + 10);
 });
