@@ -238,7 +238,7 @@ export const REACT_CHAT_TOOL = {
 export const EDIT_CHAT_TOOL = {
   name: AGENT_TOOL.EDIT_CHAT,
   description:
-    `Correct a message you sent with ${AGENT_TOOL.SEND_TO_USER} or ${AGENT_TOOL.SEND_SLACK_MESSAGE} by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. ` +
+    `Correct a message you sent with ${AGENT_TOOL.SEND_TO_USER} by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. ` +
     `An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in ${PRODUCT_NAME} or Slack. ` +
     `Never edit an acknowledgment into an outcome: a status outcome or result goes in a new ${AGENT_TOOL.SEND_TO_USER} message, with an ask where they must act. ` +
     `An edit changes only the words, even once its ask is answered or it has replies; the ask itself stays as sent, and changing it is a new ask with \`replaces\`. ` +
