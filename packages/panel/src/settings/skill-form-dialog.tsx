@@ -342,7 +342,7 @@ function ByHand({
             field={field}
             value={form.description}
             rows={2}
-            grow
+            expandable
             disabled={busy}
             placeholder={SKILLS_LINE.DESCRIPTION_PLACEHOLDER}
             onChange={(description) => onChange({ description })}
