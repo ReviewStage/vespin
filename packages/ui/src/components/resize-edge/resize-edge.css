@@ -1,28 +1,36 @@
 @layer components {
   .ui-resize-edge {
+    --resize-edge-reach: var(--ui-space-6);
+    --resize-edge-outset: calc(-1 * var(--resize-edge-reach) - 1px);
+    --resize-edge-grip-breadth: var(--ui-space-8);
+    --resize-edge-grip-length: calc(var(--ui-space-24) + var(--ui-space-4));
+
     position: absolute;
     z-index: 2;
     top: 0;
     bottom: 0;
     box-sizing: border-box;
-    width: var(--ui-space-6);
-    padding: 0 var(--ui-space-2);
+    width: calc(2 * var(--resize-edge-reach) + 1px);
+    padding: 0 var(--resize-edge-reach);
+    border-radius: var(--ui-space-4);
     background-clip: content-box;
     cursor: col-resize;
     touch-action: none;
     outline: none;
-    transition: background-color var(--ui-duration-hover) var(--ui-motion-exit);
+    transition: background-color var(--ui-duration-quick) var(--ui-motion-exit);
   }
 
   .ui-resize-edge::after {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: var(--ui-space-4);
-    height: var(--ui-space-32);
+    width: var(--resize-edge-grip-breadth);
+    height: var(--resize-edge-grip-length);
     border-radius: var(--ui-radius-full);
-    background: inherit;
-    background-clip: border-box;
+    background: var(--ui-color-surface);
+    box-shadow:
+      0 0 0 1px var(--ui-color-border-strong),
+      0 1px 2px var(--ui-color-shadow-soft);
     content: "";
     transform: translate(-50%, -50%);
   }
@@ -32,42 +40,50 @@
   }
 
   .ui-resize-edge[data-side="left"] {
-    left: calc(var(--ui-space-6) / -2);
+    left: var(--resize-edge-outset);
   }
 
   .ui-resize-edge[data-side="right"] {
-    right: calc(var(--ui-space-6) / -2);
+    right: var(--resize-edge-outset);
   }
 
   .ui-resize-edge[data-side="top"] {
-    top: 0;
+    top: var(--resize-edge-outset);
     right: 0;
     bottom: auto;
     left: 0;
     width: auto;
-    height: var(--ui-space-6);
-    padding: 0 0 var(--ui-space-4);
+    height: calc(2 * var(--resize-edge-reach) + 1px);
+    padding: var(--resize-edge-reach) 0;
     cursor: row-resize;
   }
 
   .ui-resize-edge[data-side="top"]::after {
-    top: 0;
-    width: var(--ui-space-32);
-    height: var(--ui-space-4);
-    transform: translateX(-50%);
+    width: var(--resize-edge-grip-length);
+    height: var(--resize-edge-grip-breadth);
   }
 
   @media (hover: hover) {
     .ui-resize-edge:hover {
-      background-color: var(--ui-color-text-soft);
+      background-color: var(--ui-color-border-strong);
+      transition-delay: var(--ui-duration-quick);
     }
   }
 
-  .ui-resize-edge:focus-visible {
-    background-color: var(--ui-color-focus-ring);
+  .ui-resize-edge:is(:active, :focus-visible) {
+    background-color: var(--ui-color-border-strong);
+    transition-delay: 0s;
   }
 
-  .ui-resize-edge:active {
-    background-color: var(--ui-color-text);
+  .ui-resize-edge:focus-visible {
+    outline: var(--ui-focus-ring-width) solid var(--ui-color-focus-ring);
+    outline-offset: var(--ui-focus-ring-inset);
+  }
+
+  @media (pointer: coarse) {
+    .ui-resize-edge {
+      --resize-edge-grip-breadth: var(--ui-space-10);
+      --resize-edge-grip-length: calc(var(--ui-space-32) + var(--ui-space-4));
+    }
   }
 }
