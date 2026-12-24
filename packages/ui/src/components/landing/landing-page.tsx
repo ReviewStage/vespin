@@ -28,11 +28,13 @@ export function LandingSection({
   lead,
   scene,
   aside,
+  figure,
 }: {
   title: ReactNode;
   lead: ReactNode;
   scene: LandingScene;
   aside?: ReactNode;
+  figure?: ReactNode;
 }): React.JSX.Element {
   const titleId = `${useId()}title`;
   const field = SCENE_FIELD[scene];
@@ -57,6 +59,7 @@ export function LandingSection({
         </div>
         {stage}
       </div>
+      {figure}
     </section>
   );
 }

@@ -1123,6 +1123,126 @@
     height: var(--ui-landing-key-mark);
   }
 
+  .ui-landing-delegation {
+    --ui-landing-delegation-hidden: inset(0 100% 0 0);
+
+    display: grid;
+    grid-template-columns: 132px minmax(0, 3fr) minmax(0, 6fr) minmax(0, 3fr) auto;
+    padding: 0 var(--ui-landing-gutter) 112px;
+    color: var(--ui-color-text-muted);
+    font-size: var(--ui-type-caption-size);
+    line-height: var(--ui-type-caption-leading);
+  }
+
+  .ui-landing-delegation-end {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .ui-landing-solid {
+    flex: none;
+    width: 88px;
+    height: 88px;
+    color: var(--ui-color-text);
+  }
+
+  .ui-landing-delegation-end > .ui-landing-solid {
+    width: 132px;
+    height: 132px;
+  }
+
+  .ui-landing-delegation-words {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-2);
+    white-space: nowrap;
+  }
+
+  .ui-landing-delegation-end > .ui-landing-solid + .ui-landing-delegation-words {
+    position: absolute;
+    top: calc(50% + 82px);
+    inset-inline: 0;
+    align-items: center;
+  }
+
+  .ui-landing-delegation-end:last-child {
+    padding-inline-start: var(--ui-space-16);
+  }
+
+  .ui-landing-delegation-name {
+    color: var(--ui-color-text);
+    font-size: var(--ui-type-label-size);
+    font-weight: var(--ui-type-label-weight);
+    line-height: var(--ui-type-label-leading);
+  }
+
+  .ui-landing-delegation-lane > .ui-landing-solid,
+  .ui-landing-delegation-words {
+    opacity: 0.4;
+    transition: opacity var(--ui-duration-shape);
+  }
+
+  .ui-landing-delegation [data-on] > :is(.ui-landing-solid, .ui-landing-delegation-words) {
+    opacity: 1;
+  }
+
+  .ui-landing-delegation-lanes {
+    display: grid;
+    grid-template-rows: repeat(4, 112px);
+  }
+
+  .ui-landing-delegation-lane {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-16);
+    padding-inline-start: var(--ui-space-12);
+  }
+
+  .ui-landing-delegation-wires,
+  .ui-landing-delegation-track {
+    position: relative;
+  }
+
+  .ui-landing-delegation-track {
+    flex: 1;
+    height: 8px;
+  }
+
+  .ui-landing-delegation-wires > .ui-landing-delegation-wire,
+  .ui-landing-delegation-wire svg,
+  .ui-landing-delegation-lit {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .ui-landing-delegation-wire path {
+    fill: none;
+    stroke: var(--ui-color-border);
+    vector-effect: non-scaling-stroke;
+  }
+
+  .ui-landing-delegation-lit {
+    clip-path: var(--ui-landing-delegation-hidden);
+    opacity: 0;
+    transition:
+      opacity var(--ui-duration-shape),
+      clip-path 0s var(--ui-duration-shape);
+  }
+
+  .ui-landing-delegation-lit[data-lit] {
+    clip-path: inset(0);
+    opacity: 1;
+    transition: clip-path var(--ui-landing-delegation-run, var(--ui-duration-showcase))
+      var(--ui-motion-exit);
+  }
+
+  .ui-landing-delegation-lit path {
+    stroke: var(--ui-color-text);
+  }
+
   .ui-landing-manager-head {
     container: landing-manager-head / inline-size;
     display: flex;
@@ -1340,6 +1460,59 @@
   }
 
   @container (width < 1000px) {
+    .ui-landing-delegation {
+      --ui-landing-delegation-hidden: inset(0 0 100% 0);
+
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto 72px auto 72px auto;
+    }
+
+    .ui-landing-delegation-end {
+      flex-direction: column;
+      gap: var(--ui-space-8);
+    }
+
+    .ui-landing-delegation-end > .ui-landing-solid + .ui-landing-delegation-words {
+      position: static;
+      margin-bottom: var(--ui-space-12);
+    }
+
+    .ui-landing-delegation-end:last-child {
+      padding: var(--ui-space-12) 0 0;
+    }
+
+    .ui-landing-delegation-words {
+      align-items: center;
+      text-align: center;
+      white-space: normal;
+    }
+
+    .ui-landing-delegation-lanes {
+      grid-template-rows: none;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .ui-landing-delegation-lane {
+      flex-direction: column;
+      gap: var(--ui-space-8);
+      padding: var(--ui-space-12) var(--ui-space-4) 0;
+    }
+
+    .ui-landing-delegation-lane > .ui-landing-solid {
+      width: 72px;
+      height: 72px;
+    }
+
+    .ui-landing-delegation-track {
+      width: 8px;
+      height: auto;
+      min-height: 40px;
+    }
+
+    .ui-landing-delegation-wire path {
+      transform: matrix(0, 1, 1, 0, 0, 0);
+    }
+
     .ui-landing-more-body {
       grid-template-columns: minmax(0, 1fr);
       gap: 40px;
@@ -1417,6 +1590,10 @@
       height: auto;
       aspect-ratio: 1;
       margin-inline: auto;
+    }
+
+    .ui-landing-delegation {
+      padding-bottom: 64px;
     }
 
     .ui-landing-more-grid {

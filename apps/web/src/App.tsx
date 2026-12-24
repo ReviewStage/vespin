@@ -8,6 +8,7 @@ import {
   ComputerUseIcon,
   LANDING_SCENE,
   LandingBackedBy,
+  LandingDelegation,
   LandingMore,
   type LandingMoreItem,
   LandingPage,
@@ -128,6 +129,7 @@ export function App(): React.JSX.Element {
         title="Hire your own engineering team."
         lead="A Manager is a persistent agent teammate that you can create with one click. They learn your conventions, orchestrate agents, and keep work moving."
         scene={LANDING_SCENE.MANAGERS}
+        figure={<LandingDelegation />}
       />
       <LandingSection
         title="Monitor your agents with one inbox."

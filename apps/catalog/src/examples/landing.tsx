@@ -4,6 +4,7 @@ import {
   Button,
   LANDING_SCENE,
   LandingBackedBy,
+  LandingDelegation,
   LandingFacts,
   LandingMore,
   LandingPage,
@@ -69,6 +70,12 @@ function Landing(): React.JSX.Element {
         title="Chief of Staff"
         lead="One chat for all your work."
         scene={LANDING_SCENE.CHIEF}
+      />
+      <LandingSection
+        title="Hire your own engineering team."
+        lead="A Manager learns your conventions and orchestrates agents."
+        scene={LANDING_SCENE.MANAGERS}
+        figure={<LandingDelegation />}
       />
       <LandingSection
         title="Monitor all your agents with one inbox."
