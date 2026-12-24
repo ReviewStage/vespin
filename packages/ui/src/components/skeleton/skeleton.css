@@ -8,10 +8,6 @@
   }
 
   .ui-skeleton {
-    --ui-skeleton-sheen: light-dark(
-      color-mix(in srgb, var(--ui-color-surface) 80%, transparent),
-      var(--ui-color-fill-strong)
-    );
     position: relative;
     overflow: hidden;
   }
@@ -22,9 +18,10 @@
       position: absolute;
       inset-block: 0;
       left: 0;
-      width: 60vw;
-      background: linear-gradient(90deg, transparent, var(--ui-skeleton-sheen), transparent);
-      transform: translateX(-100%);
+      width: calc(60vw + 7vh);
+      background: linear-gradient(90deg, transparent, var(--ui-color-skeleton-glow), transparent);
+      transform: translateX(-100%) skewX(-10deg);
+      transform-origin: 0 0;
       animation: ui-skeleton-sweep 2200ms linear infinite;
       animation-play-state: var(--ui-loop-motion);
     }
@@ -32,13 +29,12 @@
 
   @keyframes ui-skeleton-sweep {
     to {
-      transform: translateX(100vw);
+      transform: translateX(calc(150vw - 100%)) skewX(-10deg);
     }
   }
 
   .ui-skeleton-region {
-    animation: ui-skeleton-region-in var(--ui-duration-fast) var(--ui-motion-exit)
-      var(--ui-skeleton-delay) backwards;
+    animation: ui-skeleton-region-in var(--ui-duration-fast) ease var(--ui-skeleton-delay) backwards;
   }
 
   @keyframes ui-skeleton-region-in {

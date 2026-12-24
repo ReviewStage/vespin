@@ -20,7 +20,7 @@ const KIND_CLASS: Record<SkeletonKind, string> = {
     "ui-skeleton w-[var(--ui-skeleton-width,100%)] h-control rounded-control",
   [SKELETON_KIND.CIRCLE]:
     "ui-skeleton w-[var(--ui-skeleton-width,var(--spacing-control))] aspect-square rounded-full",
-  [SKELETON_KIND.BLOCK]: "ui-skeleton size-full rounded-control",
+  [SKELETON_KIND.BLOCK]: "ui-skeleton size-full rounded-skeleton",
 };
 
 interface SkeletonProps {
@@ -28,11 +28,13 @@ interface SkeletonProps {
   width?: string | undefined;
 }
 
-const SWEEP_TRAVEL_IN_WINDOWS = 1.6;
+const SWEEP_TRAVEL_IN_WINDOWS = 1.5;
+const SWEEP_SLANT = Math.tan((10 * Math.PI) / 180);
 
 function alignSweepToWindow({ currentTarget }: AnimationEvent<HTMLElement>): void {
-  const { left } = currentTarget.getBoundingClientRect();
-  const turnsLate = left / (window.innerWidth * SWEEP_TRAVEL_IN_WINDOWS) - 1;
+  const { left, top } = currentTarget.getBoundingClientRect();
+  const reach = left + top * SWEEP_SLANT;
+  const turnsLate = reach / (window.innerWidth * SWEEP_TRAVEL_IN_WINDOWS) - 1;
 
   for (const sweep of currentTarget.getAnimations({ subtree: true })) {
     sweep.startTime = turnsLate * Number(sweep.effect?.getTiming().duration);

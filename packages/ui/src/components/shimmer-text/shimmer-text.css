@@ -1,6 +1,7 @@
 @layer components {
   .ui-shimmer-text {
-    color: var(--ui-color-text-muted);
+    display: inline-block;
+    color: var(--ui-color-shimmer-text);
   }
 
   @container style(--ui-loop-motion: running) {
@@ -9,9 +10,9 @@
       background:
         linear-gradient(
           90deg,
-          var(--ui-color-text-muted) 40%,
-          var(--ui-color-ink) 50%,
-          var(--ui-color-text-muted) 60%
+          var(--ui-color-shimmer-text) 40%,
+          var(--ui-color-shimmer-text-glow) 50%,
+          var(--ui-color-shimmer-text) 60%
         )
         100% 0 / 300% 100%;
       background-clip: text;
