@@ -76,3 +76,38 @@ test("a letter typed in the tree moves to the next row it starts, letters typed 
   tree.unmount();
   host.remove();
 });
+
+test("Enter on a file opens it once: plain through the row's own click, with Ctrl through the key alone", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const opened: [string, boolean][] = [];
+
+  const tree = fileTree.mount(host, {
+    readFolder: () => Promise.resolve({ entries: [], truncated: false }),
+    onStanding: () => undefined,
+    onOpen: (path, newTab) => opened.push([path, newTab]),
+  });
+
+  for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  tree.only(["save.ts"]);
+
+  const row = host
+    .querySelector(".file-tree-view:not([hidden]) > *")
+    ?.shadowRoot?.querySelector<HTMLElement>('[role="treeitem"]');
+
+  assert.ok(row);
+
+  const enter = (ctrlKey: boolean) => {
+    const init = { ctrlKey, bubbles: true, cancelable: true, composed: true };
+
+    if (row.dispatchEvent(new KeyboardEvent("keydown", { ...init, key: "Enter" })))
+      row.dispatchEvent(new MouseEvent("click", init));
+  };
+
+  enter(false);
+  assert.deepEqual(opened, [["save.ts", false]]);
+  enter(true);
+  assert.deepEqual(opened.slice(1), [["save.ts", true]]);
+  tree.unmount();
+  host.remove();
+});

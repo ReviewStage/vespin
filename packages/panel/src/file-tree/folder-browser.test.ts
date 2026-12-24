@@ -68,3 +68,31 @@ test("a folder's listing that lands after a parent listed again dropped the fold
   browser.dispose();
   tree.cleanUp();
 });
+
+test("a focused folder that opens onto a single folder keeps the focus on the row the two share", async () => {
+  const listings = new Map<string, readonly FolderEntry[]>([
+    ["", [folder("docs"), folder("src")]],
+    ["src", [folder("panel")]],
+    ["src/panel", [file("seats.ts")]],
+  ]);
+
+  const tree = new FileTree({
+    paths: [],
+    initialExpansion: "closed",
+    flattenEmptyDirectories: true,
+  });
+
+  const browser = browseFolders(tree, (path) => Promise.resolve(listings.get(path)));
+
+  for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  tree.focusPath("src/");
+  const src = tree.getItem("src/");
+
+  assert.ok(src !== null && "expand" in src);
+  src.expand();
+
+  for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  assert.equal(tree.getFocusedPath(), "src/panel/");
+  browser.dispose();
+  tree.cleanUp();
+});

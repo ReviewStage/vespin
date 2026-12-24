@@ -287,7 +287,9 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     if (event.key === "Enter") {
       const apart = event.metaKey || event.ctrlKey;
 
-      if (apart && path !== null && !path.endsWith("/")) props.onOpen(repositoryPath(path), true);
+      if (!apart || path === null || path.endsWith("/")) return;
+      event.preventDefault();
+      props.onOpen(repositoryPath(path), true);
 
       return;
     }
