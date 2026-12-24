@@ -2,11 +2,6 @@
 set -Eeuo pipefail
 umask 022
 
-readonly PLAYWRIGHT_VERSION=1.64.1
-readonly CLAUDE_AGENT_SDK_VERSION=0.3.355
-readonly CLAUDE_CODE_VERSION=2.1.355
-readonly CODEX_VERSION=0.179.0
-readonly CURSOR_SDK_VERSION=1.6.1
 readonly GH_STACK_VERSION=v0.2.1
 readonly -A GH_STACK_SHA256=(
   [amd64]=ffe9d48b6342faffc3b0cb420202ff1df32e24faf32693debd7423274bbdf859
@@ -57,6 +52,8 @@ failure_said() {
 }
 
 trap failure_said ERR
+
+source "$SOURCE/provision-common.sh"
 
 hold_service_starts() {
   printf '#!/bin/sh\nexit 101\n' > "$SERVICE_START_POLICY"
@@ -114,93 +111,8 @@ provision_playwright() {
   npm cache clean --force
 }
 
-provision_harnesses() {
-  install -d -m 0755 /opt /opt/agent
-  npm install --prefix /opt/agent/claude-agent-sdk --no-audit --no-fund --save-exact \
-    "@anthropic-ai/claude-agent-sdk@${CLAUDE_AGENT_SDK_VERSION}"
-  ln -sfn "$CLAUDE_BINARY" /usr/local/bin/claude
-  claude --version | grep -q "^${CLAUDE_CODE_VERSION} "
-  npm install --global --prefix /opt/agent/codex --no-audit --no-fund "@openai/codex@${CODEX_VERSION}"
-  ln -sfn /opt/agent/codex/bin/codex /usr/local/bin/codex
-  codex --version | grep -Fxq "codex-cli ${CODEX_VERSION}"
-  npm install --prefix /opt/agent/cursor-sdk --no-audit --no-fund --save-exact \
-    "@cursor/sdk@${CURSOR_SDK_VERSION}"
-  node -p "require('$CURSOR_PLATFORM_MANIFEST').version" | grep -Fxq "$CURSOR_SDK_VERSION"
-  sh "$SOURCE/agy-install.sh"
-  test -x "$(readlink -f /usr/local/bin/agy)"
-  npm cache clean --force
-}
-
 provision_gh() {
-  cat > /usr/local/bin/gh << 'WRAPPER'
-#!/usr/bin/env bash
-token_file="${HOME:-}/.config/vespin/github-token"
-if [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ] && [ -n "${VESPIN_GIT_CREDENTIAL_URL:-}" ] && [ -n "${VESPIN_GIT_CREDENTIAL_TOKEN:-}" ]; then
-  ask=$'protocol=https\nhost=github.com\n'
-  if remote="$(git config --get remote.origin.url 2>/dev/null)"; then
-    case "$remote" in
-      https://github.com/*)
-        repo_path="${remote#https://github.com/}"
-        repo_path="${repo_path%/}"
-        repo_path="${repo_path%.git}.git"
-        ask="${ask}path=${repo_path}"$'\n'
-        ;;
-    esac
-  fi
-  token="${VESPIN_GIT_CREDENTIAL_TOKEN//\\/\\\\}"
-  token="${token//\"/\\\"}"
-  token="${token//$'\n'/}"
-  token="${token//$'\r'/}"
-  if answer="$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q --fail --silent --max-time 10 -X POST --data-raw "$ask" -K - "$VESPIN_GIT_CREDENTIAL_URL")"; then
-    while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in
-        password=*)
-          pw="${line#password=}"
-          if [ -n "$pw" ]; then
-            GH_TOKEN="$pw"
-            export GH_TOKEN
-          fi
-          break
-          ;;
-      esac
-    done <<< "$answer"
-  fi
-elif [ -z "${GH_TOKEN:-}" ] && [ -r "$token_file" ]; then
-  GH_TOKEN="$(cat "$token_file")"
-  export GH_TOKEN
-fi
-if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && [ "${GIT_CONFIG_COUNT:-0}" -gt 0 ] 2>/dev/null; then
-  shopt -s nocasematch
-  kept=0
-  dropped=""
-  for ((at = 0; at < GIT_CONFIG_COUNT; at++)); do
-    key_name="GIT_CONFIG_KEY_$at"
-    value_name="GIT_CONFIG_VALUE_$at"
-    key="${!key_name-}"
-    value="${!value_name-}"
-    unset "$key_name" "$value_name"
-    if [[ "$key" == url.*.insteadof ]] && [[ "$value" == https://github.com || "$value" == https://github.com/ ]]; then
-      dropped=1
-      continue
-    fi
-    export "GIT_CONFIG_KEY_$kept=$key" "GIT_CONFIG_VALUE_$kept=$value"
-    kept=$((kept + 1))
-  done
-  shopt -u nocasematch
-  if [ -n "${dropped:-}" ] && [ -n "${repo_path:-}" ]; then
-    for scope in "https://github.com/${repo_path}" "https://github.com/${repo_path%.git}"; do
-      export "GIT_CONFIG_KEY_$kept=credential.$scope.helper" "GIT_CONFIG_VALUE_$kept="
-      kept=$((kept + 1))
-      export "GIT_CONFIG_KEY_$kept=credential.$scope.helper" "GIT_CONFIG_VALUE_$kept=!gh auth git-credential"
-      kept=$((kept + 1))
-    done
-  fi
-  export GIT_CONFIG_COUNT="$kept"
-fi
-if [ "${1:-}" = stack ]; then shift; exec /usr/local/lib/gh-stack/gh-stack "$@"; fi
-exec /usr/bin/gh "$@"
-WRAPPER
-  chmod 0755 /usr/local/bin/gh
+  install -m 0755 "$SOURCE/gh-wrapper.sh" /usr/local/bin/gh
   local work
   work="$(mktemp -d)"
   curl --fail --silent --show-error --location --output "$work/gh-stack" \
@@ -214,31 +126,6 @@ WRAPPER
 provision_git_credential() {
   git config --system include.path '~/.config/vespin/github.gitconfig'
   chmod 0644 /etc/gitconfig
-}
-
-provision_docker_wrapper() {
-  cat > /usr/local/bin/docker << 'WRAPPER'
-#!/usr/bin/env bash
-case "${DOCKER_HOST:-}" in "" | unix:///var/run/docker.sock | unix:///run/docker.sock) local_host=1 ;; *) local_host= ;; esac
-case "${DOCKER_CONTEXT:-}" in "" | default) local_context=1 ;; *) local_context= ;; esac
-if [ -n "$local_host" ] && [ -n "$local_context" ]; then
-  if ! pgrep -x dockerd > /dev/null; then
-    [ -d /workspace/.agent ] || sudo -n install -d -o "$(stat -c %u /workspace)" -g "$(stat -c %g /workspace)" -m 0775 /workspace/.agent
-    sudo -n sh -c 'setsid -f dockerd >> /var/log/dockerd.log 2>&1 < /dev/null'
-  fi
-  if ! timeout 30 sh -c 'until /usr/bin/docker info > /dev/null 2>&1; do sleep 0.2; done'; then
-    echo "docker: the daemon did not answer; its log is /var/log/dockerd.log" >&2
-  fi
-fi
-exec /usr/bin/docker "$@"
-WRAPPER
-  chmod 0755 /usr/local/bin/docker
-}
-
-provision_agent_sudo() {
-  printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$AGENT_USER" > /etc/sudoers.d/agent
-  chmod 0440 /etc/sudoers.d/agent
-  visudo -cf /etc/sudoers.d/agent
 }
 
 provision_runner() {
