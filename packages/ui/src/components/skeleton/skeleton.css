@@ -40,7 +40,7 @@
   }
 
   .ui-skeleton-region {
-    animation: ui-skeleton-region-in var(--ui-duration-fast) ease var(--ui-skeleton-delay) both;
+    animation: ui-skeleton-region-in var(--ui-duration-fast) var(--ui-skeleton-delay) both;
   }
 
   @keyframes ui-skeleton-region-in {
