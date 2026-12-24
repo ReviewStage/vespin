@@ -9,6 +9,7 @@ import {
   CHOICE_SELECT,
   Checkbox,
   CheckIcon,
+  ChoiceConfirmation,
   type ChoiceDensity,
   type ChoiceFlow,
   ChoiceList,
@@ -385,6 +386,7 @@ function ChoiceLists(): React.JSX.Element {
         />
       </CatalogSection>
       <CatalogSection id="choice-list-confirmed" title="Confirmed, as an ask answered">
+        <ChoiceConfirmation>Retry 3 times over an hour</ChoiceConfirmation>
         <ChoiceList
           legend="What was answered"
           options={RETRIES}

@@ -57,8 +57,8 @@ export const CHOICE_NUMBERED_ROWS = 9;
 const LIST = "ui-choice-list min-w-0 m-0 p-0 [border:0] list-none";
 
 const LIST_LOOK = {
-  plain: "flex gap-1",
-  marked: "flex gap-1",
+  plain: "flex gap-control-gap",
+  marked: "flex gap-control-gap",
   pill: "flex flex-row flex-wrap gap-1.5",
   card: "flex gap-2",
   rows: "flex",
@@ -105,7 +105,13 @@ const PILL_MARK_STATE = {
 } as const;
 
 const CHOICE_KEY =
-  "ui-choice-number inline-grid flex-none self-center place-items-center box-border size-ui-20 rounded-choice-box border border-solid border-border-strong text-muted-foreground text-caption leading-none tabular-nums [[aria-checked=true]_&]:border-border-selected [[aria-checked=true]_&]:text-foreground";
+  "ui-choice-number inline-grid flex-none place-items-center box-border size-ui-20 rounded-ui-6 text-muted-foreground text-caption font-label leading-none tabular-nums";
+
+const CHOICE_BADGE =
+  "ui-choice-badge ms-icon-gap text-muted-foreground text-caption whitespace-nowrap";
+
+const CHOICE_BADGE_SOFT =
+  "inline-flex h-ui-20 items-center rounded-ui-full bg-muted px-ui-8 align-top font-tag leading-none";
 
 const CARD = "ui-choice-card relative isolate flex flex-col gap-2 p-3 rounded-control";
 
@@ -187,6 +193,20 @@ function PickedCheck({ className }: { className: string }): React.JSX.Element {
   );
 }
 
+export function ChoiceConfirmation({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <span className="ui-choice-confirmation inline-flex min-w-0 items-center gap-icon-gap-regular text-caption font-label text-complete wrap-anywhere">
+      <span
+        className="inline-grid size-ui-16 flex-none place-items-center rounded-ui-full bg-complete text-ground"
+        aria-hidden="true"
+      >
+        <Check className="size-2.5" strokeWidth={ICON_STROKE_WIDTH} focusable="false" />
+      </span>
+      <span className="min-w-0">{children}</span>
+    </span>
+  );
+}
+
 function PillMark({ checked }: { checked: boolean }): React.JSX.Element {
   return (
     <span
@@ -244,7 +264,7 @@ function ChoiceWords({
   const hung = after ?? option.after;
 
   return (
-    <span className={cn("ui-choice-words flex flex-auto flex-col gap-0.5 min-w-0")}>
+    <span className={cn("ui-choice-words flex flex-auto flex-col gap-1 min-w-0")}>
       <span className="ui-choice-head flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
         <span
           className={cn(
@@ -256,7 +276,7 @@ function ChoiceWords({
           {option.badge === undefined ? null : (
             <>
               <span className="sr-only">{"\u00a0"}</span>
-              <span className="ui-choice-badge ms-icon-gap text-muted-foreground text-caption leading-none font-caption whitespace-nowrap">
+              <span className={cn(CHOICE_BADGE, look !== CHOICE_LOOK.PILL && CHOICE_BADGE_SOFT)}>
                 {option.badge}
               </span>
             </>

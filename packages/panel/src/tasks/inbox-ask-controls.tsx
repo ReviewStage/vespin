@@ -24,13 +24,7 @@ import {
   withTick,
   withValue,
 } from "@repo/features/inbox-draft";
-import {
-  ANSWER_TONE,
-  type AnswerTone,
-  decideButtons,
-  type InboxKnownAsk,
-  RECOMMENDED,
-} from "@repo/features/inbox-list-model";
+import { decideButtons, type InboxKnownAsk, RECOMMENDED } from "@repo/features/inbox-list-model";
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
 import { stepParts } from "@repo/features/inbox-step-parts";
 import {
@@ -59,12 +53,12 @@ import {
 } from "@repo/features/inbox-wire";
 import { SELECTION_WORDS } from "@repo/features/words";
 import {
-  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CHOICE_LOOK,
   CHOICE_SELECT,
   Checkbox,
+  ChoiceConfirmation,
   ChoiceList,
   type ChoiceOption,
   COMPOSER_LOOK,
@@ -95,7 +89,7 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
+import { CheckIcon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isWireBoolean } from "@repo/wire";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
@@ -105,7 +99,6 @@ import { MarkdownMessage } from "../markdown-message.js";
 import { usePerson } from "../member-directory.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
-import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import { SentWords } from "./skill-chip.js";
 import { useMentionLink } from "./task-mentions.js";
@@ -590,34 +583,58 @@ interface AskDoors {
   readonly onDraft: (draft: InboxDraft) => void;
 }
 
-function AskPress({
-  label,
-  recommended = false,
-  tone,
-  pressed,
+type DecideAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.DECIDE }>;
+
+function AskPresses({
+  ask,
+  draft,
   disabled = false,
-  onPress,
+  confirmed = false,
+  onDraft,
 }: {
-  label: string;
-  recommended?: boolean;
-  tone: AnswerTone;
-  pressed: boolean;
+  ask: DecideAsk;
+  draft: InboxDraft;
   disabled?: boolean;
-  onPress?: (() => void) | undefined;
+  confirmed?: boolean;
+  onDraft?: ((draft: InboxDraft) => void) | undefined;
 }): React.JSX.Element {
+  const leads = onDraft !== undefined && draft.choices.length === 0;
+
   return (
-    <Button
-      variant={BUTTON_VARIANT.OUTLINE}
-      size={BUTTON_SIZE.COMPACT}
-      badge={recommended ? RECOMMENDED : undefined}
-      pressed={pressed}
-      disabled={disabled}
-      readOnly={onPress === undefined}
-      icon={<ToneGlyph tone={tone} pressed={pressed} />}
-      onClick={onPress}
+    <div
+      className={INBOX_ASK_PRESSES}
+      {...(onDraft === undefined ? {} : { [OPTIONS_ATTRIBUTE]: "" })}
     >
-      {label}
-    </Button>
+      {ask.options.map(({ label }, at) => {
+        const picked = draft.choices.includes(label);
+
+        const press = (
+          <Button
+            variant={
+              picked || (leads && at === 0) ? BUTTON_VARIANT.RAISED_INK : BUTTON_VARIANT.RAISED
+            }
+            badge={recommendedLabels(ask).includes(label) ? RECOMMENDED : undefined}
+            pressed={picked}
+            disabled={disabled}
+            readOnly={onDraft === undefined}
+            icon={picked ? <CheckIcon aria-hidden="true" /> : undefined}
+            onClick={
+              onDraft === undefined
+                ? undefined
+                : () => onDraft({ ...draft, choices: picked ? [] : [label] })
+            }
+          >
+            {label}
+          </Button>
+        );
+
+        return (
+          <Fragment key={label}>
+            {confirmed && !picked ? <SteppedBack>{press}</SteppedBack> : press}
+          </Fragment>
+        );
+      })}
+    </div>
   );
 }
 
@@ -810,23 +827,7 @@ function OpenControls({
       return null;
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
-        <div className={INBOX_ASK_PRESSES} {...{ [OPTIONS_ATTRIBUTE]: "" }}>
-          {ask.options.map((option, at) => {
-            const picked = draft.choices.includes(option.label);
-
-            return (
-              <AskPress
-                key={option.label}
-                label={option.label}
-                recommended={recommendedLabels(ask).includes(option.label)}
-                tone={at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK}
-                pressed={picked}
-                disabled={disabled}
-                onPress={() => onDraft({ ...draft, choices: picked ? [] : [option.label] })}
-              />
-            );
-          })}
-        </div>
+        <AskPresses ask={ask} draft={draft} disabled={disabled} onDraft={onDraft} />
       ) : (
         <div className="inbox-ask-options">
           <ChoiceOptions
@@ -868,21 +869,6 @@ function OpenControls({
   }
 }
 
-function ToneGlyph({ tone, pressed }: { tone: AnswerTone; pressed: boolean }): React.JSX.Element {
-  return (
-    <span
-      className="inbox-ask-pressed inline-flex text-tone-ink"
-      data-tone={pressed ? ANSWER_STATUS_TONE[tone] : undefined}
-    >
-      {tone === ANSWER_TONE.AHEAD ? (
-        <CheckIcon aria-hidden="true" />
-      ) : (
-        <Undo2Icon aria-hidden="true" />
-      )}
-    </span>
-  );
-}
-
 export function HeldControls({
   faded = false,
   ...props
@@ -916,26 +902,7 @@ function LeftControls({
       return null;
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
-        <div className={INBOX_ASK_PRESSES}>
-          {ask.options.map((option, at) => {
-            const picked = draft.choices.includes(option.label);
-
-            const press = (
-              <AskPress
-                label={option.label}
-                recommended={recommendedLabels(ask).includes(option.label)}
-                tone={at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK}
-                pressed={picked}
-              />
-            );
-
-            return (
-              <Fragment key={option.label}>
-                {confirmed && !picked ? <SteppedBack>{press}</SteppedBack> : press}
-              </Fragment>
-            );
-          })}
-        </div>
+        <AskPresses ask={ask} draft={draft} confirmed={confirmed} />
       ) : (
         <ChoiceOptions choice={ask} draft={draft} disabled={false} readOnly confirmed={confirmed} />
       );
@@ -1072,6 +1039,39 @@ function AnsweredSteps({
   );
 }
 
+function AnsweredDecision({
+  ask,
+  draft,
+}: {
+  ask: DecideAsk;
+  draft: InboxDraft;
+}): React.JSX.Element {
+  const words = useAskWords();
+  const picks = draft.choices.length === 0 ? [NONE_OF_THESE] : draft.choices;
+
+  const confirmation = (
+    <ChoiceConfirmation>
+      {picks.map((pick, at) => (
+        <Fragment key={pick}>
+          {at === 0 ? null : ", "}
+          {words(pick)}
+        </Fragment>
+      ))}
+    </ChoiceConfirmation>
+  );
+
+  if (ask.options.every(({ label }) => draft.choices.includes(label))) return confirmation;
+
+  return (
+    <Disclosure>
+      <DisclosureSummary look={DISCLOSURE_SUMMARY.QUIET}>{confirmation}</DisclosureSummary>
+      <DisclosureBody>
+        <HeldControls ask={ask} title={undefined} draft={draft} confirmed />
+      </DisclosureBody>
+    </Disclosure>
+  );
+}
+
 export function ThreadAnswer({
   thread,
   answers,
@@ -1098,7 +1098,11 @@ export function ThreadAnswer({
       className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
       data-inbox-answered=""
     >
-      <HeldControls ask={answered.ask} title={title} draft={answered.draft} confirmed />
+      {answered.ask.type === INBOX_ASK.DECIDE ? (
+        <AnsweredDecision ask={answered.ask} draft={answered.draft} />
+      ) : (
+        <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
+      )}
     </div>
   );
 }

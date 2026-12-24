@@ -604,6 +604,8 @@
   --spacing-card-head-inline: var(--ui-space-12);
   --spacing-card-head-gap: var(--ui-space-8);
   --radius-card: var(--ui-card-radius);
+  --radius-card-tray: calc(var(--ui-card-radius) + var(--ui-card-inset-thin));
+  --color-card-tray: color-mix(in srgb, var(--ui-color-text) 5%, var(--ui-color-ground));
   --radius-card-thin-inner: calc(var(--ui-card-radius) - var(--ui-card-inset-thin));
   --radius-card-raised: var(--ui-radius-8);
   --shadow-card-soft: 0 1px 2px var(--ui-color-shadow-soft);

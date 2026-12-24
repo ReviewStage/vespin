@@ -308,7 +308,7 @@ test("an answered to-do folds its steps behind a ticked tally above the member's
   page.remove();
 });
 
-test("an answered ask marks what was picked and steps the rest back", async () => {
+test("an answered ask says what was picked and folds its options behind that line", async () => {
   const page = document.createElement("div");
   const root = createRoot(page);
 
@@ -346,6 +346,12 @@ test("an answered ask marks what was picked and steps the rest back", async () =
       ),
     ),
   );
+
+  const fold = page.querySelector("summary");
+  expect(fold?.textContent).toBe("Any admin");
+  expect(page.querySelector('[role="radio"]')).toBeNull();
+
+  await act(async () => fold?.click());
 
   const rows = [...page.querySelectorAll<HTMLElement>('[role="radio"]')];
 

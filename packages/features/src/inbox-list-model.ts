@@ -120,7 +120,7 @@ export const ANSWER_TONE = {
   BACK: "back",
 } as const;
 
-export type AnswerTone = (typeof ANSWER_TONE)[keyof typeof ANSWER_TONE];
+type AnswerTone = (typeof ANSWER_TONE)[keyof typeof ANSWER_TONE];
 
 export interface AnswerStamp {
   readonly tone: AnswerTone;

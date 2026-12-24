@@ -104,6 +104,7 @@ const FEEDBACK_DISPLAY = {
     "card",
     "card-raised",
     "card-thin-inner",
+    "card-tray",
     "skeleton",
     "toast",
   ],

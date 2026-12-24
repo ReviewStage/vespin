@@ -4,7 +4,7 @@ import { ICON_SIZE } from "../../icons/icon-size.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
-import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
+import { CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import {
   DisclosureChevron,
   pressOnBareGround,
@@ -126,16 +126,11 @@ function FeedCardFrame({
   if (!folded && !kept) setKept(true);
 
   return (
-    <Card
-      as={CARD_ELEMENT.ARTICLE}
-      look={CARD_LOOK.SURFACE}
-      padding={CARD_PADDING.FLUSH}
-      inert={inert}
-    >
+    <article className="min-w-0" inert={inert}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the card's bare ground opens its subject for the pointer alone; controls inside hold the keyboard's. */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the card leaves to the control. */}
       <div
-        className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""} ${onPress !== undefined && fold === undefined ? "cursor-press" : ""}`}
+        className={`ui-feed-card relative isolate rounded-card-tray p-card-thin ${washed ? "bg-attention-tint" : "bg-card-tray"} ${onPress !== undefined && fold === undefined ? "cursor-press" : ""}`}
         aria-current={current ? "true" : undefined}
         data-folded={folded ? "true" : undefined}
         onClick={onPress === undefined ? undefined : (event) => cardPress(event, onPress)}
@@ -144,7 +139,7 @@ function FeedCardFrame({
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
         <div
-          className={`ui-feed-card-head relative flex min-w-0 items-start gap-ui-8 px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
+          className={`ui-feed-card-head relative flex min-w-0 items-start gap-ui-8 px-[calc(var(--spacing-card-head-inline)+1px)] pt-ui-6 ${folded ? "pb-ui-6" : "pb-ui-8"} ${fold === undefined ? "" : "cursor-press"}`}
           onClick={fold === undefined ? undefined : (event) => foldPress(event, fold.onToggle)}
         >
           {head}
@@ -152,21 +147,23 @@ function FeedCardFrame({
         {drawn || kept ? (
           <div hidden={!drawn}>
             <div ref={body?.rest} className="ui-feed-card-rest">
-              <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
-                <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
-              </div>
+              <Card padding={CARD_PADDING.FLUSH} shadow={CARD_SHADOW.SOFT}>
+                <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline py-ui-8">
+                  <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
+                </div>
+              </Card>
             </div>
           </div>
         ) : null}
         {current ? (
           <span
-            className="ui-feed-card-edge pointer-events-none absolute inset-0 z-3 rounded-card shadow-selected-edge"
+            className="ui-feed-card-edge pointer-events-none absolute inset-0 z-3 rounded-card-tray shadow-selected-edge"
             aria-hidden="true"
           />
         ) : null}
         {folded ? null : drop?.overlay}
       </div>
-    </Card>
+    </article>
   );
 }
 
