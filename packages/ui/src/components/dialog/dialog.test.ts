@@ -13,6 +13,7 @@ import {
   DIALOG_VEIL,
   Dialog,
   type DialogHandle,
+  type DialogSize,
   nextRowOrHead,
 } from "./dialog.js";
 import { DIALOG_TONE, DialogActions } from "./dialog-actions.js";
@@ -257,6 +258,38 @@ test("an alert dialog stands through a press on the dimmed window, and Escape st
   expect(dialog.dataset.nudge).toBe("true");
   key("Escape");
   expect(dismissed).toHaveBeenCalledTimes(1);
+});
+
+test("the root says a dialog that is a phone's sheet stands until the last one goes, so toasts keep under it", () => {
+  const drawn = (sizes: readonly DialogSize[]) =>
+    createElement(
+      "div",
+      null,
+      sizes.map((size) =>
+        createElement(Dialog, {
+          key: size,
+          open: true,
+          size,
+          title: size,
+          onDismiss: () => undefined,
+          children: "Words",
+        }),
+      ),
+    );
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+
+  const said = (...sizes: DialogSize[]) => {
+    act(() => root.render(drawn(sizes)));
+
+    return document.documentElement.hasAttribute("data-dialog-sheet");
+  };
+
+  expect(said(DIALOG_SIZE.COMPOSER)).toBe(false);
+  expect(said(DIALOG_SIZE.CONFIRM, DIALOG_SIZE.WIDE)).toBe(true);
+  expect(said(DIALOG_SIZE.WIDE)).toBe(true);
+  expect(said()).toBe(false);
 });
 
 test("a card the window's size is put away by a press on its veil, and not by one on what the veil holds", () => {

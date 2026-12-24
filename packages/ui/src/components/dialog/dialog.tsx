@@ -316,6 +316,24 @@ function useRefusalShake(card: React.RefObject<HTMLDivElement | null>, refused: 
   }, [card, refused]);
 }
 
+const SHEET_ATTRIBUTE = "data-dialog-sheet";
+
+let sheetsStanding = 0;
+
+function useSheetStanding(standing: boolean): void {
+  useLayoutEffect(() => {
+    if (!standing) return;
+    sheetsStanding += 1;
+    document.documentElement.setAttribute(SHEET_ATTRIBUTE, "");
+
+    return () => {
+      sheetsStanding -= 1;
+
+      if (sheetsStanding === 0) document.documentElement.removeAttribute(SHEET_ATTRIBUTE);
+    };
+  }, [standing]);
+}
+
 function reachable(element: HTMLElement): boolean {
   return element.isConnected && element.closest("[inert]") === null;
 }
@@ -507,6 +525,7 @@ export function Dialog({
   useEffect(() => {
     if (claimed === undefined) handBack(asker, card.current);
   }, [claimed, asker]);
+  useSheetStanding(phoneSheet && drawn);
   useRefusalShake(card, refused || claimed?.refused === true);
   useLayoutEffect(() => {
     if (drawn && expand !== undefined && card.current !== null) expand.grow(card.current);

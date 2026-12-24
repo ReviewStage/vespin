@@ -23,8 +23,7 @@
     );
   }
 
-  :root[data-ui-room="narrow"]:has(.ui-dialog:is([data-size="confirm"], [data-size="wide"]))
-    .ui-toast-stack {
+  :root[data-ui-room="narrow"][data-dialog-sheet] .ui-toast-stack {
     --ui-z-toast: calc(var(--ui-z-dialog) - 1);
   }
 
