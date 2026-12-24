@@ -127,14 +127,10 @@ function workspaceOfRow(
     githubInstallations,
     ...(githubApprovalRequestedAt === null ? undefined : { githubApprovalRequestedAt }),
     memberCount: row.memberCount,
-    ...formerSlugsOf(row.formerSlugs ?? ""),
     ...(row.photoVersion === null ? undefined : { photoVersion: row.photoVersion }),
     ...(pictureUrl === undefined ? undefined : { pictureUrl }),
-    ...(row.personal ? { personal: true } : undefined),
+    ...formerSlugsOf(row.formerSlugs ?? ""),
     ...(inviterName === null ? undefined : { invitedBy: { name: inviterName } }),
-    ...(row.pullRequestFooter === undefined
-      ? undefined
-      : { pullRequestFooter: row.pullRequestFooter }),
     ...(experiments.length === 0
       ? undefined
       : {
@@ -150,6 +146,10 @@ function workspaceOfRow(
             }),
           ),
         }),
+    ...(row.pullRequestFooter === undefined
+      ? undefined
+      : { pullRequestFooter: row.pullRequestFooter }),
+    ...(row.personal ? { personal: true } : undefined),
   };
 }
 

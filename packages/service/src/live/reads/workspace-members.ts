@@ -12,7 +12,7 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import { WORKSPACE_MEMBERS_READ, workspacePeopleOf } from "@repo/features/workspace-live";
-import { and, eq, not, or, type SQL, sql } from "drizzle-orm";
+import { eq, not, or, type SQL, sql } from "drizzle-orm";
 import { MEMBER_COLUMNS } from "../../accounts/workspace-members.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
@@ -51,7 +51,7 @@ export const workspaceMembersServed = serveRows(
         { ordered, columns: MEMBER_COLUMNS },
         (selection) =>
           db
-            .selectMembers(selection, and(eq(member.organizationId, workspaceId), movedMembers))
+            .selectMembers(selection, workspaceId, movedMembers)
             .innerJoin(user, eq(user.id, member.userId)),
       ),
       former: liveRowsStatement(

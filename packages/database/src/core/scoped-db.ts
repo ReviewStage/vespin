@@ -193,11 +193,17 @@ export function scopedQueries(viewer: Viewer) {
         .select(fields)
         .from(member)
         .where(and(selfScope(viewer, member.userId), where)),
-    selectMembers: <F extends SelectedFields>(fields: F, where?: SQL) =>
+    selectMembers: <F extends SelectedFields>(fields: F, organizationId: string, where?: SQL) =>
       queryBuilder
         .select(fields)
         .from(member)
-        .where(and(workspaceScope(viewer, member.organizationId), where)),
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            workspaceScope(viewer, organizationId),
+            where,
+          ),
+        ),
     selectFormerMembers: <F extends SelectedFields>(
       fields: F,
       organizationId: string,

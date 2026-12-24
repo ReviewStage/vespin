@@ -16,8 +16,18 @@ interface DraftsAsked {
   readonly workspaceId?: string | undefined;
 }
 
-function draftRowOf({ files, ...row }: ComposerDraftLiveRow): ComposerDraftRow {
-  return { ...row, ...(files === null || files === undefined ? undefined : { files }) };
+function draftRowOf({
+  workspaceId,
+  files,
+  updatedAt,
+  ...row
+}: ComposerDraftLiveRow): ComposerDraftRow {
+  return {
+    ...row,
+    workspaceId,
+    ...(files === null || files === undefined ? undefined : { files }),
+    updatedAt,
+  };
 }
 
 const composerDraftsServed = serveRows(

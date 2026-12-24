@@ -56,7 +56,18 @@ export type InstalledSkillLiveRow = LiveRowOf<typeof INSTALLED_SKILLS_READ.parts
 
 export function installedSkillSummaryOf({
   workspaceId,
+  installedBy,
+  manageable,
+  createdAt,
+  updatedAt,
   ...row
 }: InstalledSkillLiveRow): InstalledSkillSummary {
-  return { ...row, ...(workspaceId === null ? undefined : { workspaceId }) };
+  return {
+    ...row,
+    ...(workspaceId === null ? undefined : { workspaceId }),
+    installedBy,
+    manageable,
+    createdAt,
+    updatedAt,
+  };
 }
