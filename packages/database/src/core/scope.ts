@@ -11,6 +11,7 @@ import {
 } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { automation } from "../schemas/automation.js";
+import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { task } from "../schemas/task.js";
 import { queryBuilder } from "./query.js";
@@ -19,20 +20,35 @@ type AgentViewer = Extract<Viewer, { readonly _tag: "Agent" }>;
 
 type TokenScope = AgentViewer["scope"];
 
+type RunnerViewer = Extract<Viewer, { readonly _tag: "Runner" }>;
+
+type DeviceViewer = Extract<Viewer, { readonly _tag: "Device" }>;
+
+interface MachineReach {
+  readonly runner: (runner: RunnerViewer) => SQL | undefined;
+  readonly device: (device: DeviceViewer) => SQL | undefined;
+}
+
 const REACHES_NOTHING = sql`false`;
+
+const NO_MACHINE: MachineReach = {
+  runner: () => REACHES_NOTHING,
+  device: () => REACHES_NOTHING,
+};
 
 function scopeOf(
   viewer: Viewer,
   reachedBy: (userId: string) => SQL,
   narrowedTo: (agent: AgentViewer) => SQL | undefined,
+  machine: MachineReach = NO_MACHINE,
 ): SQL {
   const nothing = () => REACHES_NOTHING;
 
   return Viewer.match(viewer, {
     Member: ({ userId }) => reachedBy(userId),
     Agent: (agent) => and(reachedBy(agent.userId), narrowedTo(agent)) ?? REACHES_NOTHING,
-    Runner: nothing,
-    Device: nothing,
+    Runner: (runner) => machine.runner(runner) ?? REACHES_NOTHING,
+    Device: (device) => machine.device(device) ?? REACHES_NOTHING,
     Webhook: nothing,
     System: nothing,
   });
@@ -137,7 +153,22 @@ export function agentScope(viewer: Viewer): SQL {
     viewer,
     (userId) => agentReachableBy(userId),
     (agent) => and(withinTask(agent.scope, agentTable.taskId), agentAnswered(agent)),
+    {
+      runner: ({ conversationId, userId }) =>
+        and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)),
+      device: ({ userId }) => and(eq(agentTable.userId, userId), agentReachableBy(userId)),
+    },
   );
+}
+
+export function deviceRequestScope(viewer: Viewer): SQL {
+  const nothing = () => REACHES_NOTHING;
+
+  return scopeOf(viewer, nothing, nothing, {
+    runner: nothing,
+    device: ({ deviceId, userId }) =>
+      and(eq(deviceAgentRequest.userId, userId), eq(deviceAgentRequest.deviceId, deviceId)),
+  });
 }
 
 export function itemScope(viewer: Viewer): SQL {

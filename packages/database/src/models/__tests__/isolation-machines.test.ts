@@ -27,11 +27,13 @@ import {
   MESSAGE_ROLE,
   type MessageRole,
   type SlackLineMetadata,
+  Viewer,
 } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
@@ -528,13 +530,19 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           );
 
           const requestClaimedByOther = yield* claimDeviceAgentRequest(
-            other.userId,
-            owner.deviceId,
+            scopedDb(yield* Database).for(
+              Viewer.cases.Device.make({ userId: other.userId, deviceId: owner.deviceId }),
+            ),
             requestId,
           );
 
           yield* claimDeviceAgentLine(owner.userId, owner.deviceId, line.id);
-          yield* claimDeviceAgentRequest(owner.userId, owner.deviceId, requestId);
+          yield* claimDeviceAgentRequest(
+            scopedDb(yield* Database).for(
+              Viewer.cases.Device.make({ userId: owner.userId, deviceId: owner.deviceId }),
+            ),
+            requestId,
+          );
 
           const steppedByOther = [
             Option.isSome(

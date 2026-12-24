@@ -5,6 +5,7 @@ import {
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { ScopedDatabase } from "@repo/database/core/scoped-db";
 import {
   RUNNER_LOST_DETAIL,
   RUNNER_REPLACED_DETAIL,
@@ -32,7 +33,7 @@ import {
   setPlanUsageWindows,
 } from "@repo/database/models/provider-key-store";
 import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
-import { progressTurns, queuedTurnOf, supersededTurnsOf } from "@repo/database/models/turn-state";
+import { progressTurns, queuedTurnOf, supersededTurns } from "@repo/database/models/turn-state";
 import {
   type ConversationTarget,
   type PausedAgentTurn,
@@ -220,6 +221,7 @@ function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness
 
 interface Posting {
   readonly target: ConversationTarget;
+  readonly db: ScopedDatabase;
   readonly agentId: string;
   readonly workspaceId: string;
   readonly model: string;
@@ -666,7 +668,7 @@ function supersededDropped(
 ) {
   return Effect.gen(function* () {
     const { conversationId } = applying.target;
-    const found = yield* supersededTurnsOf(conversationId, launch);
+    const found = yield* supersededTurns(applying.db, launch);
 
     if (found.length === 0) return state;
     const retrying = state.turn?.retrying === true ? state.turn.id : undefined;
@@ -1194,7 +1196,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const { bearer, runner } = yield* admitRunnerRequest(request);
+  const { bearer, runner, db } = yield* admitRunnerRequest(request);
   const { target } = runner;
   yield* Effect.annotateLogsScoped({ userId: target.userId });
 
@@ -1256,6 +1258,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   const posting: Posting = {
     target,
+    db,
     agentId: agent.value.id,
     workspaceId: agent.value.organizationId,
     model: agent.value.model,

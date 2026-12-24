@@ -321,7 +321,6 @@
   "packages/database/src/models/device-agent-store.ts": [
     "answerDeviceAgentRequest",
     "claimDeviceAgentLine",
-    "claimDeviceAgentRequest",
     "deviceAgentAwaitsUpdate",
     "deviceAgentLineQueuedAfter",
     "deviceAgentLineStanding",
