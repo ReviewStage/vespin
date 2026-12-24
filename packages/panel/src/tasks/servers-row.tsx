@@ -11,6 +11,7 @@ import {
   SettingsRow,
   SkeletonRegion,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { unreadShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
@@ -112,7 +113,11 @@ export function OwnServersRow({
             onOpenSettings: () => openSettings({ page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }),
           }}
           statuses={statuses}
-          face={<ChipName>{words.face}</ChipName>}
+          face={
+            <ChipName>
+              <ReplayPrivate>{words.face}</ReplayPrivate>
+            </ChipName>
+          }
         />
       )}
     </SettingsRow>

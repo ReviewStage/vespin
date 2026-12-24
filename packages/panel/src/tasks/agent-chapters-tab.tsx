@@ -97,6 +97,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { useAccountPreferences } from "../account-choices.js";
@@ -554,7 +555,7 @@ function ChapterRail({
             title={
               <>
                 <VisuallyHidden>{CHAPTERS_WORDS.place(index + 1)}</VisuallyHidden>
-                {title}
+                <ReplayPrivate>{title}</ReplayPrivate>
                 {risk === null ? null : (
                   <VisuallyHidden>{`, ${CHAPTER_RISK_WORDS[risk]}`}</VisuallyHidden>
                 )}
@@ -848,6 +849,7 @@ function ChaptersReading({
               />
             }
             title={chapter.title}
+            titleReplayMasked
             detail={
               chapter.risk === null ? undefined : (
                 <span className="chapter-risk flex">

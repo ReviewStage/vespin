@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useRef, useState } from "react";
+import { ReplayWords } from "../../session-replay-marks.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import {
   AnchoredPopover,
@@ -93,6 +94,7 @@ export function ChipPopover({
   label,
   glyph,
   words,
+  wordsReplayMasked,
   said,
   iconOnly = false,
   look = CHIP_POPOVER_LOOK.TOOLBAR,
@@ -102,6 +104,7 @@ export function ChipPopover({
   label: string;
   glyph: ReactNode;
   words: string;
+  wordsReplayMasked?: boolean | undefined;
   said?: string | undefined;
   iconOnly?: boolean | undefined;
   look?: ChipPopoverLook | undefined;
@@ -151,7 +154,9 @@ export function ChipPopover({
         onClick={() => setOpen(!open)}
       >
         {glyph}
-        <ChipName>{words}</ChipName>
+        <ChipName>
+          <ReplayWords masked={wordsReplayMasked}>{words}</ReplayWords>
+        </ChipName>
       </Chip>
       {menu === undefined ? (
         head === undefined ? null : (

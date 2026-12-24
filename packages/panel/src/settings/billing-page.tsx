@@ -180,7 +180,7 @@ function MemberUsageSection({
                     <ActorMark actor={actor} size={ACTOR_SIZE.ROW} />
                   </ReplayPrivate>
                 }
-                label={name}
+                label={<ReplayPrivate>{name}</ReplayPrivate>}
               >
                 {() => (
                   <SettingsRowValue>

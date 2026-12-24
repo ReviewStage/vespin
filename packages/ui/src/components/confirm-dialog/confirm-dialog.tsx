@@ -45,6 +45,7 @@ export interface DialogQuestion {
   loss: ConfirmLoss;
   titleReplayMasked?: boolean | undefined;
   bodyReplayMasked?: boolean | undefined;
+  verbReplayMasked?: boolean | undefined;
 }
 
 export type DialogConfirm = HeldConfirm;
@@ -149,6 +150,7 @@ function ConfirmCard({
           }
           act={{
             verb: question.verb,
+            verbReplayMasked: question.verbReplayMasked,
             tone: LOSS_TONE[question.loss],
             onPress: () => confirm.run(),
             running: question.running,
@@ -346,6 +348,7 @@ export function FootQuestion({
           cancelRef={cancel}
           act={{
             verb: question.verb,
+            verbReplayMasked: question.verbReplayMasked,
             tone: LOSS_TONE[question.loss],
             onPress: () => confirm.run(),
             running: question.running,

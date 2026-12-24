@@ -390,6 +390,7 @@ export function NewTaskRunsOnChip({
           ? RUNS_ON_WORDS.CLOUD
           : offerStateWords(device, book, machineName(device, devices, thisMac))
       }
+      valueReplayMasked={device !== undefined}
       valueIcon={device === undefined ? <GLYPH.CLOUD /> : <DeviceGlyph device={device} />}
       iconOnly={narrow}
       rows={runsOnRows(devices, book, thisMac)}

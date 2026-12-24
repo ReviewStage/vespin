@@ -129,6 +129,7 @@ function TaskAssigneePicker({
       label="Assignee"
       value={assignee?.userId ?? NO_ASSIGNEE}
       valueLabel={assignee?.name ?? NO_ASSIGNEE_WORDS}
+      valueReplayMasked={assignee !== undefined}
       valueIcon={
         assignee === undefined ? (
           <UnassignedMark size={ACTOR_SIZE.INLINE} decorative />
@@ -229,6 +230,7 @@ function TaskManagerPicker({
       label={MANAGER_WORDS}
       value={manager?.agentId ?? NO_MANAGER}
       valueLabel={manager?.name ?? NO_MANAGER_WORDS}
+      valueReplayMasked={manager !== undefined}
       valueIcon={manager === undefined ? <NoManagerMark /> : <ManagerMark face={manager.face} />}
       rows={useManagerRows(task.workspaceId, manager)}
       placeholder="Set Manager"
@@ -310,6 +312,7 @@ function useParentCrumb(
 
   return {
     label: key === undefined ? parent.name : `${key} ${parent.name}`,
+    labelReplayMasked: true,
     glyph: parent.status === undefined ? undefined : <TaskStatusMark status={parent.status} />,
     hint: parent.name,
     card,
@@ -379,6 +382,7 @@ function RepositoryPath({
 
   const repository: Crumb = {
     label: menu.label,
+    labelReplayMasked: task.repository !== null,
     glyph: menu.glyph,
     kept: true,
     popup: BREADCRUMB_POPUP.DIALOG,

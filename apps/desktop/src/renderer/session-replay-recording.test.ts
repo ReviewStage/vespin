@@ -60,6 +60,8 @@ const WORDS = [
   "task-5a6b",
   "launch-review",
   "thread-04aa",
+  "thread-9b1c",
+  "message-2d7e",
   "standup-notes",
   "c25hcHNob3Q",
 ];
@@ -90,12 +92,13 @@ function drawPage(): void {
       </div>
       <ul>
         <li class="sidebar-repository">
-          <span id="thread-9b1c" data-thread="thread-9b1c">Sidebar</span>
-          <label for="thread-9b1c" aria-describedby="thread-9b1c">Name</label>
+          <span data-thread="thread-9b1c" data-message-id="message-2d7e">Sidebar</span>
+          <span class="ph-mask" id="thread-9b1c">Thread</span>
+          <label class="ph-mask" for="thread-9b1c" aria-describedby="thread-9b1c">Name</label>
         </li>
       </ul>
       <svg>
-        <rect name="thread-9b1c" width="8" height="8" />
+        <rect class="ph-mask" name="thread-9b1c" width="8" height="8" />
         <a xlink:href="https://example.test/ticket?token=private-token"><text>Ticket</text></a>
       </svg>
       <data value="thread-9b1c">Value</data>

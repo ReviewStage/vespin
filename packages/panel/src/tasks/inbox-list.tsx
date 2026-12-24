@@ -181,6 +181,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         currentLook={LIST_ROW_CURRENT_LOOK.TINT}
         leading={subject.mark}
         title={title.drawn}
+        titleReplayMasked
         description={
           <span
             className="inbox-row-line [&>svg]:me-tight-gap [&>svg]:size-caption-glyph [&>svg]:align-[-0.125em] [&>svg]:text-attention data-[line=settled]:[&>svg]:text-complete"

@@ -476,6 +476,7 @@ function OwnerRow({
       }
       value={owner}
       valueLabel={automationOwnerName(owner, workspace?.name, mine)}
+      valueReplayMasked={owner === AUTOMATION_SCOPE.WORKSPACE}
       replayUnmasked
       valueIcon={
         <OwnerMark owner={owner} workspace={workspace} mine={mine} size={OWNER_MARK_SIZE.INLINE} />
@@ -1999,6 +2000,7 @@ function AgentRow({
               ? KEPT_AGENT_LABEL
               : AUTOMATION_EDITOR_WORDS.CHOOSE_MANAGER
       }
+      valueReplayMasked={chosenRow !== undefined}
       valueIcon={chosenRow?.icon}
       rows={rows}
       placeholder={AUTOMATION_EDITOR_WORDS.SEARCH_MANAGERS}

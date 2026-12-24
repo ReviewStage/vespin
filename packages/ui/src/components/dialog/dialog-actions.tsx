@@ -1,5 +1,6 @@
 import { type ShortcutChord, shortcutAria } from "@repo/settings/shortcuts";
 import { type Ref, useContext, useLayoutEffect } from "react";
+import { ReplayWords } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { DialogChordContext } from "./dialog-foot.js";
@@ -21,6 +22,7 @@ const DONE = "Done";
 
 export interface DialogAct {
   verb: string;
+  verbReplayMasked?: boolean | undefined;
   tone: DialogTone;
   onPress: () => void;
   running: string;
@@ -145,7 +147,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         aria-keyshortcuts={act.chord === undefined ? undefined : shortcutAria(act.chord)}
         trailing={act.chord === undefined ? undefined : <Shortcut chord={act.chord} />}
       >
-        {act.verb}
+        <ReplayWords masked={act.verbReplayMasked}>{act.verb}</ReplayWords>
       </Button>
     </>
   );

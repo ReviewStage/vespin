@@ -54,6 +54,7 @@ import {
 } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
 import { ArrowUpRightIcon, GLYPH, RotateCcwIcon } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   VIRTUAL_ROW_KEY_ATTRIBUTE,
   VIRTUAL_ROWS_ANCHOR,
@@ -224,7 +225,7 @@ function RevisionRow({
         title={
           <span className="inline-flex min-w-0 items-center gap-tight-gap">
             <span className={VERSION_AUTHOR} data-author={author.kind}>
-              {actorName(author)}
+              <ReplayPrivate>{actorName(author)}</ReplayPrivate>
               <LeftWords actor={author} />
             </span>
             {viaMarkOf(lastEdit.via)}
@@ -234,6 +235,7 @@ function RevisionRow({
         description={
           <span className="version-row-summary line-clamp-2 whitespace-normal">{summary}</span>
         }
+        descriptionReplayMasked
         meta={<Time at={lastEdit.at} now={now} />}
         current={selected ? LIST_ROW_CURRENT.ITEM : undefined}
         onPress={onSelect}
@@ -261,7 +263,7 @@ function SectionsHead({
 }): React.JSX.Element {
   const name = (
     <OneLine className={VERSION_AUTHOR}>
-      {actorName(author)}
+      <ReplayPrivate>{actorName(author)}</ReplayPrivate>
       <LeftWords actor={author} />
     </OneLine>
   );
@@ -316,6 +318,7 @@ function SectionRow({
     <ListRow
       ref={rowRef}
       title={sectionName(section.heading)}
+      titleReplayMasked
       meta={word}
       current={selected ? LIST_ROW_CURRENT.ITEM : undefined}
       onPress={onSelect}

@@ -99,6 +99,7 @@ function InstallationsCell({
             place={{
               provider: MARK_PROVIDER.GITHUB,
               label: installation.login,
+              labelReplayMasked: true,
               href: githubAccountPageUrl(installation.login),
             }}
           />

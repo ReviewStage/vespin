@@ -47,12 +47,36 @@ const ADDRESSES = new Set(["href", "xlink:href"]);
 
 const SVG_REFERENCES = new Set(["link", "use"]);
 
-const NAMING_ATTRIBUTES = new Set(["id", "name", "for", "placeholder", "data-placeholder"]);
+const NAMING_ATTRIBUTES = new Set([
+  "id",
+  "name",
+  "for",
+  "aria-activedescendant",
+  "aria-controls",
+  "aria-describedby",
+  "aria-labelledby",
+  "aria-owns",
+  "placeholder",
+  "data-placeholder",
+]);
+
+const RECORD_ATTRIBUTES = new Set([
+  "data-entry",
+  "data-pending",
+  "data-row-drop",
+  "data-source",
+  "data-thread",
+  "data-threads",
+]);
+
+const RECORD_ATTRIBUTE = /^data-.*-(?:id|key)$/;
 
 const MASKED_ATTRIBUTE_MOST = 16;
 
 function attributeMasked(name: string, element: Element | undefined): boolean {
-  if (WORDED_ATTRIBUTES.has(name)) return true;
+  if (WORDED_ATTRIBUTES.has(name) || RECORD_ATTRIBUTES.has(name)) return true;
+
+  if (RECORD_ATTRIBUTE.test(name)) return true;
 
   if (ADDRESSES.has(name)) {
     return !SVG_REFERENCES.has(element?.localName.toLowerCase() ?? "");

@@ -218,6 +218,7 @@ function PlaceChip({
         label={RUNS_ON_WORDS.LABEL}
         glyph={chipGlyph}
         words={words}
+        wordsReplayMasked
         iconOnly={narrow}
         title={PLACE_WORDS.TITLE}
         facts={[]}
@@ -231,7 +232,9 @@ function PlaceChip({
       <StaticChip tone={quiet ? undefined : STATUS_TONE.ATTENTION} iconOnly={narrow}>
         {chipGlyph}
         <VisuallyHidden>{RUNS_ON}</VisuallyHidden>
-        <ChipName>{words}</ChipName>
+        <ChipName>
+          <ReplayPrivate>{words}</ReplayPrivate>
+        </ChipName>
       </StaticChip>
     </Tooltip>
   );

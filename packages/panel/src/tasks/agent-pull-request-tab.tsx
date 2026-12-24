@@ -1561,6 +1561,7 @@ function DeploymentRow({
         />
       }
       title={deployment.environment}
+      titleReplayMasked
       description={DEPLOYMENT_WORDS[state]}
       meta={
         url === null ? null : (

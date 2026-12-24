@@ -26,6 +26,7 @@ import {
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
 import { signInMethodLabel } from "@repo/ui/admin-format";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useState } from "react";
 import { AttachmentViewer } from "../../tasks/attachment-viewer.js";
@@ -299,7 +300,9 @@ function Masthead({ detail }: { detail: AdminUserDetail }): React.JSX.Element {
       }
       email={
         <Inline>
-          <Text tone={TEXT_TONE.MUTED}>{subject.email}</Text>
+          <Text tone={TEXT_TONE.MUTED}>
+            <ReplayPrivate>{subject.email}</ReplayPrivate>
+          </Text>
           {subject.admin ? <Badge tone={STATUS_TONE.NEUTRAL}>Admin</Badge> : null}
         </Inline>
       }
@@ -481,6 +484,7 @@ export function AccountScreen({
       frame(
         <AdminPage
           title={accountLabel(detail.account)}
+          titleReplayMasked
           back={back}
           subject={id}
           note={note}

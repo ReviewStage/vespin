@@ -5,7 +5,7 @@ import type { Properties } from "hast";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeAll, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import { REPLAY_PRIVATE } from "../session-replay-marks.js";
 import {
   MARKDOWN_LOOK,
@@ -109,8 +109,8 @@ test.each([MARKDOWN_LOOK.TRANSCRIPT, MARKDOWN_LOOK.TRANSCRIPT_LINE, MARKDOWN_LOO
     const { container } = drawn({ look, words: "Rotate the **vault** key." });
     const words = container.querySelector("strong");
 
-    assert.equal(words?.textContent, "vault");
-    assert.notEqual(words?.closest(`.${REPLAY_PRIVATE}`), null);
+    expect(words?.textContent).toBe("vault");
+    expect(words?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
   },
 );
 

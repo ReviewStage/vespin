@@ -31,6 +31,7 @@ import {
 import { isComposingKey } from "@repo/ui/composing-key";
 import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { FolderTreeIcon } from "@repo/ui/icons";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
@@ -432,7 +433,7 @@ function BarPathWords({ path }: { path: BarPath }): React.JSX.Element {
           truncate={TEXT_TRUNCATE.START}
           className="file-view-path"
         >
-          <bdi>{path.path}</bdi>
+          <bdi className={REPLAY_PRIVATE}>{path.path}</bdi>
         </Text>
       </Tooltip>
     );

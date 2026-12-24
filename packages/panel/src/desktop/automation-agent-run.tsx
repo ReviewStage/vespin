@@ -235,6 +235,7 @@ function AutomationRunStrip({ place, status }: RunShown): React.JSX.Element {
     <PaneBar
       mark={<FiringGlyph of={firing} />}
       title={automationFiringTitle(firing)}
+      titleReplayMasked
       detail={
         <QuietWords>
           <RunSince place={place} />

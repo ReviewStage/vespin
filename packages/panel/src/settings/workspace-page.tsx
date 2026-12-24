@@ -420,6 +420,8 @@ function MemberLeave({
           title: LEAVE_WORDS.QUESTION(workspace.name),
           body: LEAVE_WORDS.LINE,
           verb: LEAVE_WORDS.VERB(workspace.name),
+          titleReplayMasked: true,
+          verbReplayMasked: true,
           running: LEAVE_WORDS.RUNNING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
         }}

@@ -130,6 +130,7 @@ function MoveTaskCard({
       open={form.open}
       size={DIALOG_SIZE.CONFIRM}
       title={moveTitle(task.name)}
+      titleReplayMasked
       busy={form.settling}
       refused={form.refusal !== undefined}
       initialFocus={chosen === undefined ? cancel : first}
@@ -140,6 +141,7 @@ function MoveTaskCard({
           cancelRef={cancel}
           act={{
             verb: moveVerb(chosen),
+            verbReplayMasked: chosen !== undefined,
             tone: DIALOG_TONE.PRIMARY,
             running: TASK_MOVE_WORDS.RUNNING,
             ...form.act,

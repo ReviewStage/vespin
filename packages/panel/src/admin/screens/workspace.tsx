@@ -238,6 +238,7 @@ function Masthead({ detail }: { detail: AdminWorkspaceDetail }): React.JSX.Eleme
                   place={{
                     provider: MARK_PROVIDER.GITHUB,
                     label: installation.login,
+                    labelReplayMasked: true,
                     href: githubAccountPageUrl(installation.login),
                   }}
                 />
@@ -390,7 +391,13 @@ export function WorkspaceScreen({
       ),
     ready: (detail, refreshed) =>
       frame(
-        <AdminPage title={detail.workspace.name} back={back} subject={id} controls={null}>
+        <AdminPage
+          title={detail.workspace.name}
+          titleReplayMasked
+          back={back}
+          subject={id}
+          controls={null}
+        >
           {refreshed(<WorkspaceSections detail={detail} onOpenAccount={onOpenAccount} />)}
         </AdminPage>,
       ),

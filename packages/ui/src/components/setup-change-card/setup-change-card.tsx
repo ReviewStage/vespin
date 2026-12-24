@@ -39,7 +39,9 @@ export function SetupChangeChip({
   return (
     <StaticChip look={CHIP_LOOK.PILL} size={CHIP_SIZE.COMPACT}>
       {glyph}
-      <ChipName>{children}</ChipName>
+      <ChipName>
+        <ReplayPrivate>{children}</ReplayPrivate>
+      </ChipName>
     </StaticChip>
   );
 }

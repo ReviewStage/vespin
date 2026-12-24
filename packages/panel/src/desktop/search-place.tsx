@@ -272,6 +272,7 @@ function FromChip({
       lit={lit}
       glyph={<GLYPH.PERSON />}
       words={messageSearchFromWords(chips)}
+      wordsReplayMasked={chips.from.length > 0}
       menu={{
         rows: picks.rows,
         value: chipValue(chips.from, chips.fromPick, picks.filters),
@@ -371,6 +372,7 @@ function InChip({
       lit={chips.in.length > 0}
       glyph={<GLYPH.SECTION />}
       words={messageSearchInWords(chips)}
+      wordsReplayMasked={chips.in.length > 0}
       menu={{
         rows: picks.rows,
         value: chipValue(chips.in, chips.inPick, picks.filters),
