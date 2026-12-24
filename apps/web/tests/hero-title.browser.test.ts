@@ -4,23 +4,28 @@ import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 import { App } from "../src/App";
 
+function heroTitle(width: number): HTMLElement {
+  const page = document.body.appendChild(document.createElement("div"));
+  page.style.width = `${width}px`;
+  const root = createRoot(page);
+
+  onTestFinished(() => {
+    act(() => root.unmount());
+    page.remove();
+  });
+  act(() => root.render(h(App)));
+
+  const title = page.querySelector("h1");
+
+  if (title === null) throw new Error("No hero title drawn");
+
+  return title;
+}
+
 test.each([390, 820, 1440])(
   "the hero title's words sit where plain text would at %ipx",
   (width) => {
-    const page = document.body.appendChild(document.createElement("div"));
-    page.style.width = `${width}px`;
-    const root = createRoot(page);
-
-    onTestFinished(() => {
-      act(() => root.unmount());
-      page.remove();
-    });
-    act(() => root.render(h(App)));
-
-    const title = page.querySelector("h1");
-
-    if (title === null) throw new Error("No hero title drawn");
-
+    const title = heroTitle(width);
     const plain = document.createElement("h1");
     plain.className = title.className;
     plain.textContent = "The unified workspace for you and your agents.";
@@ -53,3 +58,13 @@ test.each([390, 820, 1440])(
     }
   },
 );
+
+test("the hero title's words start in turn with no inline style, which the site's policy blocks", () => {
+  const title = heroTitle(1440);
+  const words = [...title.querySelectorAll(".ui-landing-word-in")];
+  const delays = words.map((word) => Number.parseFloat(getComputedStyle(word).animationDelay));
+
+  expect(title.querySelector("[style]")).toBeNull();
+  expect(delays).toHaveLength(8);
+  expect(delays).toEqual([...new Set(delays)].sort((a, b) => a - b));
+});

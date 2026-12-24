@@ -1,5 +1,4 @@
 import { Fragment, type ReactNode, useId } from "react";
-import { cssCustomProperties } from "../../css.js";
 import { ICON_SIZE } from "../../icons/icons.js";
 import { MarkOrb } from "../../marks/mark-orb.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
@@ -166,12 +165,7 @@ function LandingTitleWords({ title }: { title: string }): React.JSX.Element {
         <Fragment key={place}>
           {place === 0 ? null : " "}
           <span className="ui-landing-word">
-            <span
-              className="ui-landing-word-in"
-              style={cssCustomProperties({ "--ui-landing-word-place": place })}
-            >
-              {word}
-            </span>
+            <span className="ui-landing-word-in">{word}</span>
           </span>
         </Fragment>
       ))}
