@@ -5,7 +5,11 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { Deferred, Effect, Exit, Layer, Queue, Stream } from "effect";
-import { ClaudeCode, type ClaudeCodeSession, type StartedClaudeCode } from "../claude-code.js";
+import {
+  ClaudeCode,
+  type ClaudeCodeSession,
+  type StartedClaudeCode,
+} from "../harness/claude-code-adapter.js";
 import type { PermissionAsk, Step, StopReport } from "./recorded-stream.js";
 
 type EffortSetting = Parameters<ClaudeCodeSession["applyFlagSettings"]>[0]["effortLevel"];

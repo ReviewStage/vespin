@@ -9,8 +9,8 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Cause, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
-import { claudeCodeLive } from "./claude-code.js";
 import { EventsUndelivered } from "./events.js";
+import { claudeCodeLive } from "./harness/claude-code-adapter.js";
 import { RunnerFailed } from "./launch.js";
 import {
   APPROVAL_BY,
