@@ -81,7 +81,10 @@
     "./testing/recording-emit": "./src/testing/recording-emit.js",
     "./this-machine-device": "./src/this-machine-device.js",
     "./window-focus": "./src/window-focus.js",
-    "./device-concerns": "./src/device-concerns.js"
+    "./device-concerns": "./src/device-concerns.js",
+    "./shell-client": "./src/shell-client/index.js",
+    "./web-store": "./src/web-store/index.js",
+    "./web-kept-sqlite": "./src/web-store/web-kept-sqlite.js"
   },
   "types": "./src/index.ts",
   "scripts": {
@@ -105,6 +108,7 @@
     "@orpc/server": "catalog:",
     "@shikijs/langs": "4.8.2",
     "@shikijs/themes": "4.8.2",
+    "@tanstack/browser-db-sqlite-persistence": "catalog:",
     "@tanstack/db": "catalog:",
     "@tanstack/db-sqlite-persistence-core": "catalog:",
     "effect": "catalog:",
