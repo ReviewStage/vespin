@@ -22,7 +22,7 @@ async function answerAskInThread(page: Page): Promise<void> {
   const main = page.getByRole("main");
   await main.getByRole("button", { name: "Reply in thread, Needs you" }).click();
   const thread = page.getByRole("region", { name: "Thread" });
-  await thread.getByRole("button", { name: "Ship without it" }).click();
+  await thread.getByRole("radio", { name: "Ship without it" }).click();
   const box = thread.getByRole("textbox", { name: "Add a note" });
   await box.fill(`> Left before it ships\n${SENT.ASK}`);
   await box.press("Enter");
@@ -48,7 +48,7 @@ async function feedCard(page: Page): Promise<Locator> {
 
 async function answerInInbox(page: Page): Promise<void> {
   const card = await feedCard(page);
-  await card.getByRole("button", { name: /^Approve/ }).click();
+  await card.getByRole("radio", { name: /^Approve/ }).click();
   const box = card.getByRole("textbox", { name: "Add a note" });
   await box.fill(SENT.INBOX);
 

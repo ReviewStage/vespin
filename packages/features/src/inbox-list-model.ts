@@ -104,7 +104,7 @@ export const RECOMMENDED = "Recommended";
 
 const BUTTON_OPTION_CHARS = 24;
 
-export function decideButtons(ask: Pick<InboxDecideAsk, "options" | "multiple">): boolean {
+function decideButtons(ask: Pick<InboxDecideAsk, "options" | "multiple">): boolean {
   return (
     ask.multiple !== true &&
     !optionsCarryMedia(ask) &&

@@ -1,0 +1,20 @@
+:root {
+  --ui-color-decision-tray: light-dark(#f0f0f0, #161618);
+  --ui-color-decision-card: light-dark(#ffffff, #232326);
+  --ui-color-decision-edge: light-dark(#e5e5e5, rgba(255, 255, 255, 0.08));
+  --ui-color-decision-shadow: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+
+  --ui-color-decision-answer: light-dark(#ffffff, #2a2a2d);
+  --ui-color-decision-answer-hover: light-dark(#f7f7f7, #313135);
+  --ui-color-decision-answer-edge: light-dark(#e5e5e5, rgba(255, 255, 255, 0.1));
+  --ui-color-decision-answer-shadow: light-dark(rgba(0, 0, 0, 0.04), rgba(0, 0, 0, 0.4));
+
+  --ui-color-decision-main-top: light-dark(#323137, #f4f4f5);
+  --ui-color-decision-main-bottom: light-dark(#201e25, #e4e4e7);
+  --ui-color-decision-main-top-hover: light-dark(#3b3a41, #ffffff);
+  --ui-color-decision-main-bottom-hover: light-dark(#26242b, #ececef);
+  --ui-color-decision-main-edge: light-dark(#0d0d0d, rgba(0, 0, 0, 0.6));
+  --ui-color-decision-main-shadow: light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.3));
+  --ui-color-decision-main-shine: light-dark(rgba(255, 255, 255, 0.12), #ffffff);
+  --ui-color-decision-main-ink: light-dark(#ffffff, #121213);
+}

@@ -29,8 +29,6 @@ export const BUTTON_VARIANT = {
   DANGER: "danger",
   DANGER_OUTLINE: "danger-outline",
   INK: "ink",
-  RAISED: "raised",
-  RAISED_INK: "raised-ink",
   WORKING_TINT: "working-tint",
   DANGER_TINT: "danger-tint",
   DANGER_QUIET: "danger-quiet",
@@ -394,7 +392,6 @@ const FILLED: ReadonlySet<ButtonVariant> = new Set([
   BUTTON_VARIANT.ATTENTION,
   BUTTON_VARIANT.DANGER,
   BUTTON_VARIANT.INK,
-  BUTTON_VARIANT.RAISED_INK,
 ]);
 
 const TRAILING_ON_FILL = "text-current opacity-70 [--ui-shortcut-ink:currentColor]";
@@ -452,9 +449,7 @@ export function Button({
         {icon}
         <span className={WORDS}>{children}</span>
         {badge === undefined ? null : (
-          <span
-            className={`ui-button-badge inline-flex flex-none items-center text-caption ${FILLED.has(props.variant ?? BUTTON_VARIANT.QUIET) ? "text-current opacity-70" : "text-muted-foreground"}`}
-          >
+          <span className="ui-button-badge inline-flex flex-none items-center text-muted-foreground text-caption">
             {badge}
           </span>
         )}

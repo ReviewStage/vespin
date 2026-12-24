@@ -70,6 +70,7 @@
 @import "./components/toolbar/toolbar.css";
 @import "./components/checkbox/checkbox.css";
 @import "./components/choice-list/choice-list.css";
+@import "./components/decision-inbox/decision-inbox.css";
 @import "./components/readable-controls/readable-controls.css";
 @import "./components/choice-bar/choice-bar.css";
 @import "./components/settings-page/settings-page.css";

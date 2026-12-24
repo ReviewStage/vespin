@@ -2,9 +2,8 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
 import { ICON_SIZE } from "../../icons/icon-size.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
-import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
-import { CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
+import { DecisionState } from "../decision-inbox/decision-inbox.js";
 import {
   DisclosureChevron,
   pressOnBareGround,
@@ -16,7 +15,6 @@ import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { KeptShownWithin } from "../kept-pane/kept-pane.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
-import { MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -130,34 +128,33 @@ function FeedCardFrame({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the card's bare ground opens its subject for the pointer alone; controls inside hold the keyboard's. */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the card leaves to the control. */}
       <div
-        className={`ui-feed-card relative isolate rounded-card-tray p-card-thin ${washed ? "bg-attention-tint" : "bg-card-tray"} ${onPress !== undefined && fold === undefined ? "cursor-press" : ""}`}
+        className={`ui-feed-card ui-di relative isolate ${onPress !== undefined && fold === undefined ? "cursor-press" : ""}`}
         aria-current={current ? "true" : undefined}
         data-folded={folded ? "true" : undefined}
+        data-washed={washed || undefined}
         onClick={onPress === undefined ? undefined : (event) => cardPress(event, onPress)}
         {...(folded ? undefined : drop?.target)}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
         <div
-          className={`ui-feed-card-head relative flex min-w-0 items-start gap-ui-8 px-[calc(var(--spacing-card-head-inline)+1px)] pt-ui-6 ${folded ? "pb-ui-6" : "pb-ui-8"} ${fold === undefined ? "" : "cursor-press"}`}
+          className={`ui-feed-card-head ui-di__head relative min-w-0 ${fold === undefined ? "" : "cursor-press"}`}
           onClick={fold === undefined ? undefined : (event) => foldPress(event, fold.onToggle)}
         >
           {head}
         </div>
         {drawn || kept ? (
           <div hidden={!drawn}>
-            <div ref={body?.rest} className="ui-feed-card-rest">
-              <Card padding={CARD_PADDING.FLUSH} shadow={CARD_SHADOW.SOFT}>
-                <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline py-ui-8">
-                  <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
-                </div>
-              </Card>
+            <div ref={body?.rest} className="ui-feed-card-rest ui-di__card">
+              <div className="ui-feed-card-body ui-di__item flex min-w-0 flex-col gap-tight-gap">
+                <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
+              </div>
             </div>
           </div>
         ) : null}
         {current ? (
           <span
-            className="ui-feed-card-edge pointer-events-none absolute inset-0 z-3 rounded-card-tray shadow-selected-edge"
+            className="ui-feed-card-edge pointer-events-none absolute inset-0 z-3 rounded-held shadow-selected-edge"
             aria-hidden="true"
           />
         ) : null}
@@ -199,7 +196,7 @@ function FeedCardMeta({ children }: { children: ReactNode }): React.JSX.Element 
 
 function FeedCardGlyph({ children }: { children?: ReactNode }): React.JSX.Element {
   return (
-    <span className="ui-feed-card-glyph inline-flex w-channel-avatar flex-none justify-center">
+    <span className="ui-feed-card-glyph inline-flex min-h-ui-24 w-channel-avatar flex-none items-center justify-center">
       {children === undefined || children === null ? null : (
         <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.SMALL} line>
           {children}
@@ -218,7 +215,7 @@ function FeedCardPlace({
 }): React.JSX.Element {
   return (
     <span
-      className={`ui-feed-card-place -ms-icon-gap-compact flex min-w-0 flex-1 flex-wrap items-center gap-x-[calc(2*var(--spacing-icon-gap-compact)+var(--spacing-ui-2))] overflow-x-clip ps-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
+      className={`ui-feed-card-place -ms-icon-gap-compact flex min-w-0 flex-1 flex-wrap items-center gap-x-[calc(2*var(--spacing-icon-gap-compact)+var(--spacing-ui-2))] overflow-x-clip ps-icon-gap-compact ${unread ? "font-ui-semibold" : ""}`}
     >
       {children}
     </span>
@@ -320,14 +317,10 @@ export function FeedCard({
               </FeedCardMeta>
             )}
             {need === undefined || reminder !== undefined ? null : (
-              <FeedCardMeta>
-                <MetaReasonWords reason={{ words: need, tone: STATUS_TONE.ATTENTION }} />
-              </FeedCardMeta>
+              <DecisionState>{need}</DecisionState>
             )}
             {settled === undefined || need !== undefined || reminder !== undefined ? null : (
-              <FeedCardMeta>
-                <MetaReasonWords reason={{ words: settled, tone: STATUS_TONE.NEUTRAL }} />
-              </FeedCardMeta>
+              <DecisionState clear>{settled}</DecisionState>
             )}
           </FeedCardPlace>
           {(actions === undefined || actions === null) && fold === undefined ? null : (
