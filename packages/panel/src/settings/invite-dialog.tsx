@@ -177,9 +177,11 @@ export function useInviteDialog({
                 disabled={form.settling}
                 onSubmit={form.submit}
                 onAdd={(typed) => {
-                  invitees.add(typed);
+                  const repeated = invitees.add(typed);
 
                   if (confirm.rejection !== undefined) confirm.ask();
+
+                  return repeated;
                 }}
                 onRemove={(id) => {
                   invitees.remove(id);

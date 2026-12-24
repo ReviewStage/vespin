@@ -6,9 +6,11 @@ import { joinRefs } from "../../join-refs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
 import { INPUT_CONTROL } from "../../shadcn/input.js";
 import { STATUS_TONE } from "../../status-tone.js";
+import { ANNOUNCE, announce } from "../announcer/announcer.js";
 import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import { CHIP_LOOK, CHIP_SIZE, Chip, ChipName, StaticChip } from "../chip/chip.js";
 import type { FieldControl } from "../form-field/form-field.js";
+import { LANDED, land } from "../landed/landed.js";
 
 export const EMAIL_CHIP_STATE = {
   DRAFT: "draft",
@@ -27,6 +29,8 @@ export interface EmailChip {
   readonly state: EmailChipState;
   readonly reason?: string | undefined;
 }
+
+export type RepeatedChipIds = readonly EmailChip["id"][];
 
 function endsAddress(words: string): boolean {
   if (words.lastIndexOf("<") > words.lastIndexOf(">")) return false;
@@ -129,6 +133,7 @@ function AddressChip({
     >
       {mark}
       {words}
+      <span className="ui-email-chips-ring" data-focus-ring="" aria-hidden="true" />
     </Chip>
   );
 }
@@ -149,7 +154,7 @@ export function EmailChipsField({
   chips: readonly EmailChip[];
   typed: string;
   onTyped: (typed: string) => void;
-  onAdd: (typed: string) => void;
+  onAdd: (typed: string) => RepeatedChipIds;
   onRemove: (id: string) => void;
   field?: FieldControl | undefined;
   label?: string | undefined;
@@ -158,12 +163,29 @@ export function EmailChipsField({
   onSubmit?: (() => void) | undefined;
   ref?: Ref<HTMLInputElement> | undefined;
 }): React.JSX.Element {
+  const well = useRef<HTMLDivElement | null>(null);
   const words = useRef<HTMLInputElement | null>(null);
+
+  const drawn = () =>
+    chips.flatMap((chip, at) => {
+      const element = well.current?.children[at];
+
+      return element instanceof HTMLElement ? [{ chip, element }] : [];
+    });
 
   const take = (words: string) => {
     onTyped("");
 
-    if (words.trim() !== "") onAdd(words);
+    if (words.trim() === "") return;
+    const repeated = onAdd(words);
+    const held = drawn().filter(({ chip }) => repeated.includes(chip.id));
+
+    if (held.length === 0) return;
+    held[0]?.element.scrollIntoView({ block: "nearest" });
+
+    for (const { element } of held) land(element, LANDED.HELD);
+
+    announce(ANNOUNCE.POLITE, "Already added");
   };
 
   const lift = (chip: EmailChip) => {
@@ -200,6 +222,47 @@ export function EmailChipsField({
     }
   };
 
+  const onWalk = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+
+    const stops = drawn().flatMap(({ chip, element }) => {
+      const face = element.querySelector("button");
+
+      return face === null ? [] : [{ chip, element, face }];
+    });
+
+    const { target } = event;
+
+    if (target === words.current) {
+      const last = stops.at(-1);
+
+      if (event.key !== "ArrowLeft" || typed !== "" || last === undefined) return;
+      event.preventDefault();
+      last.face.focus();
+
+      return;
+    }
+
+    const at = stops.findIndex(({ element }) => target instanceof Node && element.contains(target));
+
+    const stop = stops[at];
+
+    if (stop === undefined) return;
+    const after = stops[at + 1]?.face ?? words.current;
+
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      stops[at - 1]?.face.focus();
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      after?.focus();
+    } else if (event.key === "Backspace" || event.key === "Delete") {
+      event.preventDefault();
+      onRemove(stop.chip.id);
+      after?.focus();
+    }
+  };
+
   const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
     const pasted = event.clipboardData.getData("text");
 
@@ -212,8 +275,9 @@ export function EmailChipsField({
   };
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the well's bare ground lands the caret in its words for the pointer alone, as a press inside a field's box does; the words themselves are the keyboard's.
+    // biome-ignore lint/a11y/noStaticElementInteractions: the well's bare ground lands the caret in its words for the pointer alone, as a press inside a field's box does; its keys are those that bubble from the words and the chips' own buttons.
     <div
+      ref={well}
       className={WELL}
       aria-disabled={disabled ? true : undefined}
       onMouseDown={(event) => {
@@ -221,6 +285,7 @@ export function EmailChipsField({
         event.preventDefault();
         words.current?.focus();
       }}
+      onKeyDown={onWalk}
     >
       {chips.map((chip) => (
         <AddressChip

@@ -86,7 +86,8 @@ function Held({
       label="Invite by email"
       placeholder="Type or paste emails, like dana@acme.dev"
       disabled={disabled}
-      onAdd={(typed) =>
+      onAdd={(typed) => {
+        const named = new Set(inviteesOf(typed).map((one) => one.email.toLowerCase()));
         setChips((now) => [
           ...now,
           ...inviteesOf(typed)
@@ -98,8 +99,10 @@ function Held({
               state: one.invitable ? EMAIL_CHIP_STATE.DRAFT : EMAIL_CHIP_STATE.BAD,
               reason: one.invitable ? undefined : "Not an email address",
             })),
-        ])
-      }
+        ]);
+
+        return chips.flatMap((chip) => (named.has(chip.id) ? [chip.id] : []));
+      }}
       onRemove={(id) => setChips((now) => now.filter((chip) => chip.id !== id))}
     />
   );

@@ -1,0 +1,29 @@
+@layer components {
+  .ui-email-chips {
+    --ui-focus-ring-offset: var(--ui-focus-ring-inset);
+  }
+
+  .ui-email-chips > .ui-chip {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .ui-email-chips-ring {
+    position: absolute;
+    inset: -1px;
+    border-radius: var(--ui-radius-full);
+    pointer-events: none;
+  }
+
+  .ui-email-chips > .ui-chip[data-landed]::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -1px;
+    border: 1px solid color-mix(in srgb, var(--ui-color-ink) 60%, transparent);
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--ui-color-ink) 20%, transparent);
+    opacity: var(--ui-landed);
+    pointer-events: none;
+  }
+}
