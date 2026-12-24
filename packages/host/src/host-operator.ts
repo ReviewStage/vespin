@@ -78,12 +78,7 @@ export interface HostOperator {
     connectionId: string;
     agentId: string;
     terminalId: string;
-    cols: number;
-    rows: number;
   }): Effect.Effect<boolean>;
-  terminalInput(params: { connectionId: string; data: string }): Effect.Effect<void>;
-  terminalResize(params: { connectionId: string; cols: number; rows: number }): Effect.Effect<void>;
-  terminalAck(params: { connectionId: string; bytes: number }): Effect.Effect<void>;
   terminalDisconnect(params: { connectionId: string }): Effect.Effect<void>;
   terminalWake(): Effect.Effect<void>;
   onTerminalOutput(
@@ -231,32 +226,8 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
           connectionId: params.connectionId,
           agentId: params.agentId,
           terminalId: params.terminalId,
-          cols: params.cols,
-          rows: params.rows,
         }),
         (answer) => answer.ok,
-      ),
-    terminalInput: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.TERMINALS_INPUT, {
-          connectionId: params.connectionId,
-          data: params.data,
-        }),
-      ),
-    terminalResize: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.TERMINALS_RESIZE, {
-          connectionId: params.connectionId,
-          cols: params.cols,
-          rows: params.rows,
-        }),
-      ),
-    terminalAck: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.TERMINALS_ACK, {
-          connectionId: params.connectionId,
-          bytes: params.bytes,
-        }),
       ),
     terminalDisconnect: (params) =>
       fire(client.call(GATEWAY_METHOD.TERMINALS_DISCONNECT, { connectionId: params.connectionId })),
