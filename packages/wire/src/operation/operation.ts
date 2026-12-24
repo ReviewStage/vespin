@@ -22,6 +22,26 @@ type OperationScope = (typeof OPERATION_SCOPE)[keyof typeof OPERATION_SCOPE];
 
 type OperationSchema = Schema.Codec<unknown, unknown>;
 
+interface Exposure {
+  readonly description: string;
+}
+
+interface NamedExposure extends Exposure {
+  readonly name: string;
+}
+
+interface CliExposure extends Exposure {
+  readonly command: readonly [string, ...string[]];
+  readonly flagByInput: Readonly<Record<string, NamedExposure>>;
+}
+
+interface OperationExposure {
+  readonly client?: Exposure;
+  readonly agentTool?: NamedExposure;
+  readonly memberTool?: NamedExposure;
+  readonly cli?: CliExposure;
+}
+
 interface OperationDeclaration {
   readonly name: string;
   readonly scope: OperationScope;
@@ -30,6 +50,7 @@ interface OperationDeclaration {
   readonly path: `/${string}`;
   readonly input: OperationSchema;
   readonly output: OperationSchema;
+  readonly expose?: OperationExposure;
 }
 
 type QueryDeclaration = Omit<OperationDeclaration, "input"> &

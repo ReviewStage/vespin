@@ -115,3 +115,30 @@ describe("mutation", () => {
     });
   });
 });
+
+describe("expose", () => {
+  it("keeps what an operation declares for each surface", () => {
+    const description = "Lists the task's notes.";
+
+    const expose = {
+      client: { description },
+      agentTool: { name: "list_notes", description },
+      memberTool: { name: "list_notes", description },
+      cli: {
+        command: ["note", "list"],
+        description,
+        flagByInput: { taskId: { name: "task", description: "The task's id" } },
+      },
+    } as const;
+
+    const table = defineOperations([query({ ...list, expose })]);
+
+    expect(table["notes.list"].expose).toEqual(expose);
+    expectTypeOf(table["notes.list"].expose.agentTool.name).toEqualTypeOf<"list_notes">();
+  });
+
+  it("does not typecheck an agent tool without a description", () => {
+    // @ts-expect-error an agent tool names its description
+    query({ ...list, expose: { agentTool: { name: "list_notes" } } });
+  });
+});
