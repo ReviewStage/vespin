@@ -1,5 +1,110 @@
-import { describe, expect, it } from "vitest";
-import { indexWhenSettled } from "./task-list-following.js";
+import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
+import { createLiveQueryCollection } from "@tanstack/db";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { taskListDelivery } from "./app-state.js";
+import {
+  indexWhenSettled,
+  type TaskListFollowing,
+  taskListFollowing,
+} from "./task-list-following.js";
+
+function tasksNamed(count: number, name: string): TaskSummary[] {
+  return Array.from({ length: count }, (_, at) => ({
+    id: `task-${at}`,
+    workspaceId: "workspace",
+    name,
+    createdAt: 1,
+    updatedAt: 1,
+    repository: null,
+    status: TASK_STATUS.TODO,
+  }));
+}
+
+function deliverTasks(
+  following: TaskListFollowing,
+  version: number,
+  sent: TaskSummary[],
+  next: TaskSummary[],
+): void {
+  const delivery = taskListDelivery({ tasks: sent }, { tasks: next }, version);
+
+  if (delivery !== undefined) following.deliver(delivery);
+}
+
+describe("taskListFollowing with a large delivery", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("commits it over several turns, ready and paged only once every row is in", async () => {
+    const following = taskListFollowing();
+    const { tasks, paging } = following.collections;
+
+    const live = createLiveQueryCollection({
+      query: (q) => q.from({ task: tasks }),
+      startSync: true,
+    });
+
+    following.write(1, { tasks: tasksNamed(250, "first") });
+
+    expect(tasks.size).toBeGreaterThan(0);
+    expect(tasks.size).toBeLessThan(250);
+    expect(tasks.isReady()).toBe(false);
+    expect(live.isReady()).toBe(false);
+    expect(paging.complete()).toBe(false);
+
+    vi.runAllTimers();
+
+    expect(tasks.size).toBe(250);
+    expect(tasks.isReady()).toBe(true);
+    expect(live.isReady()).toBe(true);
+    expect(live.size).toBe(250);
+    expect(paging.complete()).toBe(true);
+
+    await live.cleanup();
+    following.stop();
+  });
+
+  it("applies what arrives meanwhile after it, and small deltas at once", () => {
+    const following = taskListFollowing();
+    const { tasks } = following.collections;
+    const first = tasksNamed(250, "first");
+    const renamed = tasksNamed(250, "second");
+    const kept = renamed.slice(1);
+
+    following.write(1, { tasks: first });
+    deliverTasks(following, 2, first, renamed);
+    deliverTasks(following, 3, renamed, kept);
+
+    expect(tasks.has("task-249")).toBe(false);
+
+    vi.runAllTimers();
+
+    expect(tasks.size).toBe(249);
+    expect(tasks.has("task-0")).toBe(false);
+    expect(tasks.get("task-249")?.name).toBe("second");
+
+    const [, again] = tasksNamed(2, "third");
+    deliverTasks(following, 4, kept, again ? [again, ...kept.slice(1)] : kept);
+
+    expect(tasks.get("task-1")?.name).toBe("third");
+
+    following.stop();
+  });
+
+  it("commits no more once stopped", () => {
+    const following = taskListFollowing();
+
+    following.write(1, { tasks: tasksNamed(250, "first") });
+    following.stop();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
 function seamsAt(answered: boolean) {
   let now = 0;

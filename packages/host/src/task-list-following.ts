@@ -10,15 +10,17 @@ import type {
   TaskListRowsWanted,
 } from "./app-state.js";
 
-interface RowWritten<Row> {
-  readonly row: Row;
-  readonly held: boolean;
+interface RowWrite<Row> {
+  readonly type: "insert" | "update" | "delete";
+  readonly value: Row;
 }
 
-interface PartChange<Row> {
-  readonly written: readonly RowWritten<Row>[];
-  readonly gone: readonly Row[];
+interface RowBatch {
+  readonly rows: number;
+  readonly commit: () => void;
 }
+
+const COMMIT_ROWS = 100;
 
 const CODE_UNIT_COLLATION = { stringSort: "lexical" } as const;
 
@@ -29,12 +31,14 @@ const CODE_UNIT_INDEX = {
 
 const FEED_TOLD = {
   CHANGE: "change",
+  SETTLED: "settled",
   TROUBLE: "trouble",
   HEALTHY: "healthy",
 } as const;
 
 type FeedTold<Row> =
-  | { readonly kind: typeof FEED_TOLD.CHANGE; readonly change: PartChange<Row> }
+  | { readonly kind: typeof FEED_TOLD.CHANGE; readonly writes: readonly RowWrite<Row>[] }
+  | { readonly kind: typeof FEED_TOLD.SETTLED }
   | { readonly kind: typeof FEED_TOLD.TROUBLE; readonly cause: unknown }
   | { readonly kind: typeof FEED_TOLD.HEALTHY };
 
@@ -47,8 +51,9 @@ interface TaskListPart<Row extends object> {
 interface PartFeed<Row extends object> {
   readonly held: () => ReadonlyMap<string, Row> | undefined;
   readonly listen: (hear: (told: FeedTold<Row>) => void) => () => void;
-  readonly lay: (rows: readonly Row[]) => void;
-  readonly move: (rows: readonly Row[], ids: readonly string[] | undefined) => void;
+  readonly lay: (rows: readonly Row[]) => readonly RowBatch[];
+  readonly move: (rows: readonly Row[], ids: readonly string[] | undefined) => readonly RowBatch[];
+  readonly settle: () => void;
   readonly trouble: (cause: unknown) => void;
   readonly heal: () => void;
 }
@@ -86,7 +91,7 @@ function partFeed<Row extends object>(part: TaskListPart<Row>): PartFeed<Row> {
     for (const hear of listeners) hear(told);
   };
 
-  const written = (rows: Map<string, Row>, laid: readonly Row[]): RowWritten<Row>[] =>
+  const written = (rows: Map<string, Row>, laid: readonly Row[]): RowWrite<Row>[] =>
     laid.flatMap((row) => {
       const was = rows.get(part.keyOf(row));
       const kept = was === undefined ? row : keepIdentity(was, row);
@@ -94,12 +99,27 @@ function partFeed<Row extends object>(part: TaskListPart<Row>): PartFeed<Row> {
       if (kept === was) return [];
       rows.set(part.keyOf(row), kept);
 
-      return [{ row: kept, held: was !== undefined }];
+      return [{ type: was === undefined ? "insert" : "update", value: kept }];
     });
 
-  const changed = (change: PartChange<Row>, first: boolean): void => {
-    if (!first && change.written.length === 0 && change.gone.length === 0) return;
-    tell({ kind: FEED_TOLD.CHANGE, change });
+  const changed = (
+    rows: Map<string, Row>,
+    laid: readonly Row[],
+    gone: readonly [string, Row][],
+  ): RowBatch[] => {
+    for (const [key] of gone) rows.delete(key);
+    held = rows;
+
+    const writes: RowWrite<Row>[] = [
+      ...written(rows, laid),
+      ...gone.map(([, row]): RowWrite<Row> => ({ type: "delete", value: row })),
+    ];
+
+    return Array.from({ length: Math.ceil(writes.length / COMMIT_ROWS) }, (_, at) => {
+      const batch = writes.slice(at * COMMIT_ROWS, (at + 1) * COMMIT_ROWS);
+
+      return { rows: batch.length, commit: () => tell({ kind: FEED_TOLD.CHANGE, writes: batch }) };
+    });
   };
 
   return {
@@ -112,25 +132,26 @@ function partFeed<Row extends object>(part: TaskListPart<Row>): PartFeed<Row> {
       };
     },
     lay: (laid) => {
-      const first = held === undefined;
       const rows = held ?? new Map<string, Row>();
       const next = new Set(laid.map(part.keyOf));
-      const gone = [...rows].filter(([key]) => !next.has(key));
 
-      for (const [key] of gone) rows.delete(key);
-      held = rows;
-      changed({ written: written(rows, laid), gone: gone.map(([, row]) => row) }, first);
+      return changed(
+        rows,
+        laid,
+        [...rows].filter(([key]) => !next.has(key)),
+      );
     },
     move: (moved, ids) => {
-      const first = held === undefined;
       const rows = held ?? new Map<string, Row>();
       const kept = ids === undefined ? undefined : new Set(ids);
-      const gone = kept === undefined ? [] : [...rows].filter(([key]) => !kept.has(key));
 
-      for (const [key] of gone) rows.delete(key);
-      held = rows;
-      changed({ written: written(rows, moved), gone: gone.map(([, row]) => row) }, first);
+      return changed(
+        rows,
+        moved,
+        kept === undefined ? [] : [...rows].filter(([key]) => !kept.has(key)),
+      );
     },
+    settle: () => tell({ kind: FEED_TOLD.SETTLED }),
     trouble: (cause) => {
       troubled = true;
       tell({ kind: FEED_TOLD.TROUBLE, cause });
@@ -168,23 +189,24 @@ function partCollectionOptions<Row extends object>(
           markReady();
         };
 
-        const take = (change: PartChange<Row>): void => {
+        const take = (writes: readonly RowWrite<Row>[]): void => {
           begin();
 
-          for (const { row, held } of change.written) {
-            write({ type: held ? "update" : "insert", value: row });
-          }
-
-          for (const row of change.gone) write({ type: "delete", value: row });
+          for (const each of writes) write(each);
           commit();
         };
 
         const stop = feed.listen((told) => {
           if (told.kind === FEED_TOLD.CHANGE) {
-            const held = feed.held();
+            take(told.writes);
 
-            if (ready) take(told.change);
-            else if (held !== undefined) seed(held);
+            return;
+          }
+
+          if (told.kind === FEED_TOLD.SETTLED) {
+            if (ready || feed.held() === undefined) return;
+            ready = true;
+            markReady();
 
             return;
           }
@@ -364,6 +386,71 @@ function taskListPager(asks: TaskListAsks): TaskListPager {
   };
 }
 
+type TaskListJob = () => Generator<void> | undefined;
+
+interface TaskListQueue {
+  readonly run: (job: TaskListJob) => void;
+  readonly stop: () => void;
+}
+
+function taskListQueue(): TaskListQueue {
+  const jobs: TaskListJob[] = [];
+  let running: Generator<void> | undefined;
+  let draining = false;
+  let nextTurn: ReturnType<typeof setTimeout> | undefined;
+
+  const drain = (): void => {
+    if (draining || nextTurn !== undefined) return;
+    draining = true;
+
+    try {
+      while (running !== undefined || jobs.length > 0) {
+        running ??= jobs.shift()?.();
+
+        if (running === undefined) continue;
+
+        if (running.next().done === true) running = undefined;
+        else {
+          nextTurn = setTimeout(() => {
+            nextTurn = undefined;
+            drain();
+          }, 0);
+
+          return;
+        }
+      }
+    } finally {
+      draining = false;
+    }
+  };
+
+  return {
+    run: (job) => {
+      jobs.push(job);
+      drain();
+    },
+    stop: () => {
+      clearTimeout(nextTurn);
+      jobs.length = 0;
+      running = undefined;
+    },
+  };
+}
+
+function* commitInTurns(batches: readonly RowBatch[]): Generator<void> {
+  let committed = 0;
+
+  for (const batch of batches) {
+    if (committed + batch.rows > COMMIT_ROWS) {
+      yield;
+      committed = 0;
+    }
+
+    batch.commit();
+    committed += batch.rows;
+  }
+}
+
 export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowing {
   let version = -1;
   let laid = false;
@@ -377,6 +464,7 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
   };
 
   const pager = taskListPager(asks);
+  const queue = taskListQueue();
 
   const lists = {
     tasks: createCollection(partCollectionOptions(TASKS_PART, feeds.tasks)),
@@ -406,70 +494,93 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
     return true;
   };
 
-  const lay = (view: TaskListParts): void => {
+  const lay = (view: TaskListParts): RowBatch[] => {
     laid = true;
-    feeds.tasks.lay(view.tasks);
-    feeds.taskAgents.lay(view.taskAgents ?? []);
-    feeds.taskPullRequests.lay(view.taskPullRequests ?? []);
-    feeds.agentPullRequests.lay(view.agentPullRequests ?? []);
+
+    return [
+      ...feeds.tasks.lay(view.tasks),
+      ...feeds.taskAgents.lay(view.taskAgents ?? []),
+      ...feeds.taskPullRequests.lay(view.taskPullRequests ?? []),
+      ...feeds.agentPullRequests.lay(view.agentPullRequests ?? []),
+    ];
   };
 
-  const moveIn = (move: TaskListPartMoved): void => {
+  const moveIn = (move: TaskListPartMoved): readonly RowBatch[] => {
     const field = move.key[0];
 
-    if (field === undefined || !Object.hasOwn(feeds, field)) return;
+    if (field === undefined || !Object.hasOwn(feeds, field)) return [];
     // SAFETY: `field` is an own key of `feeds`, checked above, and a part's rows cross as the rows of its own field (`HOST_READ_SLICE`'s `tasks`), so the feed takes them as its own.
     const feed = feeds[field as keyof typeof feeds] as PartFeed<object>;
 
     if ("value" in move) {
       // SAFETY: a part's key crossing whole carries its list of rows, or null where the part is gone (`HOST_READ_SLICE`'s `tasks`).
-      feed.lay((move.value ?? []) as readonly object[]);
-    } else feed.move(move.rows, move.ids);
+      return feed.lay((move.value ?? []) as readonly object[]);
+    }
+
+    return feed.move(move.rows, move.ids);
   };
 
-  const take = (delivery: TaskListDelivery): void => {
+  function* apply(batches: readonly RowBatch[], pages: TaskListPagesHeard): Generator<void> {
+    yield* commitInTurns(batches);
+
+    for (const feed of Object.values(feeds)) feed.settle();
+    pager.heard(pages);
+  }
+
+  function* take(delivery: TaskListDelivery): Generator<void> {
     if (!current(delivery.version)) return;
 
-    if (delivery.whole !== undefined) lay(delivery.whole);
-    else for (const move of delivery.moved ?? []) moveIn(move);
-    pager.heard({ more: delivery.more === true, answered: delivery.answered ?? 0 });
-  };
+    const batches =
+      delivery.whole === undefined ? (delivery.moved ?? []).flatMap(moveIn) : lay(delivery.whole);
 
-  const takeEarly = (): void => {
+    yield* apply(batches, { more: delivery.more === true, answered: delivery.answered ?? 0 });
+  }
+
+  function* takeEarly(): Generator<void> {
     const waiting = early;
     early = [];
 
-    for (const delivery of waiting) take(delivery);
-  };
+    for (const delivery of waiting) yield* take(delivery);
+  }
 
   return {
     collections,
-    write: (at, parts, pages = ALL_PAGES) => {
-      if (!current(at)) return;
-      lay(parts);
-      pager.heard(pages);
-      takeEarly();
-    },
-    loaded: pager.loaded,
-    deliver: (delivery) => {
-      if (!laid && delivery.whole === undefined) {
-        early.push(delivery);
+    write: (at, parts, pages = ALL_PAGES) =>
+      queue.run(function* () {
+        if (!current(at)) return;
+        yield* apply(lay(parts), pages);
+        yield* takeEarly();
+      }),
+    loaded: (loaded) =>
+      queue.run(() => {
+        pager.loaded(loaded);
 
-        return;
-      }
+        return undefined;
+      }),
+    deliver: (delivery) =>
+      queue.run(function* () {
+        if (!laid && delivery.whole === undefined) {
+          early.push(delivery);
 
-      take(delivery);
-      takeEarly();
-    },
-    trouble: (cause) => {
-      for (const feed of Object.values(feeds)) feed.trouble(cause);
-    },
+          return;
+        }
+
+        yield* take(delivery);
+        yield* takeEarly();
+      }),
+    trouble: (cause) =>
+      queue.run(() => {
+        for (const feed of Object.values(feeds)) feed.trouble(cause);
+
+        return undefined;
+      }),
     index: () => {
       unbuilt.shift()?.();
 
       return unbuilt.length > 0;
     },
     stop: () => {
+      queue.stop();
       pager.stop();
 
       for (const collection of Object.values(lists)) void collection.cleanup({ dependents: true });
