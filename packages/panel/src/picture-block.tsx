@@ -16,7 +16,9 @@ import {
   dataUrlMediaType,
   isAudioDataUrl,
   isVideoDataUrl,
+  PICTURE_COMMENT_MARK_PLACE,
   PictureCommentCount,
+  type PictureCommentMarkPlace,
   PictureStandIn,
   PictureTile,
   RECORDING_STEP_RAIL_VIEW,
@@ -187,53 +189,47 @@ function InlineVideo({
   dataUrl,
   label,
   marks,
+  counted,
   onExpand,
 }: {
   dataUrl: string;
   label: string;
   marks: readonly WireRecordingMark[] | undefined;
+  counted: (player: React.ReactNode) => React.JSX.Element;
   onExpand?: (() => void) | undefined;
 }): React.JSX.Element {
   const uiMarks = useMemo(() => toUiRecordingMarks(marks), [marks]);
   const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
   const steps = useMemo(() => recordingSteps(uiMarks), [uiMarks]);
-  const player = useRef<VideoPlayerHandle>(null);
+  const handle = useRef<VideoPlayerHandle>(null);
   const [timeMs, setTimeMs] = useState(0);
 
   if (uiMarks.length === 0) {
-    return <VideoPlayer dataUrl={dataUrl} label={label} onExpand={onExpand} />;
+    return counted(<VideoPlayer dataUrl={dataUrl} label={label} onExpand={onExpand} />);
   }
 
   const seek = (nextMs: number) => {
     setTimeMs(nextMs);
-    player.current?.seek(nextMs);
+    handle.current?.seek(nextMs);
   };
 
-  if (steps.length === 0) {
-    return (
-      <VideoPlayer
-        ref={player}
-        dataUrl={dataUrl}
-        label={label}
-        chapters={chapters.length > 0 ? chapters : undefined}
-        scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
-        onTimeChange={setTimeMs}
-        onExpand={onExpand}
-      />
-    );
-  }
+  const player = counted(
+    <VideoPlayer
+      ref={handle}
+      dataUrl={dataUrl}
+      label={label}
+      chapters={chapters.length > 0 ? chapters : undefined}
+      scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
+      onTimeChange={setTimeMs}
+      onExpand={onExpand}
+    />,
+  );
+
+  if (steps.length === 0) return player;
 
   return (
     <span className="inline-flex max-w-full items-center gap-item-gap">
-      <VideoPlayer
-        ref={player}
-        dataUrl={dataUrl}
-        label={label}
-        chapters={chapters.length > 0 ? chapters : undefined}
-        scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
-        onTimeChange={setTimeMs}
-        onExpand={onExpand}
-      />
+      {player}
       <ReplayPrivate>
         <RecordingStepRail
           marks={uiMarks}
@@ -292,6 +288,27 @@ export function PictureBlock({
       <span className={PICTURE_CAPTION_FIELD_CLASS}>{captionField}</span>
     );
 
+  const counted = (
+    media: React.ReactNode,
+    place: PictureCommentMarkPlace = PICTURE_COMMENT_MARK_PLACE.CORNER,
+  ) => (
+    <PictureCommentCount
+      count={openComments}
+      unread={unreadComments}
+      place={place}
+      onPress={
+        onOpenComments === undefined
+          ? undefined
+          : (event) => {
+              event.stopPropagation();
+              onOpenComments();
+            }
+      }
+    >
+      {media}
+    </PictureCommentCount>
+  );
+
   if (state.kind === PICTURE_STATE.READY && isPdfDataUrl(state.url)) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-file="">
@@ -305,18 +322,26 @@ export function PictureBlock({
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-video="">
         {comparison === undefined ? (
-          <InlineVideo dataUrl={state.url} label={alt} marks={marks} onExpand={onOpen} />
-        ) : (
-          <BeforeAfterPlayer
-            beforeDataUrl={comparison.beforeUrl}
-            afterDataUrl={state.url}
+          <InlineVideo
+            dataUrl={state.url}
             label={alt}
-            beforeLabel={comparison.beforeLabel}
-            afterLabel={comparison.afterLabel}
-            beforeMarks={comparison.beforeMarks}
-            afterMarks={marks}
+            marks={marks}
+            counted={counted}
             onExpand={onOpen}
           />
+        ) : (
+          counted(
+            <BeforeAfterPlayer
+              beforeDataUrl={comparison.beforeUrl}
+              afterDataUrl={state.url}
+              label={alt}
+              beforeLabel={comparison.beforeLabel}
+              afterLabel={comparison.afterLabel}
+              beforeMarks={comparison.beforeMarks}
+              afterMarks={marks}
+              onExpand={onOpen}
+            />,
+          )
         )}
         {said}
       </span>
@@ -326,7 +351,10 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.READY && isAudioDataUrl(state.url)) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-audio="">
-        <AudioPlayer dataUrl={state.url} label={alt} onExpand={onOpen} />
+        {counted(
+          <AudioPlayer dataUrl={state.url} label={alt} onExpand={onOpen} />,
+          PICTURE_COMMENT_MARK_PLACE.EDGE,
+        )}
         {said}
       </span>
     );
@@ -335,14 +363,16 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.READY && onOpen === undefined) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <Card
-          as={CARD_ELEMENT.SPAN}
-          corner={CARD_CORNER.CONTROL}
-          padding={CARD_PADDING.FLUSH}
-          className={PICTURE_FRAME_FIT_CLASS[fit]}
-        >
-          <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
-        </Card>
+        {counted(
+          <Card
+            as={CARD_ELEMENT.SPAN}
+            corner={CARD_CORNER.CONTROL}
+            padding={CARD_PADDING.FLUSH}
+            className={PICTURE_FRAME_FIT_CLASS[fit]}
+          >
+            <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
+          </Card>,
+        )}
         {said}
       </span>
     );
@@ -350,22 +380,10 @@ export function PictureBlock({
 
   if (state.kind === PICTURE_STATE.READY) {
     const open = onOpen;
-    const openCommentsOf = onOpenComments;
 
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <PictureCommentCount
-          count={openComments}
-          unread={unreadComments}
-          onPress={
-            openCommentsOf === undefined
-              ? undefined
-              : (event) => {
-                  event.stopPropagation();
-                  openCommentsOf();
-                }
-          }
-        >
+        {counted(
           <PictureTile
             name={alt}
             pointerOpens={pointerOpens}
@@ -382,8 +400,8 @@ export function PictureBlock({
             >
               <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
             </Card>
-          </PictureTile>
-        </PictureCommentCount>
+          </PictureTile>,
+        )}
         {said}
       </span>
     );

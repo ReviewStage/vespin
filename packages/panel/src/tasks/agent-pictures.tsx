@@ -912,6 +912,10 @@ export function KeptFileChips({
             setCommentsAsked(false);
             setViewing(index);
           }}
+          onOpenComments={() => {
+            setCommentsAsked(true);
+            setViewing(index);
+          }}
           openComments={playedComments[index]?.open}
           unreadComments={playedComments[index]?.unread}
         />
