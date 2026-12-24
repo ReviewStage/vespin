@@ -190,6 +190,7 @@ const COMMENT_LINE_METADATA = EffectSchema.Struct({
   channel: EffectSchema.Literal(MESSAGE_CHANNEL.COMMENT),
   thread_id: identifier,
   task_id: EffectSchema.optional(identifier),
+  agent_id: EffectSchema.optional(identifier),
   quote: EffectSchema.optional(
     EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.QUOTE_CHARS)),
   ),

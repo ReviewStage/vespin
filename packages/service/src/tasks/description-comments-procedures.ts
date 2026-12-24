@@ -8,6 +8,7 @@ import {
   descriptionCommentStamps,
   readCommentPicture,
   readCommentThread,
+  readCommentThreadHolder,
   readCommentThreadHome,
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
@@ -364,6 +365,21 @@ const askedTaskOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: taskId, name: header.value.name };
 });
 
+const holderAgentIdOf = (
+  userId: string,
+  home: CommentThreadHome,
+  threadId: string,
+): Effect.Effect<string | undefined, never, DatabaseServices> =>
+  home.taskId !== null
+    ? Effect.succeed(undefined)
+    : readCommentThreadHolder(userId, threadId).pipe(
+        Effect.map((holder) =>
+          Option.isSome(holder) ? (holder.value.agentId ?? undefined) : undefined,
+        ),
+        Effect.tapError(logStoreFailure),
+        Effect.catch(() => Effect.succeed(undefined)),
+      );
+
 const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   readonly userId: string;
   readonly home: CommentThreadHome;
@@ -400,6 +416,7 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
 
   const line = {
     taskId: task?.id,
+    agentId: yield* holderAgentIdOf(userId, home, threadId),
     quote:
       (thread.page !== undefined && thread.page.element === undefined) ||
       (thread.media !== undefined &&
@@ -696,6 +713,7 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     attachments: files,
     line: {
       taskId: task?.id,
+      agentId: yield* holderAgentIdOf(userId, home, last.id),
       quote: undefined,
       page: on.page === undefined ? undefined : { id: on.page.id, title: on.page.title },
       mediaId: last.media?.id,

@@ -12,7 +12,7 @@ import {
   type DescriptionCommentThread,
   type MediaRegion,
 } from "@repo/features/description-comment-wire";
-import { type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
+import { COMMENT_LINE_BOUNDS, type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -237,24 +237,34 @@ export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export type CommentRecipient = NonNullable<Effect.Success<ReturnType<typeof askableAgent>>>;
 
+function boundText(value: string, maxChars: number): string {
+  return value.length > maxChars ? `${value.slice(0, maxChars - 1)}…` : value;
+}
+
 export function commentLineMetadata(line: {
   readonly threadId: string;
   readonly taskId?: string | undefined;
+  readonly agentId?: string | undefined;
   readonly quote?: string | undefined;
   readonly page?: { readonly id?: string; readonly title: string } | undefined;
   readonly mediaId?: string | undefined;
   readonly words: string;
 }): CommentLineMetadata {
-  const { threadId, taskId, quote, page, mediaId, words } = line;
+  const { threadId, taskId, agentId, quote, page, mediaId, words } = line;
 
   return {
     channel: MESSAGE_CHANNEL.COMMENT,
     thread_id: threadId,
     ...(taskId === undefined ? undefined : { task_id: taskId }),
-    ...(quote === undefined ? undefined : { quote }),
-    words,
+    ...(agentId === undefined ? undefined : { agent_id: agentId }),
+    ...(quote === undefined
+      ? undefined
+      : { quote: boundText(quote, COMMENT_LINE_BOUNDS.QUOTE_CHARS) }),
+    words: boundText(words, COMMENT_LINE_BOUNDS.WORDS_CHARS),
     ...(page?.id === undefined ? undefined : { page_id: page.id }),
-    ...(page === undefined ? undefined : { page_title: page.title }),
+    ...(page === undefined
+      ? undefined
+      : { page_title: boundText(page.title, COMMENT_LINE_BOUNDS.TITLE_CHARS) }),
     ...(mediaId === undefined ? undefined : { media_id: mediaId }),
   };
 }
@@ -269,6 +279,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
   readonly attachments: readonly AgentAttachment[];
   readonly line: {
     readonly taskId: string | undefined;
+    readonly agentId?: string | undefined;
     readonly quote: string | undefined;
     readonly page: { readonly id: string; readonly title: string } | undefined;
     readonly mediaId: string | undefined;
@@ -286,6 +297,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
     metadata: commentLineMetadata({
       threadId,
       taskId: line.taskId,
+      agentId: line.agentId,
       quote: line.quote,
       page: line.page,
       mediaId: line.mediaId,

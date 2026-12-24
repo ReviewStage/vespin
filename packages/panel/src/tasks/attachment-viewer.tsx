@@ -6,7 +6,7 @@ import {
   type FileChip,
   sizeLabel,
 } from "@repo/features/attachment-model";
-import { unreadOpenThreads } from "@repo/features/description-comment-model";
+import { threadUnread, unreadOpenThreads } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
@@ -871,9 +871,16 @@ export function AttachmentViewer({
   if (selecting && commentsControl?.read === true && askedThread === undefined) {
     setSelecting(false);
 
-    const [first] = commentsControl.threads
+    const open = commentsControl.threads
       .filter(openThread)
       .toSorted((one, other) => one.createdAt - other.createdAt);
+
+    const unread =
+      readerId === undefined
+        ? undefined
+        : open.find((thread) => threadUnread(thread, readerId) === true);
+
+    const first = unread ?? open[0];
 
     if (first !== undefined) setOpenThreadId(first.id);
   }

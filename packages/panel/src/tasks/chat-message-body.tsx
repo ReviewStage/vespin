@@ -3,10 +3,13 @@ import { type MarkedPicture, wordsWithPictures } from "@repo/features/chat-pictu
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { COMMENT_LINE_REPLY_LEAD, mediaCommentReplyOf } from "@repo/features/transcript-lines";
+import { SUBJECT_FIT } from "@repo/ui";
 import { Option, Schema } from "effect";
 import type { ReactNode } from "react";
 import { ChatPictures, KeptFileChips, KeptPictureRow } from "./agent-pictures.js";
 import { chatFileChips } from "./chat-file-chips.js";
+import { CommentLineHead } from "./line-cards.js";
 import { LONE_LINK, loneLinkOf } from "./lone-link.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { QuoteHolderOf } from "./message-preview-read.js";
@@ -67,15 +70,19 @@ export function ChatMessageBody({
 }): ReactNode {
   return (
     <QuoteHolderOf holder={{ agentId, messageId: message.id }}>
-      <ChatMessageBodyOf message={message}>{children}</ChatMessageBodyOf>
+      <ChatMessageBodyOf agentId={agentId} message={message}>
+        {children}
+      </ChatMessageBodyOf>
     </QuoteHolderOf>
   );
 }
 
 function ChatMessageBodyOf({
+  agentId,
   message,
   children,
 }: {
+  agentId: string;
   message: ManagerChatLiveMessage;
   children: (body: SentMessageBody) => ReactNode;
 }): ReactNode {
@@ -87,10 +94,25 @@ function ChatMessageBodyOf({
     );
   }
 
+  const commentReply = mediaCommentReplyOf(message.text);
+  const replyText = commentReply === undefined ? message.text : commentReply.words;
   const shown = shownOf(message);
   const files = chatFileChips(message, shown);
 
-  if (message.text === "" || shown.length === 0 || lonePageLink(message.text)) {
+  const replyHead =
+    commentReply === undefined ? null : (
+      <CommentLineHead
+        line={commentReply.line}
+        received={false}
+        fit={SUBJECT_FIT.OWN}
+        lead={COMMENT_LINE_REPLY_LEAD}
+        agentId={agentId}
+      />
+    );
+
+  if (replyText === "" || shown.length === 0 || lonePageLink(replyText)) {
+    const prose = replyText === "" ? null : managerWords(replyText, false);
+
     return children({
       files:
         shown.length === 0 && files.length === 0 ? null : (
@@ -99,11 +121,23 @@ function ChatMessageBodyOf({
             {files.length === 0 ? null : <KeptFileChips files={files} />}
           </div>
         ),
-      words: message.text === "" ? null : managerWords(message.text, false),
+      words:
+        replyHead === null ? (
+          prose
+        ) : (
+          <div className="flex min-w-0 flex-col gap-tight-gap">
+            {replyHead}
+            {prose}
+          </div>
+        ),
     });
   }
 
-  const placed = wordsWithPictures(message.text, shown);
+  const placed = wordsWithPictures(replyText, shown);
+
+  const prose = (
+    <ChatPictures shown={placed.ordered}>{managerWords(placed.markdown, true)}</ChatPictures>
+  );
 
   return children({
     files:
@@ -112,8 +146,14 @@ function ChatMessageBodyOf({
           <KeptFileChips files={files} />
         </div>
       ),
-    words: (
-      <ChatPictures shown={placed.ordered}>{managerWords(placed.markdown, true)}</ChatPictures>
-    ),
+    words:
+      replyHead === null ? (
+        prose
+      ) : (
+        <div className="flex min-w-0 flex-col gap-tight-gap">
+          {replyHead}
+          {prose}
+        </div>
+      ),
   });
 }
