@@ -63,7 +63,7 @@ export const STYLE_RULES: Readonly<
   [STYLE_RULE.PICKER_WIDTH]: {
     refuses:
       "a literal width on a picker's, popover's or menu's selector: it hangs at one of `POPOVER_WIDTH`'s three tokens",
-    fix: "pass one of `POPOVER_WIDTH`'s widths to `AnchoredPopover` or `RectFloat`, and let what it holds fill it",
+    fix: "pass one of `POPOVER_WIDTH`'s widths to `Popover`, `AnchoredPopover` or `RectFloat`, and let what it holds fill it",
     backlog: false,
   },
   [STYLE_RULE.SPACING]: {

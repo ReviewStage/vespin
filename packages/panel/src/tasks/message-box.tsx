@@ -569,7 +569,7 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     const press = more?.querySelector<HTMLElement>("button") ?? null;
 
     const returning =
-      !open && (document.activeElement?.closest(".ui-anchored-popover") ?? null) !== null;
+      !open && (document.activeElement?.closest(".ui-anchored-popover, .ui-pop") ?? null) !== null;
 
     set(open);
 

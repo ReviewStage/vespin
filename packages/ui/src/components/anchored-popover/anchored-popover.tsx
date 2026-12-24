@@ -16,7 +16,6 @@ import {
   samePlace,
 } from "./popover-place.js";
 import { type PressAway, usePressAway } from "./press-away.js";
-import { useFocusReturn } from "./use-focus-return.js";
 
 export {
   POPOVER_ALIGN,
@@ -35,7 +34,7 @@ export const POPOVER_BOUNDS = {
 export type PopoverBounds = (typeof POPOVER_BOUNDS)[keyof typeof POPOVER_BOUNDS];
 
 const LAYER =
-  "ui-anchored-popover absolute z-menu data-[side=above]:bottom-[calc(100%+var(--spacing-popover-gap))] data-[side=below]:top-[calc(100%+var(--spacing-popover-gap))]";
+  "ui-anchored-popover absolute z-menu data-[side=above]:bottom-[calc(100%+--spacing(1))] data-[side=below]:top-[calc(100%+--spacing(1))]";
 
 const DEFAULT_WIDTH = 340;
 
@@ -120,7 +119,6 @@ export function AnchoredPopover({
     onPressAway: open ? onPressAway : undefined,
     holds,
   });
-  const focusEntered = useFocusReturn(open);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -168,13 +166,10 @@ export function AnchoredPopover({
   }, [open, align, side, width, bounds]);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the layer only hears where the focus came from; what it holds takes it.
     <div
       ref={layer}
       className={LAYER}
-      onFocus={focusEntered}
-      data-side={place?.side ?? side ?? POPOVER_SIDE.ABOVE}
-      data-align={place?.align ?? align}
+      data-side={place?.side ?? POPOVER_SIDE.ABOVE}
       data-width={Predicate.isNumber(width) ? undefined : width}
       style={
         place === undefined

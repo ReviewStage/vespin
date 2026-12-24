@@ -11,12 +11,10 @@ import {
   type Reaction,
 } from "@repo/features/pull-request-write-wire";
 import {
-  AnchoredPopover,
   IconButton,
-  POPOVER_ALIGN,
-  POPOVER_PANEL_LOOK,
+  MenuCardFrame,
   POPOVER_WIDTH,
-  PopoverPanel,
+  Popover,
   ReactionChip,
   ReactionRow,
   Tooltip,
@@ -173,7 +171,6 @@ function AddReaction({
   const panelId = useId();
   const root = useRef<HTMLLIElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const first = useRef<HTMLButtonElement>(null);
 
   const close = () => {
     setOpen(false);
@@ -217,18 +214,15 @@ function AddReaction({
           }}
         />
       </Tooltip>
-      <AnchoredPopover open={open} align={POPOVER_ALIGN.START} width={POPOVER_WIDTH.FIT}>
-        <PopoverPanel
-          open={open}
-          id={panelId}
-          title={ADD_REACTION}
-          look={POPOVER_PANEL_LOOK.MENU}
-          initialFocus={first}
-          onDismiss={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        >
+      <Popover
+        open={open}
+        id={panelId}
+        unstyled
+        aria-label={ADD_REACTION}
+        width={POPOVER_WIDTH.FIT}
+        onClose={() => setOpen(false)}
+      >
+        <MenuCardFrame>
           <div
             className="pull-request-reaction-choices flex flex-wrap gap-list-gap p-tight-gap"
             role="toolbar"
@@ -238,7 +232,6 @@ function AddReaction({
             {REACTION_ORDER.map((content, index) => (
               <Tooltip key={content} label={REACTION_FACES[content].item} fixedCopy>
                 <IconButton
-                  ref={index === 0 ? first : undefined}
                   icon={
                     <span className="text-dialog leading-none" aria-hidden="true">
                       {REACTION_FACES[content].emoji}
@@ -255,8 +248,8 @@ function AddReaction({
               </Tooltip>
             ))}
           </div>
-        </PopoverPanel>
-      </AnchoredPopover>
+        </MenuCardFrame>
+      </Popover>
     </li>
   );
 }

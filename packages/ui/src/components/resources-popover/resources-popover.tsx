@@ -17,7 +17,6 @@ import { SortHeading } from "../data-table/sort-heading.js";
 import { Fact, Facts } from "../facts/facts.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
 import { PopoverIconButton } from "../popover-icon-button/popover-icon-button.js";
-import { PopoverCardHead } from "../popover-panel/popover-panel.js";
 
 export const RESOURCE_SORT = {
   NAME: "name",
@@ -53,7 +52,11 @@ export interface ResourceHeadings {
 }
 
 const CARD =
-  "ui-resources-card flex min-h-0 w-popover-wide flex-col focus-visible:outline-none gap-block-gap overflow-y-auto overscroll-contain p-popover-inset text-caption";
+  "ui-resources-card flex min-h-0 w-popover-wide flex-col focus-visible:outline-none gap-block-gap overflow-y-auto overscroll-contain p-card-inset-snug text-caption";
+
+const HEAD = "-mr-2 flex items-center justify-between gap-control-gap";
+
+const TITLE = "m-0 text-section font-section";
 
 const CELL = "px-control-gap py-tight-gap first:ps-0 last:pe-0";
 
@@ -181,19 +184,16 @@ export function ResourcesPopover({
       initialFocus={card}
     >
       <div ref={card} tabIndex={-1} className={CARD}>
-        <PopoverCardHead
-          title={label}
-          replayUnmasked
-          actions={
-            <CopyButton
-              look={COPY_LOOK.ICON}
-              text={copy.text}
-              what={copy.what}
-              copy={copy.run}
-              disabled={rows === undefined || rows.length === 0}
-            />
-          }
-        />
+        <div className={HEAD}>
+          <h2 className={TITLE}>{label}</h2>
+          <CopyButton
+            look={COPY_LOOK.ICON}
+            text={copy.text}
+            what={copy.what}
+            copy={copy.run}
+            disabled={rows === undefined || rows.length === 0}
+          />
+        </div>
 
         <Facts>
           {facts.map((fact) => (

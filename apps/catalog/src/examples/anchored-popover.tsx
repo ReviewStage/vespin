@@ -5,23 +5,22 @@ import {
   GAP,
   Inline,
   JUSTIFY,
+  MenuSurface,
   POPOVER_ALIGN,
   type PopoverAlign,
-  PopoverPanel,
   ScrollArea,
   TEXT_TONE,
   Text,
 } from "@repo/ui";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 function Hung({ align, label }: { align: PopoverAlign; label: string }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
 
   return (
-    <div className="catalog-anchor" ref={root}>
+    <div className="catalog-anchor">
       <Button
         variant={BUTTON_VARIANT.OUTLINE}
         aria-haspopup="dialog"
@@ -30,20 +29,10 @@ function Hung({ align, label }: { align: PopoverAlign; label: string }): React.J
       >
         {label}
       </Button>
-      <AnchoredPopover open={open} align={align}>
-        <PopoverPanel
-          open={open}
-          title={label}
-          closeLabel="Close"
-          onDismiss={() => setOpen(false)}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        >
-          <div className="catalog-popover">
-            <Text tone={TEXT_TONE.MUTED}>Hung from the button's {align} edge.</Text>
-          </div>
-        </PopoverPanel>
+      <AnchoredPopover open={open} align={align} onPressAway={() => setOpen(false)}>
+        <MenuSurface aria-label={label} role="group">
+          <Text tone={TEXT_TONE.MUTED}>Hung from the button's {align} edge.</Text>
+        </MenuSurface>
       </AnchoredPopover>
     </div>
   );

@@ -6,11 +6,11 @@
   }
 
   .ui-rect-float[data-side="above"] {
-    translate: 0 calc(-100% - var(--ui-popover-gap));
+    translate: 0 calc(-100% - var(--ui-space-4));
   }
 
   .ui-rect-float[data-side="below"] {
-    translate: 0 var(--ui-popover-gap);
+    translate: 0 var(--ui-space-4);
   }
 
   .ui-rect-float[data-leaving="true"] {

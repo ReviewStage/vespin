@@ -199,9 +199,18 @@
     0 0 0 1px var(--ui-color-border-strong), 0 2px 4px var(--ui-color-shadow-soft),
     0 12px 24px -6px var(--ui-color-shadow), 0 32px 80px -8px var(--ui-color-shadow-deep);
   --ui-float-backdrop: blur(32px) saturate(170%);
-  --ui-popover-gap: var(--ui-space-6);
   --ui-popover-radius: calc(var(--ui-radius-10) + var(--ui-space-6));
   --ui-popover-inset: var(--ui-space-16);
+  --ui-popover-head-gap: 14px;
+  --ui-popover-text-size: 13.5px;
+  --ui-popover-text-leading: 20px;
+  --ui-popover-text-size-touch: 15px;
+  --ui-popover-text-leading-touch: 22px;
+  --ui-popover-note-size: 12.5px;
+  --ui-popover-note-leading: 17px;
+  --ui-popover-note-size-touch: 13px;
+  --ui-popover-note-leading-touch: 18px;
+  --ui-popover-width-fit: 360px;
   --ui-popover-width-narrow: 280px;
   --ui-popover-width-regular: 340px;
   --ui-popover-width-wide: 420px;
@@ -419,9 +428,18 @@
     0 0 0 1px var(--ui-color-border-strong), 0 2px 4px var(--ui-color-shadow-soft),
     0 12px 24px -6px var(--ui-color-shadow), 0 32px 80px -8px var(--ui-color-shadow-deep);
   --ui-float-backdrop: blur(32px) saturate(170%);
-  --ui-popover-gap: var(--ui-space-6);
   --ui-popover-radius: calc(var(--ui-radius-10) + var(--ui-space-6));
   --ui-popover-inset: var(--ui-space-16);
+  --ui-popover-head-gap: 14px;
+  --ui-popover-text-size: 13.5px;
+  --ui-popover-text-leading: 20px;
+  --ui-popover-text-size-touch: 15px;
+  --ui-popover-text-leading-touch: 22px;
+  --ui-popover-note-size: 12.5px;
+  --ui-popover-note-leading: 17px;
+  --ui-popover-note-size-touch: 13px;
+  --ui-popover-note-leading-touch: 18px;
+  --ui-popover-width-fit: 360px;
   --ui-popover-width-narrow: 280px;
   --ui-popover-width-regular: 340px;
   --ui-popover-width-wide: 420px;

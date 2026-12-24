@@ -38,7 +38,7 @@ export const noDocumentPressListenerRule = defineRule({
     },
     messages: {
       newListener:
-        "Close a popover, menu or card on a press outside it with `onPressAway` on its `AnchoredPopover` or `RectFloat`, or `usePressAway` from `@repo/ui`, not a `{{event}}` listener on the {{target}}. This file's press listeners are more than the baseline holds.",
+        "Close a popover, menu or card on a press outside it by drawing it in `Popover`, with `onPressAway` on its `AnchoredPopover` or `RectFloat`, or `usePressAway` from `@repo/ui`, not a `{{event}}` listener on the {{target}}. This file's press listeners are more than the baseline holds.",
       staleBaseline:
         "This file holds {{found}} press listener(s) on the document or window, fewer than `tools/oxlint/vespin/press-listener-baseline.json` allows ({{expected}}). Lower its count to {{found}}, or delete the row at 0.",
     },

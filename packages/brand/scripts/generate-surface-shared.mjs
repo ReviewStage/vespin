@@ -59,6 +59,7 @@ const MOTION_DURATION_MS = {
   SPRING: 460,
   EXIT: 90,
   QUICK: 140,
+  POPOVER: 220,
   HOVER: 70,
   PANE: 240,
   SHOWCASE: 1000,
@@ -437,6 +438,7 @@ function uiMotionTokensCss() {
   --ui-duration-hover: ${ms(MOTION_DURATION_MS.HOVER)};
   --ui-duration-exit: ${ms(MOTION_DURATION_MS.EXIT)};
   --ui-duration-quick: ${ms(MOTION_DURATION_MS.QUICK)};
+  --ui-duration-popover: ${ms(MOTION_DURATION_MS.POPOVER)};
   --ui-duration-pane: ${ms(MOTION_DURATION_MS.PANE)};
   --ui-duration-fast: ${ms(MOTION_DURATION_MS.FAST)};
   --ui-duration-shape: ${ms(MOTION_DURATION_MS.SPRING)};
