@@ -3,7 +3,7 @@ export function escapeHtmlText(text: string): string {
 }
 
 export function escapeHtml(text: string): string {
-  return escapeHtmlText(text).replaceAll('"', "&quot;");
+  return escapeHtmlText(text).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 export function escapePattern(text: string): string {
