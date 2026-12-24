@@ -1,4 +1,4 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import {
   HOSTED_API_ERROR,
   HostedAdminClient,
@@ -136,6 +136,7 @@ import {
   LocalStoreBackend,
   type LocalStoreBackendSeam,
   localCopy,
+  queuedWritesKept,
 } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -1371,6 +1372,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       accountInboxFollow: agents.accountInboxFollow,
       taskListMoves: tasks.taskListMoves,
       readRollouts: served(agentClient.readRollouts()),
+      queuedWrites: Effect.gen(function* () {
+        if (backend === undefined || !kernel.runMode.requiresAccount) return 0;
+        const signedInId = signedInAccountId(yield* Effect.orDie(settings.store.accountSnapshot()));
+
+        return signedInId === undefined ? 0 : yield* queuedWritesKept(backend, signedInId);
+      }),
       callService: serviceCalls({
         http,
         serviceBaseUrl: kernel.hostedServiceBaseUrl,

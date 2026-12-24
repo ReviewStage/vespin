@@ -79,6 +79,7 @@ export interface HostAssembly {
   readonly accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   readonly taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   readonly readRollouts: Effect.Effect<Rollouts | undefined>;
+  readonly queuedWrites: Effect.Effect<number | undefined>;
   readonly callService: CallService;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   readonly inboxRows: InboxRowsSource;
