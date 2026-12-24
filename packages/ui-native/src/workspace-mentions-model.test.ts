@@ -4,7 +4,6 @@ import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { describe, expect, it } from "vitest";
 import {
-  mentionSourceStore,
   type WorkspaceMentionReads,
   workspaceMentionsBuilder,
 } from "./workspace-mentions-model.js";
@@ -120,47 +119,4 @@ describe("the workspace's mentions, built again as its reads change", () => {
     expect(built).toEqual(fresh);
     expect(built.rows.tasks.map((row) => row.key)).toEqual(["RELA-12", "RELA-7"]);
   });
-});
-
-function publishable(workspaceId: string): WorkspaceMentionReads {
-  return {
-    workspaceId,
-    step: workspaceId,
-    workspaceName: undefined,
-    members: [{ userId: "ada", name: "Ada", email: "ada@example.com", you: false }],
-    agents: [],
-    tasks: [],
-    threads: undefined,
-    automations: [],
-    machines: [],
-    models: undefined,
-    now: 0,
-  };
-}
-
-it("builds on publish and reads back the published snapshot", () => {
-  const store = mentionSourceStore(workspaceMentionsBuilder());
-  let heard = store.read();
-  store.subscribe(() => {
-    heard = store.read();
-  });
-
-  expect(heard).toBeUndefined();
-  store.publish(publishable("one"));
-  expect(heard?.rows.people.map((person) => person.name)).toEqual(["Ada"]);
-  expect(store.read()).toBe(heard);
-
-  store.publish(undefined);
-  expect(heard).toBeUndefined();
-});
-
-it("wants the newest box's workspace until that box lets go", () => {
-  const store = mentionSourceStore(workspaceMentionsBuilder());
-  const composer = Symbol("composer");
-  const sheet = Symbol("sheet");
-
-  expect(store.want(composer, "one")).toBe("one");
-  expect(store.want(sheet, "two")).toBe("two");
-  expect(store.want(sheet, undefined)).toBe("one");
-  expect(store.want(composer, undefined)).toBeUndefined();
 });

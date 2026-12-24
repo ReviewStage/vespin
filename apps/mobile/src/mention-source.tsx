@@ -7,8 +7,6 @@ import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-read
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
-  type MentionSourceStore,
-  mentionSourceStore,
   useToday,
   type WorkspaceMentionReads,
   type WorkspaceMentionsRead,
@@ -21,6 +19,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -32,11 +31,13 @@ import { useListedMembers } from "./member-pictures.js";
 import { useAgentWindow, useWorkspaceTasks } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
-type BoxStore = Pick<MentionSourceStore, "subscribe" | "read"> & {
+interface MentionSourceStore {
   readonly want: (box: symbol, workspaceId: string | undefined) => void;
-};
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly read: () => WorkspaceMentionsRead | undefined;
+}
 
-const MentionSourceContext = createContext<BoxStore | undefined>(undefined);
+const MentionSourceContext = createContext<MentionSourceStore | undefined>(undefined);
 
 const selectNoThreads = (): undefined => undefined;
 
@@ -167,19 +168,36 @@ function useWorkspaceMentionReads(
 }
 
 export function MentionSourceProvider({ children }: { readonly children: ReactNode }) {
+  const wants = useRef(new Map<symbol, string>());
   const [wanted, setWanted] = useState<string | undefined>(undefined);
   const reads = useWorkspaceMentionReads(wanted);
-  const [source] = useState(() => mentionSourceStore(workspaceMentionsBuilder()));
+  const listeners = useRef(new Set<() => void>());
+  const held = useRef<WorkspaceMentionsRead | undefined>(undefined);
+  const [build] = useState(workspaceMentionsBuilder);
 
-  useEffect(() => source.publish(reads), [source, reads]);
+  useEffect(() => {
+    held.current = reads === undefined ? undefined : build(reads);
+
+    for (const listener of listeners.current) listener();
+  }, [reads, build]);
 
   const store = useMemo(
-    (): BoxStore => ({
-      want: (box, workspaceId) => setWanted(source.want(box, workspaceId)),
-      subscribe: source.subscribe,
-      read: source.read,
+    (): MentionSourceStore => ({
+      want: (box, workspaceId) => {
+        wants.current.delete(box);
+
+        if (workspaceId !== undefined) wants.current.set(box, workspaceId);
+
+        setWanted([...wants.current.values()].at(-1));
+      },
+      subscribe: (listener) => {
+        listeners.current.add(listener);
+
+        return () => listeners.current.delete(listener);
+      },
+      read: () => held.current,
     }),
-    [source],
+    [],
   );
 
   return <MentionSourceContext value={store}>{children}</MentionSourceContext>;

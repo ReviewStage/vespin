@@ -944,8 +944,6 @@ export {
 
 export {
   type MentionMember,
-  type MentionSourceStore,
-  mentionSourceStore,
   type WorkspaceMentionReads,
   type WorkspaceMentionsRead,
   workspaceMentionsBuilder,

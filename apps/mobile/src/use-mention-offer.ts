@@ -559,9 +559,7 @@ function useMentionState(
   const describedNumber = current?.number;
 
   const offer = useMemo((): MentionOffered => {
-    if (whole === undefined || candidates === undefined) return NO_OFFER;
-
-    if (step === undefined || query === undefined) return NO_OFFER;
+    if (candidates === undefined || step === undefined || query === undefined) return NO_OFFER;
 
     const sections =
       description === undefined || taskId === undefined || describedName === undefined
@@ -584,17 +582,7 @@ function useMentionState(
       dateCandidates(words, Date.now(), readerZone(), { workspace: step, repository: null });
 
     return mentionOffer({ ...candidates.sources, description: sections, dates }, query);
-  }, [
-    whole,
-    candidates,
-    step,
-    query,
-    description,
-    taskId,
-    describedName,
-    describedNumber,
-    workspaceName,
-  ]);
+  }, [candidates, step, query, description, taskId, describedName, describedNumber, workspaceName]);
 
   const bareOffer = useMemo((): MentionOffered => {
     if (candidates === undefined || step === undefined) return NO_OFFER;
@@ -704,8 +692,9 @@ function useMentionState(
   );
 
   const offered = useMemo(
-    () => (!asking || query === undefined ? undefined : offeredOf(offer, query)),
-    [asking, query, offer, offeredOf],
+    () =>
+      !asking || whole === undefined || query === undefined ? undefined : offeredOf(offer, query),
+    [asking, whole, query, offer, offeredOf],
   );
 
   const bare = useMemo(
