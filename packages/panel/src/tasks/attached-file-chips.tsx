@@ -87,9 +87,9 @@ function FileChipOf({
       peek={text === undefined ? undefined : peekOf(text)}
       onOpen={base64 === "" ? undefined : onOpen}
       state={uploading ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
-      openComments={comments?.open}
+      openComments={base64 === "" ? undefined : comments?.open}
       unreadComments={comments?.unread}
-      onOpenComments={base64 === "" ? undefined : onOpenComments}
+      onOpenComments={onOpenComments}
     />
   );
 }
