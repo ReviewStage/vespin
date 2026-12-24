@@ -37,6 +37,7 @@ const FEEDBACK_DISPLAY = {
     "avatar-row",
     "avatar-stack",
     "badge-block",
+    "badge-count",
     "badge-glyph",
     "badge-inline",
     "badge-swatch",

@@ -3,6 +3,29 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .ui-badge-dot[data-live]::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+    content: "";
+    animation: ui-badge-live 1.8s ease-out infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  @keyframes ui-badge-live {
+    from {
+      opacity: 0.5;
+      transform: scale(1);
+    }
+
+    70%,
+    to {
+      opacity: 0;
+      transform: scale(2.2);
+    }
+  }
+
   @container ui-room (width < 520px) {
     .ui-badge-words[data-under="snug"] {
       position: absolute;

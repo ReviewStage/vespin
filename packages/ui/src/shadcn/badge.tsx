@@ -17,12 +17,12 @@ const badgeVariants = cva(
         danger: "",
       },
       face: {
-        plain: "bg-chip inset-ring-border-strong",
+        plain: "bg-tone-tint inset-ring-badge-edge",
         filled: "bg-badge-fill inset-ring-badge-fill-edge text-badge-fill-words whitespace-nowrap",
         lit: "bg-accent-fill/10 inset-ring-accent-fill text-accent-ink",
       },
-      dot: {
-        true: "before:flex-none before:size-status-dot before:rounded-full",
+      count: {
+        true: "min-w-badge-count justify-center",
         false: "",
       },
     },
@@ -33,12 +33,11 @@ const badgeVariants = cva(
         variant: ["working", "starting", "attention", "complete", "merged", "danger"],
         className: "text-foreground",
       },
-      { dot: true, className: "before:bg-tone-ink" },
     ],
     defaultVariants: {
       variant: "neutral",
       face: "plain",
-      dot: false,
+      count: false,
     },
   },
 );
@@ -47,7 +46,7 @@ function Badge({
   className,
   variant = "neutral",
   face = "plain",
-  dot = false,
+  count = false,
   render,
   ...props
 }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
@@ -55,7 +54,7 @@ function Badge({
     defaultTagName: "span",
     props: mergeProps<"span">(
       {
-        className: clsx(badgeVariants({ variant, face, dot }), className),
+        className: clsx(badgeVariants({ variant, face, count }), className),
       },
       props,
     ),

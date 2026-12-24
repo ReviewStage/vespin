@@ -1,6 +1,7 @@
 import {
   AVATAR_SIZE,
   Avatar,
+  Badge,
   CHIP_POPOVER_LOOK,
   ChipPopover,
   type ChipPopoverFact,
@@ -9,7 +10,6 @@ import {
   STATUS_TONE,
   StatusGlyph,
   type StatusTone,
-  StatusWords,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -31,7 +31,11 @@ function sandboxFacts(words: string, tone: StatusTone): readonly ChipPopoverFact
     {
       label: "Status",
       icon: <GLYPH.SANDBOX_STATE aria-hidden="true" />,
-      value: <StatusWords tone={tone}>{words}</StatusWords>,
+      value: (
+        <Badge tone={tone} live={tone !== STATUS_TONE.NEUTRAL}>
+          {words}
+        </Badge>
+      ),
     },
     { label: "CPU", icon: <GLYPH.CPU aria-hidden="true" />, value: "4 vCPUs" },
     { label: "Memory", icon: <GLYPH.RAM aria-hidden="true" />, value: "8 GB" },

@@ -64,6 +64,27 @@ function Badges(): React.JSX.Element {
           </Badge>
         </Inline>
       </CatalogSection>
+      <CatalogSection id="badge-live" title="Live, its dot pulsing">
+        <Inline gap={GAP.CONTROL}>
+          <Badge live>Listening</Badge>
+          <Badge tone={STATUS_TONE.WORKING} live>
+            Working
+          </Badge>
+          <Badge tone={STATUS_TONE.STARTING} live>
+            Booting
+          </Badge>
+          <Badge tone={STATUS_TONE.COMPLETE} live>
+            Running
+          </Badge>
+        </Inline>
+      </CatalogSection>
+      <CatalogSection id="badge-count" title="A count, capped at 99+">
+        <Inline gap={GAP.CONTROL}>
+          <Badge count={3} />
+          <Badge tone={STATUS_TONE.WORKING} count={12} />
+          <Badge tone={STATUS_TONE.ATTENTION} count={128} />
+        </Inline>
+      </CatalogSection>
       <CatalogSection id="quiet-words" title="Quiet words">
         <Inline gap={GAP.CONTROL}>
           <QuietWords>Waiting on a teammate</QuietWords>

@@ -532,6 +532,7 @@
   --color-ink: var(--ui-color-ink);
   --color-ink-foreground: var(--ui-color-ink-inverse);
   --color-merged: var(--ui-color-merged);
+  --color-badge-edge: color-mix(in srgb, var(--ui-tone-ink) 20%, transparent);
   --color-badge-fill: light-dark(var(--ui-badge-fill-light), var(--ui-badge-fill-dark));
   --color-badge-fill-edge: light-dark(var(--ui-badge-edge-light), var(--ui-badge-edge-dark));
   --color-badge-fill-words: light-dark(var(--ui-badge-words-light), var(--ui-badge-words-dark));
@@ -550,6 +551,7 @@
   --spacing-chip-min-field: min(var(--ui-select-field-width), 100%);
   --spacing-badge-block: var(--ui-space-2);
   --spacing-badge-inline: var(--ui-badge-inline);
+  --spacing-badge-count: calc(var(--ui-type-caption-leading) + 2 * var(--ui-space-2));
   --spacing-badge-glyph: var(--ui-type-caption-size);
   --spacing-badge-swatch: var(--ui-space-8);
   --spacing-status-dot: 7px;
