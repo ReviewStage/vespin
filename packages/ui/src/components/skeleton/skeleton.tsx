@@ -1,5 +1,5 @@
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
-import type { ReactNode } from "react";
+import type { AnimationEvent, ReactNode } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { SkeletonBlock } from "../../shadcn/skeleton.js";
 import { usePlaceholderDrawn } from "../placeholder-scope/placeholder-scope.js";
@@ -15,8 +15,7 @@ export const SKELETON_KIND = {
 export type SkeletonKind = (typeof SKELETON_KIND)[keyof typeof SKELETON_KIND];
 
 const KIND_CLASS: Record<SkeletonKind, string> = {
-  [SKELETON_KIND.LINE]:
-    "ui-skeleton w-[var(--ui-skeleton-width,100%)] h-skeleton-line my-skeleton-line-gap rounded-skeleton",
+  [SKELETON_KIND.LINE]: "ui-skeleton w-full h-skeleton-line rounded-skeleton",
   [SKELETON_KIND.CONTROL]:
     "ui-skeleton w-[var(--ui-skeleton-width,100%)] h-control rounded-control",
   [SKELETON_KIND.CIRCLE]:
@@ -29,18 +28,39 @@ interface SkeletonProps {
   width?: string | undefined;
 }
 
+const SWEEP_TRAVEL_IN_WINDOWS = 1.6;
+
+function alignSweepToWindow({ currentTarget }: AnimationEvent<HTMLElement>): void {
+  const { left } = currentTarget.getBoundingClientRect();
+  const turnsLate = left / (window.innerWidth * SWEEP_TRAVEL_IN_WINDOWS) - 1;
+
+  for (const sweep of currentTarget.getAnimations({ subtree: true })) {
+    sweep.startTime = turnsLate * Number(sweep.effect?.getTiming().duration);
+  }
+}
+
 export function Skeleton({ kind = SKELETON_KIND.LINE, width }: SkeletonProps): React.JSX.Element {
   usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, true);
 
-  return (
+  const sized =
+    width === undefined ? undefined : cssCustomProperties({ "--ui-skeleton-width": width });
+
+  const block = (
     <SkeletonBlock
       className={KIND_CLASS[kind]}
       data-kind={kind}
-      style={
-        width === undefined ? undefined : cssCustomProperties({ "--ui-skeleton-width": width })
-      }
+      style={kind === SKELETON_KIND.LINE ? undefined : sized}
+      onAnimationStart={alignSweepToWindow}
       aria-hidden="true"
     />
+  );
+
+  if (kind !== SKELETON_KIND.LINE) return block;
+
+  return (
+    <span className="ui-skeleton-line" style={sized} aria-hidden="true">
+      {block}
+    </span>
   );
 }
 

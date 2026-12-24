@@ -78,4 +78,5 @@
   --ui-confirm-delay: 1200ms;
   --ui-flash-delay: 800ms;
   --ui-settle-delay: 180ms;
+  --ui-skeleton-delay: 150ms;
 }

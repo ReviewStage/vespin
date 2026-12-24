@@ -1,0 +1,28 @@
+@layer components {
+  .ui-shimmer-text {
+    color: var(--ui-color-text-muted);
+  }
+
+  @container style(--ui-loop-motion: running) {
+    .ui-shimmer-text {
+      color: transparent;
+      background:
+        linear-gradient(
+          90deg,
+          var(--ui-color-text-muted) 40%,
+          var(--ui-color-ink) 50%,
+          var(--ui-color-text-muted) 60%
+        )
+        100% 0 / 300% 100%;
+      background-clip: text;
+      animation: ui-shimmer-text-sweep 2000ms linear infinite;
+      animation-play-state: var(--ui-loop-motion);
+    }
+  }
+
+  @keyframes ui-shimmer-text-sweep {
+    to {
+      background-position: 0% 0;
+    }
+  }
+}

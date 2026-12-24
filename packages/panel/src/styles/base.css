@@ -219,6 +219,7 @@ body[data-capture="true"] {
   --ui-late-delay: 0s;
   --ui-hint-delay: 0s;
   --ui-settle-delay: 0s;
+  --ui-skeleton-delay: 0s;
   --ui-confirm-delay: 0s;
   --ui-flash-delay: 0s;
   --ui-loop-motion: paused;

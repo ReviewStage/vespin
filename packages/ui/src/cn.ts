@@ -84,7 +84,6 @@ const FEEDBACK_DISPLAY = {
     "pagination-steps-gap",
     "progress-height",
     "skeleton-line",
-    "skeleton-line-gap",
     "spinner",
     "spinner-region",
     "spinner-region-inset",

@@ -77,6 +77,7 @@
 @import "./components/slider/slider.css";
 @import "./components/spinner/spinner.css";
 @import "./components/skeleton/skeleton.css";
+@import "./components/shimmer-text/shimmer-text.css";
 @import "./components/split-bar/split-bar.css";
 @import "./components/split-button/split-button.css";
 @import "./components/tabs/tabs.css";

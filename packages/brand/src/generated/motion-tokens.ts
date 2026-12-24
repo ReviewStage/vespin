@@ -21,4 +21,5 @@ export const MOTION_DELAY_MS = {
   CONFIRM: 1200,
   FLASH: 800,
   SETTLE: 180,
+  SKELETON: 150,
 } as const;

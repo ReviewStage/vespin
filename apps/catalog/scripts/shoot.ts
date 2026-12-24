@@ -38,6 +38,7 @@ const STILL_MOTION_CSS = `
   --ui-late-delay: 0s !important;
   --ui-hint-delay: 0s !important;
   --ui-settle-delay: 0s !important;
+  --ui-skeleton-delay: 0s !important;
   --ui-confirm-delay: 0s !important;
   --ui-flash-delay: 0s !important;
   --ui-loop-motion: paused !important;

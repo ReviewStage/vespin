@@ -60,6 +60,7 @@ const MOTION_DELAY_MS = {
   CONFIRM: 1200,
   FLASH: 800,
   SETTLE: 180,
+  SKELETON: 150,
 };
 
 const MOTION_EXIT = "cubic-bezier(0.4, 0, 0.6, 1)";
@@ -436,6 +437,7 @@ function uiMotionTokensCss() {
   --ui-confirm-delay: ${ms(MOTION_DELAY_MS.CONFIRM)};
   --ui-flash-delay: ${ms(MOTION_DELAY_MS.FLASH)};
   --ui-settle-delay: ${ms(MOTION_DELAY_MS.SETTLE)};
+  --ui-skeleton-delay: ${ms(MOTION_DELAY_MS.SKELETON)};
 }
 `;
 }

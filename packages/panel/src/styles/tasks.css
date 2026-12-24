@@ -1141,7 +1141,7 @@
   padding-inline: var(--row-inset);
 }
 
-.pull-request-skeleton > .ui-skeleton + .ui-skeleton {
+.pull-request-skeleton > .ui-skeleton-line + .ui-skeleton-line {
   margin-top: var(--ui-item-gap);
 }
 

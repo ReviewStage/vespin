@@ -590,7 +590,6 @@
   --color-avatar-tile: var(--ui-color-avatar-tile);
   --color-avatar-ink: var(--ui-color-avatar-ink);
   --spacing-skeleton-line: 0.8em;
-  --spacing-skeleton-line-gap: calc((1lh - 0.8em) / 2);
   --radius-skeleton: 4px;
   --color-card-surface: var(--ui-color-surface);
   --color-card-code: var(--ui-color-code-ground);
