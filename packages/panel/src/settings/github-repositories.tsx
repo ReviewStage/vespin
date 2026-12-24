@@ -31,7 +31,6 @@ import {
   ErrorLine,
   GAP,
   RepositoryPicture,
-  SCROLL_FADE,
   SCROLL_SIZE,
   ScrollArea,
   SearchField,
@@ -398,7 +397,7 @@ function RepositoryChecklist({
         {options.length === 0 ? (
           <SettingsLine>{empty}</SettingsLine>
         ) : (
-          <ScrollArea size={SCROLL_SIZE.ROWS} fade={SCROLL_FADE.EDGES}>
+          <ScrollArea size={SCROLL_SIZE.ROWS} fade>
             <ChoiceList
               legend={WORDS.LIST}
               options={options}

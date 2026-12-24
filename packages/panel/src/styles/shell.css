@@ -198,8 +198,8 @@
   > .page-find
   .desktop-inbox
   > .conversation
-  > .ui-scroll-frame
-  > .ui-scroll-area {
+  > .ui-sa
+  > .ui-sa__viewport {
   border-start-end-radius: var(--sheet-radius);
   border-end-end-radius: var(--sheet-radius);
 }

@@ -903,8 +903,8 @@
 
 .pull-request-tab[data-header-fold][data-fold-lead]
   > .pull-request-view
-  > .ui-scroll-frame
-  > .ui-scroll-area::before,
+  > .ui-sa
+  > .ui-sa__viewport::before,
 .pull-request-tab[data-header-fold][data-fold-lead]
   > .pull-request-view
   .ui-detail-page-body::before {
@@ -948,7 +948,7 @@
   background: var(--side-panel-ground);
 }
 
-.pull-request-view > .ui-scroll-frame > .ui-scroll-area {
+.pull-request-view > .ui-sa > .ui-sa__viewport {
   scroll-padding-block-start: var(--ui-scroll-band);
 }
 
@@ -2004,7 +2004,7 @@ svg.lucide {
   transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
 }
 
-.comment-card[data-open="true"] > .ui-scroll-frame {
+.comment-card[data-open="true"] > .ui-sa {
   margin-right: calc(var(--ui-space-6) * -1);
 }
 

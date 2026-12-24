@@ -1,4 +1,4 @@
-import { SCROLL_GUTTER, ScrollArea } from "@repo/ui";
+import { ScrollArea } from "@repo/ui";
 import type { ReactNode } from "react";
 
 const DOCUMENT_BODY_CLASS = "description-document-body";
@@ -19,7 +19,7 @@ export function DocumentScroll({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <ScrollArea ref={ref} gutter={SCROLL_GUTTER.STABLE}>
+    <ScrollArea ref={ref}>
       <div
         data-outlined={outlined === true ? "" : undefined}
         className={`${DOCUMENT_BODY_CLASS} py-list-inset px-ui-2 select-text [--accent:var(--voice-app)]`}

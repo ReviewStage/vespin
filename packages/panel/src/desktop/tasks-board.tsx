@@ -73,7 +73,6 @@ import {
   ProgressCount,
   RepositoryPicture,
   reachedKey,
-  SCROLL_GUTTER,
   SCROLL_OVERSCROLL,
   SCROLL_SIZE,
   ScrollArea,
@@ -743,7 +742,6 @@ function TaskBoardColumnView({
           <ScrollArea
             ref={scroller}
             size={narrow ? SCROLL_SIZE.FILL : SCROLL_SIZE.CONTENT}
-            gutter={SCROLL_GUTTER.STABLE}
             overscroll={SCROLL_OVERSCROLL.CHAIN}
           >
             <Stack ref={body} gap={GAP.ITEM} inset={INSET.RING} className="tasks-board-column-body">

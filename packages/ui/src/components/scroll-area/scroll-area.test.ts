@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { act, createElement, createRef } from "react";
+import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { relayout } from "../../testing/resize-observer.js";
-import { SCROLL_FADE, ScrollArea } from "./scroll-area.js";
+import { ScrollArea } from "./scroll-area.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -19,70 +19,97 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-test("a scroll area says which edges hide content as it grows and scrolls, its ref is the scroller, and its track pages", () => {
+function draw(children: ReactNode) {
   const scroller = createRef<HTMLDivElement>();
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   act(() =>
-    root?.render(
-      createElement(ScrollArea, {
-        ref: scroller,
-        role: "region",
-        fade: SCROLL_FADE.EDGES,
-        children: createElement("p", null, "Rows"),
-      }),
-    ),
+    root?.render(createElement(ScrollArea, { ref: scroller, role: "log", fade: true, children })),
   );
   const box = scroller.current;
-  const frame = container.firstElementChild;
+  const bar = container.querySelector('[data-axis="y"]');
+  const thumb = bar?.firstElementChild;
 
-  if (box === null || frame === null) throw new Error("the scroll area drew nothing");
-  const bar = frame.querySelector('[data-slot="scroll-bar"]');
-
-  const hidden = (edge: string) =>
-    box.style.getPropertyValue(`--ui-scroll-fade-${edge}`).match(/[\d.]+(?=px)/u)?.[0];
-
-  const edges = () => ({
-    above: hidden("start"),
-    below: hidden("end"),
-    bar: bar?.hasAttribute("data-overflows"),
-  });
+  if (box === null || !(bar instanceof HTMLElement) || !(thumb instanceof HTMLElement)) {
+    throw new Error("the scroll area drew no scroller or bar");
+  }
 
   const grow = (content: number) => {
     Object.defineProperty(box, "clientHeight", { configurable: true, value: 100 });
     Object.defineProperty(box, "scrollHeight", { configurable: true, value: content });
-    relayout();
+    Object.defineProperty(bar, "clientHeight", { configurable: true, value: 100 });
+    act(() => relayout());
   };
+
+  return { box, bar, thumb, grow };
+}
+
+test("a scroll area sizes and moves its thumb and fades only the edges that hide content", () => {
+  const { box, thumb, grow } = draw(createElement("p", null, "Rows"));
+
+  const drawn = () => ({
+    above: box.style.getPropertyValue("--ui-sa-y-start"),
+    below: box.style.getPropertyValue("--ui-sa-y-end"),
+    thumb: [thumb.style.height, thumb.style.transform],
+  });
 
   const scrollTo = (top: number) => {
     box.scrollTop = top;
-    box.dispatchEvent(new Event("scroll"));
+    act(() => void box.dispatchEvent(new Event("scroll")));
   };
 
-  expect(box.getAttribute("role")).toBe("region");
+  expect(box.getAttribute("role")).toBe("log");
   grow(100);
-  expect(edges()).toEqual({ above: "0", below: "0", bar: false });
-  grow(300);
-  expect(edges()).toEqual({ above: "0", below: "200", bar: true });
-  scrollTo(100);
-  expect(edges()).toEqual({ above: "100", below: "100", bar: true });
-  scrollTo(200);
-  expect(edges()).toEqual({ above: "200", below: "0", bar: true });
+  expect(drawn()).toMatchObject({ above: "0px", below: "0px" });
+  grow(200);
+  expect(drawn()).toEqual({
+    above: "0px",
+    below: "28px",
+    thumb: ["50px", "translate3d(0, 0px, 0)"],
+  });
+  scrollTo(90);
+  expect(drawn()).toEqual({
+    above: "28px",
+    below: "10px",
+    thumb: ["50px", "translate3d(0, 45px, 0)"],
+  });
+  grow(100);
+  expect(drawn()).toMatchObject({ above: "0px", below: "0px" });
+});
 
-  const pressed: string[] = [];
-  box.addEventListener("pointerdown", () => pressed.push("scroller"));
+test("a scroll area is a tab stop only while it overflows and holds nothing to focus", () => {
+  const words = draw(createElement("p", null, "Rows"));
+  words.grow(100);
+  expect(words.box.tabIndex).toBe(-1);
+  words.grow(300);
+  expect(words.box.tabIndex).toBe(0);
+  act(() => root?.unmount());
+
+  const buttons = draw(createElement("button", { type: "button" }, "Row"));
+  buttons.grow(300);
+  expect(buttons.box.tabIndex).toBe(-1);
+});
+
+test("a press or a wheel on the bar scrolls the area and reaches its scroller as the reader's own", () => {
+  const { box, bar, thumb, grow } = draw(createElement("p", null, "Rows"));
+  grow(300);
+  const heard: string[] = [];
+  box.addEventListener("pointerdown", (event) => heard.push(event.type));
+  box.addEventListener("wheel", (event) => heard.push(event.type));
   const scrollBy = vi.fn<(by?: ScrollToOptions | number) => void>();
   box.scrollBy = scrollBy;
-
-  const thumb = bar?.firstElementChild;
-
-  if (!thumb) throw new Error("the scroll bar has no thumb");
   thumb.getBoundingClientRect = () => new DOMRect(0, 40, 10, 20);
-  bar.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientY: 10 }));
-  bar.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientY: 90 }));
+
+  const press = (clientY: number) =>
+    bar.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientY }));
+
+  press(10);
+  press(90);
+  bar.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 30 }));
   expect(scrollBy.mock.calls).toEqual([
     [{ top: -90, behavior: "smooth" }],
     [{ top: 90, behavior: "smooth" }],
+    [{ left: 0, top: 30, behavior: "instant" }],
   ]);
-  expect(pressed).toEqual(["scroller", "scroller"]);
+  expect(heard).toEqual(["pointerdown", "pointerdown", "wheel"]);
 });

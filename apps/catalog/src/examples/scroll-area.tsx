@@ -6,8 +6,7 @@ import {
   GAP,
   Inline,
   SCROLL_AXIS,
-  SCROLL_FADE,
-  SCROLL_GUTTER,
+  SCROLL_BAR,
   SCROLL_OVERSCROLL,
   SCROLL_SIZE,
   ScrollArea,
@@ -102,12 +101,12 @@ function ScrollAreas(): React.JSX.Element {
           </div>
         </Inline>
       </CatalogSection>
-      <CatalogSection id="scroll-area-gutter" title="A stable gutter, short and long">
+      <CatalogSection id="scroll-area-bar" title="A bar on hover, while scrolling, and always">
         <Inline gap={GAP.SECTION}>
-          {[3, ROWS.length].map((count) => (
-            <div key={count} className="catalog-scroll-room">
-              <ScrollArea gutter={SCROLL_GUTTER.STABLE}>
-                <Rows count={count} />
+          {Object.values(SCROLL_BAR).map((type) => (
+            <div key={type} className="catalog-scroll-room">
+              <ScrollArea type={type}>
+                <Rows count={ROWS.length} />
               </ScrollArea>
             </div>
           ))}
@@ -117,7 +116,7 @@ function ScrollAreas(): React.JSX.Element {
         <Inline gap={GAP.SECTION}>
           {[3, ROWS.length].map((count) => (
             <div key={count} className="catalog-scroll-room">
-              <ScrollArea fade={SCROLL_FADE.EDGES}>
+              <ScrollArea fade>
                 <Rows count={count} />
               </ScrollArea>
             </div>
