@@ -45,7 +45,6 @@
   ],
   "packages/database/src/models/agent-browser-tabs.ts": [
     "handBackBrowserTab",
-    "listBrowserTabs",
     "readBrowserTab",
     "renewBrowserTabTakeover",
     "takeOverBrowserTab"
@@ -72,7 +71,6 @@
   ],
   "packages/database/src/models/agent-follower-store.ts": [
     "followAgent",
-    "listAgentFollowers",
     "setAgentFollowerMachines",
     "unfollowAgent"
   ],

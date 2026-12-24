@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { listPages, writePage } from "@repo/database/models/task-pages";
+import { writePage } from "@repo/database/models/task-pages";
 import { readTaskDescription, saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import {
@@ -25,6 +25,7 @@ import { TestClock } from "effect/testing";
 import { SERVER_TASK_SOURCE } from "../../events/server-events.js";
 import { createTaskAsked } from "../../tasks/task-create-relation.js";
 import { GITHUB_APP_WITH_TOKENS, overNoGitHub } from "../../testing/github-app-fake.js";
+import { taskPagesServed } from "./pages.js";
 import { taskRecordRead } from "./task-record.js";
 
 const PARTS = ["description", "pages", "code"] as const;
@@ -60,7 +61,7 @@ const heldRecordOf = (reader: string, taskId: string) =>
   Effect.gen(function* () {
     return {
       description: yield* readTaskDescription(yield* memberDb(reader), taskId),
-      pages: yield* listPages(yield* memberDb(reader), taskPageOwner(taskId)),
+      pages: yield* taskPagesServed.read({ userId: reader, input: taskId }),
     };
   });
 

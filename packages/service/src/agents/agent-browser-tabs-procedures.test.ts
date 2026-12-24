@@ -16,15 +16,13 @@ import {
   AGENT_BROWSER_TAB_OPENER,
   type AgentBrowserTab,
   agentBrowserTabAnswerSchema,
+  agentBrowserTabOf,
   agentBrowserTabsAnswerSchema,
   type BrowserTabsPlace,
 } from "@repo/features/agent-browser-tab-wire";
-import {
-  browserTabsOfLiveRows,
-  nextBrowserTabLapse,
-  TASK_BROWSER_TABS_READ,
-} from "@repo/features/browser-tabs-live";
+import { nextBrowserTabLapse, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { SandboxRegistry } from "@repo/sandbox";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -259,7 +257,12 @@ const liveTabsOf = (reader: string, place: BrowserTabsPlace) =>
 
     const now = (yield* DateTime.nowAsDate).getTime();
 
-    return { tabs: browserTabsOfLiveRows(rows, now), lapse: nextBrowserTabLapse(rows, now) };
+    const listed = orderedLiveRows(TASK_BROWSER_TABS_READ.parts.tabs, rows.tabs);
+
+    return {
+      tabs: listed.map((line) => agentBrowserTabOf(line, now)),
+      lapse: nextBrowserTabLapse(rows, now),
+    };
   });
 
 const driverPath = (taskId: string, tabId: string) => `${tabsPath(taskId)}/${tabId}/driver`;
@@ -289,10 +292,23 @@ it.layer(getTestDB())("a task's Browser tabs route", (it) => {
     "a tab of a coding agent on its starter's token is driven by its starter, and a task or tab out of reach is not found",
     () =>
       Effect.gen(function* () {
-        const { starter, teammate, outsider, taskId, coderTab, tokenTab, ask } = yield* openTask;
+        const task = yield* openTask;
+        const { starter, teammate, outsider, taskId, coder, tokenCoder } = task;
+        const { coderTab, tokenTab, ask } = task;
 
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
+        const listedTo = (userId: string) =>
+          Effect.map(ask(request(userId, tabsPath(taskId))), (answered) =>
+            tabsOf(answered).map((tab) => [tab.id, tab.agentId]),
+          );
+
+        assert.deepEqual(yield* listedTo(starter), [
+          [coderTab.id, coder.id],
+          [tokenTab.id, tokenCoder.id],
+        ]);
+        assert.deepEqual(yield* listedTo(teammate), [[coderTab.id, coder.id]]);
+        assert.deepEqual(yield* ask(request(starter, tabsPath(randomUUID()))), notFound);
         assert.deepEqual(
           yield* ask(request(teammate, driverPath(taskId, tokenTab.id), "POST")),
           notFound,

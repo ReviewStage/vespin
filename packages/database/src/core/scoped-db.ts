@@ -6,6 +6,8 @@ import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
+import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { composerDraft } from "../schemas/composer-draft.js";
@@ -29,6 +31,7 @@ import {
   automationScope,
   deviceRequestScope,
   itemScope,
+  pageReadScope,
   pageScope,
   selfScope,
   taskScope,
@@ -305,6 +308,26 @@ function formerOf(organizationId: string): SQL | undefined {
 
 function workQueries(viewer: Viewer) {
   return {
+    selectAgentFollowers: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(agentFollower)
+        .where(and(throughAgent(viewer, eq(agentTable.id, agentFollower.agentId)), where)),
+    selectBrowserTabs: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(agentBrowserTab)
+        .where(
+          and(
+            throughAgent(viewer, eq(agentTable.conversationId, agentBrowserTab.conversationId)),
+            where,
+          ),
+        ),
+    selectNewestPages: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .selectDistinctOn([taskPageVersion.pageId], fields)
+        .from(taskPageVersion)
+        .where(and(pageReadScope(viewer), where)),
     selectAutomations: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
         .select(fields)

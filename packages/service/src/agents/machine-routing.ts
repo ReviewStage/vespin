@@ -1,5 +1,4 @@
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
-import { listAgentFollowers } from "@repo/database/models/agent-follower-store";
 import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
@@ -25,6 +24,7 @@ import { cleanMachineName } from "@repo/features/machine-name";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Clock, Duration, Effect, Option } from "effect";
+import { agentFollowersServed } from "../live/reads/agent-followers.js";
 
 export const ONLINE_WITHIN = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
@@ -82,7 +82,7 @@ function followersOf(routing: MachineRouting) {
   }
 
   if (managerId !== null) {
-    return Effect.map(listAgentFollowers(userId, managerId), Option.getOrElse(none));
+    return agentFollowersServed.read({ userId, input: managerId });
   }
 
   return Effect.succeed(none());
@@ -340,8 +340,7 @@ export function routeOf(
     const own = candidates.find((candidate) => candidate.id === routing.deviceId);
 
     const ownTakes =
-      own !== undefined &&
-      own.online &&
+      own?.online &&
       whyNotHere(own) === undefined &&
       (kind !== MACHINE_COMMAND_KIND.COMPUTER || own.platform === DEVICE_PLATFORM.DARWIN);
 

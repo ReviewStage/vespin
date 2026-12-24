@@ -198,6 +198,10 @@ export function itemScope(viewer: Viewer): SQL {
   );
 }
 
+export function pageReadScope(viewer: Viewer): SQL {
+  return scopeOf(viewer, pageReadableBy, () => REACHES_NOTHING);
+}
+
 export function pageScope(viewer: Viewer): SQL {
   const onReachedTask = exists(
     queryBuilder
