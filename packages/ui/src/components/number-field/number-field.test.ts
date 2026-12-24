@@ -162,3 +162,13 @@ test("holding Increase keeps stepping and stops at the most", () => {
 test("the label is the input's own", () => {
   expect(found<HTMLLabelElement>("label").control).toBe(input());
 });
+
+test("pressing the unit puts the caret in the input", () => {
+  act(() => {
+    found('span[aria-hidden="true"]').dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }),
+    );
+  });
+
+  expect(document.activeElement).toBe(input());
+});
