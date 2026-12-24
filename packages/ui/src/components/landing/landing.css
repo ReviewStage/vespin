@@ -970,6 +970,65 @@
     height: 16px;
   }
 
+  .ui-landing-integrations {
+    --ui-landing-integrations-tile: 84px;
+    --ui-landing-integrations-mark: 34px;
+    --ui-landing-integrations-gap: 10px;
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-landing-integrations-gap);
+  }
+
+  .ui-landing-integrations-row {
+    display: flex;
+    justify-content: center;
+    gap: var(--ui-landing-integrations-gap);
+  }
+
+  .ui-landing-integrations-tile {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: var(--ui-landing-integrations-tile);
+    height: var(--ui-landing-integrations-tile);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--ui-radius-14);
+    background: var(--ui-color-float-solid);
+    color: var(--ui-color-text);
+    transition-property: border-color, box-shadow;
+    transition-duration: var(--ui-duration-hover);
+  }
+
+  .ui-landing-integrations-tile > svg {
+    width: var(--ui-landing-integrations-mark);
+    height: var(--ui-landing-integrations-mark);
+    filter: grayscale(1) brightness(1.25);
+    opacity: 0.6;
+    transition: opacity var(--ui-duration-hover);
+  }
+
+  .ui-landing-integrations-tile[data-hub] {
+    border-color: var(--ui-color-border-strong);
+  }
+
+  .ui-landing-integrations-tile[data-hub] > svg {
+    opacity: 1;
+  }
+
+  @media (hover: hover) {
+    .ui-landing-integrations-tile:hover {
+      border-color: var(--ui-color-border-strong);
+      box-shadow: 0 0 48px -8px color-mix(in srgb, var(--ui-color-text) 28%, transparent);
+    }
+
+    .ui-landing-integrations-tile:hover > svg {
+      opacity: 1;
+    }
+  }
+
   .ui-landing-stage[data-scene="devices"] {
     padding-bottom: 24px;
   }
@@ -1444,6 +1503,12 @@
 
     .ui-landing-inbox-feed {
       --ui-hero-reading-room: var(--ui-space-8);
+    }
+
+    .ui-landing-integrations {
+      --ui-landing-integrations-tile: 50px;
+      --ui-landing-integrations-mark: 22px;
+      --ui-landing-integrations-gap: 6px;
     }
 
     .ui-landing-stage[data-scene="devices"] {

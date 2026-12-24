@@ -144,6 +144,11 @@ export function App(): React.JSX.Element {
         lead={`Use ${PRODUCT_NAME} on the web, on your Mac, or on your iPhone (app coming soon).`}
         scene={LANDING_SCENE.DEVICES}
       />
+      <LandingSection
+        title="Connect the tools you already use."
+        lead="Agents read and update your issues, docs, messages, and logs through the accounts you connect."
+        scene={LANDING_SCENE.INTEGRATIONS}
+      />
       <LandingMore title="And much more." items={MORE_FEATURES} />
     </LandingPage>
   );
