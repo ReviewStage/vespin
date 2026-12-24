@@ -10,7 +10,6 @@ import {
   TEXT_AREA_SUBMIT,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_FONT,
-  TEXT_FIELD_GROUND,
   TEXT_FIELD_INPUT_MODE,
   TEXT_FIELD_SIZE,
   TEXT_FIELD_TYPE,
@@ -20,6 +19,7 @@ import {
   TextArea,
   TextField,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { inputProblem } from "@repo/ui/reported-failure";
 import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
@@ -66,6 +66,87 @@ function PercentHeld(): React.JSX.Element {
         />
       )}
     </FormField>
+  );
+}
+
+const copyText = (text: string) => navigator.clipboard.writeText(text);
+
+function SlottedFields(): React.JSX.Element {
+  return (
+    <Stack gap={GAP.FIELD}>
+      <Held start="acme">
+        {(value, onChange) => (
+          <FormField label="URL path">
+            {(field) => (
+              <TextField field={field} prefix="example.com/" value={value} onChange={onChange} />
+            )}
+          </FormField>
+        )}
+      </Held>
+      <Held start="release">
+        {(value, onChange) => (
+          <FormField label="Filter">
+            {(field) => (
+              <TextField
+                field={field}
+                prefix={<GLYPH.SEARCH />}
+                clearable
+                value={value}
+                onChange={onChange}
+              />
+            )}
+          </FormField>
+        )}
+      </Held>
+      <Held start="https://mcp.example.com/sse">
+        {(value, onChange) => (
+          <FormField label="URL">
+            {(field) => (
+              <TextField
+                field={field}
+                font={TEXT_FIELD_FONT.MONO}
+                clearable
+                copy={copyText}
+                value={value}
+                onChange={onChange}
+              />
+            )}
+          </FormField>
+        )}
+      </Held>
+      <Held start="sk-synthetic-key">
+        {(value, onChange) => (
+          <FormField label="API key" error={inputProblem("That key has expired.")}>
+            {(field) => (
+              <TextField
+                field={field}
+                type={TEXT_FIELD_TYPE.PASSWORD}
+                autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
+                value={value}
+                onChange={onChange}
+              />
+            )}
+          </FormField>
+        )}
+      </Held>
+      <Held start="A name that is nearly too">
+        {(value, onChange) => (
+          <FormField label="Name">
+            {(field) => (
+              <TextField field={field} counter maxLength={30} value={value} onChange={onChange} />
+            )}
+          </FormField>
+        )}
+      </Held>
+      <TextField
+        label="Address"
+        size={TEXT_FIELD_SIZE.COMPACT}
+        clearable
+        value="localhost:3000"
+        onChange={() => undefined}
+      />
+      <TextField label="Disabled" prefix="@" value="acme" onChange={() => undefined} disabled />
+    </Stack>
   );
 }
 
@@ -203,6 +284,11 @@ function TextFields(): React.JSX.Element {
           </Stack>
         </div>
       </CatalogSection>
+      <CatalogSection id="text-slots" title="Prefix, clear, copy, reveal, and count">
+        <div className="catalog-column">
+          <SlottedFields />
+        </div>
+      </CatalogSection>
       <CatalogSection id="text-title" title="A page's title">
         <div className="catalog-column">
           <Held start="">
@@ -271,21 +357,6 @@ function TextFields(): React.JSX.Element {
       <CatalogSection id="text-area-bare" title="Many lines, bare in a message box">
         <div className="catalog-column">
           <MessageBox />
-        </div>
-      </CatalogSection>
-      <CatalogSection id="text-card-ground" title="On a card's ground">
-        <div className="catalog-column">
-          <Held start="">
-            {(value, onChange) => (
-              <TextField
-                label="Subject"
-                placeholder="Optional"
-                ground={TEXT_FIELD_GROUND.CARD}
-                value={value}
-                onChange={onChange}
-              />
-            )}
-          </Held>
         </div>
       </CatalogSection>
       <CatalogSection id="text-settings-row" title="In a settings row, invalid">
