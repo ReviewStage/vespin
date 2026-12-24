@@ -93,7 +93,7 @@
   },
   "models-with-positional-scope": {
     "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
-    "count": 729,
+    "count": 726,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
@@ -128,7 +128,7 @@
   },
   "of-live-mappers": {
     "counts": "exported OfLive mappers, each shaping a live read's rows into the answer its held twin gives",
-    "count": 34,
+    "count": 28,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["**/*.test.*"],

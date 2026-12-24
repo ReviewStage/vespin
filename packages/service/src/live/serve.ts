@@ -29,6 +29,8 @@ type InputOf<Entry extends Query> = Entry extends {
 
 type ServedRead = AnyLiveRead & { readonly name: LiveReadName };
 
+const NOTHING_BESIDE: readonly unknown[] = [];
+
 export interface ReadArgs<Input> {
   readonly userId: string;
   readonly input: Input;
@@ -121,6 +123,7 @@ export function serveRows<
     delta,
     ...live
   }: RowsBinding<Input, Output, Read, Topics, Reached> = binding;
+
   const user = viewerParam(read);
 
   // SAFETY: `ServedValues` holds a read that serves a param to `serves`; the rest serve none.
@@ -190,7 +193,7 @@ export function serve<
   const bound = serveRows(read, select, binding);
 
   // SAFETY: `Read` declares nothing beside its rows, so its answer takes no such argument.
-  const beside = [] as unknown as BesideArgs<Read>;
+  const beside = NOTHING_BESIDE as BesideArgs<Read>;
 
   return {
     ...bound,

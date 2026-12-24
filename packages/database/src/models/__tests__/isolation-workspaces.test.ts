@@ -98,7 +98,6 @@ import {
   cancelWorkspaceInvitation,
   createWorkspaceInvitation,
   isWorkspaceMemberAddress,
-  listWorkspaceInvitations,
   pendingWorkspaceInvitations,
 } from "../invitation-store.js";
 import {
@@ -697,15 +696,6 @@ it.layer(getTestDB())(
               [alan.id],
             );
             assert.deepEqual(yield* pendingWorkspaceInvitations(acme, LATER), []);
-            assert.deepEqual(
-              (yield* listWorkspaceInvitations(acme))
-                .map(({ email, status }) => ({ email, status }))
-                .toSorted((a, b) => a.email.localeCompare(b.email)),
-              [
-                { email: "alan@app.test", status: "pending" },
-                { email: "grace@app.test", status: "canceled" },
-              ],
-            );
           }),
       );
 

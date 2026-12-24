@@ -1,9 +1,9 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
 import { Viewer } from "@repo/wire";
-import { and, eq, exists, isNull, or, type SQL } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, notInArray, or, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
-import { formerOf } from "../models/former-members.js";
 import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
@@ -179,6 +179,76 @@ export function runAsSystem(job: string) {
     Effect.flatMap(Database, (db) =>
       Effect.provideService(effect, Database, scopedDb(db).forSystem(job)),
     );
+}
+
+function formerOf(organizationId: string): SQL | undefined {
+  const tasks = queryBuilder
+    .select({ id: task.id })
+    .from(task)
+    .where(eq(task.organizationId, organizationId));
+
+  return and(
+    or(
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: task.userId })
+          .from(task)
+          .where(eq(task.organizationId, organizationId)),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: task.assigneeId })
+          .from(task)
+          .where(and(eq(task.organizationId, organizationId), isNotNull(task.assigneeId))),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: agentTable.userId })
+          .from(agentTable)
+          .where(eq(agentTable.organizationId, organizationId)),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: automation.userId })
+          .from(automation)
+          .where(
+            and(
+              eq(automation.organizationId, organizationId),
+              eq(automation.scope, AUTOMATION_SCOPE.WORKSPACE),
+            ),
+          ),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: descriptionRevision.userId })
+          .from(descriptionRevision)
+          .where(
+            and(inArray(descriptionRevision.taskId, tasks), isNotNull(descriptionRevision.userId)),
+          ),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: inboxItem.answeredBy })
+          .from(inboxItem)
+          .where(
+            and(eq(inboxItem.organizationId, organizationId), isNotNull(inboxItem.answeredBy)),
+          ),
+      ),
+    ),
+    notInArray(
+      user.id,
+      queryBuilder
+        .select({ id: member.userId })
+        .from(member)
+        .where(eq(member.organizationId, organizationId)),
+    ),
+  );
 }
 
 export function scopedQueries(viewer: Viewer) {
