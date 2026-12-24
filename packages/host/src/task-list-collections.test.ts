@@ -95,31 +95,37 @@ const rows = Schema.decodeUnknownSync(TASK_LIST_READ.rows)({
   ],
 });
 
-it.effect("an answer yields between taking the tasks and taking the agents", () =>
-  Effect.gen(function* () {
-    const pool = yield* entityPool({
-      mintKey: () => "key",
-      replayRefused: Effect.void,
-    });
+it.effect(
+  "an answer interrupted at its yield between tasks and agents still takes the agents",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool({
+        mintKey: () => "key",
+        replayRefused: Effect.void,
+      });
 
-    const list = yield* taskListCollections({
-      pool,
-      draw: () => undefined,
-      txWait: () => undefined,
-      readAgain: () => Effect.succeed(undefined),
-    });
+      const list = yield* taskListCollections({
+        pool,
+        draw: () => undefined,
+        txWait: () => undefined,
+        readAgain: () => Effect.succeed(undefined),
+      });
 
-    yield* list.keptRestored;
+      yield* list.keptRestored;
 
-    const answering = yield* Effect.forkChild(list.answer(rows, undefined, undefined, undefined), {
-      startImmediately: true,
-    });
+      const answering = yield* Effect.forkChild(
+        list.answer(rows, undefined, undefined, undefined),
+        {
+          startImmediately: true,
+        },
+      );
 
-    expect(answering.pollUnsafe()).toBeUndefined();
-    expect([list.holds(TASK_ID), list.holds("agent-1")]).toEqual([true, false]);
+      expect(answering.pollUnsafe()).toBeUndefined();
+      expect([list.holds(TASK_ID), list.holds("agent-1")]).toEqual([true, false]);
 
-    yield* Fiber.join(answering);
+      yield* Fiber.interrupt(answering);
+      yield* Effect.yieldNow;
 
-    expect(list.holds("agent-1")).toBe(true);
-  }).pipe(Effect.scoped),
+      expect(list.holds("agent-1")).toBe(true);
+    }).pipe(Effect.scoped),
 );

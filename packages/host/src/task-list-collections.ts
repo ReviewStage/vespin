@@ -29,7 +29,17 @@ import {
   createLiveQueryCollection,
   localOnlyCollectionOptions,
 } from "@tanstack/db";
-import { Clock, Deferred, Effect, FiberSet, Option, Schema, type Scope, Semaphore } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Fiber,
+  FiberSet,
+  Option,
+  Schema,
+  type Scope,
+  Semaphore,
+} from "effect";
 import { drawnRows } from "./drawn-rows.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
@@ -219,6 +229,7 @@ export function taskListCollections(
 ): Effect.Effect<TaskListCollections, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { pool } = dependencies;
+    const scope = yield* Effect.scope;
     let planKeys = new Set<string>();
     let agentKeys = new Set<string>();
     const mayAge = timeOrdered();
@@ -981,7 +992,7 @@ export function taskListCollections(
           const plansAnswered = answered(planKeys, [...gone, ...left]);
           const agentsAnswered = answered(agentKeys, [...gone, ...leftAgents]);
 
-          return Effect.gen(function* () {
+          const taken = Effect.gen(function* () {
             const [plansMoved, agentsMoved] = yield* answering(
               Effect.gen(function* () {
                 const plansTaken = yield* plans.answer(rows.plans, plansAnswered);
@@ -996,11 +1007,17 @@ export function taskListCollections(
 
             yield* inChunks(plansMoved, plansDrawn);
             yield* inChunks(agentsMoved, agentsDrawn);
-            yield* summarized;
+
+            if (plansMoved.length + agentsMoved.length > 0) yield* summarized;
             yield* past && !first ? ticks.soon : ticks.drawn;
 
             return plansMoved.length + agentsMoved.length > 0;
           });
+
+          return Effect.flatMap(
+            Effect.forkIn(taken, scope, { startImmediately: true }),
+            Fiber.join,
+          );
         }),
       keptDrawn: Deferred.await(keptDrawn),
       keptRestored: Deferred.await(keptRestored),
