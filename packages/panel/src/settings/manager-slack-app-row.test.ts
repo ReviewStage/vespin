@@ -30,7 +30,9 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function mountRow(slack: Partial<typeof ACME_SLACK> = ACME_SLACK): HTMLElement {
+function mountRow(
+  slack: { configured: boolean; team?: typeof ACME_SLACK.team } = ACME_SLACK,
+): HTMLElement {
   handState(
     {},
     {
