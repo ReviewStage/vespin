@@ -30,6 +30,7 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { githubImageOf, imageTypeOfPath } from "@repo/features/github-image";
+import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
 import { parsedUrl } from "@repo/features/parsed-url";
 import { REACTION, type Reaction } from "@repo/features/pull-request-write-wire";
 import type { GitHubFailure } from "@repo/github";
@@ -126,7 +127,7 @@ export function openerFieldsOf(
 
   return {
     author: user.login,
-    authorBot: user.type === GITHUB_BOT_TYPE || user.login.endsWith(BOT_LOGIN_SUFFIX),
+    authorBot: user.type === GITHUB_BOT_TYPE || isBotLogin(user.login),
     ...(avatarUrl === undefined ? undefined : { authorAvatarUrl: avatarUrl }),
   };
 }
@@ -322,11 +323,9 @@ export const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
   ["COMMENTED", REVIEW_STATE.COMMENTED],
 ]);
 
-const GITHUB_BOT_TYPE = "Bot";
+export const GITHUB_BOT_TYPE = "Bot";
 
 const GITHUB_USER_TYPE = "User";
-
-const BOT_LOGIN_SUFFIX = "[bot]";
 
 const PEOPLE_PER_PAGE = 100;
 
@@ -859,7 +858,7 @@ function accountOf(record: typeof GitHubAccountSchema.Type): GitHubAccount {
   return {
     id: record.id,
     login: record.login,
-    bot: record.type === GITHUB_BOT_TYPE || record.login.endsWith(BOT_LOGIN_SUFFIX),
+    bot: record.type === GITHUB_BOT_TYPE || isBotLogin(record.login),
     avatarUrl: githubAvatarUrl(record.avatar_url),
   };
 }
@@ -1704,10 +1703,7 @@ function threadAccountOf(author: typeof GraphActorSchema.Type | null): GitHubAcc
 
   return {
     id: author.databaseId ?? 0,
-    login:
-      bot && !author.login.endsWith(BOT_LOGIN_SUFFIX)
-        ? `${author.login}${BOT_LOGIN_SUFFIX}`
-        : author.login,
+    login: bot && !isBotLogin(author.login) ? `${author.login}${BOT_LOGIN_SUFFIX}` : author.login,
     bot,
     avatarUrl: githubAvatarUrl(author.avatarUrl),
   };

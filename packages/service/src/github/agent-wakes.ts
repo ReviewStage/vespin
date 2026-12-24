@@ -35,6 +35,7 @@ import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-pict
 import type { BootPhase } from "@repo/features/agent-boot";
 import { agentAtWorkPastBoot } from "@repo/features/agent-status";
 import { AGENT_BOUNDS, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
 import { GITHUB_READER, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
@@ -174,8 +175,6 @@ const FAILED_CHECKS_GRACE = Duration.seconds(2);
 
 const UNNAMED_CHECKS_ROOM = 120;
 
-const BOT_LOGIN_SUFFIX = "[bot]";
-
 const BOT_REVIEW_WAKE_CAP = 3;
 
 const INITIAL_RESET_KEY = "initial";
@@ -209,10 +208,6 @@ const VERCEL_READY_MARKER =
 
 const VERCEL_FAILURE_MARKER =
   /!\[(?:Error|Failed)\]\(|status\/(?:error|failed)\.svg|❌|\|\s*(?:Failed|Error)\b|\[(?:Failed|Error)\]\(https:\/\/vercel\.com\/|\b(?:build|deployment)\s+failed\b|\bfailed\s+to\s+(?:build|deploy)\b/i;
-
-function isBotLogin(login: string): boolean {
-  return login.endsWith(BOT_LOGIN_SUFFIX);
-}
 
 function isBoilerplateBotComment(login: string, body: string): boolean {
   if (!isBotLogin(login)) return false;
@@ -889,7 +884,7 @@ function outsideWordsFor(
 ): TaskStoreEffect<boolean> {
   const { byId } = wake;
 
-  if (!carriesWords(wake, inline) || wake.by.endsWith(BOT_LOGIN_SUFFIX)) {
+  if (!carriesWords(wake, inline) || isBotLogin(wake.by)) {
     return Effect.succeed(false);
   }
 

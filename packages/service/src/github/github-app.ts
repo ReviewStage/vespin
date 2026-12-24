@@ -17,6 +17,7 @@ import {
   checkedAppRepositoryIds,
 } from "@repo/database/models/workspace-repositories";
 import { account } from "@repo/database/schemas/auth";
+import { BOT_LOGIN_SUFFIX } from "@repo/features/github-login";
 import {
   byLastPushed,
   GITHUB_ACCESS,
@@ -30,6 +31,7 @@ import {
   type RepositoryUnreached,
 } from "@repo/features/repository-reach-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
+import { TOKEN_REPOSITORIES_MAX } from "@repo/features/workspace-wire";
 import {
   AUTHORIZATION_PART,
   type AuthorizationPart,
@@ -147,8 +149,6 @@ const TOKEN_LIFE = {
 
 const MINT_UNREACHED_STATUS = 422;
 
-const TOKEN_REPOSITORIES_MAX = 500;
-
 interface InstallationTokenRequest {
   readonly repositories?: readonly string[];
   readonly permissions: InstallationTokenPermissions;
@@ -165,8 +165,6 @@ export interface GitHubBearer {
 }
 
 const GITHUB_NOREPLY_DOMAIN = "users.noreply.github.com";
-
-const BOT_LOGIN_SUFFIX = "[bot]";
 
 export const PAGING = { PER_PAGE: 100, MAX_PAGES: 50 } as const;
 

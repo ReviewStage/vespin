@@ -303,7 +303,7 @@ export const workspaceTokenRepositoryRequestSchema = EffectSchema.Struct({
   added: EffectSchema.Boolean,
 });
 
-const TOKEN_REPOSITORIES_MAX = 500;
+export const TOKEN_REPOSITORIES_MAX = 500;
 
 const APP_REPOSITORIES_MAX = 5_000;
 
