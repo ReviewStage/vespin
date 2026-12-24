@@ -13,6 +13,12 @@
   --color-switch-on: var(--ui-color-switch-on);
   --color-switch-thumb: var(--ui-color-switch-thumb);
   --shadow-switch-thumb: var(--ui-shadow-switch-thumb);
+  --color-switch-off: var(--ui-color-switch-off);
+  --color-switch-off-hover: var(--ui-color-switch-off-hover);
+  --color-switch-filled: var(--ui-color-switch-filled);
+  --color-switch-filled-hover: var(--ui-color-switch-filled-hover);
+  --color-switch-off-thumb: var(--ui-color-switch-off-thumb);
+  --color-switch-filled-thumb: var(--ui-color-switch-filled-thumb);
   --ease-spring-fast: var(--ui-spring-fast);
   --cursor-press: var(--ui-cursor-press);
   --cursor-link: var(--ui-cursor-link);
@@ -326,6 +332,7 @@
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ease-motion-exit: var(--ui-motion-exit);
   --ease-pane: var(--ui-motion-pane);
+  --ease-settle: var(--ui-motion-settle);
 
   --animate-dialog-scrim: ui-dialog-fade var(--ui-duration-quick) var(--ui-motion-exit);
   --animate-sheet-scrim: ui-dialog-fade var(--ui-duration-pane) var(--ui-motion-pane);

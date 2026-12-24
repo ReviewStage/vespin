@@ -203,6 +203,17 @@
 }
 
 [data-ui-profile] {
+  --ui-color-switch-off: light-dark(#e2e2e2, #3a3a3f);
+  --ui-color-switch-off-hover: light-dark(#d4d4d8, #46464c);
+  --ui-color-switch-filled: var(--ui-color-text);
+  --ui-color-switch-filled-hover: light-dark(#2e2e2e, #d4d4d8);
+  --ui-color-switch-off-thumb: #fff;
+  --ui-color-switch-filled-thumb: light-dark(#fff, #161618);
+  --ui-color-switch-off-shadow: rgba(0, 0, 0, 0.2);
+  --ui-color-switch-filled-shadow: light-dark(rgba(0, 0, 0, 0.2), transparent);
+}
+
+[data-ui-profile] {
   --ui-color-selection: light-dark(#b3d7ff, #354c6a);
 }
 
