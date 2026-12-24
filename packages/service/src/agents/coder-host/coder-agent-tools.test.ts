@@ -1823,6 +1823,7 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
   const outsidersMac = randomUUID();
   await database.run(
     Effect.gen(function* () {
+      yield* joinWorkspace(yield* openWorkspace(outsider), agents.caller.userId);
       yield* registerDevice(outsider, {
         id: outsidersMac,
         name: "Attic",

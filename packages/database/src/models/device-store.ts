@@ -38,6 +38,7 @@ import {
   lt,
   lte,
   ne,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -974,6 +975,50 @@ export function devicesNamed(ids: readonly string[]): DeviceEffect<ReadonlyMap<s
     findNamed({ ids: [...new Set(ids)] }),
     (devices) => new Map(devices.map((device) => [device.id, device])),
   );
+}
+
+const findReachable = SqlSchema.findOneOption({
+  Request: Schema.Struct({ readerId: Schema.String, id: Schema.String }),
+  Result: DeviceSchema,
+  execute: ({ readerId, id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: device.id,
+          userId: device.userId,
+          name: device.name,
+          platform: device.platform,
+          machineId: device.machineId,
+          model: device.model,
+          lastSeenAt: device.lastSeenAt,
+          codexExecutable: device.codexExecutable,
+          cursorSdk: device.cursorSdk,
+          agyExecutable: device.agyExecutable,
+          setup: device.setup,
+          setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
+        })
+        .from(device)
+        .where(
+          and(
+            eq(device.id, id),
+            or(
+              eq(device.userId, readerId),
+              exists(
+                db
+                  .select({ one: member.id })
+                  .from(member)
+                  .innerJoin(sharer, eq(sharer.organizationId, member.organizationId))
+                  .where(and(eq(member.userId, device.userId), eq(sharer.userId, readerId))),
+              ),
+            ),
+          ),
+        ),
+    ),
+});
+
+export function deviceReachedBy(readerId: string, id: string): DeviceEffect<Option.Option<Device>> {
+  return findReachable({ readerId, id });
 }
 
 export function joinCommandDevice(
