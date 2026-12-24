@@ -14,7 +14,7 @@ import {
   hmacVerifier,
   type NormalizedEvent,
   readDelivery,
-  TRIGGER_VERIFICATION,
+  TRIGGER_REFUSAL,
   type TriggerDelivery,
   type TriggerSource,
 } from "../trigger-source.js";
@@ -44,7 +44,11 @@ const SUMMARY_VALUE_CHARS = 512;
 
 const SUMMARY_FRAMES = 5;
 
-const verifySignature = hmacVerifier({ header: SENTRY_HEADER.SIGNATURE, encoding: "hex" });
+const verifySignature = hmacVerifier({
+  source: TRIGGER_PROVIDER.SENTRY,
+  header: SENTRY_HEADER.SIGNATURE,
+  encoding: "hex",
+});
 
 const OptionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 
@@ -284,11 +288,9 @@ export const sentryTriggerSource: TriggerSource<SentryApp> = {
     Effect.gen(function* () {
       const settings = yield* Effect.option((yield* SentryApp).settings);
 
-      if (Option.isNone(settings)) return TRIGGER_VERIFICATION.UNCONFIGURED;
+      if (Option.isNone(settings)) return TRIGGER_REFUSAL.UNCONFIGURED;
 
-      return verifySignature(request, body, settings.value.clientSecret)
-        ? TRIGGER_VERIFICATION.VALID
-        : TRIGGER_VERIFICATION.INVALID;
+      return verifySignature(request, body, settings.value.clientSecret) ?? TRIGGER_REFUSAL.INVALID;
     }),
   lifecycle: (delivery) =>
     Effect.gen(function* () {

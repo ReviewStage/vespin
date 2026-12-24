@@ -216,6 +216,7 @@ export function bearerOnlyMiddleware(resolveUserId: UserIdResolver) {
 
 export interface DeviceCaller extends HostedCaller {
   readonly deviceId: string;
+  readonly viewer: Viewer;
 }
 
 const deviceCallerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -223,7 +224,9 @@ const deviceCallerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<DeviceCaller, HostedRefusal, DatabaseServices> {
   const host = yield* hostCallerOf(request);
 
-  if (Option.isSome(host)) return host.value;
+  if (Option.isSome(host)) {
+    return { ...host.value, viewer: Viewer.cases.Device.make(host.value) };
+  }
 
   return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 });
