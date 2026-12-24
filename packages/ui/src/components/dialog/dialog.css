@@ -50,7 +50,7 @@
     max-height: 100%;
     min-height: 0;
     padding: 4px;
-    border-radius: calc(var(--ui-dlg-radius) + 4px);
+    border-radius: var(--ui-dlg-tray-radius);
     background: var(--ui-dlg-tray);
     box-shadow: var(--ui-dlg-shadow);
     animation: var(--ui-dlg-enter);
@@ -174,10 +174,10 @@
 
   .ui-dlg__close {
     position: relative;
-    display: grid;
+    display: flex;
     flex: none;
-    place-items: center;
-    grid-template-columns: auto;
+    align-items: center;
+    justify-content: center;
     width: 32px;
     height: 32px;
     margin: -5px 0 0;

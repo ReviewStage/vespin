@@ -474,6 +474,7 @@
 
 [data-ui-profile] {
   --ui-dlg-radius: 16px;
+  --ui-dlg-tray-radius: calc(var(--ui-dlg-radius) + 4px);
   --ui-dlg-type-size: 13.5px;
   --ui-dlg-type-leading: 20px;
   --ui-dlg-title-size: 15px;
