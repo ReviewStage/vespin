@@ -1,3 +1,10 @@
+import { SEPARATOR_LINE, SEPARATOR_ORIENTATION } from "../separator/separator.js";
+
 export function DocumentRule(): React.JSX.Element {
-  return <hr aria-hidden className="document-rule -mx-ui-8 h-px flex-none border-0 bg-border" />;
+  return (
+    <hr
+      aria-orientation={SEPARATOR_ORIENTATION.HORIZONTAL}
+      className={`document-rule -mx-ui-8 flex-none ${SEPARATOR_LINE.horizontal}`}
+    />
+  );
 }

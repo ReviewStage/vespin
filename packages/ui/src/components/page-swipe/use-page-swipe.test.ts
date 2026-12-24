@@ -3,6 +3,7 @@
 import { act, createElement, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { LabeledRule } from "../labeled-rule/labeled-rule.js";
 import { RESIZE_EDGE_SIDE, ResizeEdge, useResizeEdge } from "../resize-edge/resize-edge.js";
 import { usePageSwipe } from "./use-page-swipe.js";
 
@@ -40,6 +41,7 @@ function Pages({ onStep }: { onStep: (step: 1 | -1) => void }): React.JSX.Elemen
     "div",
     { ref: surface },
     createElement("p", null, "page"),
+    createElement(LabeledRule, null, "Today"),
     createElement("aside", null, createElement(ResizeEdge, { edge })),
   );
 }
@@ -76,10 +78,13 @@ test("a finger dragging a resize edge leaves the page where it is", () => {
     });
   };
 
-  drag("[role=separator]");
+  drag("aside [role=separator]");
   expect(steps).toEqual([]);
 
   drag("p");
   expect(steps).toEqual([1]);
+
+  drag(".labeled-rule");
+  expect(steps).toEqual([1, 1]);
   act(() => root.unmount());
 });

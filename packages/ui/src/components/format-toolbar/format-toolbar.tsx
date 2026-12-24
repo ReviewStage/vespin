@@ -16,6 +16,7 @@ import { Button, IconButton } from "../button/button.js";
 import { dropBelowStart, useMenu } from "../menu/menu.js";
 import { MENU_SURFACE_FLOW, MenuSurface } from "../menu/menu-surface.js";
 import { ROVING_ORIENTATION, useRovingKeys } from "../roving-keys/roving-keys.js";
+import { SEPARATOR_ORIENTATION, Separator } from "../separator/separator.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { TurnIntoMenu } from "../turn-into-menu/turn-into-menu.js";
 import { WritingGlyph } from "../writing-glyph/writing-glyph.js";
@@ -220,7 +221,7 @@ export function FormatToolbar({
     >
       {groups.map((group, groupAt) => (
         <Fragment key={group[0]?.key}>
-          {groupAt === 0 ? null : <span className="ui-format-toolbar-rule" aria-hidden="true" />}
+          {groupAt === 0 ? null : <Separator orientation={SEPARATOR_ORIENTATION.VERTICAL} />}
           {group.map((press) => (
             <Fragment key={press.key}>{press.draw()}</Fragment>
           ))}

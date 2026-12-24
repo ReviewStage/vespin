@@ -11,7 +11,8 @@ const PAGE_SWIPE = {
 const SWIPE_ATTRIBUTE = "data-ui-page-swipe";
 const OFFSET_PROPERTY = "--ui-page-swipe-offset";
 
-const DRAGGED_ITSELF = 'input, textarea, [role="slider"], [data-slot="slider"], [role="separator"]';
+const DRAGGED_ITSELF =
+  'input, textarea, [role="slider"], [data-slot="slider"], [role="separator"][tabindex]';
 
 const SCROLLING_OVERFLOW = new Set(["auto", "scroll"]);
 
