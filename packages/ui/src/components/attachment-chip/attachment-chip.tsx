@@ -3,8 +3,10 @@ import { type ReactNode, useState } from "react";
 import { AlertIcon, CheckIcon, RemoveIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
-import { openCommentsLabel } from "../corner-count/picture-comment-mark.js";
-import { cappedCount } from "../count-figure/count-figure.js";
+import {
+  PICTURE_COMMENT_MARK_PLACE,
+  PictureCommentMark,
+} from "../corner-count/picture-comment-mark.js";
 import { useFailureDetails } from "../failure-copy/failure-copy.js";
 import { FILE_TEXT_EXTENT, FileText } from "../file-text/file-text.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
@@ -189,6 +191,8 @@ export function AttachmentChip({
   peek,
   hover = ATTACHMENT_CHIP_HOVER.CARD,
   openComments = 0,
+  unreadComments,
+  onOpenComments,
 }: {
   name: string;
   image?: string | undefined;
@@ -205,6 +209,8 @@ export function AttachmentChip({
   peek?: string | undefined;
   hover?: AttachmentChipHover;
   openComments?: number | undefined;
+  unreadComments?: boolean | undefined;
+  onOpenComments?: (() => void) | undefined;
 }): React.JSX.Element {
   const ready = state === ATTACHMENT_CHIP_STATE.READY;
   const uploading = state === ATTACHMENT_CHIP_STATE.UPLOADING;
@@ -276,11 +282,13 @@ export function AttachmentChip({
         </button>
       )}
       {uploading ? <UploadMeter name={name} place={UPLOAD_METER_PLACE.CHIP} /> : null}
-      {ready && openComments > 0 ? (
-        <span className="ui-corner-count-mark">
-          <span aria-hidden="true">{cappedCount(openComments)}</span>
-          <span className="sr-only">{openCommentsLabel(openComments)}</span>
-        </span>
+      {ready ? (
+        <PictureCommentMark
+          count={openComments}
+          unread={unreadComments}
+          place={PICTURE_COMMENT_MARK_PLACE.EDGE}
+          onPress={onOpenComments}
+        />
       ) : null}
       {landed && lands ? (
         <span className={LANDED} aria-hidden="true">

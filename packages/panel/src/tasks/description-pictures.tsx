@@ -28,6 +28,7 @@ import { SHELL_ROOM } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { TextLink } from "../text-link.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
 import { useOpenLink } from "./use-open-link.js";
 
@@ -163,6 +164,7 @@ function DescriptionPicture({
   const state = usePicture(pictureQuery(owner, id, door.read), pictureUnread);
   door.name(id, alt);
   const own = owner === door.taskId;
+  const [comments] = useMediaCommentCounts([own ? id : undefined]);
   useOpenOnPictureAsk(own && state.kind === PICTURE_STATE.READY ? [id] : NO_IDS, (asked) =>
     door.open(asked, true),
   );
@@ -175,6 +177,9 @@ function DescriptionPicture({
       alt={alt}
       caption={caption}
       onOpen={own ? () => door.open(id) : undefined}
+      onOpenComments={own ? () => door.open(id, true) : undefined}
+      openComments={comments?.open}
+      unreadComments={comments?.unread}
       pointerOpens={!door.pressEdits || coarse || narrow}
     />
   );

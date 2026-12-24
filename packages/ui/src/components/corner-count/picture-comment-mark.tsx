@@ -2,7 +2,7 @@ import type { MouseEvent } from "react";
 import { CommentsIcon } from "../../icons/lucide-glyphs.js";
 import { cappedCount } from "../count-figure/count-figure.js";
 
-export function openCommentsLabel(count: number): string {
+function openCommentsLabel(count: number): string {
   return count === 1 ? "1 open comment" : `${count} open comments`;
 }
 
@@ -15,6 +15,7 @@ const UNREAD_DOT =
 
 export const PICTURE_COMMENT_MARK_PLACE = {
   CORNER: "corner",
+  EDGE: "edge",
   OVERHANG: "overhang",
 } as const;
 
@@ -23,6 +24,7 @@ export type PictureCommentMarkPlace =
 
 const MARK_PLACE_CLASS = {
   [PICTURE_COMMENT_MARK_PLACE.CORNER]: "absolute top-ui-6 right-ui-6",
+  [PICTURE_COMMENT_MARK_PLACE.EDGE]: "absolute -top-ui-8 -right-ui-8",
   [PICTURE_COMMENT_MARK_PLACE.OVERHANG]: "relative -top-ui-8 -ms-ui-8 shrink-0 self-start",
 } as const satisfies Record<PictureCommentMarkPlace, string>;
 
