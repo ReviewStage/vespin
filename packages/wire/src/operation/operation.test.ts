@@ -23,14 +23,14 @@ const list = query({
   ...shared,
   name: "notes.list",
   method: HTTP_METHOD.GET,
-  path: "/api/notes",
+  path: "/fixture/notes",
 });
 
 const put = mutation({
   ...shared,
   name: "notes.put",
   method: HTTP_METHOD.PUT,
-  path: "/api/notes",
+  path: "/fixture/notes",
   input: noteSchema,
 });
 
@@ -38,7 +38,7 @@ const change = mutation({
   ...shared,
   name: "notes.change",
   method: HTTP_METHOD.PATCH,
-  path: "/api/notes/{id}",
+  path: "/fixture/notes/{id}",
   input: noteSchema,
 });
 
@@ -46,7 +46,7 @@ const send = call({
   ...shared,
   name: "notes.send",
   method: HTTP_METHOD.POST,
-  path: "/api/notes/{id}/send",
+  path: "/fixture/notes/{id}/send",
   input: noteIdSchema,
 });
 
@@ -54,7 +54,7 @@ const tail = stream({
   ...shared,
   name: "notes.tail",
   method: HTTP_METHOD.GET,
-  path: "/api/notes/{id}/tail",
+  path: "/fixture/notes/{id}/tail",
   input: noteIdSchema,
 });
 
@@ -78,22 +78,22 @@ describe("defineOperations", () => {
       OPERATION_KIND.STREAM,
     ]);
     expectTypeOf(table["notes.put"].input).toEqualTypeOf<typeof noteSchema>();
-    expectTypeOf(table["notes.put"].path).toEqualTypeOf<"/api/notes">();
+    expectTypeOf(table["notes.put"].path).toEqualTypeOf<"/fixture/notes">();
   });
 
   it("refuses a duplicate name", () => {
-    const again = query({ ...list, path: "/api/other-notes" });
+    const again = query({ ...list, path: "/fixture/other-notes" });
 
     // @ts-expect-error two operations share a name
     expect(() => defineOperations([list, put, again])).toThrow("Two operations declare notes.list");
   });
 
   it("refuses a duplicate method and path, whatever its parameters are called", () => {
-    const again = mutation({ ...change, name: "notes.edit", path: "/api/notes/{note}" });
+    const again = mutation({ ...change, name: "notes.edit", path: "/fixture/notes/{note}" });
 
     // @ts-expect-error two operations share a method and path
     expect(() => defineOperations([list, change, again])).toThrow(
-      "Two operations declare PATCH /api/notes/{}",
+      "Two operations declare PATCH /fixture/notes/{}",
     );
   });
 
@@ -111,7 +111,7 @@ describe("mutation", () => {
       ...shared,
       name: "notes.clear",
       method: HTTP_METHOD.POST,
-      path: "/api/notes/clear",
+      path: "/fixture/notes/clear",
     });
   });
 });
