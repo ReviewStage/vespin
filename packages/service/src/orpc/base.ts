@@ -18,6 +18,7 @@ import {
 } from "@repo/database/models/write-receipts";
 import { IDEMPOTENCY_KEY } from "@repo/features";
 import { type HostedContract, hostedContract } from "@repo/features/contract";
+import { Viewer } from "@repo/wire";
 import {
   Clock,
   Context,
@@ -70,7 +71,11 @@ export interface HostedCaller {
 
 type AccountContext<Caller extends HostedCaller> = Caller & WithEffectContext<WebServices>;
 
-export interface HostedSessionCaller extends HostedCaller {
+export interface MemberCaller extends HostedCaller {
+  readonly viewer: Viewer;
+}
+
+export interface HostedSessionCaller extends MemberCaller {
   readonly sessionHeaders: Headers;
 }
 
@@ -164,6 +169,10 @@ function forAccount(context: HostedContext, userId: string): WithEffectContext<W
   };
 }
 
+function forMember(context: HostedContext, userId: string): AccountContext<MemberCaller> {
+  return { userId, viewer: Viewer.cases.Member.make({ userId }), ...forAccount(context, userId) };
+}
+
 export type HostedProcedureContext = MergedContext<HostedContext, WithEffectContext<WebServices>>;
 
 export const hostedRoot: RouterImplementer<HostedContract, HostedContext> =
@@ -184,28 +193,24 @@ export const heldReadMiddleware = middlewareGen<HostedContext, WithEffectContext
 );
 
 export function accountMiddleware(resolveUserId: UserIdResolver) {
-  return middlewareGen<HostedContext, AccountContext<HostedCaller>>(function* ({ context, next }) {
+  return middlewareGen<HostedContext, AccountContext<MemberCaller>>(function* ({ context, next }) {
     const account = yield* resolvedAccount(resolveUserId, context.request);
 
     if (Option.isNone(account)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
-    return yield* next({
-      context: { userId: account.value, ...forAccount(context, account.value) },
-    });
+    return yield* next({ context: forMember(context, account.value) });
   });
 }
 
 export function bearerOnlyMiddleware(resolveUserId: UserIdResolver) {
-  return middlewareGen<HostedContext, AccountContext<HostedCaller>>(function* ({ context, next }) {
+  return middlewareGen<HostedContext, AccountContext<MemberCaller>>(function* ({ context, next }) {
     if (!hostedCarriesBearer(context.request))
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     const account = yield* resolvedAccount(resolveUserId, context.request);
 
     if (Option.isNone(account)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
-    return yield* next({
-      context: { userId: account.value, ...forAccount(context, account.value) },
-    });
+    return yield* next({ context: forMember(context, account.value) });
   });
 }
 
@@ -357,7 +362,7 @@ export function sessionMiddleware(resolveSessionUserId: SessionUserIdResolver) {
     if (Option.isNone(account)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
     return yield* next({
-      context: { userId: account.value, sessionHeaders, ...forAccount(context, account.value) },
+      context: { sessionHeaders, ...forMember(context, account.value) },
     });
   });
 }
