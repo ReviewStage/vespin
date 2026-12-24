@@ -73,6 +73,7 @@ export async function openRendererClient(client: RendererClient, shell: AppBridg
     started.failed(new Error(event.message || "The window's client did not load"));
   });
   followed.onChanged(started.tellShell);
+  started.tellFocus(document.hasFocus());
   window.addEventListener("focus", () => started.tellFocus(true));
   window.addEventListener("blur", () => started.tellFocus(false));
 

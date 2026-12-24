@@ -1,7 +1,7 @@
-import { type CallAnswer, callAnswered } from "@repo/features";
+import { CALL_FAULT, type CallAnswer, callAnswered } from "@repo/features";
 import { type ProductEvent, productEventFromWire } from "@repo/features/analytics";
 import type { HttpMethod, WireBoundaryInput } from "@repo/wire";
-import { HTTP_METHOD, unparsedWire } from "@repo/wire";
+import { HTTP_METHOD, HTTP_STATUS, unparsedWire } from "@repo/wire";
 import { type Context, Effect, Exit, Fiber, Option, Schema } from "effect";
 import { type CallService, SERVICE_CALL_AS, type ServiceCallAs } from "../service-calls.js";
 
@@ -236,6 +236,13 @@ export interface ServedShellClient {
   readonly woke: () => void;
 }
 
+const UNSIGNED: Sealed = {
+  kind: SAID.ANSWER,
+  status: HTTP_STATUS.UNAUTHORIZED,
+  headers: {},
+  body: new Uint8Array(),
+};
+
 const sealed = (answer: CallAnswer): Effect.Effect<Sealed> =>
   callAnswered(answer)
     ? Effect.map(
@@ -247,7 +254,7 @@ const sealed = (answer: CallAnswer): Effect.Effect<Sealed> =>
           body: new Uint8Array(body),
         }),
       )
-    : Effect.succeed({ kind: SAID.FAILED });
+    : Effect.succeed(answer.fault === CALL_FAULT.NETWORK ? { kind: SAID.FAILED } : UNSIGNED);
 
 function opensInBrowser(url: string, serviceBaseUrl: string): boolean {
   if (!URL.canParse(url)) return false;

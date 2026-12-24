@@ -212,6 +212,7 @@ export function runShellWorker(line: WorkerLine): void {
   let shell: SubscriptionRef.SubscriptionRef<ShellState> | undefined;
   const drawn = Deferred.makeUnsafe<void>();
   const focusHeard = new Set<(focused: boolean) => void>();
+  let focused = false;
 
   const open = async (start: Extract<Told, { readonly kind: typeof TOLD.START }>) => {
     const following = Effect.runSync(SubscriptionRef.make(start.shell));
@@ -230,6 +231,8 @@ export function runShellWorker(line: WorkerLine): void {
         drawn: Deferred.await(drawn),
         onFocusChanged: (listener) => {
           focusHeard.add(listener);
+
+          if (focused) listener(true);
 
           return () => {
             focusHeard.delete(listener);
@@ -263,7 +266,9 @@ export function runShellWorker(line: WorkerLine): void {
 
         return;
       case TOLD.FOCUS:
-        for (const listener of [...focusHeard]) listener(told.focused);
+        focused = told.focused;
+
+        for (const listener of [...focusHeard]) listener(focused);
 
         return;
       case TOLD.DRAWN:

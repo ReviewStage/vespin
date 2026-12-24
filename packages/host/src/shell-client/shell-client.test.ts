@@ -174,17 +174,19 @@ describe("the shell's service port", () => {
     assert.equal(requests[0]?.headers.get("authorization"), `Bearer ${SESSION}`);
   });
 
-  it("sends nothing for an account that is no longer the shell's", async () => {
+  it("refuses a write for an account that is no longer the shell's, rather than leave it to be sent again", async () => {
     const { port, requests } = shell(
       () => jsonResponse({}),
       () => "bob",
     );
 
-    await assert.rejects(
-      doorsOver(port).fetch(`${SERVICE}${THINGS}`, {
-        headers: { authorization: signedMark(SERVICE_CALL_AS.ACCOUNT, "ada") },
-      }),
-    );
+    const answer = await doorsOver(port).fetch(`${SERVICE}${THINGS}`, {
+      method: HTTP_METHOD.POST,
+      body: "{}",
+      headers: { authorization: signedMark(SERVICE_CALL_AS.ACCOUNT, "ada") },
+    });
+
+    assert.equal(answer.status, 401);
     assert.equal(requests.length, 0);
   });
 
