@@ -9,7 +9,7 @@ function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
     <nav
       data-slot="pagination"
       className={cn(
-        "ui-pagination items-center data-[numbered=true]:grid data-[numbered=true]:w-fit data-[numbered=true]:auto-cols-fr data-[numbered=true]:grid-flow-col data-[numbered=true]:gap-pagination-gap not-data-[numbered=true]:flex not-data-[numbered=true]:justify-between not-data-[numbered=true]:gap-pagination-steps-gap",
+        "ui-pagination items-center data-[numbered=true]:grid data-[numbered=true]:w-fit data-[numbered=true]:auto-cols-[minmax(0,1fr)] data-[numbered=true]:grid-flow-col data-[numbered=true]:gap-pagination-gap max-[360px]:data-[numbered=true]:*:min-w-0 not-data-[numbered=true]:flex not-data-[numbered=true]:justify-between not-data-[numbered=true]:gap-pagination-steps-gap",
         className,
       )}
       {...props}
