@@ -271,6 +271,7 @@ import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
+import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
 import {
@@ -366,7 +367,6 @@ import {
   useTaskRowWrites,
   useTasksListing,
   useTaskWrites,
-  useWaiting,
 } from "../tasks/use-tasks.js";
 import { readDroppedItems } from "../use-attached-pictures.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -2645,7 +2645,7 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
     useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
   );
 
-  const waiting = useWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
+  const waiting = useInboxWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const shared = (workspaces.find((each) => each.id === agent.workspaceId)?.memberCount ?? 1) > 1;

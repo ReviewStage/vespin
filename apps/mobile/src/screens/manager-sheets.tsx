@@ -61,7 +61,6 @@ import {
   useAgentInstructions,
   useAgentRepositories,
   useAgentTranscript,
-  useFollowedAgent,
   useShownAgentRead,
 } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
@@ -75,6 +74,7 @@ import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-p
 import { heldNote } from "../refusal-place.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import {
   CLOUD,
@@ -794,7 +794,7 @@ export function ManagerFaceScreen() {
 
 export function ManagerRepositoriesScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
   const repositories = useAgentRepositories(agentId, agent?.repository);
 
   return (

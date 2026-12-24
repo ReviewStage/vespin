@@ -6,8 +6,8 @@ import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } fr
 import { BUZZ, buzz } from "@repo/ui-native";
 import { useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
-import { useFollowedAgent } from "./use-agent.js";
 
 interface ModeOption {
   readonly id: AgentPermissionMode;
@@ -36,7 +36,7 @@ export function useAgentMode(
 ): AgentMode | undefined {
   const acts = useHostActs();
   const send = useWrite();
-  const followed = useFollowedAgent(agentId);
+  const followed = useAgentRow(agentId);
   const agent = followed ?? shown;
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
