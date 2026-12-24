@@ -76,6 +76,11 @@ const TURN_CHANGED = sql`greatest(
   coalesce(${turns.cancelRequestedAt}, ${turns.queuedAt})
 )`;
 
+const REACTIONS_FINGERPRINT = sql<string>`md5(string_agg(
+  ${agentMessageReaction.lineId} || '|' || ${agentMessageReaction.reactorAgentId} || '|' || ${agentMessageReaction.kind},
+  ',' order by ${agentMessageReaction.lineId} collate "C", ${agentMessageReaction.reactorAgentId}, ${agentMessageReaction.kind} collate "C"
+))`;
+
 const STOPPED = sql<number>`count(${turns.cancelRequestedAt})::int`;
 
 const takingJournal = alias(messages, "taking_journal");
@@ -489,9 +494,9 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
     {
       ordered: false,
       columns: {
-        lineId: agentMessageReaction.lineId,
-        reactorAgentId: agentMessageReaction.reactorAgentId,
-        kind: agentMessageReaction.kind,
+        lineId: REACTIONS_FINGERPRINT,
+        reactorAgentId: sql<string>`''`,
+        kind: sql<string>`''`,
       },
     },
     (selection) =>
@@ -511,7 +516,8 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
             eq(agentTable.userId, userId),
             reached,
           ),
-        ),
+        )
+        .having(sql`count(*) > 0`),
   );
 
   return {
