@@ -149,14 +149,16 @@ export function followerReadingsOf(
 }
 
 export function followerMachinesAsked(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
 ): Effect.Effect<TaskMachinesAnswer, HostedRefusal, DatabaseServices> {
   return Effect.gen(function* () {
-    const machines = yield* hostedStoreOrUnavailable(followerMachinesOf(userId, taskId));
+    const machines = yield* hostedStoreOrUnavailable(followerMachinesOf(db, taskId));
+
+    if (Option.isNone(machines)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
     return {
-      machines: machines.map(({ id, name, owner, online, lets }) => ({
+      machines: machines.value.map(({ id, name, owner, online, lets }) => ({
         id,
         name,
         owner,

@@ -34,7 +34,7 @@ export function taskFollowersProcedures(seams: TaskFollowersProcedureSeams) {
       return yield* addTaskFollowerAsked(context.db, taskId, input.body.userId);
     }),
     machines: followers.machines.effect(function* ({ input, context }) {
-      return yield* followerMachinesAsked(context.userId, yield* pathUuid(input.id));
+      return yield* followerMachinesAsked(context.db, yield* pathUuid(input.id));
     }),
     remove: followers.remove.effect(function* ({ input, context }) {
       return yield* removeTaskFollowerAsked(context.db, yield* pathUuid(input.id), input.userId);

@@ -18,6 +18,7 @@ import type { DescriptionNote } from "@repo/features/description-notes";
 import { DESCRIPTION_ACTOR, type Description, TASK_STATUS } from "@repo/features/task-wire";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { added } from "../testing/task-contents.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
@@ -26,6 +27,14 @@ import {
   type DescriptionSaveResult,
   saveNotes,
 } from "./description-notes.js";
+import {
+  addTaskFollowerAsked,
+  followerMachinesAsked,
+  followTaskAsked,
+  removeTaskFollowerAsked,
+  setFollowerMachinesAsked,
+  unfollowTaskAsked,
+} from "./task-following.js";
 
 const RELAY_TASK: TestTask = {
   name: "Teammate invitations",
@@ -211,6 +220,29 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
         (yield* listTasks(yield* memberDb(owner))).map(({ id }) => id),
         [taskId],
       );
+    }),
+  );
+
+  it.effect("a second account's follower reads and writes on another's plan are not found", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const intruder = yield* openUser;
+      const { id: taskId } = yield* startTask(owner, RELAY_TASK);
+      const db = yield* memberDb(intruder);
+
+      const refused = yield* Effect.all([
+        Effect.flip(followerMachinesAsked(db, taskId)),
+        Effect.flip(followTaskAsked(db, taskId)),
+        Effect.flip(unfollowTaskAsked(db, taskId)),
+        Effect.flip(addTaskFollowerAsked(db, taskId, intruder)),
+        Effect.flip(removeTaskFollowerAsked(db, taskId, owner)),
+        Effect.flip(setFollowerMachinesAsked(db, taskId, true)),
+      ]);
+
+      for (const refusal of refused) assert.deepEqual(refusal, HOSTED_REFUSAL.NOT_FOUND);
+      assert.deepEqual(yield* followerMachinesAsked(yield* memberDb(owner), taskId), {
+        machines: [],
+      });
     }),
   );
 });
