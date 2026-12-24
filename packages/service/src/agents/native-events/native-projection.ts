@@ -209,6 +209,28 @@ export function withCallAccounts(
   });
 }
 
+export function limitResetOrder(resets: {
+  readonly named: number | undefined;
+  readonly quota: number | undefined;
+  readonly documented: number | undefined;
+}): number | undefined {
+  return resets.named ?? resets.quota ?? resets.documented;
+}
+
+function reopened(turn: Turn): Turn {
+  const {
+    failure: _failure,
+    refusal: _refusal,
+    refusing: _refusing,
+    compactionFailed: _compaction,
+    limited: _limited,
+    waiting: _waiting,
+    ...kept
+  } = turn;
+
+  return { ...kept, retrying: true };
+}
+
 export function turnServersOf(state: NativeProjection): readonly string[] {
   return state.turn?.servers ?? [];
 }
@@ -681,11 +703,13 @@ class Fold {
 
     if (this.#replayed(turn, moment.ending, launchSessionLost === true)) return;
 
-    if (
-      this.#retried(turn, ended.openedForEnd, moment.ending, rateLimitResetsAt ?? quotaResetsAt)
-    ) {
-      return;
-    }
+    const resetsAt = limitResetOrder({
+      named: rateLimitResetsAt,
+      quota: quotaResetsAt,
+      documented: undefined,
+    });
+
+    if (this.#retried(turn, ended.openedForEnd, moment.ending, resetsAt)) return;
 
     if (turn.limited === true && moment.ending !== NATIVE_ENDING.STOPPED) {
       turn = this.#limitNotice(turn, null);
@@ -792,17 +816,7 @@ class Fold {
     if (moved === undefined && until === undefined) return false;
     turn = this.#limitNotice(turn, until ?? null, moved);
 
-    const {
-      failure: _failure,
-      refusal: _refusal,
-      refusing: _refusing,
-      compactionFailed: _compaction,
-      limited: _limited,
-      waiting: _waiting,
-      ...kept
-    } = turn;
-
-    this.#setTurn({ ...kept, retrying: true });
+    this.#setTurn(reopened(turn));
     this.writes.push(
       until === undefined
         ? { kind: NATIVE_WRITE.RETRY, turnId: turn.id }
@@ -817,18 +831,8 @@ class Fold {
 
     if (ending === NATIVE_ENDING.STOPPED) return false;
 
-    const {
-      failure: _failure,
-      refusal: _refusal,
-      refusing: _refusing,
-      compactionFailed: _compaction,
-      limited: _limited,
-      sessionLost: _lost,
-      waiting: _waiting,
-      ...kept
-    } = turn;
-
-    this.#setTurn({ ...kept, retrying: true, replayed: true });
+    const { sessionLost: _lost, ...kept } = reopened(turn);
+    this.#setTurn({ ...kept, replayed: true });
     this.writes.push({ kind: NATIVE_WRITE.RETRY, turnId: turn.id, replay: true });
 
     return true;
@@ -1051,7 +1055,11 @@ class Fold {
 
         const resetsAt =
           moment.status === PLAN_STATUS.LIMIT_REACHED
-            ? (this.state.rateLimitResetsAt ?? this.state.quotaResetsAt ?? keyResetsAt)
+            ? limitResetOrder({
+                named: this.state.rateLimitResetsAt,
+                quota: this.state.quotaResetsAt,
+                documented: keyResetsAt,
+              })
             : undefined;
 
         const turnOpenedAt = this.state.turn?.openedAt;

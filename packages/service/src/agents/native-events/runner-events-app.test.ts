@@ -912,6 +912,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
       resetsAt: GEMINI_RESET.FIVE_HOUR,
+      turn: [TURN_STATUS.RUNNING, GEMINI_RESET.FIVE_HOUR, null],
     },
     {
       said: "its guess where only another group's window is spent",
@@ -920,15 +921,17 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
       resetsAt: GEMINI_RESET.GUESSED,
+      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
     {
       said: "its guess where the spent Gemini window's reset has passed",
       windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: 0 }],
       resetsAt: GEMINI_RESET.GUESSED,
+      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
   ])(
-    "a Gemini plan's limit waits for $said, and agy's read replaces the plan's bars",
-    ({ windows, resetsAt }) =>
+    "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset agy read, and agy's read replaces the plan's bars",
+    ({ windows, resetsAt, turn }) =>
       Effect.gen(function* () {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
@@ -986,6 +989,21 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           rows.map((row) => [row.status, row.limitResetsAt?.getTime() ?? null, row.usageWindows]),
           [[PROVIDER_KEY_STATUS.LIMIT_REACHED, resetsAt, windows]],
         );
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({
+            status: turns.status,
+            waitsUntil: turns.waitsUntil,
+            failure: turns.failure,
+          })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        expect(
+          written.map((row) => [row.status, row.waitsUntil?.getTime() ?? null, row.failure]),
+        ).toEqual([turn]);
       }),
   );
   it.effect.each([
