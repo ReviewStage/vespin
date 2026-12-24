@@ -6266,6 +6266,7 @@ const managerPeople = new Map<string, readonly ManagerMemberWire[]>(
   [
     { agentId: AGENT.MANAGER, ownerId: DEAN.userId },
     { agentId: AGENT.DOCS_MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.TRIAGE_MANAGER, ownerId: DEAN.userId },
     { agentId: AGENT.ALERTS_MANAGER, ownerId: CHARLES.userId },
   ].map(({ agentId, ownerId }) => [
     agentId,
@@ -6297,6 +6298,7 @@ const serversOfManager = new Map<string, readonly string[]>([
     ],
   ],
   [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
+  [AGENT.TRIAGE_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
   [
     AGENT.ALERTS_MANAGER,
     [

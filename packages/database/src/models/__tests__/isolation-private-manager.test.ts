@@ -804,6 +804,10 @@ it.layer(getTestDB())(
           yield* savedBy(creator, manager.id);
           yield* allowManagerServers(creator, manager.id, ["linear"]);
 
+          const started = { id: coder, kind: AGENT_KIND.CODER, taskId: under.id };
+          expect(yield* readServersOverAgent(creator, started)).toEqual(Option.some(["linear"]));
+          expect(yield* readServersOverAgent(invited, started)).toEqual(Option.none());
+
           const refused = yield* Effect.flip(makeManagerPublic(teammate, manager.id));
           expect(refused._tag).toBe("ManagerNotMadePublic");
           yield* makeManagerPublic(invited, manager.id);
@@ -848,7 +852,6 @@ it.layer(getTestDB())(
             }),
           ).toEqual(Option.some(["linear"]));
 
-          const started = { id: coder, kind: AGENT_KIND.CODER, taskId: under.id };
           expect(yield* readServersOverAgent(creator, started)).toEqual(Option.some(["linear"]));
           expect(yield* readServersOverAgent(teammate, started)).toEqual(Option.none());
         }),
