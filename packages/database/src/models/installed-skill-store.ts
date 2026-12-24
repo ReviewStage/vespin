@@ -10,8 +10,8 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { and, asc, eq, exists, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import { Database, type DatabaseServices, inTransaction, queryBuilder } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
@@ -363,12 +363,6 @@ function groupedFiles(
   }
 
   return [...skills.values()].map(({ skill, files }) => ({ ...skill, files }));
-}
-
-function inTransaction<A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | TaskStoreFailure, R | DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
 }
 
 export function listInstalledSkills(

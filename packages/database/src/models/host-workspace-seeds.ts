@@ -3,8 +3,13 @@ import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import { and, asc, eq, gte, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, type Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
@@ -265,10 +270,6 @@ const findSeedKeysOfWorkspace = SqlSchema.findAll({
 
 function seedNames(repositories: readonly string[]): readonly string[] {
   return [...new Set(repositories.map((repository) => repository.toLowerCase()))].toSorted();
-}
-
-function inTransaction<A>(effect: HostWorkspaceSeedEffect<A>): HostWorkspaceSeedEffect<A> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
 }
 
 export function hostWorkspaceSeed(
