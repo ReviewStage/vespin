@@ -51,6 +51,7 @@ import {
   onNetworkChanged,
 } from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
+import { InboxRowsContext } from "./inbox-rows-context.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
@@ -91,16 +92,6 @@ const HostFollows = createContext<HostFollow | undefined>(undefined);
 const HostCounts = createContext<HostCount | undefined>(undefined);
 
 const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
-
-const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
-
-export function useInboxRowsSource(): InboxRowsSource {
-  const source = useContext(InboxRowsContext);
-
-  if (source === undefined) throw new Error("A screen read the Inbox outside the host's provider.");
-
-  return source;
-}
 
 export function useHostActs(): ActPortClient {
   const acts = useContext(HostActs);

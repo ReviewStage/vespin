@@ -1,7 +1,9 @@
 import type { InboxDraftPlace } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { useHeldValue } from "@repo/ui-native/held-value";
 import { act, createElement } from "react";
+import { AppState, type AppStateStatus } from "react-native";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearAgentDrafts, keptDraft, keptPictures } from "../agents/composer-drafts.js";
@@ -73,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -81,36 +84,35 @@ async function draftComposer() {
   vi.useFakeTimers();
   const persisted = heldStore<KeptDraftWords>();
   keepDraftsIn({ ...NO_DRAFT_STORES, words: persisted });
-  const held = ownAnswerHeld(item.id);
   let composer: ReturnType<typeof useDraftNote> | undefined;
-  let away: (() => void) | undefined;
+  let appStateChanged: ((state: AppStateStatus) => void) | undefined;
   let mounted: ReactTestRenderer | undefined;
 
-  function listenAway(flush: () => void) {
-    away = flush;
+  vi.spyOn(AppState, "addEventListener").mockImplementation((event, listener) => {
+    if (event === "change") appStateChanged = listener;
 
-    return () => {
-      away = undefined;
+    return {
+      remove: () => {
+        appStateChanged = undefined;
+      },
     };
-  }
+  });
 
-  function Composer() {
-    composer = useDraftNote(
-      item.id,
-      held.read().draft.note,
-      (note) =>
-        holdDraft(held, place, (answer, revision) => ({
-          answer: { ...answer, draft: { ...answer.draft, note } },
-          revision,
-        })),
-      listenAway,
+  function Composer({ itemId }: { readonly itemId: string }) {
+    const held = ownAnswerHeld(itemId);
+    const shared = useHeldValue(held, (answer) => answer.draft.note);
+    composer = useDraftNote(itemId, shared, (note) =>
+      holdDraft(held, { ...place, itemId }, (answer, revision) => ({
+        answer: { ...answer, draft: { ...answer.draft, note } },
+        revision,
+      })),
     );
 
     return null;
   }
 
   await act(async () => {
-    mounted = create(createElement(Composer));
+    mounted = create(createElement(Composer, { itemId: item.id }));
   });
 
   return {
@@ -119,7 +121,9 @@ async function draftComposer() {
     type: (note: string) => act(async () => composer?.onNote(note)),
     blur: () => act(async () => composer?.flush()),
     send: (typed: string) => act(async () => composer?.flush(typed)),
-    background: () => act(async () => away?.()),
+    background: () => act(async () => appStateChanged?.("background")),
+    switchItem: (itemId: string) =>
+      act(async () => mounted?.update(createElement(Composer, { itemId }))),
     unmount: () => act(async () => mounted?.unmount()),
   };
 }
@@ -133,7 +137,7 @@ it("shows words immediately and publishes only the latest note after typing paus
   expect(composer.persisted.read()).toEqual([]);
 
   await act(async () => vi.advanceTimersByTime(200));
-  restoreKeptInboxFiles(place, [file], 5, pictureOf);
+  await act(async () => restoreKeptInboxFiles(place, [file], 5, pictureOf));
   const noteWithFile = inboxAnswerOf(item.id).draft.note;
   await composer.type("reply");
   await act(async () => vi.advanceTimersByTime(200));
@@ -142,6 +146,31 @@ it("shows words immediately and publishes only the latest note after typing paus
   await act(async () => vi.runAllTimers());
   expect(inboxAnswerOf(item.id).draft).toMatchObject({ note: "reply", attachments: [file] });
   expect(composer.persisted.read()).toMatchObject([{ text: "reply" }]);
+  await composer.unmount();
+});
+
+it("keeps an externally restored note instead of publishing pending text over it", async () => {
+  const composer = await draftComposer();
+
+  await composer.type("r");
+  await act(async () => restoreKeptInboxDraft(place, words, pictureOf));
+  expect(composer.note()).toBe(words.text);
+
+  await act(async () => vi.advanceTimersByTime(250));
+  expect(inboxAnswerOf(item.id).draft.note).toBe(words.text);
+  expect(composer.note()).toBe(words.text);
+  await composer.unmount();
+});
+
+it("publishes pending text to its original item when the composer switches items", async () => {
+  const composer = await draftComposer();
+  const other = "other-item";
+
+  await composer.type("reply");
+  await composer.switchItem(other);
+  expect(inboxAnswerOf(item.id).draft.note).toBe("reply");
+  expect(inboxAnswerOf(other).draft.note).toBe("");
+  expect(composer.note()).toBe("");
   await composer.unmount();
 });
 

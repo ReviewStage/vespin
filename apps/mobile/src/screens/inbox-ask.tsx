@@ -101,7 +101,6 @@ import {
 } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { AppState } from "react-native";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
@@ -713,14 +712,6 @@ export function afterSent(
   };
 }
 
-function flushWhenAway(flush: () => void): () => void {
-  const subscription = AppState.addEventListener("change", (state) => {
-    if (state === "inactive" || state === "background") flush();
-  });
-
-  return () => subscription.remove();
-}
-
 export function ThreadComposer({
   item,
   answer,
@@ -772,7 +763,7 @@ export function ThreadComposer({
 }) {
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
   const draft = useStoredThreadDraft(answer.item);
-  const { note, onNote, flush } = useDraftNote(item.id, draft.note, publishNote, flushWhenAway);
+  const { note, onNote, flush } = useDraftNote(item.id, draft.note, publishNote);
   const { answerReady, nods } = answer.shownWith({ ...draft, note });
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
   const box = useAgentBox(item.agentId, useAgentRow(item.agentId));

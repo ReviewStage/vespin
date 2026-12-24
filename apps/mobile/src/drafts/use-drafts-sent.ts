@@ -47,7 +47,8 @@ import {
   useLocalPicksHeld,
 } from "../agents/composer-drafts.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useInboxRowsSource } from "../host/inbox-rows-context.js";
 import {
   discardInboxDraft,
   heardLocalInboxDrafts,
@@ -57,7 +58,7 @@ import {
   useLocalInboxDraftIds,
   useLocalInboxDrafts,
 } from "../inbox/inbox-answers.js";
-import { useInboxRows } from "../inbox/inbox-rows.js";
+import { useInboxRows, useInboxRowsByIds } from "../inbox/inbox-rows.js";
 import {
   retryLineOf,
   sendInboxReply,
@@ -66,7 +67,6 @@ import {
 } from "../inbox/inbox-sends.js";
 import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
-import { useInboxRowsByIds } from "../inbox/use-inbox-rows-by-ids.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
@@ -383,14 +383,10 @@ export function useDraftsSentInboxItems(
   needsThreadAsks = false,
 ): AppInboxItems | undefined {
   const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
-  const source = useInboxRowsSource();
   const stored = feed?.stored === true;
   const kept = useInboxRows(stored && needsThreadAsks ? INBOX_WHOLE : undefined);
 
-  const picked = useInboxRowsByIds(
-    source,
-    stored && !needsThreadAsks && ids.length > 0 ? ids : undefined,
-  );
+  const picked = useInboxRowsByIds(stored && !needsThreadAsks && ids.length > 0 ? ids : undefined);
 
   const rows = needsThreadAsks ? kept : picked;
 
