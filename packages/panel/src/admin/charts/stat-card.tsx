@@ -1,4 +1,5 @@
 import {
+  CARD_LOOK,
   CARD_PADDING,
   Card,
   GAP,
@@ -16,10 +17,10 @@ import {
 import { Fragment } from "react";
 
 const METRIC_CARD_GROUPED =
-  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset) py-(--ui-card-inset-compact) @min-[720px]/admin-section:flex-1 @min-[720px]/admin-section:basis-36";
+  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset-compact) py-(--ui-card-inset-compact) @min-[720px]/admin-section:flex-1 @min-[720px]/admin-section:basis-36";
 
 const METRIC_CARD_GRID =
-  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset) py-(--ui-card-inset-compact)";
+  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset-compact) py-(--ui-card-inset-compact)";
 
 const METRIC_FIGURE = "whitespace-nowrap tabular-nums";
 
@@ -45,7 +46,7 @@ function MetricFrame({
       {children}
     </div>
   ) : (
-    <Card padding={CARD_PADDING.COMPACT} title={title}>
+    <Card look={CARD_LOOK.TRAY} padding={CARD_PADDING.COMPACT} title={title}>
       {children}
     </Card>
   );
@@ -166,7 +167,7 @@ const STAT_PAIR = `flex flex-1 basis-88 flex-wrap ${CARD_GAP}`;
 
 function StatGroup({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <Card padding={CARD_PADDING.FLUSH}>
+    <Card look={CARD_LOOK.TRAY} padding={CARD_PADDING.FLUSH}>
       <div className="flex flex-col gap-px @min-[720px]/admin-section:flex-row @min-[720px]/admin-section:flex-wrap">
         {children}
       </div>
@@ -179,7 +180,7 @@ const STAT_GRID =
 
 function StatGrid({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <Card padding={CARD_PADDING.FLUSH}>
+    <Card look={CARD_LOOK.TRAY} padding={CARD_PADDING.FLUSH}>
       <div className="@container/stat-grid">
         <div className={STAT_GRID}>{children}</div>
       </div>

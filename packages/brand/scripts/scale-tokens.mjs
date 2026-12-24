@@ -30,6 +30,8 @@ export const RADIUS = [
   { VALUE: 10, WEB: "10", IOS: "M" },
   { VALUE: 12, WEB: "12", IOS: "TILE", OFF_GRID: true },
   { VALUE: 14, WEB: "14", IOS: "L" },
+  { VALUE: 16, WEB: "16" },
+  { VALUE: 20, WEB: "20" },
   { VALUE: 24, IOS: "CARD", OFF_GRID: true },
   { VALUE: { WEB: 9999, IOS: 999 }, WEB: "full", IOS: "PILL" },
 ];

@@ -95,7 +95,7 @@ const DONE_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.DONE];
 
 function OverviewSection(props: ComponentProps<typeof PersonSectionFrame>): React.JSX.Element {
   return (
-    <Card look={CARD_LOOK.SURFACE} padding={CARD_PADDING.SNUG}>
+    <Card look={CARD_LOOK.TRAY} padding={CARD_PADDING.SNUG}>
       <PersonSectionFrame {...props} />
     </Card>
   );

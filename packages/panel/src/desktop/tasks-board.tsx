@@ -44,8 +44,8 @@ import {
   CARD_HOVER,
   CARD_LOOK,
   CARD_PADDING,
+  CARD_PRESS_CORNER,
   CARD_PRESS_SELECTOR,
-  CARD_SHADOW,
   Card,
   CardPress,
   CHIP_LOOK,
@@ -196,8 +196,10 @@ const COLUMN_TABS = "Columns";
 const BOARD =
   "tasks-board relative -me-collection-page-inset flex min-h-0 min-w-min flex-[1_1_0] gap-block-gap pe-collection-page-inset leading-[normal] [--carried-ground:var(--ui-color-surface)]";
 
-const BOARD_CARD =
-  "tasks-board-card group/board-card flex flex-col gap-item-gap pt-row-inset pr-row-inset pb-item-gap pl-list-inset";
+const BOARD_CARD = "tasks-board-card group/board-card";
+
+const BOARD_CARD_WORDS =
+  "tasks-board-card-words flex flex-col gap-item-gap pt-row-inset pr-row-inset pb-item-gap pl-list-inset";
 
 const BOARD_CARD_TITLE =
   "tasks-board-card-title flex min-w-0 items-start gap-ui-4 [&>:last-child]:min-w-0 [&>:last-child]:flex-auto";
@@ -329,131 +331,134 @@ const TaskBoardCard = memo(function TaskBoardCard({
   return (
     <Card
       as={CARD_ELEMENT.LI}
-      corner={CARD_CORNER.CONTROL}
+      look={CARD_LOOK.TRAY}
       padding={CARD_PADDING.NONE}
-      shadow={CARD_SHADOW.SOFT}
       hover={CARD_HOVER.LIFT}
-      lit={menu.open || selected}
+      lit={menu.open}
+      selected={selected}
       className={BOARD_CARD}
       {...place}
       data-task-id={task.id}
       {...menu.props}
       data-editing={rename.editing ? "true" : undefined}
     >
-      <span className="tasks-board-card-head flex min-h-ui-20 items-center gap-item-gap text-muted-foreground">
-        {drawn(TASK_PROPERTY.KEY) ? (
-          <span className={BOARD_CARD_KEY}>
-            <ReplayPrivate>
-              <TaskKey workspaceName={workspaceName} number={task.number} decorative />
-            </ReplayPrivate>
+      <div className={BOARD_CARD_WORDS}>
+        <span className="tasks-board-card-head flex min-h-ui-20 items-center gap-item-gap text-muted-foreground">
+          {drawn(TASK_PROPERTY.KEY) ? (
+            <span className={BOARD_CARD_KEY}>
+              <ReplayPrivate>
+                <TaskKey workspaceName={workspaceName} number={task.number} decorative />
+              </ReplayPrivate>
+            </span>
+          ) : null}
+          <span className="tasks-board-card-marks ml-auto inline-flex min-w-0 items-center gap-item-gap text-caption text-muted-foreground tabular-nums">
+            {drawn(TASK_PROPERTY.WAITING) && waiting > 0 ? (
+              <span className="tasks-board-waiting flex flex-none">
+                <WaitingCount count={waiting} />
+              </span>
+            ) : null}
+            {drawn(TASK_PROPERTY.UPDATED) ? (
+              <Time at={taskTime(task, TASK_ORDER.UPDATED)} hint={false} />
+            ) : null}
+            {drawn(TASK_PROPERTY.CREATOR) ? (
+              <span className="tasks-board-face inline-flex min-w-0 items-center gap-tight-gap">
+                {maker === undefined ? null : (
+                  <Text
+                    as={TEXT_ELEMENT.SPAN}
+                    variant={TEXT_VARIANT.INHERIT}
+                    truncate
+                    className="tasks-board-maker text-muted-foreground"
+                  >
+                    <ReplayPrivate>{actorName(maker.actor)}</ReplayPrivate>
+                  </Text>
+                )}
+                <CreatorFace task={task} onOpen={onOpen} />
+              </span>
+            ) : null}
           </span>
-        ) : null}
-        <span className="tasks-board-card-marks ml-auto inline-flex min-w-0 items-center gap-item-gap text-caption text-muted-foreground tabular-nums">
-          {drawn(TASK_PROPERTY.WAITING) && waiting > 0 ? (
-            <span className="tasks-board-waiting flex flex-none">
-              <WaitingCount count={waiting} />
-            </span>
-          ) : null}
-          {drawn(TASK_PROPERTY.UPDATED) ? (
-            <Time at={taskTime(task, TASK_ORDER.UPDATED)} hint={false} />
-          ) : null}
-          {drawn(TASK_PROPERTY.CREATOR) ? (
-            <span className="tasks-board-face inline-flex min-w-0 items-center gap-tight-gap">
-              {maker === undefined ? null : (
-                <Text
-                  as={TEXT_ELEMENT.SPAN}
-                  variant={TEXT_VARIANT.INHERIT}
-                  truncate
-                  className="tasks-board-maker text-muted-foreground"
-                >
-                  <ReplayPrivate>{actorName(maker.actor)}</ReplayPrivate>
-                </Text>
-              )}
-              <CreatorFace task={task} onOpen={onOpen} />
-            </span>
-          ) : null}
         </span>
-      </span>
-      <span className={BOARD_CARD_TITLE}>
-        {drawn(TASK_PROPERTY.STATUS) ? (
-          <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-        ) : null}
-        {rename.editing ? (
-          <span className="tasks-board-name flex overflow-visible text-label font-ui-medium text-foreground wrap-anywhere">
-            <InlineEdit
-              value={rename.asked ?? task.name}
-              label="Task name"
-              maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
-              editing
-              onEnd={(edit) => {
-                endedByKey(edit.byKey);
-                void rename.end(edit.value);
-              }}
-            />
-          </span>
-        ) : (
-          <CardPress
-            ref={press}
-            disabled={actions.deletion.busy}
-            selectKey={task.id}
-            selectBox={SELECT_BOX_PLACE.CARD_HEAD}
-            roving
-            onPress={() => {
-              menu.close(false);
-              onOpen();
-            }}
-            onOpenInTab={openTaskInTab(tasks.workspaces, task)}
-          >
-            <span id={nameId} className={BOARD_NAME}>
-              <ReplayPrivate>{task.name}</ReplayPrivate>
+        <span className={BOARD_CARD_TITLE}>
+          {drawn(TASK_PROPERTY.STATUS) ? (
+            <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          ) : null}
+          {rename.editing ? (
+            <span className="tasks-board-name flex overflow-visible text-label font-ui-medium text-foreground wrap-anywhere">
+              <InlineEdit
+                value={rename.asked ?? task.name}
+                label="Task name"
+                maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
+                editing
+                onEnd={(edit) => {
+                  endedByKey(edit.byKey);
+                  void rename.end(edit.value);
+                }}
+              />
             </span>
-            {key === undefined || !drawn(TASK_PROPERTY.KEY) ? null : (
-              <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: "" }}>
-                <ReplayPrivate>{`, ${key}`}</ReplayPrivate>
-              </VisuallyHidden>
+          ) : (
+            <CardPress
+              ref={press}
+              corner={CARD_PRESS_CORNER.TRAY}
+              disabled={actions.deletion.busy}
+              selectKey={task.id}
+              selectBox={SELECT_BOX_PLACE.CARD_HEAD}
+              roving
+              onPress={() => {
+                menu.close(false);
+                onOpen();
+              }}
+              onOpenInTab={openTaskInTab(tasks.workspaces, task)}
+            >
+              <span id={nameId} className={BOARD_NAME}>
+                <ReplayPrivate>{task.name}</ReplayPrivate>
+              </span>
+              {key === undefined || !drawn(TASK_PROPERTY.KEY) ? null : (
+                <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: "" }}>
+                  <ReplayPrivate>{`, ${key}`}</ReplayPrivate>
+                </VisuallyHidden>
+              )}
+            </CardPress>
+          )}
+        </span>
+        {rename.refused ? <span className={BOARD_CARD_NOTE}>{RENAME_FAILED_NOTE}</span> : null}
+        <div className={BOARD_CARD_FOOT}>
+          <div className={BOARD_CARD_PILLS}>
+            {drawn(TASK_PROPERTY.PRIORITY) ? (
+              <PriorityChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+            ) : null}
+            {drawn(TASK_PROPERTY.ASSIGNEE) ? (
+              <AssigneeChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+            ) : null}
+            {managerDrawn ? (
+              <ManagerChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+            ) : null}
+            {task.repository === null ||
+            repositoryName === undefined ||
+            !drawn(TASK_PROPERTY.REPOSITORY) ? null : (
+              <TaskBoardRepository
+                repository={task.repository}
+                label={repositoryName}
+                openGitHub={openRepositoryOnGitHub}
+                pictures={pictures}
+              />
             )}
-          </CardPress>
-        )}
-      </span>
-      {rename.refused ? <span className={BOARD_CARD_NOTE}>{RENAME_FAILED_NOTE}</span> : null}
-      <div className={BOARD_CARD_FOOT}>
-        <div className={BOARD_CARD_PILLS}>
-          {drawn(TASK_PROPERTY.PRIORITY) ? (
-            <PriorityChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-          ) : null}
-          {drawn(TASK_PROPERTY.ASSIGNEE) ? (
-            <AssigneeChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-          ) : null}
-          {managerDrawn ? (
-            <ManagerChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-          ) : null}
-          {task.repository === null ||
-          repositoryName === undefined ||
-          !drawn(TASK_PROPERTY.REPOSITORY) ? null : (
-            <TaskBoardRepository
-              repository={task.repository}
-              label={repositoryName}
-              openGitHub={openRepositoryOnGitHub}
-              pictures={pictures}
-            />
-          )}
-          {subTasksTotal === 0 ? null : (
-            <ProgressCount
-              done={subTasksFinished}
-              total={subTasksTotal}
-              label={`${subTasksFinished} of ${subTasksTotal} sub-tasks finished`}
-              look={PROGRESS_COUNT_LOOK.BADGE}
-            />
-          )}
-          {drawn(TASK_PROPERTY.AGENTS) ? (
-            <TaskRowStatus task={task} size={TASK_AGENTS_MARK_SIZE.MEDIUM} />
+            {subTasksTotal === 0 ? null : (
+              <ProgressCount
+                done={subTasksFinished}
+                total={subTasksTotal}
+                label={`${subTasksFinished} of ${subTasksTotal} sub-tasks finished`}
+                look={PROGRESS_COUNT_LOOK.BADGE}
+              />
+            )}
+            {drawn(TASK_PROPERTY.AGENTS) ? (
+              <TaskRowStatus task={task} size={TASK_AGENTS_MARK_SIZE.MEDIUM} />
+            ) : null}
+          </div>
+          {menu.moreDrawn ? (
+            <span className="tasks-board-card-more pointer-events-auto flex flex-none">
+              {menu.more({ size: BUTTON_SIZE.COMPACT, describedBy: nameId })}
+            </span>
           ) : null}
         </div>
-        {menu.moreDrawn ? (
-          <span className="tasks-board-card-more pointer-events-auto flex flex-none">
-            {menu.more({ size: BUTTON_SIZE.COMPACT, describedBy: nameId })}
-          </span>
-        ) : null}
       </div>
       {menu.popup}
       {actions.dialog}
@@ -465,27 +470,28 @@ const boardQuickAddLine: QuickAddLine = ({ draft, pending, refused }) =>
   refused === undefined ? (
     <Card
       as={CARD_ELEMENT.LI}
-      corner={CARD_CORNER.CONTROL}
+      look={CARD_LOOK.TRAY}
       padding={CARD_PADDING.NONE}
-      shadow={CARD_SHADOW.SOFT}
       className={`${BOARD_CARD} tasks-board-draft`}
       data-quick-add={draft === undefined ? undefined : ""}
       data-pending={pending === undefined ? undefined : "true"}
     >
-      <span className={BOARD_CARD_TITLE}>
-        {draft?.status}
-        <span className={BOARD_NAME}>
-          <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
+      <div className={BOARD_CARD_WORDS}>
+        <span className={BOARD_CARD_TITLE}>
+          {draft?.status}
+          <span className={BOARD_NAME}>
+            <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
+          </span>
         </span>
-      </span>
-      {draft === undefined ? null : (
-        <div className={BOARD_CARD_FOOT}>
-          <div className={BOARD_CARD_PILLS}>
-            {draft.priority}
-            {draft.assignee}
+        {draft === undefined ? null : (
+          <div className={BOARD_CARD_FOOT}>
+            <div className={BOARD_CARD_PILLS}>
+              {draft.priority}
+              {draft.assignee}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </Card>
   ) : (
     <li className={`tasks-board-draft-note ${BOARD_CARD_NOTE}`}>

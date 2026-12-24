@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ForwardIcon, PlusIcon } from "../../icons/lucide-glyphs.js";
-import { CARD_CORNER, CARD_HOVER, CARD_PADDING, Card } from "../card/card.js";
-import { CardPress } from "../card-press/card-press.js";
+import { CARD_HOVER, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
+import { CARD_PRESS_CORNER, CardPress } from "../card-press/card-press.js";
 import { GROUP_HEADING, GroupHeader } from "../group-header/group-header.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
@@ -70,13 +70,13 @@ export function SuggestionCard({
 }): React.JSX.Element {
   return (
     <Card
-      corner={CARD_CORNER.CONTROL}
+      look={CARD_LOOK.TRAY}
       padding={CARD_PADDING.COMPACT}
-      hover={disabled ? CARD_HOVER.NONE : CARD_HOVER.WASH}
-      className="ui-suggestion-card relative flex min-w-0 flex-col data-[disabled=true]:opacity-disabled"
+      hover={disabled ? CARD_HOVER.NONE : CARD_HOVER.LIFT}
+      className="ui-suggestion-card data-[disabled=true]:opacity-disabled"
       data-disabled={disabled ? "true" : undefined}
     >
-      <CardPress disabled={disabled} onPress={() => onPress()}>
+      <CardPress corner={CARD_PRESS_CORNER.TRAY} disabled={disabled} onPress={() => onPress()}>
         <span className="flex h-full flex-col gap-item-gap">
           <span className="mb-item-gap flex items-start justify-between" aria-hidden="true">
             <span className="ui-suggestion-card-glyph flex size-ui-32 items-center justify-center rounded-control border border-border bg-muted text-muted-foreground [&_svg]:size-ui-16">

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { CloseIcon } from "../../icons/lucide-glyphs.js";
 import { useMotionHeld } from "../../use-motion-held.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
-import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
+import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { Reveal } from "../reveal/reveal.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
@@ -140,9 +140,9 @@ export function SidebarCard({
     <Reveal shown={shown}>
       <Card
         as={CARD_ELEMENT.SECTION}
-        corner={CARD_CORNER.CARD}
+        look={CARD_LOOK.TRAY}
         padding={CARD_PADDING.THIN}
-        className="ui-sidebar-card flex w-full min-w-0 flex-col gap-item-gap"
+        className="ui-sidebar-card w-full"
         aria-label={label}
       >
         <div className="ui-sidebar-card-head flex min-w-0 items-start gap-tight-gap pt-tight-gap pl-item-gap">

@@ -2,6 +2,7 @@ import type { AdminTrend } from "@repo/features/admin-answer-wire";
 import { formatCount } from "@repo/features/number-format";
 import {
   ALIGN,
+  CARD_LOOK,
   Card,
   CardBody,
   CardFooter,
@@ -110,7 +111,7 @@ export function ChartFrame({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <Card ref={ref}>
+    <Card ref={ref} look={CARD_LOOK.TRAY}>
       {title === undefined ? null : (
         <CardHeader
           title={title}

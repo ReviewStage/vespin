@@ -200,6 +200,14 @@
 
 [data-ui-profile] {
   --ui-color-card-edge: var(--ui-color-border);
+  --ui-color-card-tray: light-dark(
+    var(--geist-gray-100),
+    color-mix(in srgb, var(--ui-color-surface), var(--ui-color-ground))
+  );
+  --ui-color-card-tray-selected: var(--geist-gray-300);
+  --ui-color-card-edge-lifted: color-mix(in srgb, var(--geist-gray-400), var(--geist-gray-500));
+  --ui-shadow-card-on-tray: 0 1px 2px light-dark(rgba(0, 0, 0, 0.04), transparent);
+  --ui-shadow-card-on-tray-hover: 0 2px 6px -1px var(--ui-color-shadow-soft);
 }
 
 [data-ui-profile] {

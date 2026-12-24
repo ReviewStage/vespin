@@ -8,6 +8,7 @@ import {
   CARD_HOVER,
   CARD_LOOK,
   CARD_PADDING,
+  CARD_PRESS_CORNER,
   CARD_SHADOW,
   Card,
   CardBody,
@@ -40,15 +41,12 @@ function SelectedCards(): React.JSX.Element {
   return (
     <Stack gap={GAP.CONTROL}>
       {SIZES.map((size) => (
-        <Card
-          key={size}
-          corner={CARD_CORNER.CONTROL}
-          padding={CARD_PADDING.SNUG}
-          shadow={CARD_SHADOW.SOFT}
-          hover={CARD_HOVER.LIFT}
-          selected={size === picked}
-        >
-          <CardPress aria-pressed={size === picked} onPress={() => setPicked(size)}>
+        <Card key={size} look={CARD_LOOK.TRAY} hover={CARD_HOVER.LIFT} selected={size === picked}>
+          <CardPress
+            corner={CARD_PRESS_CORNER.TRAY}
+            aria-pressed={size === picked}
+            onPress={() => setPicked(size)}
+          >
             <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
               {size}
             </Text>
@@ -76,7 +74,7 @@ function Cards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="card-parts" title="Header, body, and footer">
         <div className="catalog-column">
-          <Card>
+          <Card look={CARD_LOOK.TRAY}>
             <CardHeader
               title="Support triage"
               description="Sorts new tickets and drafts the first reply"

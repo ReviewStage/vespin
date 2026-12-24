@@ -604,11 +604,12 @@
   --spacing-card-head-block: var(--ui-space-4);
   --spacing-card-head-inline: var(--ui-space-12);
   --spacing-card-head-gap: var(--ui-space-8);
-  --spacing-card-header: var(--ui-space-12);
-  --spacing-card-part: var(--ui-field-gap);
+  --spacing-card-part: var(--ui-space-12);
   --spacing-card-title-line: var(--ui-type-label-leading);
   --radius-card: var(--ui-card-radius);
-  --radius-card-thin-inner: calc(var(--ui-card-radius) - var(--ui-card-inset-thin));
+  --radius-card-tray: var(--ui-radius-20);
+  --radius-card-on-tray: var(--ui-radius-16);
+  --radius-card-thin-inner: calc(var(--ui-radius-16) - var(--ui-card-inset-thin));
   --radius-card-raised: var(--ui-radius-8);
   --shadow-card-soft: 0 1px 2px var(--ui-color-shadow-soft);
   --shadow-card-lift: 0 2px 6px var(--ui-color-shadow-soft);
