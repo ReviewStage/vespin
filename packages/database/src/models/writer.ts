@@ -21,12 +21,9 @@ import {
 } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import {
-  type AgentMessageMetadata,
   type AppLineMetadata,
   type AutomationLineMetadata,
-  type CarryOnLineMetadata,
-  type CommentLineMetadata,
-  type GitHubLineMetadata,
+  type AwaitingLineMetadata,
   isWireString,
   jsonRoundTrip,
   MESSAGE_AUTHOR,
@@ -34,12 +31,7 @@ import {
   MESSAGE_ROLE,
   type SchemaPath,
   type SchemaRefusal,
-  type SlackLineMetadata,
-  type SpokenAskMetadata,
-  type StartLineMetadata,
   type StoredMessageMetadata,
-  type SuggestionLineMetadata,
-  type ThreadLineMetadata,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
@@ -350,26 +342,29 @@ type TurnEnqueueResult = Result.Result<
   typeof NO_CONVERSATION
 >;
 
-export type LineSender =
-  | {
-      readonly kind: typeof MESSAGE_SENDER.MEMBER;
-      readonly userId: string;
-      readonly viaClientId?: string | undefined;
-    }
-  | { readonly kind: typeof MESSAGE_SENDER.APP }
-  | {
-      readonly kind: typeof MESSAGE_SENDER.AUTOMATION;
-      readonly automationId: string | undefined;
-      readonly name: string;
-    }
-  | { readonly kind: typeof MESSAGE_SENDER.GITHUB; readonly login: string }
-  | { readonly kind: typeof MESSAGE_SENDER.SLACK; readonly name: string }
-  | {
-      readonly kind: typeof MESSAGE_SENDER.AGENT;
-      readonly agentId: string;
-      readonly name: string;
-      readonly model: string;
-    };
+export const LineSenderSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(MESSAGE_SENDER.MEMBER),
+    userId: Schema.String,
+    viaClientId: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({ kind: Schema.Literal(MESSAGE_SENDER.APP) }),
+  Schema.Struct({
+    kind: Schema.Literal(MESSAGE_SENDER.AUTOMATION),
+    automationId: Schema.optional(Schema.String),
+    name: Schema.String,
+  }),
+  Schema.Struct({ kind: Schema.Literal(MESSAGE_SENDER.GITHUB), login: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal(MESSAGE_SENDER.SLACK), name: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal(MESSAGE_SENDER.AGENT),
+    agentId: Schema.String,
+    name: Schema.String,
+    model: Schema.String,
+  }),
+]);
+
+export type LineSender = typeof LineSenderSchema.Type;
 
 export function senderNameOf(sender: LineSender | undefined): string | null {
   switch (sender?.kind) {
@@ -421,20 +416,6 @@ type VoiceLineWritten = Result.Result<
   { readonly effect: StoreWriteEffect; readonly txid?: string },
   typeof NO_CONVERSATION | MessageRefused | typeof LINE_KEY_TAKEN
 >;
-
-export type AwaitingLineMetadata =
-  | TypedAskMetadata
-  | SpokenAskMetadata
-  | AgentMessageMetadata
-  | ThreadLineMetadata
-  | CommentLineMetadata
-  | StartLineMetadata
-  | GitHubLineMetadata
-  | AppLineMetadata
-  | CarryOnLineMetadata
-  | AutomationLineMetadata
-  | SlackLineMetadata
-  | SuggestionLineMetadata;
 
 const TYPED_LINE_METADATA: TypedAskMetadata = {
   channel: MESSAGE_CHANNEL.TYPED,

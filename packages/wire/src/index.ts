@@ -109,6 +109,8 @@ export {
   ASSISTANT_MESSAGE_METADATA,
   type AssistantMessageMetadata,
   type AutomationLineMetadata,
+  AWAITING_LINE_METADATA,
+  type AwaitingLineMetadata,
   CARRY_ON_REASON,
   type CarryOnLineMetadata,
   type CarryOnReason,

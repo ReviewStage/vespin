@@ -10,7 +10,6 @@ import {
   claimSlackThreadChatRoot,
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
-import type { AwaitingLineMetadata } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -22,7 +21,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { isPersonChatMetadata } from "@repo/features/transcript-lines";
-import { MESSAGE_CHANNEL } from "@repo/wire";
+import { type AwaitingLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
