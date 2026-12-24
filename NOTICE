@@ -67,7 +67,7 @@ affectUI (packages/ui/, packages/panel/, apps/web/)
 Free, MIT-licensed UI components copied from https://www.affectui.com into
 packages/ui/, packages/panel/, and apps/web/ and modified. MIT License.
 
-Copyright (c) Florian Höller (adfects)
+Copyright (c) 2026 Florian Höller (adfects)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
