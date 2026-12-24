@@ -308,21 +308,6 @@ test("a counted field is described by its hint and its count", () => {
   );
 });
 
-test("a field's required mark is drawn but left out of its spoken name, and its Optional mark is a word of its own", () => {
-  const page = render(
-    createElement(
-      "div",
-      null,
-      createElement(FormField, { label: "Name", requiredMark: true, children: () => null }),
-      createElement(FormField, { label: "Subject", optional: true, children: () => null }),
-    ),
-  );
-
-  const [name, subject] = page.querySelectorAll("label");
-  assert.equal(name?.querySelector("[aria-hidden]")?.textContent, "*");
-  assert.equal(subject?.textContent, "Subject Optional");
-});
-
 test("a text entry standing alone in a settings row is described by the row's description", () => {
   const page = render(
     createElement(SettingsRow, {

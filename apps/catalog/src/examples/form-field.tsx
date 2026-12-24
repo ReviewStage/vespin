@@ -29,7 +29,7 @@ function SwappedField(): React.JSX.Element {
   return (
     <FormField
       label="Workspace name"
-      requiredMark
+      required
       description="Everyone in the workspace sees it."
       error={inputProblem(name.trim() === "" ? "Give the workspace a name." : undefined)}
     >
