@@ -1,14 +1,16 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
+import type {
+  DescriptionCommentOutcome,
+  StoredCommentFile,
+} from "@repo/database/models/comment-thread-writes";
+import { actOnCommentThread as actOnThreadStored } from "@repo/database/models/comment-threads";
 import {
-  actOnCommentThread as actOnThreadStored,
   actOnDescriptionCommentThread as actStored,
-  type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
-  type StoredCommentFile,
-  startMediaCommentThread as startMediaStored,
-  startPageCommentThread as startPageStored,
   startDescriptionCommentThread as startStored,
 } from "@repo/database/models/description-comments";
+import { startMediaCommentThread as startMediaStored } from "@repo/database/models/media-comments";
+import { startPageCommentThread as startPageStored } from "@repo/database/models/page-comments";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type {

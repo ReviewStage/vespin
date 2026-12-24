@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readCommentThreadFile } from "@repo/database/models/description-comments";
+import { readCommentThreadFile } from "@repo/database/models/comment-threads";
 import { HTTP_METHOD } from "@repo/wire";
 import { Effect, Layer, Option, type Scope } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";

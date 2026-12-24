@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { startPageCommentThread } from "@repo/database/models/description-comments";
+import { startPageCommentThread } from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
 import { organization, user } from "@repo/database/schemas/auth";

@@ -6,7 +6,7 @@ import {
   readAgentOfConversation,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
-import { readCommentThreadHolder } from "@repo/database/models/description-comments";
+import { readCommentThreadHolder } from "@repo/database/models/comment-threads";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";

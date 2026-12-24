@@ -1,21 +1,25 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
-  actOnCommentThread,
-  type CommentThreadHome,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  type DescriptionCommentSubject,
-  descriptionCommentStamps,
-  readCommentPicture,
+} from "@repo/database/models/comment-thread-writes";
+import {
+  actOnCommentThread,
+  type CommentThreadHome,
   readCommentThread,
   readCommentThreadHolder,
   readCommentThreadHome,
+  withdrawCommentThreadAsk,
+} from "@repo/database/models/comment-threads";
+import {
+  type DescriptionCommentSubject,
+  descriptionCommentStamps,
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
   readTaskMediaCommentCounts,
-  withdrawCommentThreadAsk,
   withdrawDescriptionCommentAsk,
 } from "@repo/database/models/description-comments";
+import { readCommentPicture } from "@repo/database/models/media-comments";
 import { readPageById } from "@repo/database/models/task-pages";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { TOPIC } from "@repo/database/sync/notification";

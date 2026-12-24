@@ -51,6 +51,19 @@ import {
 import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import { markAgentRead } from "../agent-chat-reads.js";
 import { createAgent, deleteAgent } from "../agent-store.js";
+import type { DescriptionCommentWriterRef } from "../comment-thread-rows.js";
+import {
+  DESCRIPTION_COMMENT_OUTCOME,
+  type DescriptionCommentOutcome,
+} from "../comment-thread-writes.js";
+import {
+  actOnCommentThread,
+  markCommentThread,
+  readCommentThread,
+  readCommentThreadFile,
+  readCommentThreadHome,
+  readCommentVersions,
+} from "../comment-threads.js";
 import { keepConversationPicture } from "../conversation-pictures.js";
 import {
   DESCRIPTION_ATTACHMENT_KEEP,
@@ -59,31 +72,12 @@ import {
   readDescriptionAttachment,
 } from "../description-attachments.js";
 import {
-  actOnCommentThread,
   actOnDescriptionCommentThread,
-  actOnPageCommentThread,
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
-  markCommentThread,
   moveDescriptionCommentAnchors,
-  pageCommentStamps,
-  readCommentedPicture,
-  readCommentThread,
-  readCommentThreadFile,
-  readCommentThreadHome,
-  readCommentVersions,
   readDescriptionCommentFile,
   readDescriptionCommentThreads,
-  readMediaCommentCounts,
-  readMediaCommentThreads,
-  readPageCommentCounts,
-  readPageCommentThread,
-  readPageCommentThreads,
   readTaskMediaCommentCounts,
   startDescriptionCommentThread,
-  startMediaCommentThread,
-  startPageCommentThread,
 } from "../description-comments.js";
 import {
   deleteDroppedManagerChat,
@@ -102,6 +96,12 @@ import {
   reactManagerChat,
   readManagerChatReactions,
 } from "../manager-chat-reactions.js";
+import {
+  readCommentedPicture,
+  readMediaCommentCounts,
+  readMediaCommentThreads,
+  startMediaCommentThread,
+} from "../media-comments.js";
 import { logMemoryRecalls, tallyMemoryRecalls } from "../memory-recall-store.js";
 import {
   countMemoriesIn,
@@ -115,6 +115,14 @@ import {
   rememberMemory,
 } from "../memory-store.js";
 import { deleteWorkspaceRows } from "../organization-store.js";
+import {
+  actOnPageCommentThread,
+  pageCommentStamps,
+  readPageCommentCounts,
+  readPageCommentThread,
+  readPageCommentThreads,
+  startPageCommentThread,
+} from "../page-comments.js";
 import { readPageById, writePage } from "../task-pages.js";
 import { createTask, saveDescriptionText, updateTask } from "../task-store.js";
 import { markThreadUnread, readThreadMarks } from "../thread-reads.js";

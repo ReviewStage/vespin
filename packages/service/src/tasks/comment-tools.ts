@@ -1,18 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
+import {
+  DESCRIPTION_COMMENT_OUTCOME,
+  type DescriptionCommentOutcome,
+} from "@repo/database/models/comment-thread-writes";
 import {
   actOnCommentThread,
   type CommentThreadHolder,
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
   readCommentThread,
   readCommentThreadHolder,
+} from "@repo/database/models/comment-threads";
+import {
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
-  readMediaCopiesCommentThreads,
-  readPageCommentThreads,
 } from "@repo/database/models/description-comments";
+import { readMediaCopiesCommentThreads } from "@repo/database/models/media-comments";
+import { readPageCommentThreads } from "@repo/database/models/page-comments";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   DESCRIPTION_COMMENT_ACTION,

@@ -2,17 +2,19 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import {
-  actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
+} from "@repo/database/models/comment-thread-writes";
+import {
+  actOnCommentThread,
   readCommentThread,
-  startDescriptionCommentThread,
-  startMediaCommentThread,
-  startPageCommentThread,
   withdrawCommentThreadAsk,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-threads";
+import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
+import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
+import { startMediaCommentThread } from "@repo/database/models/media-comments";
+import { startPageCommentThread } from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";

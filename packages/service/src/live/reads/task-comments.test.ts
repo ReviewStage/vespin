@@ -4,12 +4,12 @@ import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
-  readDescriptionCommentThreads,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-thread-writes";
+import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";

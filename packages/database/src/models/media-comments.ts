@@ -27,7 +27,7 @@ import {
   PICTURE_WORKSPACE,
 } from "./attachment-reach.js";
 import { openUnreadFor, readerMarkOn } from "./comment-thread-reads.js";
-import { type DescriptionCommentWriterRef, threadsOf } from "./comment-thread-rows.js";
+import { countsBy, type DescriptionCommentWriterRef, threadsOf } from "./comment-thread-rows.js";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
@@ -293,15 +293,7 @@ export function readMediaCommentCounts(
       attachmentIds: asked,
       ...(workspaceId === undefined ? undefined : { workspaceId }),
     }),
-    (rows) => {
-      const counts: Record<string, DescriptionCommentMediaCount> = {};
-
-      for (const row of rows) {
-        counts[row.attachmentId] = { open: row.open, total: row.total, unread: row.unread };
-      }
-
-      return counts;
-    },
+    (rows) => countsBy(rows, (row) => row.attachmentId),
   );
 }
 

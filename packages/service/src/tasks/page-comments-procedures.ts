@@ -1,10 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import {
-  DESCRIPTION_COMMENT_OUTCOME,
   pageCommentStamps,
   readPageCommentCounts,
   readPageCommentThreads,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/page-comments";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   DESCRIPTION_COMMENT_ACTOR,

@@ -2,9 +2,9 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import {
   type CommentThreadHome,
-  readCommentedPicture,
   readCommentThreadFile,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-threads";
+import { readCommentedPicture } from "@repo/database/models/media-comments";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,

@@ -19,6 +19,7 @@ import type { WithStoredFiles } from "./attachment-body.js";
 import { REACH, type Reach, taskReached } from "./comment-task-reach.js";
 import { openUnreadFor, readerMarkOn } from "./comment-thread-reads.js";
 import {
+  countsBy,
   type DescriptionCommentStamp,
   type DescriptionCommentWriterRef,
   findHomeStamps,
@@ -360,14 +361,6 @@ export function readPageCommentCounts(
       pageIds: asked,
       ...(workspaceId === undefined ? undefined : { workspaceId }),
     }),
-    (rows) => {
-      const counts: Record<string, DescriptionCommentMediaCount> = {};
-
-      for (const row of rows) {
-        counts[row.pageId] = { open: row.open, total: row.total, unread: row.unread };
-      }
-
-      return counts;
-    },
+    (rows) => countsBy(rows, (row) => row.pageId),
   );
 }
