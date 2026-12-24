@@ -178,6 +178,8 @@ export function PickedValue({
     <HStack spacing={GLYPH_GAP.ROW}>
       {look.kind === MENU_ICON.GLYPH ? (
         <GlyphImage glyph={look.glyph} color={look.tone === undefined ? ink : toneInk(look.tone)} />
+      ) : look.kind === MENU_ICON.MARK ? (
+        <Image assetName={look.asset} assetSize={MARK_SIZE.MENU_PHOTO} />
       ) : (
         <LookIcon look={look} toneInk={toneInk} />
       )}

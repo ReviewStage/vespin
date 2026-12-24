@@ -1095,6 +1095,7 @@ function SectionAddRoom() {
 export const FOOTER_TONE = {
   NOTE: "note",
   FAILURE: "failure",
+  DANGER: "danger",
   READ_FAILED: "read-failed",
 } as const;
 
@@ -1122,11 +1123,14 @@ export function SectionFooter({
   const reached = useServiceReached();
   const offline = tone === FOOTER_TONE.READ_FAILED && !reached;
   const failure = tone === FOOTER_TONE.FAILURE || (tone === FOOTER_TONE.READ_FAILED && reached);
-  useAnnounced(failure ? words : undefined, true);
+  const danger = tone === FOOTER_TONE.DANGER;
+  useAnnounced(failure || danger ? words : undefined, true);
 
   if (offline) return <Text>{OFFLINE_READ.title}</Text>;
 
   if (failure) return <ProblemLine text={words} />;
+
+  if (danger) return <Text modifiers={[foregroundStyle(colors.DANGER)]}>{words}</Text>;
 
   if (link === undefined) return <Text>{words}</Text>;
 

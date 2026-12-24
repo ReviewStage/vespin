@@ -1008,7 +1008,7 @@ function EditorForm({
   const github = draft.triggerKind === AUTOMATION_TRIGGER.GITHUB;
 
   const scheduled = draft.triggerKind === AUTOMATION_TRIGGER.SCHEDULE;
-  const triggerProblem = shown[DRAFT_FIELD.SCHEDULE] ?? slackProblem;
+  const scheduleProblem = shown[DRAFT_FIELD.SCHEDULE];
   const nameNote = saving.refusal ?? shown[DRAFT_FIELD.NAME];
 
   const repositoryOptions = [
@@ -1103,7 +1103,8 @@ function EditorForm({
           <ListSection
             title={AUTOMATION_EDITOR_SECTION.TRIGGER}
             footer={
-              triggerProblem ??
+              scheduleProblem ??
+              slackProblem ??
               (scheduled
                 ? nextRunsText(draft, new Date(now))
                 : github
@@ -1114,7 +1115,11 @@ function EditorForm({
                       : WEBHOOK_WORDS.SAVE_FIRST
                     : events.find((each) => each.value === draft.integrationTrigger.event)?.detail)
             }
-            footerTone={footerToneOf(triggerProblem)}
+            footerTone={
+              scheduleProblem === undefined && slackProblem !== undefined
+                ? FOOTER_TONE.DANGER
+                : footerToneOf(scheduleProblem)
+            }
           >
             {triggers.length > 1 ? (
               <MenuPickRow
