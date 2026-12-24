@@ -267,10 +267,13 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>, title =
 
     const renamed = (title: string, byUserId = userId) =>
       Effect.gen(function* () {
+        const before = Option.getOrThrow(yield* readAgent(byUserId, agent.id));
         yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
         const stored = Option.getOrThrow(yield* readAgent(byUserId, agent.id));
 
-        yield* pushedManagerSlackApp(byUserId, stored, ORIGIN).pipe(Effect.provide(services));
+        yield* pushedManagerSlackApp(byUserId, stored, before.title, ORIGIN).pipe(
+          Effect.provide(services),
+        );
       });
 
     const teammate = Effect.gen(function* () {
@@ -478,6 +481,41 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
           manifest.features.bot_user.display_name,
         ]),
         [["Releases", "release-bot"]],
+      );
+    }),
+  );
+
+  it.effect("moves a handle that matches the title along with a rename", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer, "Product");
+
+      yield* manager.create();
+      yield* manager.renamed("Releases");
+      const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+
+      assert.deepEqual(
+        [
+          slack.updated.map((manifest) => manifest.features.bot_user.display_name),
+          Option.map(stored, ({ handle }) => handle),
+        ],
+        [["Releases"], Option.some("Releases")],
+      );
+    }),
+  );
+
+  it.effect("keeps the rename and the old handle when Slack refuses the push", () =>
+    Effect.gen(function* () {
+      const slack = slackApi({ updateRefusal: "invalid_manifest" });
+      const manager = yield* openManagerWithToken(slack.layer, "Product");
+
+      yield* manager.create();
+      yield* manager.renamed("Releases");
+      const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+
+      assert.deepEqual(
+        Option.map(stored, ({ handle }) => handle),
+        Option.some("Product"),
       );
     }),
   );

@@ -330,14 +330,26 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
 });
 
 export const pushedManagerSlackApp = Effect.fn("web/pushedManagerSlackApp")(
-  function* (userId: string, agent: Agent, origin: string) {
+  function* (userId: string, agent: Agent, previousTitle: string | null, origin: string) {
     if (onPrivateSide(agent)) return;
     const ring = yield* hostedKeyRing;
     const app = yield* slackManagerAppOfAgent(ring, agent.organizationId, agent.id);
 
     if (Option.isNone(app)) return;
 
-    yield* syncManagerSlackApp(ring, userId, { agent, app: app.value }, origin);
+    const { appId, handle } = app.value;
+    const title = agent.title?.trim();
+    const followed = title && title !== previousTitle && handle === previousTitle ? title : null;
+    const synced = followed === null ? app.value : { ...app.value, handle: followed };
+
+    yield* syncManagerSlackApp(ring, userId, { agent, app: synced }, origin);
+
+    if (followed !== null) {
+      yield* renameSlackManagerApp(
+        { organizationId: agent.organizationId, agentId: agent.id, appId },
+        followed,
+      );
+    }
   },
   Effect.catch((failure) =>
     Effect.logWarning("A Manager's change could not be pushed to its Slack app", failure),
