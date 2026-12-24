@@ -24,7 +24,7 @@
     background: var(--ui-color-fill-strong);
     pointer-events: none;
     transition-duration: var(--ui-duration-quick);
-    transition-property: translate, width, height, background-color;
+    transition-property: translate, background-color;
     transition-timing-function: var(--ui-motion-pane);
   }
 
