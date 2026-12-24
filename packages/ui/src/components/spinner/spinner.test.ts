@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { Spinner } from "./spinner.js";
+import { Spinner } from "../../index.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
