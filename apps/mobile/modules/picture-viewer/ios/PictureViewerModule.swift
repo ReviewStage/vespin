@@ -1004,6 +1004,7 @@ private final class PlaybackBar: UIVisualEffectView {
   private let onActivity: () -> Void
   private let play = UIButton(configuration: .plain())
   private let mute = UIButton(configuration: .plain())
+  private let more: VideoMenuButton
   private let timeline = UISlider()
   private let elapsed = UILabel()
   private let remaining = UILabel()
@@ -1018,6 +1019,7 @@ private final class PlaybackBar: UIVisualEffectView {
 
   init(onActivity: @escaping () -> Void) {
     self.onActivity = onActivity
+    more = VideoMenuButton(configuration: .plain(), onClose: onActivity)
     super.init(effect: UIGlassEffect(style: .regular))
     cornerConfiguration = .capsule()
     maximumContentSizeCategory = .extraExtraExtraLarge
@@ -1027,7 +1029,10 @@ private final class PlaybackBar: UIVisualEffectView {
     play.addAction(UIAction { [weak self] _ in self?.togglePlay() }, for: .primaryActionTriggered)
     mute.accessibilityIdentifier = "picture-viewer-mute"
     mute.addAction(UIAction { [weak self] _ in self?.toggleMute() }, for: .primaryActionTriggered)
-    for button in [play, mute] {
+    more.accessibilityIdentifier = "picture-viewer-more"
+    more.accessibilityLabel = "More"
+    more.configuration?.image = UIImage(systemName: "ellipsis")
+    for button in [play, mute, more] {
       button.configuration?.baseForegroundColor = .label
       button.configuration?.contentInsets = .zero
     }
@@ -1049,7 +1054,7 @@ private final class PlaybackBar: UIVisualEffectView {
       label.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 
-    let row = UIStackView(arrangedSubviews: [play, elapsed, timeline, remaining, mute])
+    let row = UIStackView(arrangedSubviews: [play, elapsed, timeline, remaining, mute, more])
     row.alignment = .center
     row.spacing = playbackGap
     row.translatesAutoresizingMaskIntoConstraints = false
@@ -1064,6 +1069,8 @@ private final class PlaybackBar: UIVisualEffectView {
       play.heightAnchor.constraint(equalToConstant: playbackHeight),
       mute.widthAnchor.constraint(equalToConstant: playbackHeight),
       mute.heightAnchor.constraint(equalToConstant: playbackHeight),
+      more.widthAnchor.constraint(equalToConstant: playbackHeight),
+      more.heightAnchor.constraint(equalToConstant: playbackHeight),
     ])
     refresh()
   }
@@ -1077,7 +1084,10 @@ private final class PlaybackBar: UIVisualEffectView {
 
   var isPlaying: Bool { player?.timeControlStatus == .playing }
 
+  var menuOpen: Bool { more.isOpen }
+
   func follow(_ next: AVPlayer?) {
+    more.follow(next)
     guard next !== player else { return }
     if let ticks { player?.removeTimeObserver(ticks) }
     ticks = nil
@@ -1289,7 +1299,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private var topBarTopConstraint: NSLayoutConstraint?
   private let titlePill = PictureTitlePill()
   private var shareButton: UIButton?
-  private var videoMenu: VideoMenuButton?
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
   private let bottomBar = PassThroughStack()
@@ -1412,22 +1421,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     share.accessibilityLabel = "Share"
     shareButton = share
 
-    var moreConfig = UIButton.Configuration.glass()
-    moreConfig.image = UIImage(
-      systemName: "ellipsis",
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
-    )
-    moreConfig.cornerStyle = .capsule
-    moreConfig.baseForegroundColor = .label
-    let more = VideoMenuButton(configuration: moreConfig) { [weak self] in self?.restLater() }
-    more.accessibilityIdentifier = "picture-viewer-more"
-    more.accessibilityLabel = "More"
-    videoMenu = more
-
-    let trailing = UIStackView(arrangedSubviews: [share, more])
-    trailing.spacing = topBarItemGap
-    trailing.translatesAutoresizingMaskIntoConstraints = false
-    topBar.addSubview(trailing)
+    share.translatesAutoresizingMaskIntoConstraints = false
+    topBar.addSubview(share)
 
     topBar.addSubview(titlePill)
 
@@ -1451,21 +1446,19 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       close.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       close.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
-      trailing.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -topBarHorizontalInset),
-      trailing.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      trailing.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
-      trailing.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      share.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -topBarHorizontalInset),
+      share.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      share.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
+      share.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
       share.widthAnchor.constraint(equalToConstant: topBarButtonSize),
       share.heightAnchor.constraint(equalToConstant: topBarButtonSize),
-      more.widthAnchor.constraint(equalToConstant: topBarButtonSize),
-      more.heightAnchor.constraint(equalToConstant: topBarButtonSize),
 
       centered,
       titlePill.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
       titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
       titlePill.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
       titlePill.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: topBarItemGap),
-      titlePill.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -topBarItemGap),
+      titlePill.trailingAnchor.constraint(lessThanOrEqualTo: share.leadingAnchor, constant: -topBarItemGap),
     ])
   }
 
@@ -1604,8 +1597,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     let appears = playback.isHidden && player != nil
     playback.isHidden = player == nil
     playback.follow(player)
-    videoMenu?.isHidden = player == nil
-    videoMenu?.follow(player)
     restLater()
     guard appears else { return }
     playback.alpha = 0
@@ -1618,7 +1609,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     rest = Task { [weak self] in
       try? await Task.sleep(for: .seconds(restSeconds))
       guard !Task.isCancelled, let self else { return }
-      if self.presentedViewController != nil || self.videoMenu?.isOpen == true || [.began, .changed].contains(self.drag.state) {
+      if self.presentedViewController != nil || self.playback.menuOpen || [.began, .changed].contains(self.drag.state) {
         self.restLater()
       } else {
         self.toggleBars()
