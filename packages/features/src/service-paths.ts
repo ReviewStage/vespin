@@ -1,4 +1,5 @@
 import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
+import { LATER_PATH } from "@repo/wire/later";
 
 export const HOSTED_SERVICE_PATH = {
   EVENTS: "/api/events",
@@ -51,7 +52,7 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN: "/api/account/custom-mcp-servers/begin",
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
   INBOX: "/api/inbox",
-  LATER: "/api/later",
+  LATER: LATER_PATH,
   COMPOSER_DRAFTS: "/api/composer-drafts",
   COMPOSER_DRAFT_FILE: "/api/composer-drafts/file",
   SENT: "/api/sent",

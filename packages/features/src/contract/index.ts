@@ -21,7 +21,6 @@ import { hostsContract } from "./hosts.js";
 import { inboxContract } from "./inbox.js";
 import { installedSkillsContract } from "./installed-skills.js";
 import { integrationsContract } from "./integrations.js";
-import { laterContract } from "./later.js";
 import { linkPreviewsContract } from "./link-previews.js";
 import { liveContract } from "./live.js";
 import { liveActivitiesContract } from "./live-activities.js";
@@ -121,7 +120,6 @@ export type HostedContract = typeof operationsContract & {
   taskFiles: typeof taskFilesContract;
   taskFollowers: typeof taskFollowersContract;
   taskSections: typeof taskSectionsContract;
-  later: typeof laterContract;
   sent: typeof sentContract;
   voice: typeof voiceContract;
   workspaceEnvironment: typeof workspaceEnvironmentContract;
@@ -181,7 +179,6 @@ export const hostedContract: HostedContract = {
   taskFiles: taskFilesContract,
   taskFollowers: taskFollowersContract,
   taskSections: taskSectionsContract,
-  later: laterContract,
   sent: sentContract,
   voice: voiceContract,
   workspaceEnvironment: workspaceEnvironmentContract,

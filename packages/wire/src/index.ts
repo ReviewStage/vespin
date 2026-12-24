@@ -9,7 +9,7 @@ export {
 
 export { COMMAND_PREFIX, type CommandPrefix, CommandPrefixSchema } from "./command-prefix.js";
 
-export { countedNumber } from "./counted-number.js";
+export { countedNumber, LATEST_INSTANT } from "./counted-number.js";
 
 export {
   GITHUB_HOST,
