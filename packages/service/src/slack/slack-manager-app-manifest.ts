@@ -173,7 +173,7 @@ export function slackManagerShownHandle(
   return handle ?? slackManagerBotName(title.trim(), memberNames);
 }
 
-export function slackManagerFallbackHandle(title: string): string {
+function slackManagerFallbackHandle(title: string): string {
   const room = SLACK_MANAGER_HANDLE_MAX_CHARS - FALLBACK_HANDLE_SUFFIX.length;
 
   return `${title.trim().slice(0, room).trimEnd()}${FALLBACK_HANDLE_SUFFIX}`;

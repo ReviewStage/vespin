@@ -389,6 +389,14 @@ export function ManagerSlackAppRow({
   const handle = typed ?? prefilled.slice(0, SLACK_MANAGER_HANDLE_MAX_CHARS);
   const clash = unmade ? clashingChannel(read.data, handle) : undefined;
 
+  const nameRefused =
+    problem !== undefined && installing.data?.failure === SLACK_MANAGER_APP_FAILURE.NAME_REFUSED;
+
+  const change = (next: string) => {
+    setTyped(next);
+    setProblem(undefined);
+  };
+
   const handleWords = clash === undefined ? WORDS.HANDLE_HINT : slackHandleClashWords(clash);
   const named = standing?.handle;
   const slackUrl = installed ? standing?.slackUrl : undefined;
@@ -447,9 +455,9 @@ export function ManagerSlackAppRow({
           autoCorrect={false}
           spellCheck={false}
           maxLength={SLACK_MANAGER_HANDLE_MAX_CHARS}
-          invalid={clash !== undefined}
+          invalid={clash !== undefined || nameRefused}
           value={handle}
-          onChange={setTyped}
+          onChange={change}
         />
       </ReplayPrivate>
       <Button
