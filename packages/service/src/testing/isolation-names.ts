@@ -1,3 +1,4 @@
+import { INBOX_APPROVAL_OPTION } from "@repo/features/inbox-wire";
 import { WORKSPACE_EXPERIMENT_LIST } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 
@@ -74,6 +75,24 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["subscriptionId", [SUBSCRIPTIONS]],
   ["subscriptionIds", [SUBSCRIPTIONS]],
   ["actionId", [RUN_ACTIONS]],
+  ["memberTools.workspace", [["organization", "slug"]]],
+  ["memberTools.threadId", [ITEMS]],
+  ["memberTools.manager", [AGENTS]],
+  ["memberTools.askId", [MESSAGES]],
+  ["memberTools.pageId", [PAGES]],
+  ["memberTools.memoryId", [MEMORIES]],
+  ["memberTools.automationId", [["automation", "id"]]],
+  ["memberTools.skillId", [["installed_skill", "id"]]],
+  ["memberTools.lineId", [["messages", "id"]]],
+  ["memberTools.tabId", [["agent_browser_tab", "id"]]],
+  ["memberTools.connection", [["integration_connection", "connection_name"]]],
+  ["memberTools.otherTaskId", [TASKS]],
+  ["memberTools.subTaskIds", [TASKS]],
+  ["memberTools.blockedBy", [TASKS]],
+  ["memberTools.blocks", [TASKS]],
+  ["memberTools.update_task.add", [TASKS]],
+  ["memberTools.update_task.remove", [TASKS]],
+  ["memberTools.delete_environment_variable.name", [["workspace_environment_variable", "name"]]],
   ["invitationId", [["invitation", "id"]]],
   ["organizationId", [["integration_installation", "external_id"]]],
   ["installationId", [["integration_installation", "external_id"]]],
@@ -134,7 +153,7 @@ const ID_OF_NOTHING = "0f0e0d0c-0b0a-4908-8706-050403020103";
 
 export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["version", [1, "1"]],
-  ["seq", ["1"]],
+  ["seq", ["1", 1]],
   ["index", ["0"]],
   ["number", ["7", 7]],
   ["provider", ["linear", "anthropic"]],
@@ -183,6 +202,8 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["pushDevices.register.token", ["ab".repeat(32)]],
   ["account.writeViewChoice.id", [ID_OF_NOTHING]],
   ["button", [ID_OF_NOTHING]],
+  ["memberTools.answer_ask.choices", [INBOX_APPROVAL_OPTION.APPROVE]],
+  ["memberTools.agent_pull_request_action.threadId", ["PRRT_words"]],
   ["live.before", []],
   ["tasks.find.number", ["1"]],
   ["account.addSound.clip", ["data:audio/wav;base64,UklGRgQAAABXQVZF"]],

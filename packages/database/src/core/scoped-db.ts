@@ -12,6 +12,8 @@ import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
+import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { Database, type DatabaseClient, queryBuilder } from "./query.js";
 import {
@@ -19,6 +21,8 @@ import {
   automationScope,
   deviceRequestScope,
   itemScope,
+  pageScope,
+  selfScope,
   taskScope,
   workspaceScope,
 } from "./scope.js";
@@ -101,7 +105,7 @@ function scopedReads(db: DatabaseClient, viewer: Viewer) {
       db
         .select(fields)
         .from(agentTable)
-        .where(and(agentScope(viewer), where)),
+        .where(and(agentScope(viewer), agentTaskReached(viewer), where)),
     selectInboxItems: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
@@ -135,6 +139,32 @@ function scopedReads(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
+function scopedCollectionReads(db: DatabaseClient, viewer: Viewer) {
+  return {
+    selectAutomations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(automation)
+        .where(and(automationScope(viewer), where)),
+    selectPages: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(taskPageVersion)
+        .where(and(pageScope(viewer), where)),
+    selectTaskSections: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(taskSection)
+        .where(
+          and(
+            selfScope(viewer, taskSection.userId),
+            workspaceScope(viewer, taskSection.organizationId),
+            where,
+          ),
+        ),
+  };
+}
+
 function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   return {
     updateDeviceRequests: (set: PgUpdateSetSource<typeof deviceAgentRequest>, where?: SQL) =>
@@ -151,7 +181,9 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
-export type ScopedDatabase = ReturnType<typeof scopedReads> & ReturnType<typeof scopedWrites>;
+export type ScopedDatabase = ReturnType<typeof scopedReads> &
+  ReturnType<typeof scopedCollectionReads> &
+  ReturnType<typeof scopedWrites>;
 
 export interface MemberDatabase extends ScopedDatabase {
   readonly userId: string;
@@ -168,6 +200,7 @@ function unscopedFor(db: DatabaseClient, job: string): SystemDatabase {
 export function scopedDb(db: DatabaseClient) {
   const scoped = (viewer: Viewer): ScopedDatabase => ({
     ...scopedReads(db, viewer),
+    ...scopedCollectionReads(db, viewer),
     ...scopedWrites(db, viewer),
   });
 
