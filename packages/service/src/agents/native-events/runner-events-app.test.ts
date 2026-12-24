@@ -31,6 +31,7 @@ import {
   storeWriter,
   TURN_PAUSE,
 } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
@@ -40,6 +41,7 @@ import {
   AGENT_ARCHIVER,
   AGENT_FAILURE,
   AGENT_KIND,
+  AGENT_MACHINE,
   AGENT_PAYER,
   type AgentPayer,
 } from "@repo/features/agent-wire";
@@ -53,12 +55,19 @@ import { TASK_STATUS } from "@repo/features/task-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_STATUS, valueFromJsonText, type WireRecord, type WireValue } from "@repo/wire";
+import {
+  RUNNER_PROTOCOL,
+  type RunnerHandshake,
+  TURN_STATUS,
+  valueFromJsonText,
+  type WireRecord,
+  type WireValue,
+} from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { asc, eq, sql } from "drizzle-orm";
-import { Clock, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
+import { Clock, Duration, Effect, ErrorReporter, Layer, Metric, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -146,6 +155,7 @@ const standingWith = (
       bearer: string | undefined,
       events: readonly RunnerEvent[],
       launch: number | null = RECORDED_LAUNCH,
+      handshake?: RunnerHandshake,
     ) =>
       Effect.promise(async () => {
         const headers = new Headers({ "content-type": "application/json" });
@@ -157,7 +167,7 @@ const standingWith = (
           new Request(launch === null ? url : launchUrl(url, launch), {
             method: "POST",
             headers,
-            body: JSON.stringify({ events }),
+            body: JSON.stringify({ handshake, events }),
           }),
         );
 
@@ -367,7 +377,75 @@ function drawn(part: StoredUIMessage["parts"][number]): readonly WireValue[] {
   return fields;
 }
 
+const attachesCounted = Effect.map(Metric.snapshot, (metrics) => {
+  const counted = { sent: 0, missing: 0 };
+
+  for (const metric of metrics) {
+    if (metric.id !== "app.runner.attaches" || metric.type !== "Counter") continue;
+    const handshake = metric.attributes?.handshake;
+
+    if (handshake === "sent" || handshake === "missing") {
+      counted[handshake] = Number(metric.state.count);
+    }
+  }
+
+  return counted;
+});
+
 it.layer(SUITE)("the runner events route", (it) => {
+  it.effect.each([
+    { said: "a matching handshake", protocol: RUNNER_PROTOCOL, counts: { sent: 1, missing: 0 } },
+    { said: "no handshake", protocol: undefined, counts: { sent: 0, missing: 1 } },
+  ])("a runner sending $said attaches, counted once a launch", ({ protocol, counts }) =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentWithBearer;
+      const events = workflowTurn(agent.lineId);
+      const handshake = protocol === undefined ? undefined : { protocol, harnessVersion: "2.1.0" };
+      const before = yield* attachesCounted;
+
+      const attach = yield* post(agent.bearer, [], RECORDED_LAUNCH, handshake);
+      yield* post(agent.bearer, events.slice(0, 2), RECORDED_LAUNCH, handshake);
+      yield* post(agent.bearer, events.slice(2), RECORDED_LAUNCH, handshake);
+
+      const after = yield* attachesCounted;
+      const { turns: settled } = yield* transcriptOf(agent.target.conversationId);
+      assert.equal(attach.status, HOSTED_HTTP_STATUS.OK);
+      assert.deepEqual(
+        settled.map((turn) => turn.status),
+        [TURN_STATUS.SETTLED],
+      );
+      assert.deepEqual(
+        { sent: after.sent - before.sent, missing: after.missing - before.missing },
+        counts,
+      );
+    }),
+  );
+
+  it.effect.each([
+    { machine: AGENT_MACHINE.VERCEL, fix: "Rebuild the sandbox image" },
+    { machine: AGENT_MACHINE.DEVICE, fix: "Update Vespin on this agent's device" },
+  ])(
+    "a runner on $machine whose protocol the service cannot speak is refused, told the fix",
+    ({ machine, fix }) =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentWithBearer;
+        const db = yield* Database;
+        yield* db.update(agentTable).set({ machine }).where(eq(agentTable.id, agent.agentId));
+
+        const refused = yield* post(agent.bearer, [], RECORDED_LAUNCH, {
+          protocol: RUNNER_PROTOCOL + 1,
+          harnessVersion: "2.1.0",
+        });
+
+        assert.equal(refused.status, HOSTED_HTTP_STATUS.UPGRADE_REQUIRED);
+        assert.deepEqual(refused.body, {
+          protocolRefused: `This agent's runner speaks protocol ${RUNNER_PROTOCOL + 1}, and Vespin speaks protocol ${RUNNER_PROTOCOL}. ${fix}, then send a message to try again.`,
+        });
+      }),
+  );
+
   it.effect(
     "P00's workflow turn lands as one turn: the line it took, each call settled, the words, and its cost",
     () =>
