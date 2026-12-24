@@ -89,7 +89,7 @@ const ONE = { one: sql`1` };
 
 const ONE_ROW = sql`(select 1) as "one"`;
 
-function agentReached(viewer: Viewer, id: string, also?: SQL): SQL {
+function throughItsTask(viewer: Viewer): SQL | undefined {
   const taskReached = exists(
     queryBuilder
       .select(ONE)
@@ -97,18 +97,22 @@ function agentReached(viewer: Viewer, id: string, also?: SQL): SQL {
       .where(and(eq(task.id, agentTable.taskId), taskScope(viewer))),
   );
 
+  return or(isNull(agentTable.taskId), taskReached);
+}
+
+function managersReached(viewer: Viewer): SQL {
+  return (
+    and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentScope(viewer), throughItsTask(viewer)) ??
+    sql`false`
+  );
+}
+
+function agentReached(viewer: Viewer, id: string, also?: SQL): SQL {
   return exists(
     queryBuilder
       .select(ONE)
       .from(agentTable)
-      .where(
-        and(
-          eq(agentTable.id, id),
-          also,
-          agentScope(viewer),
-          or(isNull(agentTable.taskId), taskReached),
-        ),
-      ),
+      .where(and(eq(agentTable.id, id), also, agentScope(viewer), throughItsTask(viewer))),
   );
 }
 
@@ -224,6 +228,12 @@ export const LIVE_SCOPE = {
     rows: [taskSync, agentSync],
     admission: TASK_ADMISSION_TABLES,
     reached: taskScope,
+    lost: lostReach,
+  },
+  MANAGERS: {
+    rows: [agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: managersReached,
     lost: lostReach,
   },
   ITEMS: {

@@ -12,17 +12,12 @@ import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
   attachmentSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
   managerChatPinSync,
   managerChatReactionSync,
-  managerMemberSync,
-  memberSync,
   slackAgentThreadSync,
-  taskSync,
   threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
@@ -66,7 +61,7 @@ import {
   filesStatement as threadFilesStatement,
   messagesStatement as threadMessagesStatement,
 } from "./messages.js";
-import { lostReach, lostReachWhere, TASK_ADMISSION_TABLES } from "./task-reach.js";
+import { lostReachWhere } from "./task-reach.js";
 
 const SEQ = /^\d{1,15}$/u;
 
@@ -274,22 +269,17 @@ function topicsOf(userId: string) {
 }
 
 export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
+  scope: { of: LIVE_SCOPE.MANAGERS },
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
     slackAgentThreadSync,
     attachmentSync,
-    agentSync,
-    memberSync,
     userSync,
     threadReadSync,
     laterItemSync,
     inboxItemSync,
-    taskSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-    managerMemberSync,
   ],
   topics: ({ userId }) => topicsOf(userId),
   statements: ({ userId, before, claims }) => ({
@@ -480,27 +470,21 @@ function threadRowsTopics(userId: string) {
 }
 
 export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
+  scope: { of: LIVE_SCOPE.MANAGERS },
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
     slackAgentThreadSync,
     attachmentSync,
-    agentSync,
-    memberSync,
     userSync,
     threadReadSync,
     laterItemSync,
     inboxItemSync,
-    taskSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-    managerMemberSync,
   ],
   topics: ({ userId }) => threadRowsTopics(userId),
   statements: ({ userId, before, claims }) => threadRowsParts(userId, before, claims),
   delta: {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: {
       threads: { table: inboxMessageSync, column: inboxMessage.id },
@@ -512,7 +496,6 @@ export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
       messages: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
       files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
     }),
-    lost: ({ userId }, moved) => lostReach(userId, moved),
     statements: ({ userId, before, claims }, moved) =>
       threadRowsDelta(userId, before, claims, moved),
   },

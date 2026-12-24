@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { joinedAgentScope } from "@repo/database/core/scope";
 import { memberQueries, type ScopedQueries } from "@repo/database/core/scoped-db";
 import { milestonesOfAgent } from "@repo/database/models/agent-milestones";
 import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
@@ -13,11 +14,7 @@ import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { agentWorksForSeenBy } from "@repo/database/models/origins";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
-import {
-  agentReachableBy,
-  MANAGER_IS_PRIVATE,
-  taskReadableBy,
-} from "@repo/database/models/workspace-store";
+import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
 import {
   agentPin,
   agentRead,
@@ -65,6 +62,7 @@ import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { NO_TASK_OWNER, TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
 import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
+import { Viewer } from "@repo/wire";
 import {
   and,
   asc,
@@ -203,7 +201,10 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
         .leftJoin(
           manager,
-          and(eq(manager.id, task.managerAgentId), agentReachableBy(userId, manager)),
+          and(
+            eq(manager.id, task.managerAgentId),
+            joinedAgentScope(Viewer.cases.Member.make({ userId }), manager),
+          ),
         ),
   );
 }
