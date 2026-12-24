@@ -1499,8 +1499,9 @@
     }
 
     .ui-landing-delegation-lane > .ui-landing-solid {
-      width: 72px;
-      height: 72px;
+      width: min(72px, 100%);
+      height: auto;
+      aspect-ratio: 1;
     }
 
     .ui-landing-delegation-track {
