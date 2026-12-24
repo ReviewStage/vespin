@@ -2117,15 +2117,11 @@ it.effect(
           HOSTED_HTTP_STATUS.OK,
         );
 
-        assert.deepEqual(
-          listed.map(({ id, role }) => ({ id, role })),
-          [{ id: made.id, role: "member" }],
-        );
-        assert.deepEqual(
-          yield* liveInvitationsOf(ada, acme, yield* Clock.currentTimeMillis),
-          listed,
-        );
-        assert.equal("offer" in offered ? offered.offer.role : undefined, "member");
+        expect(listed.map(({ id, role }) => ({ id, role }))).toEqual([
+          { id: made.id, role: "member" },
+        ]);
+        expect(yield* liveInvitationsOf(ada, acme, yield* Clock.currentTimeMillis)).toEqual(listed);
+        expect("offer" in offered ? offered.offer.role : undefined).toBe("member");
       }).pipe(Effect.provide(plugin.database));
     }),
 );
