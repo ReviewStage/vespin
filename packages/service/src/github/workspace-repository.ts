@@ -6,6 +6,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
+import { repositoryParts } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -63,7 +64,7 @@ export const workspaceRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
       unreached.reason === REPOSITORY_UNREACHED.OTHER_OWNER);
 
   if (!movable) return yield* Effect.fail(repositoryNotReachable(unreached));
-  const [owner = ""] = repository.split("/");
+  const { owner } = repositoryParts(repository);
 
   const elsewhere = yield* hostedStoreOrUnavailable(
     memberWorkspaceOnOwner(mover, owner, organizationId),

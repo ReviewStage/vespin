@@ -1,4 +1,5 @@
 import type { RedPullRequestCandidate } from "@repo/database/models/red-pull-requests";
+import { repositoryParts } from "@repo/wire";
 import { Schema } from "effect";
 
 const MERGEABILITY_OPERATION = "PullRequestMergeability";
@@ -33,7 +34,7 @@ export function mergeabilityVariables(
   fullName: string,
   numbers: readonly number[],
 ): Readonly<Record<string, string | number>> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return Object.fromEntries([
     ["owner", owner],
