@@ -238,10 +238,10 @@ test("the invite field lights the chip a repeated address names, and its chips t
       );
     });
 
-  const chips = () => [...document.querySelectorAll(".ui-email-chip")];
+  const chips = () => [...document.querySelectorAll(".ui-tag__chip")];
 
   const lit = () =>
-    chips().flatMap((one) => (one.matches("[data-landed]") ? [one.textContent] : []));
+    chips().flatMap((one) => (one.matches("[data-flash]") ? [one.textContent] : []));
 
   const drawn = () => chips().map((one) => one.textContent);
 
@@ -266,8 +266,16 @@ test("the invite field lights the chip a repeated address names, and its chips t
   expect(document.activeElement).toBe(input);
 
   press("Backspace");
-  expect(input?.value).toBe("carol@example.com");
+  expect(drawn()).toHaveLength(2);
+  press("Backspace");
   expect(drawn()).toEqual([expect.stringContaining("alice@example.com")]);
+
+  type("sam@gmail,");
+  expect(input?.matches("[aria-invalid]")).toBe(true);
+  press("ArrowLeft");
+  press("Enter");
+  expect(input?.value).toBe("sam@gmail");
+  expect(input?.matches("[aria-invalid]")).toBe(false);
 });
 
 test("useInvitees chunks submissions larger than the batch maximum", async () => {

@@ -1,14 +1,10 @@
-import { identityLetter } from "@repo/features/workspace-tile";
-import { type ClipboardEvent, type KeyboardEvent, type Ref, useRef } from "react";
+import { type ClipboardEvent, type KeyboardEvent, type Ref, useId, useRef, useState } from "react";
 import { isComposingKey } from "../../composing-key.js";
-import { AlertIcon, CheckIcon, RemoveIcon } from "../../icons/lucide-glyphs.js";
+import { AlertIcon, CheckIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
-import { ANNOUNCE, announce } from "../announcer/announcer.js";
-import { ChipName } from "../chip/chip.js";
 import type { FieldControl } from "../form-field/form-field.js";
-import { LANDED, land } from "../landed/landed.js";
-import { Tooltip } from "../tooltip/hint.js";
+import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
 export const EMAIL_CHIP_STATE = {
   DRAFT: "draft",
@@ -48,14 +44,7 @@ function endsAddress(words: string): boolean {
   return lastWord.includes("@");
 }
 
-function pastedList(pasted: string): boolean {
-  const kept = pasted.trim();
-
-  return [" ", "\t", "\n", ",", ";"].some((mark) => kept.includes(mark));
-}
-
-const WELL =
-  "ui-email-chips box-border flex w-full min-w-0 min-h-email-chips max-h-text-area-grow-max flex-wrap items-center gap-chip-tight overflow-y-auto overscroll-contain rounded-ui-10 border border-border bg-field px-ui-6 py-email-chips-block shadow-email-chips cursor-text transition-[border-color,background-color] duration-(--ui-duration-quick) ease-plain hover:border-border-strong focus-within:border-email-chips-focus focus-within:bg-field-focus data-invalid:border-destructive data-invalid:bg-email-chips-invalid aria-disabled:cursor-default aria-disabled:border-border aria-disabled:opacity-disabled";
+const SPLIT = /[\s,;]+/;
 
 const NOT_AUTOFILLED = {
   autoComplete: "invitees",
@@ -65,113 +54,32 @@ const NOT_AUTOFILLED = {
   "data-form-type": "other",
 } as const;
 
-const TYPING =
-  "ui-email-chips-typing m-0 h-email-chip min-w-email-chips-typing flex-[1_0_var(--spacing-email-chips-typing)] border-0 bg-transparent px-ui-6 py-0 font-body text-caption font-text text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-default pointer-coarse:h-email-chip-touch pointer-coarse:text-caption-touch";
-
-const CHIP =
-  "ui-email-chip relative isolate m-0 box-border inline-flex h-email-chip min-w-0 max-w-full items-center gap-email-chips-block rounded-email-chip border border-muted bg-muted px-ui-2 font-body text-caption font-caption leading-caption text-foreground whitespace-nowrap cursor-default pointer-coarse:h-email-chip-touch";
-
-const FACE =
-  "m-0 inline-flex min-w-0 items-center gap-email-chips-block border-0 bg-transparent p-0 text-inherit font-[inherit] leading-caption last:pe-ui-6";
-
-const MARK =
-  "flex size-email-chip-mark flex-none items-center justify-center rounded-full [&>svg]:size-ui-12";
-
-const LETTER = "bg-muted text-muted-foreground text-email-chip-letter font-label leading-none";
-
-const REMOVE =
-  "ui-email-chip-remove relative m-0 flex size-email-chip-mark flex-none items-center justify-center rounded-email-chip-remove border-0 bg-transparent p-0 text-soft-foreground cursor-press transition-[background-color,color] duration-(--ui-duration-quick) ease-plain before:absolute before:-inset-ui-4 before:content-[''] hover:bg-fill-selected hover:text-foreground pointer-coarse:size-ui-24 [&>svg]:size-chip-remove-glyph";
-
-function ChipMark({ chip }: { chip: EmailChip }): React.JSX.Element {
-  switch (chip.state) {
-    case EMAIL_CHIP_STATE.DRAFT:
-      return (
-        <span className={`${MARK} ${LETTER}`} aria-hidden="true">
-          <ReplayPrivate>{identityLetter(chip.words)}</ReplayPrivate>
-        </span>
-      );
-    case EMAIL_CHIP_STATE.SENDING:
-      return (
-        <span className={MARK} aria-hidden="true">
-          <span className="size-ui-6 rounded-full bg-working" />
-        </span>
-      );
-    case EMAIL_CHIP_STATE.SENT:
-      return (
-        <span className={`${MARK} text-complete`}>
-          <CheckIcon />
-        </span>
-      );
-    case EMAIL_CHIP_STATE.BAD:
-    case EMAIL_CHIP_STATE.REFUSED:
-      return (
-        <span className={`${MARK} text-destructive`}>
-          <AlertIcon />
-        </span>
-      );
-  }
+function isWrong(chip: EmailChip): boolean {
+  return chip.state === EMAIL_CHIP_STATE.BAD || chip.state === EMAIL_CHIP_STATE.REFUSED;
 }
 
-function AddressChip({
-  chip,
-  onRemove,
-  onEdit,
-  disabled,
-}: {
-  chip: EmailChip;
-  onRemove: () => void;
-  onEdit: () => void;
-  disabled: boolean;
-}): React.JSX.Element {
-  const settled = chip.state === EMAIL_CHIP_STATE.SENDING || chip.state === EMAIL_CHIP_STATE.SENT;
+function isSettled(chip: EmailChip): boolean {
+  return chip.state === EMAIL_CHIP_STATE.SENDING || chip.state === EMAIL_CHIP_STATE.SENT;
+}
 
-  const words = (
-    <>
-      <ChipMark chip={chip} />
-      <ChipName>
-        <ReplayPrivate>{chip.words}</ReplayPrivate>
-      </ChipName>
-    </>
-  );
-
-  if (disabled || settled) {
-    return (
-      <span className={CHIP} aria-busy={chip.state === EMAIL_CHIP_STATE.SENDING ? true : undefined}>
-        <span className={FACE}>{words}</span>
-      </span>
-    );
-  }
-
-  const face = (
-    <button type="button" className={`${FACE} cursor-press`} onClick={onEdit}>
-      {words}
-      <span
-        className="pointer-events-none absolute -inset-px rounded-email-chip"
-        data-focus-ring=""
-        aria-hidden="true"
-      />
-    </button>
-  );
-
+function ChipAvatar({ chip }: { chip: EmailChip }): React.JSX.Element {
   return (
-    <span className={CHIP}>
-      {chip.reason === undefined ? face : <Tooltip label={chip.reason}>{face}</Tooltip>}
-      <button
-        type="button"
-        className={REMOVE}
-        aria-label={`Remove ${chip.words}`}
-        onClick={onRemove}
-      >
-        <RemoveIcon />
-      </button>
+    <span className="ui-tag__avatar" aria-hidden="true">
+      {isWrong(chip) ? (
+        <AlertIcon />
+      ) : chip.state === EMAIL_CHIP_STATE.SENT ? (
+        <CheckIcon />
+      ) : (
+        (Array.from(chip.words)[0] ?? "").toUpperCase()
+      )}
     </span>
   );
 }
 
 export function EmailChipsField({
-  chips,
-  typed,
-  onTyped,
+  chips: tags,
+  typed: draft,
+  onTyped: setDraft,
   onAdd,
   onRemove,
   field,
@@ -193,166 +101,228 @@ export function EmailChipsField({
   onSubmit?: (() => void) | undefined;
   ref?: Ref<HTMLInputElement> | undefined;
 }): React.JSX.Element {
-  const well = useRef<HTMLDivElement | null>(null);
-  const words = useRef<HTMLInputElement | null>(null);
+  const autoId = useId();
+  const messageId = `${autoId}-message`;
+  const liveId = `${autoId}-live`;
 
-  const drawn = () =>
-    chips.flatMap((chip, at) => {
-      const element = well.current?.children[at];
+  const [armed, setArmed] = useState(false);
+  const [flash, setFlash] = useState<RepeatedChipIds>([]);
+  const [said, setSaid] = useState("");
+  const input = useRef<HTMLInputElement | null>(null);
+  const box = useRef<HTMLDivElement | null>(null);
 
-      return element instanceof HTMLElement ? [{ chip, element }] : [];
-    });
+  const message = tags.find((t) => isWrong(t) && t.reason !== undefined)?.reason;
+  const invalid = field?.["aria-invalid"] === true || tags.some(isWrong);
 
-  const take = (words: string) => {
-    onTyped("");
+  const commit = (text: string) => {
+    setDraft("");
+    const words = text.split(SPLIT).filter(Boolean).join(" ");
 
-    if (words.trim() === "") return;
-    const repeated = onAdd(words);
-    const held = drawn().filter(({ chip }) => repeated.includes(chip.id));
+    if (words === "") return;
+    const repeated = onAdd(text);
+    setFlash(repeated);
+    setSaid(repeated.length > 0 ? "Already added" : `${words} added`);
+    const at = tags.findIndex((t) => repeated.includes(t.id));
 
-    if (held.length === 0) return;
-    held[0]?.element.scrollIntoView({ block: "nearest" });
-
-    for (const { element } of held) land(element, LANDED.HELD);
-
-    announce(ANNOUNCE.POLITE, "Already added");
+    if (at !== -1) chips()[at]?.scrollIntoView({ block: "nearest" });
   };
 
-  const lift = (chip: EmailChip) => {
-    onRemove(chip.id);
-    words.current?.focus();
+  const remove = (tag: EmailChip, focusInput = true) => {
+    onRemove(tag.id);
+    setSaid(`${tag.words} removed`);
+
+    if (focusInput) input.current?.focus();
   };
 
-  const edit = (chip: EmailChip) => {
-    lift(chip);
-    onTyped(chip.typed);
+  const edit = (tag: EmailChip) => {
+    remove(tag);
+    setDraft(tag.typed);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (isComposingKey(event)) return;
-    const blank = typed.trim() === "";
+  const chips = () => [...(box.current?.querySelectorAll<HTMLElement>(".ui-tag__chip") ?? [])];
 
-    if (event.key === "Enter") {
-      event.preventDefault();
-      take(typed);
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (isComposingKey(e)) return;
+    const blank = draft.trim() === "";
 
-      if (blank || event.metaKey || event.ctrlKey) onSubmit?.();
-    } else if (event.key === "Tab" && !blank) {
-      event.preventDefault();
-      take(typed);
-    } else if (event.key === "Backspace" && typed === "") {
-      const last = chips.at(-1);
+    if (e.key === "Enter" || (e.key === "Tab" && !blank)) {
+      e.preventDefault();
+      commit(draft);
 
-      const locked =
-        last?.state === EMAIL_CHIP_STATE.SENDING || last?.state === EMAIL_CHIP_STATE.SENT;
-
-      if (last === undefined || locked) return;
-      event.preventDefault();
-      edit(last);
-    }
-  };
-
-  const onWalk = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-
-    const stops = drawn().flatMap(({ chip, element }) => {
-      const face = element.querySelector("button");
-
-      return face === null ? [] : [{ chip, element, face }];
-    });
-
-    const { target } = event;
-
-    if (target === words.current) {
-      const last = stops.at(-1);
-
-      if (event.key !== "ArrowLeft" || typed !== "" || last === undefined) return;
-      event.preventDefault();
-      last.face.focus();
+      if (e.key === "Enter" && (blank || e.metaKey || e.ctrlKey)) onSubmit?.();
 
       return;
     }
 
-    const at = stops.findIndex(({ element }) => target instanceof Node && element.contains(target));
+    const last = tags.at(-1);
 
-    const stop = stops[at];
+    if (e.key === "Backspace" && !draft && last !== undefined && !isSettled(last)) {
+      e.preventDefault();
 
-    if (stop === undefined) return;
-    const after = stops[at + 1]?.face ?? words.current;
+      if (armed) remove(last);
+      setArmed(!armed);
 
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      stops[at - 1]?.face.focus();
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      after?.focus();
-    } else if (event.key === "Backspace" || event.key === "Delete") {
-      event.preventDefault();
-      onRemove(stop.chip.id);
-      after?.focus();
+      return;
+    }
+
+    if (e.key === "ArrowLeft" && e.currentTarget.selectionStart === 0 && tags.length > 0) {
+      e.preventDefault();
+      chips().at(-1)?.focus();
+
+      return;
+    }
+
+    if (e.key === "Escape" && draft) {
+      e.preventDefault();
+      e.stopPropagation();
+      setDraft("");
+    }
+
+    setArmed(false);
+  };
+
+  const onChipKey = (e: KeyboardEvent<HTMLElement>, tag: EmailChip, i: number) => {
+    const list = chips();
+
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      list[Math.max(0, i - 1)]?.focus();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      (list[i + 1] ?? input.current)?.focus();
+    } else if (disabled || isSettled(tag)) {
+      return;
+    } else if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      remove(tag, false);
+      (list[i + 1] ?? input.current)?.focus();
+    } else if (e.key === "Enter" && isWrong(tag)) {
+      e.preventDefault();
+      edit(tag);
     }
   };
 
-  const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
-    const pasted = event.clipboardData.getData("text");
+  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData("text");
 
-    if (!pastedList(pasted)) return;
-    event.preventDefault();
-    const { selectionStart, selectionEnd } = event.currentTarget;
-    const before = typed.slice(0, selectionStart ?? typed.length);
-    const after = typed.slice(selectionEnd ?? typed.length);
-    take(`${before} ${pasted} ${after}`);
+    if (!SPLIT.test(text.trim())) return;
+    e.preventDefault();
+    const { selectionStart, selectionEnd } = e.currentTarget;
+    const before = draft.slice(0, selectionStart ?? draft.length);
+    const after = draft.slice(selectionEnd ?? draft.length);
+    commit(`${before} ${text} ${after}`);
   };
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the well's bare ground lands the caret in its words for the pointer alone, as a press inside a field's box does; its keys are those that bubble from the words and the chips' own buttons.
-    <div
-      ref={well}
-      className={WELL}
-      aria-disabled={disabled ? true : undefined}
-      data-invalid={field?.["aria-invalid"] ? "" : undefined}
-      onMouseDown={(event) => {
-        if (event.target !== event.currentTarget || disabled) return;
-        event.preventDefault();
-        words.current?.focus();
-      }}
-      onKeyDown={onWalk}
-    >
-      {chips.map((chip) => (
-        <AddressChip
-          key={chip.id}
-          chip={chip}
-          disabled={disabled}
-          onRemove={() => lift(chip)}
-          onEdit={() => edit(chip)}
-        />
-      ))}
-      <input
-        ref={joinRefs(words, ref)}
-        id={field?.id}
-        className={TYPING}
-        type="text"
-        inputMode="email"
-        {...NOT_AUTOFILLED}
-        autoCapitalize="off"
-        spellCheck={false}
-        value={typed}
-        disabled={disabled}
-        placeholder={chips.length === 0 ? placeholder : disabled ? undefined : "Add more"}
-        aria-label={field === undefined ? label : undefined}
-        aria-describedby={field?.["aria-describedby"]}
-        aria-required={field?.["aria-required"]}
-        aria-invalid={field?.["aria-invalid"]}
-        onChange={(event) => {
-          const words = event.target.value;
+    <ReplayPrivate>
+      <div
+        className="ui-tag"
+        data-invalid={invalid || undefined}
+        data-disabled={disabled || undefined}
+      >
+        <div
+          ref={box}
+          className="ui-tag__box"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) {
+              e.preventDefault();
+              input.current?.focus();
+            }
+          }}
+        >
+          {tags.map((t, i) => (
+            // biome-ignore lint/a11y/noStaticElementInteractions: a chip takes focus from the arrow keys and answers its own keys; its remove button is the pointer's.
+            <span
+              key={t.id}
+              className="ui-tag__chip"
+              tabIndex={-1}
+              title={t.reason === undefined ? t.words : `${t.words}: ${t.reason}`}
+              aria-busy={t.state === EMAIL_CHIP_STATE.SENDING || undefined}
+              data-state={t.state}
+              data-wrong={isWrong(t) || undefined}
+              data-armed={(armed && i === tags.length - 1) || undefined}
+              data-flash={flash.includes(t.id) || undefined}
+              onClick={() => {
+                if (!disabled && isWrong(t)) edit(t);
+              }}
+              onKeyDown={(e) => onChipKey(e, t, i)}
+              onAnimationEnd={(e) => {
+                if (e.animationName === "ui-tag-flash") setFlash([]);
+              }}
+            >
+              <ChipAvatar chip={t} />
+              <Text
+                as={TEXT_ELEMENT.SPAN}
+                variant={TEXT_VARIANT.INHERIT}
+                truncate
+                className="ui-tag__text"
+              >
+                {t.words}
+              </Text>
+              {!disabled && !isSettled(t) && (
+                <button
+                  type="button"
+                  className="ui-tag__remove"
+                  tabIndex={-1}
+                  aria-label={`Remove ${t.words}`}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    remove(t);
+                  }}
+                >
+                  <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+                    <path d="M3 3l6 6M9 3l-6 6" />
+                  </svg>
+                </button>
+              )}
+            </span>
+          ))}
+          <input
+            ref={joinRefs(input, ref)}
+            id={field?.id}
+            className="ui-tag__input"
+            type="text"
+            inputMode="email"
+            {...NOT_AUTOFILLED}
+            autoCapitalize="off"
+            value={draft}
+            placeholder={tags.length > 0 ? "Add more" : placeholder}
+            disabled={disabled}
+            dir="auto"
+            spellCheck={false}
+            aria-label={field === undefined ? label : undefined}
+            aria-required={field?.["aria-required"]}
+            aria-invalid={invalid || undefined}
+            aria-describedby={[field?.["aria-describedby"], message && messageId, liveId]
+              .filter(Boolean)
+              .join(" ")}
+            onChange={(e) => {
+              const v = e.target.value;
+              setArmed(false);
 
-          if (endsAddress(words)) take(words);
-          else onTyped(words.trimStart());
-        }}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        onBlur={() => take(typed)}
-      />
-    </div>
+              if (endsAddress(v)) commit(v);
+              else setDraft(v.trimStart());
+            }}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            onBlur={() => {
+              setArmed(false);
+              commit(draft);
+            }}
+          />
+        </div>
+        {message !== undefined && (
+          <div className="ui-tag__foot">
+            <p className="ui-tag__message" id={messageId} aria-live="polite">
+              {message}
+            </p>
+          </div>
+        )}
+        <span className="ui-tag__sr" id={liveId} role="status">
+          {said}
+        </span>
+      </div>
+    </ReplayPrivate>
   );
 }
