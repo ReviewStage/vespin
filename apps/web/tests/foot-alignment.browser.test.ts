@@ -13,6 +13,7 @@ import {
   LIST_VARIANT,
   List,
   ListRow,
+  Skeleton,
   TurnEnd,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -154,4 +155,11 @@ test("an unboxed turn end stays on the words' lines and a card spans the compose
   const box = card?.getBoundingClientRect() ?? new DOMRect();
 
   expect(document.elementFromPoint(box.left + 1, box.top + box.height / 2)).toBe(card);
+});
+
+test("a skeleton line stands as tall as the line of text it holds the place of", () => {
+  const words = drawn("Words");
+  const skeleton = drawn(h(Skeleton));
+
+  expect(skeleton.getBoundingClientRect().height).toBe(words.getBoundingClientRect().height);
 });
