@@ -105,6 +105,7 @@
 
   .ui-icb__icon {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     width: var(--icon);
     height: var(--icon);
