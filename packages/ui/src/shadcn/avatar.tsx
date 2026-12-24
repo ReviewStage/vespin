@@ -2,7 +2,7 @@ import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
 import { cn } from "../cn.js";
 
 const AVATAR_ROOT =
-  "relative inline-grid flex-none place-items-center overflow-hidden align-middle font-body font-emphasis select-none after:pointer-events-none after:absolute after:inset-0";
+  "relative inline-grid flex-none place-items-center align-middle font-body font-emphasis select-none after:pointer-events-none after:absolute after:inset-0";
 
 function Avatar({ className, ...props }: AvatarPrimitive.Root.Props) {
   return (

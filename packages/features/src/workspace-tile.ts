@@ -37,6 +37,30 @@ export function identityLetter(name: string): string {
   return first === undefined ? "" : first.segment.toUpperCase();
 }
 
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+const PICTOGRAPH = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+const NAME_SUFFIX = /^(?:jr|sr|ii|iii|iv|vi|phd|md|esq)\.?$/i;
+
+export function identityInitials(name: string): string {
+  const lead = identityLetter(name);
+
+  if (PICTOGRAPH.test(lead) && !LETTER_OR_DIGIT.test(lead)) return lead;
+
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .filter((word, at, words) => at === 0 || at < words.length - 1 || !NAME_SUFFIX.test(word))
+    .flatMap((word) => {
+      const start = word.search(LETTER_OR_DIGIT);
+
+      return start === -1 ? [] : [identityLetter(word.slice(start))];
+    });
+
+  const [first = lead] = initials;
+
+  return initials.length > 1 ? `${first}${initials.at(-1)}` : first;
+}
+
 export function workspaceSharedWords(
   count: number | undefined,
   personal: boolean,

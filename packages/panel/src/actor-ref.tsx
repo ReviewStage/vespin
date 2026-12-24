@@ -81,7 +81,7 @@ export type ActorSize = (typeof ACTOR_SIZE)[keyof typeof ACTOR_SIZE];
 const ACTOR_PIXELS = {
   [ACTOR_SIZE.MARK]: 14,
   [ACTOR_SIZE.INLINE]: 16,
-  [ACTOR_SIZE.STACK]: 18,
+  [ACTOR_SIZE.STACK]: 20,
   [ACTOR_SIZE.ROW]: 20,
   [ACTOR_SIZE.ACCOUNT]: 26,
   [ACTOR_SIZE.CARD]: 32,
@@ -976,7 +976,7 @@ function MoreFaces({
 const MORE_FACES_LABEL = "Everyone else";
 
 const PILE_COUNT =
-  "actor-stack-more relative inline-grid h-avatar-stack min-w-avatar-stack place-items-center rounded-ui-full bg-actor-tile px-tight-gap text-caption-inline font-ui-semibold text-muted-foreground tabular-nums shadow-actor-ring";
+  "actor-stack-more relative inline-grid h-avatar-stack min-w-avatar-stack place-items-center rounded-ui-full bg-actor-tile px-tight-gap text-[length:calc(var(--spacing-avatar-stack)*0.425)] leading-none font-ui-semibold text-muted-foreground tabular-nums shadow-actor-ring";
 
 function pileSpacing(index: number, apart: boolean): string {
   if (index === 0) return "";

@@ -46,7 +46,7 @@ export function WorkingMark(): React.JSX.Element {
       {GRID.map(([column, row], index) => (
         <span
           key={index}
-          className="ui-working-mark-cell absolute rounded-avatar-tile bg-current"
+          className="ui-working-mark-cell absolute rounded-working-mark-cell bg-current"
           style={{ ...cellStyle(column, row), opacity: cellInk(column, row) }}
         />
       ))}

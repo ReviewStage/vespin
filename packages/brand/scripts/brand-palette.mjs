@@ -179,6 +179,17 @@ export const IDENTITY = {
   ON: "#ffffff",
 };
 
+export const IDENTITY_SOFT = {
+  LIGHT: {
+    TINT: ["#dce9f9", "#dcf9f6", "#dcf1f9", "#f9dceb", "#eadcf9", "#dcf9ec"],
+    INK: ["#305688", "#29756d", "#307088", "#88305c", "#593088", "#297552"],
+  },
+  DARK: {
+    TINT: ["#2c3b4e", "#2c4e4b", "#2c454e", "#4e2c3d", "#3c2c4e", "#2c4e3e"],
+    INK: ["#adc8eb", "#adebe4", "#addaeb", "#ebadcc", "#caadeb", "#adebce"],
+  },
+};
+
 export const MANAGER_FACE = {
   YELLOW: ["#e7ce8d", "#ffe7a5"],
   GREEN: ["#8ac893", "#a7e3ad"],

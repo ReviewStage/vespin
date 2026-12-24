@@ -2,6 +2,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
+  AVATAR_STATUS,
   Avatar,
   GAP,
   Inline,
@@ -100,6 +101,24 @@ function Avatars(): React.JSX.Element {
             <Avatar key={name} name={name} size={AVATAR_SIZE.CARD} />
           ))}
         </Inline>
+      </CatalogSection>
+      <CatalogSection id="avatar-status" title="Online, away, busy">
+        <Stack gap={GAP.CONTROL}>
+          {[AVATAR_SIZE.ROW, AVATAR_SIZE.CARD, AVATAR_SIZE.PAGE].map((size) => (
+            <Inline key={size} gap={GAP.CONTROL}>
+              {Object.values(AVATAR_STATUS).map((status) => (
+                <Avatar key={status} name="Ada Lovelace" size={size} status={status} />
+              ))}
+              <Avatar name="Ada Lovelace" src={PICTURE} size={size} status={AVATAR_STATUS.ONLINE} />
+              <Avatar
+                name="Acme"
+                outline={AVATAR_OUTLINE.SQUARE}
+                size={size}
+                status={AVATAR_STATUS.ONLINE}
+              />
+            </Inline>
+          ))}
+        </Stack>
       </CatalogSection>
       <CatalogSection id="avatar-names" title="Beside their names, narrow column">
         <div className="catalog-narrow">

@@ -5,7 +5,7 @@ import {
   UNASSIGNED_RING_PATH_LENGTH,
   UNASSIGNED_SEAT_OPACITY,
 } from "@repo/brand/task-status-marks";
-import { identityHue, identityLetter } from "@repo/features/workspace-tile";
+import { identityHue, identityInitials, identityLetter } from "@repo/features/workspace-tile";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { UserIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
@@ -39,7 +39,6 @@ export type AvatarOutline = (typeof AVATAR_OUTLINE)[keyof typeof AVATAR_OUTLINE]
 
 const PICTURE = {
   LOADING: "loading",
-  ARRIVING: "arriving",
   LOADED: "loaded",
   FAILED: "failed",
 } as const;
@@ -50,47 +49,57 @@ const SIZE_CLASS: Record<AvatarSize, string> = {
   [AVATAR_SIZE.MARK]: "size-avatar-mark text-[length:calc(var(--spacing-avatar-mark)*0.5)]",
   [AVATAR_SIZE.INLINE]: "size-avatar-inline text-[length:calc(var(--spacing-avatar-inline)*0.5)]",
   [AVATAR_SIZE.GLYPH]: "size-avatar-glyph text-[length:calc(var(--spacing-avatar-glyph)*0.5)]",
-  [AVATAR_SIZE.STACK]: "size-avatar-stack text-[length:calc(var(--spacing-avatar-stack)*0.5)]",
-  [AVATAR_SIZE.ROW]: "size-avatar-row text-[length:calc(var(--spacing-avatar-row)*0.5)]",
+  [AVATAR_SIZE.STACK]: "size-avatar-stack text-[length:calc(var(--spacing-avatar-stack)*0.425)]",
+  [AVATAR_SIZE.ROW]: "size-avatar-row text-[length:calc(var(--spacing-avatar-row)*0.425)]",
   [AVATAR_SIZE.ACCOUNT]:
-    "size-avatar-account text-[length:calc(var(--spacing-avatar-account)*0.5)]",
-  [AVATAR_SIZE.CARD]: "size-avatar-card text-[length:calc(var(--spacing-avatar-card)*0.5)]",
-  [AVATAR_SIZE.PAGE]: "size-avatar-page text-[length:calc(var(--spacing-avatar-page)*0.5)]",
+    "size-avatar-account text-[length:calc(var(--spacing-avatar-account)*0.4)]",
+  [AVATAR_SIZE.CARD]: "size-avatar-card text-[length:calc(var(--spacing-avatar-card)*0.375)]",
+  [AVATAR_SIZE.PAGE]: "size-avatar-page text-[length:calc(var(--spacing-avatar-page)*0.35)]",
   [AVATAR_SIZE.MASTHEAD]:
-    "size-avatar-masthead text-[length:calc(var(--spacing-avatar-masthead)*0.5)]",
+    "size-avatar-masthead text-[length:calc(var(--spacing-avatar-masthead)*0.35)]",
   [AVATAR_SIZE.PORTRAIT]:
-    "size-avatar-portrait text-[length:calc(var(--spacing-avatar-portrait)*0.5)]",
+    "size-avatar-portrait text-[length:calc(var(--spacing-avatar-portrait)*0.35)]",
 };
 
-const BOX_CLASS: Record<AvatarSize, string> = {
-  [AVATAR_SIZE.MARK]: "size-avatar-mark",
-  [AVATAR_SIZE.INLINE]: "size-avatar-inline",
-  [AVATAR_SIZE.GLYPH]: "size-avatar-glyph",
-  [AVATAR_SIZE.STACK]: "size-avatar-stack",
-  [AVATAR_SIZE.ROW]: "size-avatar-row",
-  [AVATAR_SIZE.ACCOUNT]: "size-avatar-account",
-  [AVATAR_SIZE.CARD]: "size-avatar-card",
-  [AVATAR_SIZE.PAGE]: "size-avatar-page",
-  [AVATAR_SIZE.MASTHEAD]: "size-avatar-masthead",
-  [AVATAR_SIZE.PORTRAIT]: "size-avatar-portrait",
-};
+const ONE_LETTER_SIZES: ReadonlySet<AvatarSize> = new Set([
+  AVATAR_SIZE.MARK,
+  AVATAR_SIZE.INLINE,
+  AVATAR_SIZE.GLYPH,
+]);
 
 const OUTLINE_CLASS: Record<AvatarOutline, string> = {
-  [AVATAR_OUTLINE.CIRCLE]: "rounded-full after:rounded-full",
-  [AVATAR_OUTLINE.SQUARE]: "rounded-avatar-square after:rounded-avatar-square",
-  [AVATAR_OUTLINE.TILE]: "rounded-avatar-tile after:rounded-avatar-tile",
+  [AVATAR_OUTLINE.CIRCLE]: "rounded-full",
+  [AVATAR_OUTLINE.SQUARE]: "rounded-avatar-square",
+  [AVATAR_OUTLINE.TILE]: "rounded-avatar-square",
 };
 
 const HUE_CLASS: ReadonlyMap<number, string> = new Map([
-  [1, "bg-identity-1"],
-  [2, "bg-identity-2"],
-  [3, "bg-identity-3"],
-  [4, "bg-identity-4"],
-  [5, "bg-identity-5"],
-  [6, "bg-identity-6"],
+  [1, "bg-identity-1 text-identity-ink-1"],
+  [2, "bg-identity-2 text-identity-ink-2"],
+  [3, "bg-identity-3 text-identity-ink-3"],
+  [4, "bg-identity-4 text-identity-ink-4"],
+  [5, "bg-identity-5 text-identity-ink-5"],
+  [6, "bg-identity-6 text-identity-ink-6"],
 ]);
 
 const GLYPH_BOX = "ui-avatar-glyph grid size-full place-items-center *:size-avatar-glyph-share";
+
+const ANONYMOUS_BOX =
+  "ui-avatar-glyph grid size-full place-items-center *:size-avatar-anonymous-share *:stroke-[1.8]";
+
+export const AVATAR_STATUS = {
+  ONLINE: "online",
+  AWAY: "away",
+  BUSY: "busy",
+} as const;
+
+export type AvatarStatus = (typeof AVATAR_STATUS)[keyof typeof AVATAR_STATUS];
+
+const STATUS_CLASS: Record<AvatarStatus, string> = {
+  [AVATAR_STATUS.ONLINE]: "bg-complete",
+  [AVATAR_STATUS.AWAY]: "bg-attention",
+  [AVATAR_STATUS.BUSY]: "bg-danger",
+};
 
 interface Look {
   readonly size: AvatarSize;
@@ -100,43 +109,36 @@ interface Look {
   readonly branded: boolean;
   readonly edged: boolean;
   readonly blank: boolean;
+  readonly shown: boolean;
   readonly hue: number | undefined;
 }
 
-function typeClass({ size, outline }: Look): string {
-  if (outline !== AVATAR_OUTLINE.TILE) return SIZE_CLASS[size];
-  const box = BOX_CLASS[size];
-
-  return size === AVATAR_SIZE.CARD
-    ? `${box} text-(length:--text-dialog)`
-    : `${box} text-(length:--text-caption)`;
-}
-
-function groundClass({ glyph, tiled, branded, blank, hue }: Look): string {
-  if (hue !== undefined) return `${HUE_CLASS.get(hue) ?? ""} text-on-identity`;
+function groundClass({ glyph, tiled, branded, blank, shown, hue }: Look): string {
+  if (hue !== undefined) return HUE_CLASS.get(hue) ?? "";
 
   if (glyph && branded) return "bg-avatar-tile text-avatar-ink";
 
   if (glyph && tiled)
-    return "bg-ground bg-[linear-gradient(var(--color-secondary),var(--color-secondary))] text-inherit";
+    return "bg-surface bg-linear-to-b from-surface to-avatar-tile-low text-inherit";
 
   if (glyph) return "bg-transparent text-inherit";
 
   if (blank) return "bg-transparent text-muted-foreground";
 
+  if (shown)
+    return "bg-secondary transition-colors duration-(--ui-duration-quick) ease-plain text-muted-foreground";
+
   return "bg-secondary text-muted-foreground";
 }
 
-function edgeClass({ outline, glyph, edged }: Look): string {
-  if (glyph) return "after:content-none";
+function edgeClass({ glyph, tiled, branded, edged, shown }: Look): string {
+  const framed = glyph ? tiled || branded : edged || shown;
 
-  if (outline !== AVATAR_OUTLINE.TILE) return "after:shadow-avatar-edge";
-
-  return edged ? "after:shadow-avatar-tile-edge" : "after:content-none";
+  return framed ? "after:rounded-inherit after:shadow-avatar-edge" : "after:content-none";
 }
 
 function discClass(look: Look): string {
-  return `ui-avatar ${typeClass(look)} ${OUTLINE_CLASS[look.outline]} ${groundClass(look)} ${edgeClass(look)} leading-none`;
+  return `ui-avatar ${SIZE_CLASS[look.size]} ${OUTLINE_CLASS[look.outline]} ${groundClass(look)} ${edgeClass(look)} leading-none`;
 }
 
 interface AvatarProps {
@@ -152,6 +154,7 @@ interface AvatarProps {
   edged?: boolean;
   blank?: boolean;
   lazy?: boolean;
+  status?: AvatarStatus | undefined;
   onFail?: () => void;
 }
 
@@ -163,7 +166,7 @@ function standIn(glyph: ReactNode, letter: string): ReactNode {
   if (letter !== "") return <ReplayPrivate>{letter}</ReplayPrivate>;
 
   return (
-    <span className={GLYPH_BOX}>
+    <span className={ANONYMOUS_BOX}>
       <UserIcon />
     </span>
   );
@@ -190,16 +193,18 @@ function AvatarDisc({
   edged = false,
   blank = false,
   lazy = false,
+  status,
   onFail,
 }: AvatarProps): React.JSX.Element {
   const [picture, setPicture] = useState<Picture>(PICTURE.LOADING);
   const url = picture === PICTURE.FAILED ? undefined : src;
   const shown = url !== undefined && picture === PICTURE.LOADED;
-  const arriving = picture === PICTURE.ARRIVING;
-  const letter = identityLetter(name);
+  const initials = identityInitials(name);
+  const letter = ONE_LETTER_SIZES.has(size) ? identityLetter(initials) : initials;
+  const label = status === undefined ? name : `${name}, ${status}`;
 
   const named =
-    decorative || letter === "" ? { "aria-hidden": true } : { role: "img", "aria-label": name };
+    decorative || letter === "" ? { "aria-hidden": true } : { role: "img", "aria-label": label };
 
   const lettered = !shown && !blank && glyph === undefined && letter !== "";
 
@@ -210,7 +215,18 @@ function AvatarDisc({
   );
 
   const hue = lettered ? identityHue(id) : undefined;
-  const look = { size, outline, glyph: glyph !== undefined, tiled, branded, edged, blank, hue };
+
+  const look = {
+    size,
+    outline,
+    glyph: glyph !== undefined,
+    tiled,
+    branded,
+    edged,
+    blank,
+    shown,
+    hue,
+  };
 
   return (
     <ShadcnAvatar
@@ -235,25 +251,28 @@ function AvatarDisc({
       {url === undefined ? null : (
         <img
           data-slot="avatar-image"
-          className="ui-avatar-picture absolute inset-0 size-full object-cover data-[loaded=false]:invisible data-arriving:animate-arrive"
+          className="ui-avatar-picture absolute inset-0 size-full rounded-inherit object-cover transition-opacity duration-(--ui-duration-quick) ease-plain data-[loaded=false]:opacity-0"
           src={url}
           alt=""
           referrerPolicy="no-referrer"
           loading={lazy ? "lazy" : undefined}
           draggable={false}
-          data-loaded={client ? String(shown || arriving) : undefined}
-          data-arriving={arriving ? "" : undefined}
+          data-loaded={client ? String(shown) : undefined}
           ref={(img) => {
             if (picture === PICTURE.LOADING && alreadyLoaded(img)) setPicture(PICTURE.LOADED);
           }}
-          onLoad={() => {
-            if (picture === PICTURE.LOADING) setPicture(PICTURE.ARRIVING);
-          }}
-          onAnimationEnd={() => setPicture(PICTURE.LOADED)}
+          onLoad={() => setPicture(PICTURE.LOADED)}
           onError={() => {
             setPicture(PICTURE.FAILED);
             onFail?.();
           }}
+        />
+      )}
+      {status === undefined ? null : (
+        <span
+          className={`ui-avatar-status absolute z-1 size-avatar-status rounded-disc shadow-actor-for-ring ${STATUS_CLASS[status]} ${outline === AVATAR_OUTLINE.CIRCLE ? "end-0 bottom-0" : "-end-ui-2 -bottom-ui-2"}`}
+          data-status={status}
+          aria-hidden="true"
         />
       )}
     </ShadcnAvatar>

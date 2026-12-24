@@ -558,7 +558,7 @@
   --spacing-avatar-mark: 14px;
   --spacing-avatar-inline: var(--ui-space-16);
   --spacing-avatar-glyph: var(--ui-control-icon);
-  --spacing-avatar-stack: 18px;
+  --spacing-avatar-stack: var(--ui-space-20);
   --spacing-avatar-row: var(--ui-avatar-row);
   --spacing-avatar-account: var(--ui-avatar-account);
   --spacing-avatar-card: var(--ui-space-32);
@@ -576,18 +576,25 @@
   --spacing-avatar-masthead: 56px;
   --spacing-avatar-portrait: var(--ui-space-64);
   --spacing-avatar-glyph-share: 62%;
-  --radius-avatar-square: 36%;
-  --radius-avatar-tile: 25%;
-  --shadow-avatar-edge: inset 0 0 0 0.5px var(--ui-color-border-strong);
-  --shadow-avatar-tile-edge: inset 0 0 0 1px var(--ui-color-border);
-  --color-on-identity: var(--ui-color-on-identity);
+  --spacing-avatar-anonymous-share: 55%;
+  --spacing-avatar-status: 28%;
+  --radius-avatar-square: 30%;
+  --radius-working-mark-cell: 25%;
+  --shadow-avatar-edge: inset 0 0 0 1px color-mix(in srgb, var(--ui-color-ink) 10%, transparent);
   --color-identity-1: var(--ui-color-identity-1);
   --color-identity-2: var(--ui-color-identity-2);
   --color-identity-3: var(--ui-color-identity-3);
   --color-identity-4: var(--ui-color-identity-4);
   --color-identity-5: var(--ui-color-identity-5);
   --color-identity-6: var(--ui-color-identity-6);
+  --color-identity-ink-1: var(--ui-color-identity-ink-1);
+  --color-identity-ink-2: var(--ui-color-identity-ink-2);
+  --color-identity-ink-3: var(--ui-color-identity-ink-3);
+  --color-identity-ink-4: var(--ui-color-identity-ink-4);
+  --color-identity-ink-5: var(--ui-color-identity-ink-5);
+  --color-identity-ink-6: var(--ui-color-identity-ink-6);
   --color-avatar-tile: var(--ui-color-avatar-tile);
+  --color-avatar-tile-low: color-mix(in srgb, var(--ui-color-surface) 97%, black);
   --color-avatar-ink: var(--ui-color-avatar-ink);
   --spacing-skeleton-line: 0.8em;
   --spacing-skeleton-line-gap: calc((1lh - 0.8em) / 2);
@@ -653,7 +660,7 @@
   --spacing-actor-for-near: 8%;
   --spacing-actor-badge: 13px;
   --spacing-actor-badge-glyph: 8px;
-  --spacing-actor-overlap: 5px;
+  --spacing-actor-overlap: calc(var(--spacing-avatar-stack) / 4);
   --spacing-sidebar-row-age: 3.5ch;
   --spacing-sidebar-slot-start: calc(
     var(--ui-row-inset) +
