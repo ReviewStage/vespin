@@ -28,11 +28,20 @@ import {
   type UnparsedWireValue,
   type UserMessageMetadata,
 } from "@repo/wire";
-import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
+import {
+  COMPACTED_PART,
+  CONNECTION_LOST_PART,
+  CONNECTION_LOST_PROVIDER,
+  GOAL_EVENT,
+  GOAL_PART,
+  TOOL_PART_STATE,
+  USAGE_LIMIT_AGENT,
+  USAGE_LIMIT_PART,
+} from "@repo/wire/ui-messages";
 import { type ToolSet, tool, type UIMessage } from "ai";
 import { eq } from "drizzle-orm";
 import { Result, Schema } from "effect";
-import { afterAll, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 import { z } from "zod";
 import { Database } from "../../core/query.js";
 import { conversations } from "../../schemas/storage.js";
@@ -323,6 +332,59 @@ test("every event delivered twice, and the whole stream replayed, writes one row
     [1, 2],
   );
   assert.deepEqual(await counters(target), { message: 3 });
+});
+
+test("each notice is kept once as its own part, and a finished turn refuses a new one", async () => {
+  const target = await conversation();
+  const stream = new Stream();
+  const usageLimit = { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: NOW };
+  const connectionLost = { provider: CONNECTION_LOST_PROVIDER.ANTHROPIC, restoredAt: null };
+  const compacted = { tokensBefore: 1_000 };
+  const goal = {
+    event: GOAL_EVENT.SET,
+    condition: "The tests pass.",
+    reason: null,
+    turns: null,
+    tokens: null,
+    tokenBudget: null,
+  };
+  const bodies: readonly RunEventBody[] = [
+    { kind: RUN_EVENT.USAGE_LIMIT_REACHED, notice: usageLimit },
+    { kind: RUN_EVENT.CONNECTION_LOST, notice: connectionLost },
+    { kind: RUN_EVENT.COMPACTED, notice: compacted },
+    { kind: RUN_EVENT.GOAL, notice: goal },
+  ];
+  await feed(target, [stream.started(RUN_TURN_ORIGIN.TYPED, TURN_TRIGGER.ASK)]);
+  const notices = bodies.map((body) => stream.event(body));
+
+  expect(effects(await feed(target, notices))).toEqual(
+    notices.map(() => STORE_WRITE_EFFECT.WRITTEN),
+  );
+  expect(effects(await feed(target, notices))).toEqual(
+    notices.map(() => STORE_WRITE_EFFECT.REPEATED),
+  );
+
+  await feed(target, [stream.ended(RUN_STATUS.SUCCEEDED)]);
+
+  expect((await storedMessages(target)).map((row) => row.parts)).toEqual([
+    [
+      { type: USAGE_LIMIT_PART, id: "2", data: usageLimit },
+      { type: CONNECTION_LOST_PART, id: "3", data: connectionLost },
+      { type: COMPACTED_PART, id: "4", data: compacted },
+      { type: GOAL_PART, id: "5", data: goal },
+    ],
+  ]);
+  expect(effects(await feed(target, notices))).toEqual(
+    notices.map(() => STORE_WRITE_EFFECT.REPEATED),
+  );
+  expect(
+    effects(
+      await feed(
+        target,
+        bodies.map((body) => stream.event(body)),
+      ),
+    ),
+  ).toEqual(bodies.map(() => STORE_WRITE_REFUSAL.FINISHED));
 });
 
 test("a deleted conversation is written by nothing, like one that never was", async () => {
