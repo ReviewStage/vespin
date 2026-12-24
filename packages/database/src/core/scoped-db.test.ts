@@ -3,35 +3,37 @@ import { expect, it } from "@effect/vitest";
 import { DEVICE_AGENT_REQUEST_KIND } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Viewer } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
-import {
-  agentReachableBy,
-  itemVisibleTo,
-  taskReachableBy,
-  workspaceReachableBy,
-} from "../models/workspace-store.js";
+import { writePage } from "../models/task-pages.js";
+import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
+import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
+import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import {
   createTask,
   getTestDB,
+  joinWorkspace,
   openAccount,
   openHost,
   openInboxItem,
   openManagerAgent,
   openRunningTurn,
   openTaskAgent,
+  openTwoTenants,
   openWorkspace,
 } from "../testing/index.js";
 import { Database } from "./query.js";
@@ -176,6 +178,68 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           revisions: [tenant.task],
           calls: [tenant.agent],
         });
+      }
+    }),
+  );
+
+  it.effect("keeps a teammate from the agents and pages of a task closed to them", () =>
+    Effect.gen(function* () {
+      const owner = yield* openTenant;
+      const teammate = yield* openAccount;
+      yield* joinWorkspace(owner.workspace, teammate);
+      const db = yield* Database;
+
+      const page = Option.getOrThrow(
+        yield* writePage(
+          owner.userId,
+          taskPageOwner(owner.task),
+          { title: "Findings", html: "<p>Found</p>" },
+          { kind: PAGE_SHOWER.AGENT, agentId: owner.agent },
+        ),
+      );
+
+      const reads = (userId: string) =>
+        Effect.gen(function* () {
+          const scoped = scopedDb(db).for(Member.make({ userId }));
+
+          return {
+            agents: yield* scoped.selectAgents(
+              { id: agentTable.id },
+              eq(agentTable.id, owner.agent),
+            ),
+            pages: yield* scoped.selectPages({ id: taskPageVersion.pageId }),
+          };
+        });
+
+      const reached = { agents: [{ id: owner.agent }], pages: [{ id: page.id }] };
+      expect(yield* reads(teammate)).toEqual(reached);
+      yield* db
+        .update(task)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+        .where(eq(task.id, owner.task));
+      expect(yield* reads(owner.userId)).toEqual(reached);
+      expect(yield* reads(teammate)).toEqual({ agents: [], pages: [] });
+    }),
+  );
+
+  it.effect("selects a member's own sections and their workspaces' automations", () =>
+    Effect.gen(function* () {
+      const { one, two } = yield* openTwoTenants;
+      const db = yield* Database;
+
+      const reads = (userId: string) =>
+        Effect.gen(function* () {
+          const scoped = scopedDb(db).for(Member.make({ userId }));
+          const automations = yield* scoped.selectAutomations({ id: automation.id });
+          const sections = yield* scoped.selectTaskSections({ ownerId: taskSection.userId });
+
+          return { automations, sections };
+        });
+
+      for (const { userId, teammateId, automationId } of [one, two]) {
+        const automations = [{ id: automationId }];
+        expect(yield* reads(userId)).toEqual({ automations, sections: [{ ownerId: userId }] });
+        expect(yield* reads(teammateId)).toEqual({ automations, sections: [] });
       }
     }),
   );
@@ -408,9 +472,6 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       );
       expect(scoped.selectTasks({ id: task.id }).toSQL()).toEqual(
         db.select({ id: task.id }).from(task).where(taskReachableBy(userId)).toSQL(),
-      );
-      expect(scoped.selectAgents({ id: agentTable.id }).toSQL()).toEqual(
-        db.select({ id: agentTable.id }).from(agentTable).where(agentReachableBy(userId)).toSQL(),
       );
       expect(scoped.selectInboxItems({ id: inboxItem.id }).toSQL()).toEqual(
         db.select({ id: inboxItem.id }).from(inboxItem).where(itemVisibleTo(userId)).toSQL(),

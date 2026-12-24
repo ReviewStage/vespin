@@ -5,17 +5,20 @@ import { hostedContract } from "@repo/features/contract";
 import type { UnparsedWireValue, WireValue } from "@repo/wire";
 import { Effect, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { MEMBER_MCP_TOOLS } from "../member-mcp/tools.js";
 import { encodedCases } from "./contract-cases.js";
 import { INPUTS_NO_SCHEMA_SAYS } from "./isolation-cases.js";
 import { INPUT_IDS, INPUT_VALUES, PATH_IDS } from "./isolation-names.js";
 import {
   IsolationTenants,
   isolationTenants,
+  type OpenCaller,
   openCaller,
   restoreRows,
   type StoredRow,
   storedRows,
 } from "./isolation-tenants.js";
+import { MEMBER_TOOLS, openToolCaller } from "./isolation-tools.js";
 import { MOST_UNREACHED, UNREACHED } from "./isolation-unreached.js";
 
 export const FAMILY = {
@@ -33,6 +36,7 @@ interface Procedure {
   readonly path: readonly [resource: string, procedure: string];
   readonly input: Schema.Top | undefined;
   readonly segments: ReadonlyMap<string, string>;
+  readonly open: OpenCaller;
 }
 
 const PROCEDURES: readonly Procedure[] = Object.entries(hostedContract).flatMap(
@@ -54,9 +58,18 @@ const PROCEDURES: readonly Procedure[] = Object.entries(hostedContract).flatMap(
             segment,
           ]),
         ),
+        open: openCaller,
       };
     }),
 );
+
+const TOOLS: readonly Procedure[] = MEMBER_MCP_TOOLS.map(({ name, input }) => ({
+  name: `${MEMBER_TOOLS}.${name}`,
+  path: [MEMBER_TOOLS, name],
+  input,
+  segments: new Map(),
+  open: openToolCaller,
+}));
 
 const UUIDS = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
 
@@ -153,7 +166,10 @@ function asksOf(
 
 const KEEPS_TYPED_IDS: ReadonlySet<string> = new Set(["composerDrafts.put"]);
 
-const ANSWERS_WHAT_IT_KEPT: ReadonlySet<string> = new Set(["workspaceSandboxSetup.putRunActions"]);
+const ANSWERS_WHAT_IT_KEPT: ReadonlySet<string> = new Set([
+  "workspaceSandboxSetup.putRunActions",
+  "memberTools.edit_run_action",
+]);
 
 const worded = (input: UnparsedWireValue) => JSON.stringify(input) ?? "";
 
@@ -162,7 +178,7 @@ const isServerFailure = (status: number) => status === HOSTED_HTTP_STATUS.INTERN
 const provesIsolation = (procedure: Procedure) =>
   Effect.gen(function* () {
     const { standing, one, two, words } = yield* readHoldings;
-    const call = yield* openCaller;
+    const call = yield* procedure.open;
     const { ids, asks } = asksOf(procedure, one.tenant, () => two);
     expect(asks, `${procedure.name} has no input to send`).not.toHaveLength(0);
 
@@ -238,11 +254,15 @@ export function provesFamily(family: readonly string[]) {
   register(PROCEDURES.filter(({ path: [resource] }) => family.includes(resource)));
 }
 
+export function provesMemberTools(part: number, parts: number) {
+  register(TOOLS.filter((_, index) => index % parts === part));
+}
+
 export function provesEveryOtherFamily() {
   register(PROCEDURES.filter(({ path: [resource] }) => !CLAIMED.has(resource)));
 
   it("UNREACHED names only procedures the router registers, and never more than it did", () => {
-    const registered = new Set(PROCEDURES.map(({ name }) => name));
+    const registered = new Set([...PROCEDURES, ...TOOLS].map(({ name }) => name));
     expect([...UNREACHED].filter((name) => !registered.has(name))).toEqual([]);
     expect([...INPUTS_NO_SCHEMA_SAYS.keys()].filter((name) => !registered.has(name))).toEqual([]);
     expect(UNREACHED.size).toBeLessThanOrEqual(MOST_UNREACHED);

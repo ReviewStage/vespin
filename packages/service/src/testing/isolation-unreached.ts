@@ -18,6 +18,9 @@ const REFUSED_TO_ITS_OWNER = {
     "slackManagerApp.rename",
     "slackMemberToken.connect",
     "voice.open",
+    "memberTools.install_skill",
+    "memberTools.preview_skill_install",
+    "memberTools.send_feedback",
     "workspaceLinear.install",
     "workspaceSentry.install",
     "workspaceSlackBot.channel",
@@ -36,6 +39,13 @@ const REFUSED_TO_ITS_OWNER = {
     "pullRequests.overviewPullRequest",
     "pullRequests.pullRequest",
     "pullRequests.viewed",
+    "memberTools.agent_pull_request_action",
+    "memberTools.mark_pull_request_files_viewed",
+    "memberTools.read_pull_request",
+  ],
+  ASKS_FOR_A_FILE_GITHUB_LACKS: [
+    "memberTools.list_repository_folder",
+    "memberTools.read_repository_file",
   ],
   NEEDS_A_RUNNING_SANDBOX: [
     "agentBrowserTabs.agentOpen",
@@ -49,6 +59,9 @@ const REFUSED_TO_ITS_OWNER = {
     "agents.runActionOutput",
     "agents.stopRunAction",
     "inbox.handOff",
+    "memberTools.open_agent_browser_tab",
+    "memberTools.run_action",
+    "memberTools.stop_run_action",
   ],
   NEEDS_A_ROW_NO_TENANT_HOLDS: [
     "agentFollowers.setMachines",
@@ -65,9 +78,12 @@ const REFUSED_TO_ITS_OWNER = {
     "workspaceGithub.move",
     "workspaces.leave",
     "workspaces.transfer",
+    "memberTools.acknowledge_thread",
+    "memberTools.comment_on_description",
+    "memberTools.rewind_agent",
   ],
 } as const;
 
 export const UNREACHED: ReadonlySet<string> = new Set(Object.values(REFUSED_TO_ITS_OWNER).flat());
 
-export const MOST_UNREACHED = 57;
+export const MOST_UNREACHED = 71;
