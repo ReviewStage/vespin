@@ -31,7 +31,6 @@ import {
 } from "@repo/database/models/task-store";
 import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
 import {
-  type AwaitingLineMetadata,
   automationLineMetadata,
   type ConversationTarget,
   type LineSender,
@@ -90,6 +89,7 @@ import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import {
+  type AwaitingLineMetadata,
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
   type SandboxProviderKey,

@@ -41,7 +41,6 @@ import { turnStarted } from "@repo/database/models/turn-standing";
 import type { AwaitingRunner, WaitedTurn } from "@repo/database/models/turn-state";
 import { readAccountName } from "@repo/database/models/workspace-store";
 import {
-  type AwaitingLineMetadata,
   type ConversationTarget,
   LINE_WAITS_ON_DEVICE,
   type LineDispatched,
@@ -66,6 +65,7 @@ import { leadingCommand, SLASH_COMMAND } from "@repo/features/slash-command";
 import type { Task } from "@repo/features/task-wire";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
+import type { AwaitingLineMetadata } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Clock, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";

@@ -339,22 +339,7 @@ const OBSERVATION_METADATA = EffectSchema.Struct({
 
 type ObservationMetadata = EffectSchema.Schema.Type<typeof OBSERVATION_METADATA>;
 
-export type UserMessageMetadata =
-  | TypedAskMetadata
-  | SpokenAskMetadata
-  | AgentMessageMetadata
-  | ThreadLineMetadata
-  | CommentLineMetadata
-  | StartLineMetadata
-  | GitHubLineMetadata
-  | AppLineMetadata
-  | CarryOnLineMetadata
-  | AutomationLineMetadata
-  | SlackLineMetadata
-  | SuggestionLineMetadata
-  | ObservationMetadata;
-
-export const USER_MESSAGE_METADATA = EffectSchema.Union([
+export const AWAITING_LINE_METADATA = EffectSchema.Union([
   TYPED_ASK_METADATA,
   SPOKEN_ASK_METADATA,
   AGENT_MESSAGE_METADATA,
@@ -367,6 +352,14 @@ export const USER_MESSAGE_METADATA = EffectSchema.Union([
   AUTOMATION_LINE_METADATA,
   SLACK_LINE_METADATA,
   SUGGESTION_LINE_METADATA,
+]);
+
+export type AwaitingLineMetadata = EffectSchema.Schema.Type<typeof AWAITING_LINE_METADATA>;
+
+export type UserMessageMetadata = AwaitingLineMetadata | ObservationMetadata;
+
+export const USER_MESSAGE_METADATA = EffectSchema.Union([
+  ...AWAITING_LINE_METADATA.members,
   OBSERVATION_METADATA,
 ]).annotate(wireRefusal(SCHEMA_REFUSAL.MALFORMED));
 
