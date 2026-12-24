@@ -12,13 +12,13 @@ import {
   HarnessMark,
   LANDING_SCENE,
   LandingBackedBy,
-  type LandingMark,
-  LandingMarks,
   LandingMore,
   type LandingMoreItem,
   LandingPage,
   LandingSection,
+  LogoMarquee,
   MARK_PROVIDER,
+  type MarqueeLogo,
   ProviderMark,
   TerminalIcon,
   WaveformIcon,
@@ -103,15 +103,13 @@ const ONE_COLOR_INTEGRATIONS = [
   INTEGRATION_PROVIDER.MERCURY,
 ] as const;
 
-const WORKS_WITH: readonly LandingMark[] = [
+const WORKS_WITH: MarqueeLogo[] = [
   ...MODEL_PROVIDERS.map((provider) => ({
-    id: provider,
-    mark: <HarnessMark provider={provider} />,
+    svg: <HarnessMark provider={provider} />,
     name: HARNESS_SPEC[harnessOfProvider(provider)].shortName,
   })),
   ...ONE_COLOR_INTEGRATIONS.map((provider) => ({
-    id: provider,
-    mark: <ProviderMark provider={provider} />,
+    svg: <ProviderMark provider={provider} />,
     name: INTEGRATION_NAME[provider],
   })),
 ];
@@ -152,7 +150,10 @@ export function App(): React.JSX.Element {
       footer={<SiteFooterLinks current={{ page: SITE_PAGE.HOME }} />}
       cast={LANDING_CAST}
     >
-      <LandingMarks label="Works with" marks={WORKS_WITH} />
+      <section className="py-16">
+        <p className="mb-6 text-center text-label text-soft-foreground">Works with</p>
+        <LogoMarquee logos={WORKS_WITH} labels="beside" label="Works with" />
+      </section>
       <LandingSection
         title="Your personal Chief of Staff."
         lead="Your point person for all your work. Ask for a feature or a fix, and it hands the work to the right agents and monitors it until it's finished."

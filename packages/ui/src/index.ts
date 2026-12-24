@@ -244,9 +244,9 @@ export * from "./components/kept-pane/kept-pane.js";
 
 export * from "./components/labeled-rule/labeled-rule.js";
 
-export * from "./components/landing/landing-marks.js";
-
 export * from "./components/landing/landing-page.js";
+
+export * from "./components/landing/logo-marquee.js";
 
 export * from "./components/landing/lost-page.js";
 

@@ -6,10 +6,10 @@ import {
   LANDING_SCENE,
   LandingBackedBy,
   LandingFacts,
-  LandingMarks,
   LandingMore,
   LandingPage,
   LandingSection,
+  LogoMarquee,
   LostPage,
   MARK_PROVIDER,
   ProviderMark,
@@ -69,9 +69,10 @@ function Landing(): React.JSX.Element {
       }}
       footer={<Foot />}
     >
-      <LandingMarks
+      <LogoMarquee
         label="Works with"
-        marks={[
+        labels="beside"
+        logos={[
           MARK_PROVIDER.GITHUB,
           MARK_PROVIDER.LINEAR,
           MARK_PROVIDER.SLACK,
@@ -84,8 +85,7 @@ function Landing(): React.JSX.Element {
           MARK_PROVIDER.RESEND,
           MARK_PROVIDER.MERCURY,
         ].map((provider) => ({
-          id: provider,
-          mark: <ProviderMark provider={provider} />,
+          svg: <ProviderMark provider={provider} />,
           name: INTEGRATION_NAME[provider],
         }))}
       />
