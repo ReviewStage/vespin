@@ -1,12 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readChosenIdHolder } from "@repo/database/models/agent-store";
-import { listManagerMembers } from "@repo/database/models/manager-member-store";
+import { readChosenIdHolder, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   recordSlackMemberLookup,
   slackMemberByEmail,
 } from "@repo/database/models/slack-installation-store";
 import { Effect, Option } from "effect";
-import { onPrivateSide } from "../agents/answer-reach.js";
 import { SlackBot, type SlackBotFailure, type SlackWorkspaceBot } from "./slack-bot.js";
 
 export interface SlackPerson {
@@ -53,10 +51,10 @@ export const agentHears = Effect.fn("web/slackAgentHears")(function* (
 
   if (Option.isNone(agent)) return false;
 
-  if (!onPrivateSide(agent.value)) return true;
-  const { privateManagerId, organizationId } = agent.value;
+  if (!agent.value.isPrivate) return true;
 
-  if (person === undefined || privateManagerId === null) return false;
+  if (person === undefined) return false;
+  const { organizationId } = agent.value;
   const bot = yield* (yield* SlackBot).forAgent(agent.value);
 
   if (!bot.connected) return false;
@@ -64,7 +62,6 @@ export const agentHears = Effect.fn("web/slackAgentHears")(function* (
   const member = yield* memberIn(bot, bot.userEmail(person.slackUserId), organizationId, person);
 
   if (Option.isNone(member)) return false;
-  const members = yield* listManagerMembers(privateManagerId);
 
-  return members.some(({ userId }) => userId === member.value);
+  return Option.isSome(yield* readVisibleAgent(member.value, agentId));
 });
