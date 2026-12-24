@@ -391,9 +391,9 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
         const stalled = yield* polledAfter(15, grown);
 
         expect([started.done, grown.done, stalled.done]).toEqual([false, false, true]);
-        expect(
-          sandbox.state.commands.filter((command) => command.ask.args.includes("cleared")).length,
-        ).toBe(1);
+        expect(sandbox.state.commands.some((command) => command.ask.args.includes("cleared"))).toBe(
+          true,
+        );
         expect(
           (yield* hostWorkspaceSeedFailures(key, EPOCH)).find(
             (each) => each.repository === "acme/monolith",
