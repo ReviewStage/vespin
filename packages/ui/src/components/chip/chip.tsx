@@ -133,9 +133,12 @@ const LOOK_INSET = {
   [CHIP_LOOK.FIELD]: "ps-control-inset pe-chip-inset",
   [CHIP_LOOK.PILL]: "ps-chip-inset pe-chip-inset-wide",
   [CHIP_LOOK.FILTER]: "px-chip-inset-wide",
-  [CHIP_LOOK.REACTION]: "px-chip-reaction-inset",
+  [CHIP_LOOK.REACTION]: "px-chip-compact-inset",
   [CHIP_LOOK.OUTLINE]: "ps-control-inset pe-chip-inset",
 } as const satisfies Record<ChipLook, string>;
+
+const REACTION_BOX =
+  "h-chip-reaction gap-icon-gap-compact text-caption font-label pointer-coarse:text-label";
 
 const REMOVABLE_INSET = {
   [CHIP_LOOK.TOOLBAR]: "ps-chip-inset pe-chip-tight",
@@ -196,10 +199,11 @@ function chipClasses(
     look === CHIP_LOOK.FIELD && !iconOnly ? "justify-start" : "justify-center",
     width === CHIP_WIDTH.MIN_FIELD ? "" : "min-w-0",
     WIDTH_BOX[width],
-    compact
-      ? "h-chip-compact gap-icon-gap-compact text-caption leading-caption"
-      : `h-control text-label ${removable ? "gap-chip-tight" : "gap-icon-gap-regular"}`,
-    !compact ? "font-label" : look === CHIP_LOOK.PILL ? "font-tag" : "font-caption",
+    look === CHIP_LOOK.REACTION
+      ? REACTION_BOX
+      : compact
+        ? `h-chip-compact gap-icon-gap-compact text-caption leading-caption ${look === CHIP_LOOK.PILL ? "font-tag" : "font-caption"}`
+        : `h-control text-label font-label ${removable ? "gap-chip-tight" : "gap-icon-gap-regular"}`,
     iconOnly ? `flex-none ${compact ? "w-chip-compact" : "w-control"}` : "flex-initial",
     busy ? "cursor-progress" : removable ? "cursor-default" : "cursor-press",
     "max-w-full",
@@ -376,9 +380,12 @@ export function StaticChip({
       ? "flex-initial px-chip-compact-inset"
       : `flex-initial ${LOOK_INSET[look]}`;
 
-  const box = compact
-    ? "h-chip-compact gap-icon-gap-compact text-caption leading-caption font-tag"
-    : "h-control text-label gap-icon-gap-regular font-label";
+  const box =
+    look === CHIP_LOOK.REACTION
+      ? REACTION_BOX
+      : compact
+        ? "h-chip-compact gap-icon-gap-compact text-caption leading-caption font-tag"
+        : "h-control text-label gap-icon-gap-regular font-label";
 
   return (
     <span

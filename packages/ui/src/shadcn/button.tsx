@@ -19,6 +19,7 @@ const buttonVariants = cva(
         "icon-large": "inline-flex size-control-large p-0 rounded-control text-label font-label",
         "icon-picker":
           "inline-flex w-full aspect-square p-0 rounded-control text-icon-picker font-label",
+        "icon-reaction": "inline-flex size-chip-reaction p-0 rounded-ui-full",
         row: "flex w-full justify-start h-menu-row px-2 rounded-menu-row text-body font-text",
       },
       corners: {

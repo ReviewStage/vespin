@@ -63,7 +63,7 @@ function ReactionEmoji({ emoji, reacted }: { emoji: string; reacted: boolean }):
   return (
     <span
       key={shown.turn}
-      className="ui-reaction-emoji inline-block font-emoji text-dialog leading-none"
+      className="ui-reaction-emoji inline-block font-emoji text-body-size leading-none pointer-coarse:text-dialog pointer-coarse:leading-none"
       data-pop={shown.turn > 0 ? "" : undefined}
       aria-hidden="true"
     >
@@ -120,7 +120,7 @@ export function ReactionRow({ children }: { children: ReactNode }): React.JSX.El
     <Inline
       as={LAYOUT_ELEMENT.UL}
       gap={GAP.ROW}
-      className="ui-reactions w-fit max-w-full bg-chip px-(--ui-space-10) py-tight-gap"
+      className="ui-reactions w-fit max-w-full bg-chip px-ui-4 py-ui-2"
       aria-label={REACTIONS_WORDS}
     >
       {children}
