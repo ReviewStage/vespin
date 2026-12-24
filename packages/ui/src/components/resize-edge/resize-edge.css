@@ -23,7 +23,7 @@
     cursor: col-resize;
     outline: none;
     touch-action: none;
-    transition: border-color var(--ui-duration-quick) ease;
+    transition: border-color var(--ui-duration-quick);
     user-select: none;
   }
 

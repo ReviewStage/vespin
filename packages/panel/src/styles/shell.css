@@ -309,6 +309,10 @@
   right: 0;
 }
 
+.desktop-shell > :is(.desktop-settings, .desktop-version-history) > * > .ui-resize-edge {
+  inset-block: calc(var(--sheet-gap) + var(--sheet-radius));
+}
+
 :where(:root):not([data-ui-room="narrow"])
   :is(
     .desktop-shell:not([data-task-page]) > .desktop-main:not([data-inbox-shown="true"]),
