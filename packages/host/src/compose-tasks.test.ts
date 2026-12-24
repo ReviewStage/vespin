@@ -2858,7 +2858,7 @@ it.effect(
 );
 
 it.effect(
-  "a settled run whose refill fails reads whole at the next delta, though it carries nothing",
+  "a settled run whose refill fails reads whole again once the service answers, though no task moves",
   () =>
     Effect.gen(function* () {
       const finished = finishedRun(SETTLED_PAGE_SIZE + 2);
@@ -2876,8 +2876,8 @@ it.effect(
       assert.ok(!launch.names()?.includes("Finished 1"));
 
       service.settledPageFails = false;
-      service.setsMoved();
-      yield* followedPoll(launch);
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* launch.settled;
       assert.ok(launch.names()?.includes("Finished 1"));
       yield* launch.quit;
     }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),

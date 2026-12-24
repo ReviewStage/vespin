@@ -1,0 +1,83 @@
+import type { SlicedLiveRows } from "@repo/features/live-read";
+import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { Effect, type Schema } from "effect";
+import {
+  firstRead,
+  followTakingRows,
+  LIVE_GONE,
+  type LiveFailure,
+  restarting,
+  type SealedRead,
+  type SyncStanding,
+} from "./live-follow.js";
+
+const WHOLE = "";
+
+export interface DeltaCursor {
+  readonly get: () => string | undefined;
+  readonly set: (sync: string) => void;
+  readonly drop: () => void;
+}
+
+interface FollowedDelta<Part extends string, Rows> {
+  readonly cursor: DeltaCursor;
+  readonly ask: (
+    sync: string,
+    page: string | undefined,
+  ) => Effect.Effect<SealedRead<Part> | { readonly failure: string }>;
+  readonly rows: Schema.Decoder<Rows> | SlicedLiveRows<Rows>;
+  readonly take: (rows: Rows, standing: SyncStanding | undefined) => Effect.Effect<boolean>;
+  readonly unanswered?: () => void;
+}
+
+export function followedDelta<Part extends string, Rows>({
+  cursor,
+  ask,
+  rows,
+  take,
+  unanswered,
+}: FollowedDelta<Part, Rows>): Effect.Effect<void> {
+  const asked = (sync: string, page?: string): Effect.Effect<SealedRead<Part> | LiveFailure> =>
+    Effect.suspend(() =>
+      Effect.map(cursor.get() === undefined ? ask(WHOLE, undefined) : ask(sync, page), (sealed) => {
+        if (!("failure" in sealed)) return sealed;
+        cursor.drop();
+
+        return { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure };
+      }),
+    );
+
+  const taken = (carried: Rows, standing: SyncStanding | undefined) =>
+    Effect.map(take(carried, standing), (resumes) => {
+      if (!resumes) cursor.drop();
+      else if (standing !== undefined && standing.next !== "") cursor.set(standing.next);
+    });
+
+  const attempt = Effect.gen(function* () {
+    const first = yield* firstRead(asked(cursor.get() ?? WHOLE));
+
+    if ("failure" in first) {
+      unanswered?.();
+
+      return first.gone !== true;
+    }
+
+    return yield* followTakingRows(
+      { poll: (_after, _cursor, sync, page) => asked(sync ?? WHOLE, page) },
+      first,
+      rows,
+      taken,
+    ).pipe(
+      Effect.as(false),
+      Effect.catch((broken) =>
+        Effect.sync(() => {
+          cursor.drop();
+
+          return broken.reason !== LIVE_GONE;
+        }),
+      ),
+    );
+  });
+
+  return restarting(attempt);
+}
