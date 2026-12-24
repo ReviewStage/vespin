@@ -1127,118 +1127,131 @@
     padding-inline: 0;
   }
 
-  .ui-landing-integrations {
+  .ui-ig {
+    --u: calc(100cqw / 1520);
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1520 / 560;
     container-type: inline-size;
   }
 
-  .ui-landing-integration-wall {
-    --ui-landing-integration-unit: calc(100cqw / 1520);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: calc(20 * var(--ui-landing-integration-unit));
-    padding: calc(50 * var(--ui-landing-integration-unit));
-  }
-
-  .ui-landing-integration-row {
-    display: flex;
-    gap: calc(20 * var(--ui-landing-integration-unit));
-  }
-
-  .ui-landing-integration-row:nth-child(odd) {
-    --ui-landing-integration-rise: 1;
-  }
-
-  .ui-landing-integration-tile {
-    --ui-landing-integration-far: hypot(
-      var(--ui-landing-integration-out, 0),
-      var(--ui-landing-integration-rise, 0)
-    );
-    --ui-landing-integration-fill: max(22%, 64% - 9.5% * var(--ui-landing-integration-far));
-    --ui-landing-integration-edge: max(0.35, 1 - 0.16 * var(--ui-landing-integration-far));
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: calc(140 * var(--ui-landing-integration-unit));
-    height: calc(140 * var(--ui-landing-integration-unit));
-    border-radius: calc(22 * var(--ui-landing-integration-unit));
+  .ui-ig-tile {
+    --s: 140;
+    --x: calc(760 + 160 * var(--ui-ig-column, 0));
+    --y: calc(280 + 160 * var(--ui-ig-row, 0));
+    --ui-ig-d: hypot(var(--ui-ig-column, 0), var(--ui-ig-row, 0));
+    --ui-ig-a: max(0.22, 0.64 - 0.095 * var(--ui-ig-d));
+    --ui-ig-k: max(0.35, 1 - 0.16 * var(--ui-ig-d));
+    position: absolute;
+    left: calc((var(--x) - var(--s) / 2) * var(--u));
+    top: calc((var(--y) - var(--s) / 2) * var(--u));
+    box-sizing: border-box;
+    width: calc(var(--s) * var(--u));
+    height: calc(var(--s) * var(--u));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    border-radius: calc(22 * var(--u));
     background: color-mix(
       in srgb,
-      var(--ui-color-chip-hover) var(--ui-landing-integration-fill),
+      var(--ui-display-tile-fill) calc(100% * var(--ui-ig-a)),
       transparent
     );
     box-shadow:
-      inset 0 0 0 calc(1 * var(--ui-landing-integration-unit))
+      inset 0 0 0 calc(1 * var(--u))
+      color-mix(in srgb, var(--ui-display-tile-edge) calc(70% + 30% * var(--ui-ig-k)), transparent),
+      0 calc(12 * var(--u)) calc(14 * var(--u)) calc(-10 * var(--u))
       color-mix(
         in srgb,
-        var(--ui-color-ink) calc(7% + 3% * var(--ui-landing-integration-edge)),
-        transparent
-      ),
-      0 calc(12 * var(--ui-landing-integration-unit)) calc(14 * var(--ui-landing-integration-unit))
-      calc(-10 * var(--ui-landing-integration-unit))
-      color-mix(
-        in srgb,
-        var(--ui-color-shadow) calc(31% + 17% * var(--ui-landing-integration-edge)),
+        var(--ui-display-tile-shadow) calc(65% + 35% * var(--ui-ig-k)),
         transparent
       );
     color: var(--ui-color-text);
-    transition: background-color var(--ui-duration-fast) var(--ui-motion-pane);
+    transition: background-color var(--ui-display-tile-motion);
   }
 
-  .ui-landing-integration-tile[data-out="1"] {
-    --ui-landing-integration-out: 1;
+  .ui-ig-tile[data-column="-4"] {
+    --ui-ig-column: -4;
   }
 
-  .ui-landing-integration-tile[data-out="2"] {
-    --ui-landing-integration-out: 2;
+  .ui-ig-tile[data-column="-3"] {
+    --ui-ig-column: -3;
   }
 
-  .ui-landing-integration-tile[data-out="3"] {
-    --ui-landing-integration-out: 3;
+  .ui-ig-tile[data-column="-2"] {
+    --ui-ig-column: -2;
   }
 
-  .ui-landing-integration-tile[data-out="4"] {
-    --ui-landing-integration-out: 4;
+  .ui-ig-tile[data-column="-1"] {
+    --ui-ig-column: -1;
   }
 
-  .ui-landing-integration-tile > * {
-    flex: none;
-    width: calc(52 * var(--ui-landing-integration-unit));
-    height: calc(52 * var(--ui-landing-integration-unit));
-    transition: transform var(--ui-duration-fast) var(--ui-motion-pane);
+  .ui-ig-tile[data-column="1"] {
+    --ui-ig-column: 1;
   }
 
-  .ui-landing-integration-tile > .ui-provider-mark {
-    filter: grayscale(1);
+  .ui-ig-tile[data-column="2"] {
+    --ui-ig-column: 2;
   }
 
-  .ui-landing-integration-tile[data-hub] {
+  .ui-ig-tile[data-column="3"] {
+    --ui-ig-column: 3;
+  }
+
+  .ui-ig-tile[data-column="4"] {
+    --ui-ig-column: 4;
+  }
+
+  .ui-ig-tile[data-row="-1"] {
+    --ui-ig-row: -1;
+  }
+
+  .ui-ig-tile[data-row="1"] {
+    --ui-ig-row: 1;
+  }
+
+  .ui-ig-tile:not(.ui-ig-tile--center):hover {
+    --ui-ig-a: 1;
+  }
+
+  .ui-ig-tile:hover .ui-ig-logo {
+    transform: scale(1.18);
+  }
+
+  .ui-ig-logo {
+    width: calc(52 * var(--u));
+    height: calc(52 * var(--u));
+    transition: transform var(--ui-display-tile-motion);
+  }
+
+  .ui-ig-tile--center {
+    --s: 168;
     z-index: 1;
-    width: calc(168 * var(--ui-landing-integration-unit));
-    height: calc(168 * var(--ui-landing-integration-unit));
-    margin: calc(-14 * var(--ui-landing-integration-unit));
-    border-radius: calc(28 * var(--ui-landing-integration-unit));
-    background: var(--ui-color-chip-selected);
+    border-radius: calc(28 * var(--u));
+    background: var(--ui-display-tile-center);
     box-shadow:
-      inset 0 0 0 calc(1 * var(--ui-landing-integration-unit))
-      color-mix(in srgb, var(--ui-color-ink) 16%, transparent),
-      0 calc(16 * var(--ui-landing-integration-unit)) calc(18 * var(--ui-landing-integration-unit))
-      calc(-12 * var(--ui-landing-integration-unit)) var(--ui-color-shadow);
+      inset 0 0 0 calc(1 * var(--u)) var(--ui-display-tile-center-edge),
+      0 calc(16 * var(--u)) calc(18 * var(--u)) calc(-12 * var(--u))
+      var(--ui-display-tile-center-shadow);
   }
 
-  .ui-landing-integration-tile[data-hub] > * {
-    width: calc(68 * var(--ui-landing-integration-unit));
-    height: calc(68 * var(--ui-landing-integration-unit));
+  .ui-ig-mark {
+    width: calc(68 * var(--u));
+    height: calc(68 * var(--u));
   }
 
-  @media (hover: hover) {
-    .ui-landing-integration-tile:not([data-hub]):hover {
-      --ui-landing-integration-fill: 100%;
-    }
+  .ui-ig-logo > svg,
+  .ui-ig-mark > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
 
-    .ui-landing-integration-tile:not([data-hub]):hover > * {
-      transform: scale(1.18);
+  @media (prefers-reduced-motion: reduce) {
+    .ui-ig-tile,
+    .ui-ig-logo {
+      transition: none;
     }
   }
 

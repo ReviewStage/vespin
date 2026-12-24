@@ -33,6 +33,14 @@
     0 0 96px -24px color-mix(in srgb, var(--ui-color-text-muted) 12%, transparent);
   --ui-display-landing-bar: color-mix(in srgb, var(--ui-color-ground) 76%, transparent);
 
+  --ui-display-tile-fill: light-dark(#ffffff, #232326);
+  --ui-display-tile-edge: light-dark(rgba(0, 0, 0, 0.15), rgba(255, 255, 255, 0.1));
+  --ui-display-tile-shadow: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.24));
+  --ui-display-tile-center: light-dark(#ffffff, #2a2a2d);
+  --ui-display-tile-center-edge: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.16));
+  --ui-display-tile-center-shadow: light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.5));
+  --ui-display-tile-motion: 350ms cubic-bezier(0.22, 1, 0.36, 1);
+
   --ui-display-window-radius: 0.875rem;
   --ui-display-bar-radius: 1.75rem;
   --ui-display-phone-radius: 19cqw;

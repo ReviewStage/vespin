@@ -1,8 +1,3 @@
-import {
-  INTEGRATION_NAME,
-  INTEGRATION_PROVIDER,
-  type IntegrationProvider,
-} from "@repo/features/integration-wire";
 import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
 import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
 import {
@@ -46,6 +41,7 @@ import {
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { TextArea, TextField } from "../text-field/text-field.js";
+import { IntegrationGrid } from "./integration-grid.js";
 import {
   DESKTOP_PLACE,
   DesktopFrame,
@@ -260,34 +256,6 @@ const KEY_TILES: readonly number[] = Array.from(
   { length: KEY_GRID.COLUMNS * KEY_GRID.ROWS },
   (_, place) => place,
 );
-
-const TILE = { HUB: "hub", BLANK: "blank" } as const;
-
-const { HUB, BLANK } = TILE;
-
-const TOOL = INTEGRATION_PROVIDER;
-
-type WallTile = IntegrationProvider | (typeof TILE)[keyof typeof TILE];
-
-const INTEGRATION_WALL: readonly (readonly WallTile[])[] = [
-  [BLANK, TOOL.GOOGLE_CALENDAR, TOOL.NOTION, TOOL.LINEAR, TOOL.SENTRY, TOOL.POSTHOG, BLANK],
-  [
-    TOOL.STRIPE,
-    TOOL.NEON,
-    TOOL.GMAIL,
-    TOOL.GITHUB,
-    HUB,
-    TOOL.SLACK,
-    TOOL.VERCEL,
-    TOOL.GOOGLE_DRIVE,
-    TOOL.SUPABASE,
-  ],
-  [BLANK, TOOL.EXECUTOR, TOOL.GRANOLA, TOOL.RESEND, TOOL.MERCURY, TOOL.YCOMBINATOR, BLANK],
-];
-
-const INTEGRATION_NAMES = INTEGRATION_WALL.flat()
-  .flatMap((tile) => (tile === BLANK || tile === HUB ? [] : [INTEGRATION_NAME[tile]]))
-  .join(", ");
 
 function pointerAt(aims: ReadonlyMap<number, string | null>, beat: number): string | null {
   for (let at = beat; at >= 0; at -= 1) {
@@ -828,38 +796,10 @@ function KeysScene(): React.JSX.Element {
   );
 }
 
-function WallMark({ tile }: { tile: WallTile }): ReactNode {
-  if (tile === BLANK) return null;
-
-  if (tile === HUB) return <ProductMark inherit />;
-
-  return <ProviderMark provider={tile} size={PROVIDER_MARK_SIZE.TILE} />;
-}
-
 function IntegrationsScene(): React.JSX.Element {
   return (
-    <div
-      className="ui-landing-scene ui-landing-integrations"
-      role="img"
-      aria-label={`${PRODUCT_NAME}'s mark among the tools it connects to: ${INTEGRATION_NAMES}`}
-      {...DESKTOP_SURFACE}
-    >
-      <div className="ui-landing-integration-wall" aria-hidden="true">
-        {INTEGRATION_WALL.map((tiles) => (
-          <div key={tiles.join()} className="ui-landing-integration-row">
-            {tiles.map((tile, place) => (
-              <span
-                key={place}
-                className="ui-landing-integration-tile"
-                data-hub={tile === HUB || undefined}
-                data-out={Math.abs(place - (tiles.length - 1) / 2)}
-              >
-                <WallMark tile={tile} />
-              </span>
-            ))}
-          </div>
-        ))}
-      </div>
+    <div className="ui-landing-scene" {...DESKTOP_SURFACE}>
+      <IntegrationGrid />
     </div>
   );
 }
