@@ -7,9 +7,9 @@ export type SeparatorOrientation =
   (typeof SEPARATOR_ORIENTATION)[keyof typeof SEPARATOR_ORIENTATION];
 
 export const SEPARATOR_LINE = {
-  [SEPARATOR_ORIENTATION.HORIZONTAL]: "h-0 border-0 border-t border-border-strong",
+  [SEPARATOR_ORIENTATION.HORIZONTAL]: "h-0 border-0 border-t border-border",
   [SEPARATOR_ORIENTATION.VERTICAL]:
-    "h-ui-16 w-0 self-center border-0 border-l border-border-strong",
+    "h-separator-upright w-0 self-center border-0 border-s border-border",
 } as const satisfies Record<SeparatorOrientation, string>;
 
 const SEPARATOR_ROOM = {
