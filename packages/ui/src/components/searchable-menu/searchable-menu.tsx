@@ -342,6 +342,7 @@ function optionGroups(
   rows: readonly MenuRow[],
   value: string | undefined,
   checked: ReadonlySet<string> | undefined,
+  checkboxes: boolean,
   query: string,
   unmasked: boolean,
   more: { expanded: number | undefined; onPress: (index: number) => void },
@@ -364,9 +365,10 @@ function optionGroups(
       disabled: row.disabled !== undefined,
       opens: row.submenu !== undefined,
       current:
-        value === undefined && checked === undefined
+        checkboxes || (value === undefined && checked === undefined)
           ? undefined
           : row.id === value || checked?.has(row.id) === true,
+      checked: checkboxes ? checked?.has(row.id) === true : undefined,
       card: row.card,
       more:
         row.actions === undefined
@@ -564,6 +566,7 @@ export function SearchableMenu(
     rows: readonly MenuRow[];
     value: string | undefined;
     checked?: ReadonlySet<string> | undefined;
+    checkboxes?: boolean | undefined;
     note?: React.ReactNode;
     noMatch: string;
     onSearch?: ((query: string) => void) | undefined;
@@ -945,10 +948,18 @@ export function SearchableMenu(
       ref={list}
       id={listId}
       label={props.label}
-      groups={optionGroups(matches, value, props.checked, answered ? "" : query, unmasked, {
-        expanded: listedAt,
-        onPress: pressMore,
-      })}
+      groups={optionGroups(
+        matches,
+        value,
+        props.checked,
+        props.checkboxes === true,
+        answered ? "" : query,
+        unmasked,
+        {
+          expanded: listedAt,
+          onPress: pressMore,
+        },
+      )}
       active={at}
       onActiveChange={(index) => aim(() => hoverRow(index))}
       onChoose={(index) => {

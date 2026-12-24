@@ -81,7 +81,7 @@ const RUN_REASON_WORDS = {
     "Started a fresh agent: the one its runs went to was gone or archived.",
 } as const satisfies Record<AutomationRunReason, string>;
 
-const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]+$/u;
+export const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]+$/u;
 
 function channelWords(channel: string): string {
   return channel.startsWith("#") || SLACK_CHANNEL_ID.test(channel) ? channel : `#${channel}`;

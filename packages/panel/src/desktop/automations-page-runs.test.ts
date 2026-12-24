@@ -14,6 +14,7 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { SLACK_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { expect, test } from "vitest";
@@ -355,4 +356,71 @@ test("Send test payload popover sends custom payload and 1-click Replay last pay
     replayRunId: undefined,
   });
   expect(page.querySelector("textarea[aria-label='Payload body']")).toBeNull();
+});
+
+const slackTrigger = (channel: readonly string[]) => ({
+  kind: AUTOMATION_TRIGGER.INTEGRATION,
+  provider: TRIGGER_PROVIDER.SLACK,
+  event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+  filters: { channel },
+});
+
+test("a Slack trigger's channels are picked in the list, which names a saved id, stays open, and unpicks a channel it doesn't list", async () => {
+  world.slackChannels = ["feedback", "general", "releases"].map((name, index) => ({
+    id: `C000${index}`,
+    name,
+    private: false,
+    joined: name === "general",
+  }));
+
+  const listening = automation(7, { trigger: slackTrigger(["C0001", "#founders"]) });
+  world.standing = [listening];
+
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: listening.id });
+  await settle();
+
+  button("Channels: #general, #founders");
+  pick(page, "Channels", "#founders");
+  expect(document.querySelector("[role=listbox]")?.getAttribute("aria-multiselectable")).toBe(
+    "true",
+  );
+
+  type(document.querySelector("input[placeholder='Search channels']"), "Releases");
+  expect(document.body.textContent).not.toContain("Add #releases");
+  type(document.querySelector("input[placeholder='Search channels']"), "C0002");
+  expect(document.body.textContent).toContain("#releases");
+  expect(document.body.textContent).not.toContain("Add C0002");
+  type(document.querySelector("input[placeholder='Search channels']"), "#feedback, #releases");
+  expect(document.body.textContent).not.toContain("Add #");
+  type(document.querySelector("input[placeholder='Search channels']"), "Customer-escalations");
+  act(() => button("Add #customer-escalations").click());
+  button("Channels: 2 channels");
+
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.changes).toEqual([
+    {
+      automationId: listening.id,
+      change: { trigger: slackTrigger(["C0001", "#customer-escalations"]) },
+    },
+  ]);
+});
+
+test("without Slack's channel list, a channel saved by its id can still be unpicked, and one typed by its id is saved as typed", async () => {
+  const listening = automation(7, { trigger: slackTrigger(["C0123456789"]) });
+  world.standing = [listening];
+
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: listening.id });
+  await settle();
+
+  pick(page, "Channels", "Unlisted channel");
+  type(document.querySelector("input[placeholder='Search channels']"), "G0123456789");
+  act(() => button("Add G0123456789").click());
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.changes).toEqual([
+    { automationId: listening.id, change: { trigger: slackTrigger(["G0123456789"]) } },
+  ]);
 });

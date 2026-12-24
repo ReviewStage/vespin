@@ -66,7 +66,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import { SENT_PLACE } from "@repo/features/sent-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
-import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
+import type { WorkspaceSlackBot, WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
@@ -782,6 +782,27 @@ const acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
   team: { id: "T0STAGE", name: "Stage" },
   notifications: true,
+};
+
+const acmeSlackChannels: WorkspaceSlackBotChannels = {
+  channels: [
+    "alerts",
+    "announcements",
+    "code-review",
+    "customer-love",
+    "customers",
+    "engineering",
+    "feedback",
+    "general",
+    "incidents",
+    "releases",
+    "support",
+  ].map((name, index) => ({
+    id: `C0FIXTURE${index}`,
+    name,
+    private: false,
+    joined: index % 3 === 0,
+  })),
 };
 
 let acmeVariables: readonly WorkspaceVariable[] = [
@@ -1641,6 +1662,7 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
+  [ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: () => acmeSlackChannels,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };

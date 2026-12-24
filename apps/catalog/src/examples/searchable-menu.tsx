@@ -476,7 +476,13 @@ const REVIEWERS: readonly MenuRow[] = Array.from({ length: 300 }, (_, at) => ({
   label: `reviewer-${String(at + 1).padStart(3, "0")}`,
 }));
 
-function Toggled(): React.JSX.Element {
+function Toggled({
+  label,
+  checkboxes = false,
+}: {
+  label: string;
+  checkboxes?: boolean;
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const drawn = useDisclosure(open);
   const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(["reviewer-2", "reviewer-5"]));
@@ -499,7 +505,7 @@ function Toggled(): React.JSX.Element {
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
       >
-        Reviewers
+        {label}
       </Button>
       {drawn.mounted && (
         <SearchableMenu
@@ -511,6 +517,7 @@ function Toggled(): React.JSX.Element {
           rows={REVIEWERS}
           value={undefined}
           checked={on}
+          checkboxes={checkboxes}
           noMatch="No one matches"
           align={POPOVER_ALIGN.START}
           onPick={(id) =>
@@ -617,7 +624,10 @@ function SearchableMenuExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="searchable-menu-checked" title="Several checked, three hundred long">
         <div className="catalog-popover-stage">
-          <Toggled />
+          <Inline gap={GAP.CONTROL}>
+            <Toggled label="Reviewers" />
+            <Toggled label="With checkboxes" checkboxes />
+          </Inline>
         </div>
       </CatalogSection>
       <CatalogSection id="searchable-menu-headed" title="Chosen first, then headed">

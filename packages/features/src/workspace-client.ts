@@ -44,6 +44,7 @@ import { type HostedApiError, hostedErrorSchema, readServiceAnswer } from "./ser
 import {
   WORKSPACE_SLACK_BOT_QUERY,
   type WorkspaceSlackBot,
+  type WorkspaceSlackBotChannels,
   workspaceSlackBotRequestSchema,
 } from "./slack-bot-wire.js";
 import type { TaskCallResult } from "./task-client.js";
@@ -345,6 +346,17 @@ export class HostedWorkspaceClient {
           [WORKSPACE_SLACK_BOT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
         }),
       ),
+      (answer) => answer,
+    );
+  }
+
+  slackChannels(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBotChannels>, never, HttpClient.HttpClient> {
+    return resultOf(
+      hostedCall(this.#hosted.workspaceSlackBot.channels, {
+        [WORKSPACE_SLACK_BOT_QUERY.WORKSPACE_ID]: workspaceId,
+      }),
       (answer) => answer,
     );
   }

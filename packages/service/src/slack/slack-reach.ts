@@ -5,9 +5,10 @@ import {
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { slackChannelNamed } from "@repo/features/slack-bot-wire";
 import { Effect, Option, Result } from "effect";
 import { type SlackAgentBot, SlackBot, type SlackTeammate } from "./slack-bot.js";
-import { channelNamed, reachedChannels } from "./slack-channels.js";
+import { reachedChannels } from "./slack-channels.js";
 
 export const SLACK_REACH_REFUSAL = {
   NOT_CONNECTED:
@@ -86,7 +87,7 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   const listed = yield* reachedChannels(reach.bot);
 
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
-  const channel = channelNamed(listed.value, named);
+  const channel = slackChannelNamed(listed.value, named);
 
   if (channel === undefined || !channel.member)
     return Result.fail(

@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AUTOMATION_TRIGGER, type AutomationTrigger } from "@repo/features/automation-wire";
+import { slackChannelNamed } from "@repo/features/slack-bot-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { Effect, Option } from "effect";
 import { SlackBot, type SlackChannel, type SlackWorkspaceBot } from "./slack-bot.js";
@@ -27,18 +28,6 @@ export function reachedChannels(
         Option.none(),
       ),
     ),
-  );
-}
-
-export function channelNamed(
-  channels: readonly SlackChannel[],
-  named: string,
-): SlackChannel | undefined {
-  const name = named.replace(/^#/u, "").toLowerCase();
-
-  return (
-    channels.find((channel) => channel.id.toLowerCase() === name) ??
-    channels.find((channel) => channel.name.toLowerCase() === name)
   );
 }
 
@@ -78,7 +67,7 @@ export const joinTriggerChannels = Effect.fn("web/joinTriggerChannels")(function
   }
 
   return yield* Effect.forEach(named, (channel) =>
-    Effect.map(joinedStatus(bot, channelNamed(listed.value, channel)), (status) => ({
+    Effect.map(joinedStatus(bot, slackChannelNamed(listed.value, channel)), (status) => ({
       channel,
       status,
     })),
