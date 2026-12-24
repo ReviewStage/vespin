@@ -1,6 +1,6 @@
 import { HTTP_METHOD, positiveInteger, withoutTrailingSlash } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Data, Effect, type Layer, Result, Schema } from "effect";
+import { Data, Effect, type Layer, Record, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { accountCall, callAnswered, EXCESS_KEYS, fixedBearer, NO_CREDENTIAL } from "../core.js";
 
@@ -16,6 +16,9 @@ const POSTHOG_DEFAULTS = {
   HOST: "https://us.i.posthog.com",
   API_HOST: "https://us.posthog.com",
   BATCH_PATH: "/batch/",
+  FLAGS_PATH: "/flags?v=2",
+  FLAGS_USER_AGENT: "posthog-node/5.0.0",
+  FLAGS_TIMEOUT_MS: 2_000,
   REQUEST_TIMEOUT_MS: 5_000,
 } as const;
 
@@ -89,6 +92,47 @@ export function postBatchEffect(
       body: JSON.stringify(body),
     }),
     (answer) => (callAnswered(answer) ? answer.response : undefined),
+  );
+}
+
+export interface PosthogFlagsRequest {
+  api_key: string;
+  distinct_id: string;
+  person_properties: Readonly<Record<string, string>>;
+}
+
+const flagsAnswerSchema = Schema.Struct({
+  flags: Schema.Record(Schema.String, Schema.Struct({ enabled: Schema.Boolean })),
+  errorsWhileComputingFlags: Schema.Boolean,
+  quotaLimited: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+export function readFlagsEffect(
+  body: PosthogFlagsRequest,
+  host: string | undefined,
+): Effect.Effect<Readonly<Record<string, boolean>> | undefined, never, HttpClient.HttpClient> {
+  const call = accountCall({
+    baseUrl: host ?? POSTHOG_DEFAULTS.HOST,
+    credential: NO_CREDENTIAL,
+    requestTimeoutMs: POSTHOG_DEFAULTS.FLAGS_TIMEOUT_MS,
+  });
+
+  const asked = call.ask(
+    {
+      method: HTTP_METHOD.POST,
+      path: POSTHOG_DEFAULTS.FLAGS_PATH,
+      headers: { "user-agent": POSTHOG_DEFAULTS.FLAGS_USER_AGENT },
+      body: JSON.stringify(body),
+    },
+    flagsAnswerSchema,
+  );
+
+  return Effect.map(asked, (answer) =>
+    answer === undefined ||
+    answer.errorsWhileComputingFlags ||
+    answer.quotaLimited?.includes("feature_flags")
+      ? undefined
+      : Record.map(answer.flags, (flag) => flag.enabled),
   );
 }
 

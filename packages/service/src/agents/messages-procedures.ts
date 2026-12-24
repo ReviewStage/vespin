@@ -56,6 +56,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { managerChatReadingAskedOf } from "@repo/features/manager-chat-reading-wire";
 import { AGENT_LINE_PREVIEW_API_VERSION, QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
+import { failureKind } from "@repo/runtime/effect";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
@@ -968,7 +969,13 @@ const chatThreadDeleteProcedure = (deps: MessagesProcedureDeps) =>
         userId,
         agent,
         chatThreadDeleteLine(root.value, input.body.clientKey),
-      ).pipe(Effect.ignore);
+      ).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(
+            `an agent was not told its chat thread was deleted: ${failureKind(failure)}`,
+          ).pipe(Effect.annotateLogs({ agentId: agent.id })),
+        ),
+      );
 
       return { deleted: true };
     });

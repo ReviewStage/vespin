@@ -57,7 +57,11 @@ const standing = Effect.gen(function* () {
 
   return (
     payload: LinearDelivery,
-    options: { readonly secret?: string; readonly ageMs?: number } = {},
+    options: {
+      readonly secret?: string;
+      readonly ageMs?: number;
+      readonly deliveryId?: string;
+    } = {},
   ) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -69,7 +73,7 @@ const standing = Effect.gen(function* () {
             method: "POST",
             headers: {
               "content-type": "application/json",
-              "linear-delivery": randomUUID(),
+              "linear-delivery": options.deliveryId ?? randomUUID(),
               "linear-signature": createHmac("sha256", options.secret ?? WEBHOOK_SECRET)
                 .update(body)
                 .digest("hex"),
@@ -262,6 +266,26 @@ it.layer(getTestDB())("the Linear trigger", (it) => {
       expect((yield* listAutomationRuns(owner, automation.id)).length).toBe(0);
 
       yield* send(commentCreated(linearOrganization, null));
+      expect((yield* listAutomationRuns(owner, automation.id)).length).toBe(1);
+    }),
+  );
+
+  it.effect("a delivery sent again starts one run", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, linearOrganization } = yield* openWorkspace;
+      const send = yield* standing;
+
+      const automation = yield* linearAutomation(
+        owner,
+        workspaceId,
+        LINEAR_TRIGGER_EVENT.ISSUE_LABELED,
+      );
+
+      const labeled = issueUpdate(linearOrganization, [LABELS.AGENT], []);
+      const deliveryId = randomUUID();
+      yield* send(labeled, { deliveryId });
+      yield* send(labeled, { deliveryId, ageMs: 1_000 });
+
       expect((yield* listAutomationRuns(owner, automation.id)).length).toBe(1);
     }),
   );
