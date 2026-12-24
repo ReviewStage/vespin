@@ -284,6 +284,9 @@ export const CREATE_TASK_REFUSAL = {
     `${TASK_CREATE_RELATION_KIND.SUB_TASK_OF}, subTaskIds for ${TASK_CREATE_RELATION_KIND.PARENT_OF}, ` +
     `blockedBy for ${TASK_CREATE_RELATION_KIND.BLOCKED_BY}, or blocks for ` +
     `${TASK_CREATE_RELATION_KIND.BLOCKS}, and call again.`,
+  ID_TAKEN:
+    "Not made: the id this call gives its task is already taken, and the same call again takes " +
+    "the same id; change the name or description and call again.",
   STORE: "Not run: the task could not be saved just now. The call may be made again.",
 } as const;
 
@@ -530,7 +533,7 @@ const madeRefusal =
       Match.tag("TaskRelationUnreached", "TaskBlockSelf", "TaskBlockAcrossWorkspaces", () =>
         Effect.succeed(CREATE_TASK_REFUSAL.NO_RELATED),
       ),
-      Match.tag("TaskIdTaken", () => Effect.succeed(CREATE_TASK_REFUSAL.STORE)),
+      Match.tag("TaskIdTaken", () => Effect.succeed(CREATE_TASK_REFUSAL.ID_TAKEN)),
       Match.orElse((store): Effect.Effect<string, StoreFailure> => Effect.fail(store)),
     );
   };

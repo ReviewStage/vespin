@@ -3874,7 +3874,7 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
-test("create_task and read_task refuse in the task's own words when the store fails, and create_task when its id is taken", async () => {
+test("create_task and read_task refuse in the task's own words when the store fails, and create_task asks for a changed call when its id is taken", async () => {
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   const { caller, otherWorkspaces } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -3924,7 +3924,12 @@ test("create_task and read_task refuse in the task's own words when the store fa
     }),
   );
 
-  expect(await call(AGENT_TOOL.CREATE_TASK, asked, "call-taken")).toEqual(notSaved);
+  expect(await call(AGENT_TOOL.CREATE_TASK, asked, "call-taken")).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason:
+      "Not made: the id this call gives its task is already taken, and the same call again takes " +
+      "the same id; change the name or description and call again.",
+  });
   expect(await tasksNamed(caller.userId, workspaceId, "Unsaved")).toEqual([]);
 });
 
