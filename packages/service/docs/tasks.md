@@ -253,7 +253,7 @@ erases them with the account.
 `packages/database/src/models/` is the store the coder host composes against; every
 module there is an `Effect<A, SqlError | Schema.SchemaError, SqlClient>`
 whose rows a `Schema` decodes and whose path rule is that schema too, which
-`HostedStore`, the store writer, and the ask record all
+the store writer and the ask record both
 answer as it came, and which a route handler composes into the one effect
 `runWeb` answers for the request.
 
