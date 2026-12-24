@@ -249,6 +249,8 @@ function pinsOfThread(selection: SelectedFields) {
 
 export const THREAD_PINNED_AT = sql<Date>`(${pinsOfThread({ pinnedAt: sql`max(${managerChatPin.pinnedAt})` })})`;
 
+export const THREAD_PINNED = sql<boolean>`${exists(pinsOfThread({ one: sql`1` }))}`;
+
 export function threadsPinnedOn(
   userId: string,
   agentId: string,
@@ -258,7 +260,7 @@ export function threadsPinnedOn(
   return threadsReadBy(
     userId,
     selection,
-    and(eq(THREAD_ROOT.agentId, agentId), exists(pinsOfThread({ one: sql`1` })), narrowed),
+    and(eq(THREAD_ROOT.agentId, agentId), THREAD_PINNED, narrowed),
   );
 }
 

@@ -155,6 +155,10 @@ function handledNow<Holder, Item extends InboxRow>(
   );
 }
 
+export function deckFinished(deck: InboxDeck, key: string): boolean {
+  return deck.handled.has(key);
+}
+
 function skippedNow<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   card: DeckCard<Holder, Item>,

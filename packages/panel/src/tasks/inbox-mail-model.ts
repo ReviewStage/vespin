@@ -1,4 +1,9 @@
-import { type DeckCard, deckCardAsk } from "@repo/features/inbox-deck-model";
+import {
+  cardPutOff,
+  type DeckCard,
+  type DeckView,
+  deckFinished,
+} from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
 import {
@@ -73,19 +78,6 @@ export function mailStep<Item extends Keyed>(
   const { at } = mailPicked(items, pick);
 
   return pickAt(items, at + by);
-}
-
-export function mailListed<Holder, Item extends InboxRow>(
-  cards: readonly DeckCard<Holder, Item>[],
-  reading: string | undefined,
-): readonly DeckCard<Holder, Item>[] {
-  return cards.filter(
-    (card) =>
-      card.key === reading ||
-      card.unread ||
-      card.need !== undefined ||
-      deckCardAsk(card) !== undefined,
-  );
 }
 
 interface Dated extends Keyed {
@@ -195,7 +187,7 @@ type MailRunCard = Keyed &
     | { readonly kind: typeof FEED_ENTRY.TASK_THREAD; readonly holder: InboxAnyHolder }
     | {
         readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
-        readonly thread: Pick<ManagerThreadView, "root" | "askedEarlier" | "replies">;
+        readonly thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies">;
         readonly asks: readonly { readonly holder: InboxAnyHolder }[];
       }
   );
@@ -206,11 +198,25 @@ function taskPinned(holder: InboxAnyHolder): boolean {
 
 function cardPinned(card: MailRunCard): boolean {
   if (card.kind === FEED_ENTRY.TASK_THREAD) return taskPinned(card.holder);
-  const { root, askedEarlier, replies } = card.thread;
+  const { pinned, root, askedEarlier, replies } = card.thread;
 
   return (
-    [root, ...askedEarlier, ...replies].some(isChatPinned) ||
+    (pinned ?? [root, ...askedEarlier, ...replies].some(isChatPinned)) ||
     card.asks.some((ask) => taskPinned(ask.holder))
+  );
+}
+
+export function mailListed<Item extends InboxRow>(
+  cards: readonly DeckCard<InboxAnyHolder, Item>[],
+  { deck, remaining }: Pick<DeckView<InboxAnyHolder, Item>, "deck" | "remaining">,
+  now: number,
+): readonly DeckCard<InboxAnyHolder, Item>[] {
+  const left = new Set(remaining.map((card) => card.key));
+
+  return cards.filter(
+    (card) =>
+      left.has(card.key) ||
+      (cardPinned(card) && !deckFinished(deck, card.key) && !cardPutOff(card, now)),
   );
 }
 

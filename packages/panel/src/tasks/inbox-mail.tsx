@@ -115,7 +115,6 @@ import type { AgentsControl } from "./use-agents.js";
 import {
   type InboxDeckCard,
   type InboxDeckHostProps,
-  recentFirst,
   useInboxDeckHost,
 } from "./use-inbox-deck-host.js";
 
@@ -520,7 +519,7 @@ function MailPanes({
   if (view.deck !== deck) setDeck(view.deck);
 
   const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
-  const listed = mailListed(recentFirst(view.remaining), pick.key);
+  const listed = mailListed(cards, view, now);
   const [hold, setHold] = useState<MailHold | undefined>(undefined);
   const nextHold = mailHoldOf(hold, listed, cards, pick);
 
