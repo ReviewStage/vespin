@@ -13,8 +13,8 @@
     --ui-dpk-edge-open: color-mix(in srgb, var(--ui-color-text) 28%, transparent);
     --ui-dpk-hover: var(--ui-color-fill-hover);
     --ui-dpk-readonly: var(--ui-color-well);
-    --ui-dpk-accent: var(--ui-color-working);
-    --ui-dpk-on-accent: var(--ui-color-ground);
+    --ui-dpk-accent: var(--ui-color-accent);
+    --ui-dpk-on-accent: var(--ui-color-on-accent);
     --ui-dpk-shadow-field: 0 1px 2px var(--ui-color-shadow-soft);
     --ui-dpk-shadow-pop:
       0 0 0 1px var(--ui-color-border), 0 18px 40px -12px var(--ui-color-shadow-deep),
@@ -324,6 +324,9 @@
 
   .ui-dpk .ui-dpk__day {
     outline-offset: var(--ui-focus-ring-inset);
+  }
+  .ui-dpk .ui-dpk__day[data-chosen] {
+    outline-offset: var(--ui-focus-ring-outset);
   }
 
   .ui-dpk__day[aria-current="date"] {

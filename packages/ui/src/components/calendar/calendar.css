@@ -7,6 +7,11 @@
     outline-offset: var(--ui-focus-ring-inset);
   }
 
+  .ui-calendar-cell:is([data-place="single"], [data-place="start"], [data-place="end"])
+    .ui-calendar-day {
+    outline-offset: var(--ui-focus-ring-outset);
+  }
+
   @media (pointer: coarse) {
     .ui-calendar {
       --ui-calendar-cell: var(--ui-space-40);
