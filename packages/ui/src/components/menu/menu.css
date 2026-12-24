@@ -220,7 +220,7 @@
   .ui-menu-sheet-title {
     display: flex;
     align-items: center;
-    gap: var(--ui-icon-gap);
+    gap: var(--ui-menu-row-gap);
     min-width: 0;
     min-height: var(--ui-control-height);
   }
