@@ -104,6 +104,9 @@ vercel connect create mcp.executor.sh --name executor
 vercel connect attach <connector-uid> --yes                   # each: production, preview, development
 ```
 
+Then set each `<PROVIDER>_CONNECTOR_UID` to its connector's UID in the Vercel
+project, for production, preview, and development.
+
 Keep OIDC enabled on the project, or every integration fails. Connect bills
 and rate-limits each token request.
 

@@ -38,6 +38,8 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
 - Layout follows the window, never the device.
 - Session replay masks all text and media. Unmask only fixed app words, never a
   member's content, a name, or a secret.
+- Index an account's content in Spotlight only while it is signed in, and empty
+  the index on sign-out.
 - Every write goes through `useWrite`. What went is silent. What did not says
   why, in place where it can.
 - Rows, menus, and words match the desktop panel's.
@@ -57,6 +59,8 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
 - A module it loads that `EXCLUDED_EXPO_MODULES` leaves out kills it.
 - It shares the app's token pair. Reread the pair before renewing: presenting a
   rotated refresh token signs the member out.
+- Both tokens stay in the shared Keychain items, never in a snapshot, a draft, a
+  log, or a notification.
 
 ## Maestro flows
 
