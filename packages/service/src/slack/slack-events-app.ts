@@ -78,7 +78,7 @@ import {
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
-import { memberIn } from "./slack-member.js";
+import { agentHears, memberIn, type SlackPerson } from "./slack-member.js";
 import { slackManagerReactionInbound, slackReactionInbound } from "./slack-reactions.js";
 
 const SLACK_EVENTS_PATH = "/api/slack/events";
@@ -424,12 +424,19 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   const place = yield* hostedStoreOrUnavailable(itemWorkspace(choice.item));
 
   if (Option.isNone(place)) return;
-  const teamId = press.team?.id ?? press.user.team_id;
+  const teamId = pressTeam(press);
 
   if (teamId === undefined) return;
 
   if (scope !== undefined && (scope.agentId !== place.value.agentId || scope.teamId !== teamId)) {
     return;
+  }
+
+  if (scope === undefined) {
+    const person = { teamId, slackUserId: press.user.id };
+    const hears = yield* hostedStoreOrUnavailable(agentHears(place.value.agentId, person));
+
+    if (!hears) return;
   }
 
   const slack = yield* SlackBot;
@@ -510,7 +517,52 @@ function requestKey(payload: WireValue): string | undefined {
   return Result.isSuccess(read) ? (read.success.event_id ?? read.success.trigger_id) : undefined;
 }
 
+const PersonEventSchema = Schema.Struct({
+  team_id: Schema.String,
+  event: Schema.Struct({
+    user: Schema.optionalKey(Schema.String),
+    message: Schema.optionalKey(Schema.Struct({ user: Schema.optionalKey(Schema.String) })),
+  }),
+});
+
+function pressTeam(press: BlockActions): string | undefined {
+  return press.team?.id ?? press.user.team_id;
+}
+
+function slackPersonOf(payload: UnparsedWireValue): SlackPerson | undefined {
+  const press = readDelivery(BlockActionsSchema, payload);
+
+  if (Result.isSuccess(press)) {
+    const teamId = pressTeam(press.success);
+
+    return teamId === undefined ? undefined : { teamId, slackUserId: press.success.user.id };
+  }
+
+  const read = readDelivery(PersonEventSchema, payload);
+
+  if (Result.isFailure(read)) return undefined;
+  const { team_id: teamId, event } = read.success;
+  const slackUserId = event.message?.user ?? event.user;
+
+  return slackUserId === undefined ? undefined : { teamId, slackUserId };
+}
+
 function inboundOf(
+  payload: UnparsedWireValue,
+  retried: boolean,
+  manager?: string,
+  managerTeam?: string,
+) {
+  const { heard, work } = readInbound(payload, retried, manager, managerTeam);
+
+  if (manager === undefined || work === undefined) return { heard, work };
+
+  const hears = hostedStoreOrUnavailable(agentHears(manager, slackPersonOf(payload)));
+
+  return { heard, work: Effect.flatMap(hears, (allowed) => (allowed ? work : Effect.void)) };
+}
+
+function readInbound(
   payload: UnparsedWireValue,
   retried: boolean,
   manager?: string,

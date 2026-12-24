@@ -394,7 +394,7 @@ function GeneralSection({
             onMade={onReread}
           />
         )}
-        {agent.workspaceId === undefined || agent.readPrivate === true ? null : (
+        {agent.workspaceId === undefined || isChiefOfStaff(agent) ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
         )}
       </SettingsSection>

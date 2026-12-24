@@ -2056,8 +2056,8 @@ const MAKE_MANAGER_PRIVATE_TOOL = memberMcpTool({
     "Make a public Manager private, for good: it can't be made public again. Only the " +
     "workspace's owner or an admin may. Then only whoever started it, who owns it and pays for " +
     "it, and the member can open it and its tasks; everyone else is unassigned, links to other " +
-    "tasks are removed, and its turns and its agents' stop. One on Slack, or whose starter left " +
-    "the workspace, is refused. Do it only when the member asks for it.",
+    "tasks are removed, and its turns and its agents' stop. One whose starter left the " +
+    "workspace is refused. Do it only when the member asks for it.",
   input: MakeManagerPrivateInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId }) => managerMadePrivateAsMember(agentId),

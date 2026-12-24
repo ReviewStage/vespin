@@ -43,7 +43,7 @@ const MANAGER_REFUSAL_WORDS = {
 const MAKE_PRIVATE_REFUSAL_WORDS = {
   ...MANAGER_REFUSAL_WORDS,
   [HOSTED_API_ERROR.NOT_PERMITTED]:
-    "Only the workspace's owner or an admin makes a Manager private, and not one that is on Slack or whose starter left the workspace.",
+    "Only the workspace's owner or an admin makes a Manager private, and not one whose starter left the workspace.",
 } as const;
 
 const ALLOW_REFUSAL_WORDS = {

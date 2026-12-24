@@ -63,8 +63,6 @@ export function slackPageFilesOf(
   text: string,
   reach: AnswerReach,
 ): Effect.Effect<readonly SlackUpload[], never, DatabaseServices> {
-  if (reach.onPrivateSide) return Effect.succeed([]);
-
   return Effect.gen(function* () {
     const taken = new Set<string>();
     const uploads: SlackUpload[] = [];

@@ -20,7 +20,6 @@ import { failureKind } from "@repo/runtime/effect";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
-import { onPrivateSide } from "../agents/answer-reach.js";
 import { calledId } from "../agents/called-id.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
@@ -209,7 +208,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
 ) {
   const agent = Option.filter(
     yield* agentTakingMessage(userId, agentId, readVisibleAgent),
-    (read) => read.archivedAt === null && !onPrivateSide(read),
+    (read) => read.archivedAt === null,
   );
 
   if (Option.isNone(agent)) {

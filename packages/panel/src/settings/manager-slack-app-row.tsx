@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -59,8 +58,7 @@ import { ConnectButton, useSlackConnect } from "./workspace-integrations.js";
 const WORDS = {
   ...SLACK_MANAGER_APP_WORDS,
   SLACK: "Slack",
-  THROUGH_BOT: `Posts in Slack through ${PRODUCT_NAME}, under this Manager's own name and face.`,
-  OWN_APP: "Give it its own app",
+  CONNECT: "Connect",
   INSTALLED: "Installed",
   OPEN_IN_SLACK: "Open in Slack",
   RENAME: "Rename…",
@@ -73,8 +71,7 @@ const WORDS = {
   INSTALL_FAILED: "Slack could not be opened to install the app. Try again.",
   HANDLE: "Slack handle",
   HANDLE_HINT: "The name it goes by in Slack. Pick it before you create the app.",
-  CONNECT_FIRST: `Connect Slack to this workspace, and this Manager posts there through ${PRODUCT_NAME}.`,
-  ASK_TO_CONNECT: `Slack isn't connected to this workspace yet. Once an owner or admin connects it, this Manager posts there through ${PRODUCT_NAME}.`,
+  ASK_TO_CONNECT: "An owner or admin needs to connect Slack to this workspace.",
 } as const;
 
 const INSTALL_POLL_MS = 2_000;
@@ -200,7 +197,7 @@ function ConnectSlackRow({ workspaceId }: { workspaceId: string }): React.JSX.El
     <SettingsRow
       leading={SLACK_MARK}
       label={WORDS.SLACK}
-      description={manages ? WORDS.CONNECT_FIRST : WORDS.ASK_TO_CONNECT}
+      description={manages ? undefined : WORDS.ASK_TO_CONNECT}
       error={replayMaskedError(
         refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
       )}
@@ -218,12 +215,12 @@ function ConnectSlackRow({ workspaceId }: { workspaceId: string }): React.JSX.El
   );
 }
 
-function ThroughBotRow({ onOwnApp }: { onOwnApp: () => void }): React.JSX.Element {
+function OwnAppRow({ onOwnApp }: { onOwnApp: () => void }): React.JSX.Element {
   return (
-    <SettingsRow leading={SLACK_MARK} label={WORDS.SLACK} description={WORDS.THROUGH_BOT}>
+    <SettingsRow leading={SLACK_MARK} label={WORDS.SLACK}>
       {() => (
         <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOwnApp}>
-          {WORDS.OWN_APP}
+          {WORDS.CONNECT}
         </Button>
       )}
     </SettingsRow>
@@ -232,14 +229,16 @@ function ThroughBotRow({ onOwnApp }: { onOwnApp: () => void }): React.JSX.Elemen
 
 function TokenRow({
   workspaceId,
+  teamName,
   refused,
   onSaved,
 }: {
   workspaceId: string;
+  teamName: string;
   refused: boolean;
   onSaved: () => void;
 }): React.JSX.Element {
-  const form = useSlackConfigTokenForm(workspaceId, { refused, onSaved });
+  const form = useSlackConfigTokenForm(workspaceId, teamName, { refused, onSaved });
 
   return (
     <SettingsRow
@@ -303,7 +302,7 @@ export function ManagerSlackAppRow({
 
   const settle = (tokens: SlackTokenFailure | undefined, shown: string | undefined) => {
     setTokenRefusal(tokens);
-    setProblem(tokens === undefined ? shown : undefined);
+    setProblem(shown);
   };
 
   const installing = useMutation({
@@ -357,20 +356,25 @@ export function ManagerSlackAppRow({
 
   if (unmade && slack === undefined) return null;
 
-  if (unmade && slack?.team === undefined) return <ConnectSlackRow workspaceId={workspaceId} />;
+  if (unmade && slack?.team === undefined) {
+    return <ConnectSlackRow workspaceId={workspaceId} />;
+  }
 
   if (unmade && ownAppAsked !== agentId) {
-    return <ThroughBotRow onOwnApp={() => setOwnAppAsked(agentId)} />;
+    return <OwnAppRow onOwnApp={() => setOwnAppAsked(agentId)} />;
   }
 
   const tokenMissing = unmade && slackConfigTokenMissing(tokenRead.data);
 
-  if (tokenMissing || tokenRefusal !== undefined) {
+  const team = slack?.team;
+
+  if (team !== undefined && (tokenMissing || tokenRefusal !== undefined)) {
     return (
       <TokenRow
         workspaceId={workspaceId}
+        teamName={team.name}
         refused={tokenRefusal === SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED}
-        onSaved={() => setTokenRefusal(undefined)}
+        onSaved={() => settle(undefined, undefined)}
       />
     );
   }

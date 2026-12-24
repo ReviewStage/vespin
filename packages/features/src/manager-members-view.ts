@@ -96,7 +96,7 @@ export function managerMadePrivateLines(starter: string | undefined): readonly s
 export function managerNotMadePrivateNote(failure: ManagerMemberFailure): string {
   switch (failure) {
     case MANAGER_MEMBER_FAILURE.NOT_PERMITTED:
-      return "It's on Slack, or the person who started it left the workspace.";
+      return "The person who started it left the workspace.";
     case MANAGER_MEMBER_FAILURE.NOT_FOUND:
       return "This Manager can't be found.";
     default:

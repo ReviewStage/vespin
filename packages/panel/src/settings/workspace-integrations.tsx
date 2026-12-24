@@ -408,7 +408,7 @@ function SlackPage({
           {() => (manages ? <SlackDisconnect workspace={workspace} /> : null)}
         </SettingsRow>
       </SettingsSection>
-      <SlackConfigTokensSection workspace={workspace} />
+      <SlackConfigTokensSection workspace={workspace} teamName={team.name} />
     </>
   );
 }

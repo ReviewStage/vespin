@@ -30,7 +30,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { readAccountPicture } from "../accounts/account-person.js";
-import { agentAnswerReach, onPrivateSide, sharedAbroad } from "../agents/answer-reach.js";
+import { agentAnswerReach, sharedAbroad } from "../agents/answer-reach.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -540,8 +540,6 @@ export function postChatReplyToSlack(
   text: string,
   author: ChatReplyAuthor,
 ): Effect.Effect<boolean, never, SlackBot | DatabaseServices> {
-  if (onPrivateSide(manager)) return Effect.succeed(false);
-
   return Effect.gen(function* () {
     const thread = yield* slackThreadOfChatRoot(manager.id, threadRoot);
 
@@ -707,8 +705,6 @@ export function mirrorChatReactionToSlack(
   reacted: boolean,
   memberId?: string,
 ): Effect.Effect<boolean, never, DatabaseServices> {
-  if (onPrivateSide(manager)) return Effect.succeed(false);
-
   return Effect.gen(function* () {
     const slack = yield* Effect.serviceOption(SlackBot);
 
@@ -759,8 +755,6 @@ function updateChatReplyInSlack(
   text: string,
   drawn: ChatReplyDrawing,
 ): Effect.Effect<boolean, never, SlackBot | DatabaseServices> {
-  if (onPrivateSide(manager)) return Effect.succeed(false);
-
   return Effect.gen(function* () {
     const post = yield* slackPostOfChatMessage(manager.id, messageId);
 
@@ -838,8 +832,6 @@ export function editMemberMessageInSlack(
   manager: Agent,
   message: MemberMessageEdit,
 ): Effect.Effect<void, never, DatabaseServices> {
-  if (onPrivateSide(manager)) return Effect.void;
-
   return Effect.gen(function* () {
     const slack = yield* Effect.serviceOption(SlackBot);
 
