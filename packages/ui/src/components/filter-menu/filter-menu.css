@@ -300,6 +300,12 @@
     stroke-linejoin: round;
   }
 
+  @media (pointer: coarse) {
+    .ui-filter-menu__hints {
+      display: none;
+    }
+  }
+
   @keyframes ui-filter-menu-chip-in {
     from {
       opacity: 0;
