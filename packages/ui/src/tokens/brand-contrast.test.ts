@@ -59,7 +59,7 @@ function pairs(theme: Theme): [string, string, string, number][] {
     ["words on the accent", theme.ON_ACCENT, theme.ACCENT, WORDS],
     ["the keyboard's ring on the ground", theme.FOCUS_RING, theme.GROUND, NON_TEXT],
     ["danger's words on the ground", theme.DANGER_TEXT, theme.GROUND, WORDS],
-    ["white on a destructive button", WHITE, theme.DANGER_FILL, WORDS],
+    ["white on danger's badge", WHITE, theme.DANGER_FILL, WORDS],
     ["attention's words on the ground", theme.ATTENTION, theme.GROUND, WORDS],
     ["words on attention's fill", theme.ON_ACCENT, theme.ATTENTION_FILL, WORDS],
     ["the system's white words on a sidebar's selection", WHITE, theme.SELECTION_FILL, WORDS],

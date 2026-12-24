@@ -119,10 +119,6 @@
     padding-left: calc(var(--ui-space-8) - 1px);
   }
 
-  .ui-toolbar[data-look="tabs"] {
-    --ui-button-hover-fill: var(--ui-color-fill-hover);
-  }
-
   [data-room="narrow"] .ui-toolbar[data-look="tabs"] {
     flex-wrap: wrap;
     padding-right: var(--ui-toolbar-wrap-end, var(--ui-toolbar-end));

@@ -162,6 +162,10 @@ function boxSize(
   return compact ? "compact" : "control";
 }
 
+function markedSize(size: IconButtonSize | undefined): IconButtonSize | undefined {
+  return size === BUTTON_SIZE.CONTROL ? undefined : size;
+}
+
 const PRESSABLE_CURSOR = "cursor-press disabled:cursor-default";
 
 interface ButtonLook {
@@ -207,6 +211,7 @@ function linkClasses(look: ButtonLook): string {
 function faceClasses(size: BoxSize | undefined, ringShown: boolean, done: boolean): string {
   return cn(
     "ui-button-face relative inline-flex items-center gap-icon-gap min-w-0",
+    size === "control" && "gap-icon-gap-regular",
     size === "compact" && "gap-icon-gap-compact",
     ringShown && "invisible",
     done && "opacity-0",
@@ -221,7 +226,7 @@ const RING_SEAT = {
 function BusyRing({ seat }: { seat: keyof typeof RING_SEAT }): React.JSX.Element {
   return (
     <span
-      className={cn("ui-button-ring absolute size-control-icon", RING_SEAT[seat])}
+      className={cn("ui-button-ring absolute size-(--ui-button-glyph)", RING_SEAT[seat])}
       aria-hidden="true"
     >
       <SpinnerRing />
@@ -453,7 +458,7 @@ export function Button({
         settled: shown || state["aria-disabled"] === true,
         fades: !readOnly,
       })}
-      data-size={size === BUTTON_SIZE.COMPACT ? BUTTON_SIZE.COMPACT : undefined}
+      data-size={markedSize(size)}
       data-lead={hasIcon ? "icon" : undefined}
       data-loading={ringShown || undefined}
       data-read-only={readOnly || undefined}
@@ -514,7 +519,7 @@ export function ButtonLink({
     <a
       className={linkClasses(buttonLook({ variant, size, corners, iconOnly: false }))}
       data-variant={variant ?? BUTTON_VARIANT.QUIET}
-      data-size={size === BUTTON_SIZE.COMPACT ? BUTTON_SIZE.COMPACT : undefined}
+      data-size={markedSize(size)}
       data-lead={holdsIcon(icon) ? "icon" : undefined}
       {...hint}
       href={href}
@@ -641,7 +646,7 @@ export function IconButton({
         fades: submit === undefined,
       })}
       data-icon-only="true"
-      data-size={size === undefined || size === BUTTON_SIZE.CONTROL ? undefined : size}
+      data-size={markedSize(size)}
       data-lights={lightsGlyph(props.variant, size, lights) ? BUTTON_LIGHT.GLYPH : undefined}
       data-submit={submit}
       data-done={landed || undefined}

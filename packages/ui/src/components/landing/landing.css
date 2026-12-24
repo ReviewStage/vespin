@@ -184,10 +184,6 @@
     margin-top: 40px;
   }
 
-  .ui-landing-actions .ui-button[data-variant="outline"]:not(:hover) {
-    --ui-button-fill: var(--ui-color-field);
-  }
-
   .ui-landing-hero-stage {
     position: relative;
     margin: 64px calc(var(--ui-landing-gutter) - 20px) 0;
