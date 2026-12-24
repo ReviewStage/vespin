@@ -1,5 +1,6 @@
 import type { FileTree, FileTreeRowDecoration } from "@pierre/trees";
 import { countWords, TERM } from "@repo/features/words";
+import { lightBranch } from "./branch-guides.js";
 import type { FileMark } from "./contract.js";
 
 const PART = {
@@ -63,6 +64,9 @@ const CUT = `${NAME} [data-truncate-container]`;
 const CUT_MARK = `${CUT} [data-truncate-marker]`;
 const FOLDERS = `${NAME} [data-item-flattened-subitems] > [data-item-flattened-subitem]`;
 
+const GUIDE =
+  '[data-type="item"] > [data-item-section="spacing"] > [data-item-section="spacing-item"]';
+
 const OPEN_ROW = '[data-type="item"][data-item-selected="true"]';
 
 const SHEET = `
@@ -85,7 +89,8 @@ ${part(PART.VIEWED)}::before { content: ""; width: var(--ui-space-12); height: v
 ${part(PART.VIEWED)}:empty::before { mask-image: ${maskOf(GLYPH.CIRCLE)}; }
 ${REACHED} > [data-item-section="decoration"] > span > ${TOGGLE}, ${RUN} > ${TICKED} { display: inline-flex; }
 ${REACHED} > [data-item-section="decoration"]:has(> span > ${TOGGLE}) > span > span:not(:nth-child(${PART.VIEWED + 1})), ${RUN}:has(> ${TICKED}) > span:not(:nth-child(${PART.VIEWED + 1})) { visibility: hidden; }
-${VIEWED_ROW}:not([data-item-selected]) { opacity: 0.6; }
+${VIEWED_ROW}:not([data-item-selected]) > :not([data-item-section="spacing"]) { opacity: 0.6; }
+${GUIDE} { opacity: 1; transition: none; transform: none; }
 `;
 
 let sheet: CSSStyleSheet | undefined;
@@ -126,6 +131,7 @@ export function dress(tree: FileTree): void {
 
   if (!root.adoptedStyleSheets.includes(sheet)) {
     root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    lightBranch(tree, root);
   }
 }
 

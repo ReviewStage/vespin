@@ -50,6 +50,7 @@ export interface FileTreeProps {
   readonly onStanding: (standing: TreeStanding) => void;
   readonly onOpen: (path: string, newTab: boolean) => void;
   readonly onViewed?: (path: string) => void;
+  readonly isShortcut?: (event: KeyboardEvent) => boolean;
   readonly onRows?: (rows: number) => void;
 }
 

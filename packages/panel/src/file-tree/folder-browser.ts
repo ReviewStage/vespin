@@ -94,6 +94,7 @@ export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBr
         children.set(folder, entriesByName(entries));
 
         for (const entry of added) if (entry.folder) unlisted.add(entry.path);
+        const held = tree.getFocusedPath() === treePath(folder, true);
         tree.batch(
           added.map((entry) => ({ type: "add", path: treePath(entry.path, entry.folder) })),
         );
@@ -101,6 +102,8 @@ export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBr
 
         if (folder !== "" && lone?.folder && others.length === 0) {
           folderItem(tree, lone.path)?.expand();
+
+          if (held) tree.focusPath(treePath(lone.path, true));
         }
 
         return true;

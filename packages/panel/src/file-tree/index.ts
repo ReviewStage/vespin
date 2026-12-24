@@ -25,6 +25,7 @@ import {
   treePath,
 } from "./folder-browser.js";
 import { dress, pressedToggle, rowDecoration } from "./row-marks.js";
+import { typeAhead } from "./type-ahead.js";
 
 const ROW = {
   TYPE: "item",
@@ -137,6 +138,7 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
   let listing = false;
   let cut = false;
   let told: TreeStanding | undefined;
+  const ahead = typeAhead();
 
   const tell = (standing: TreeStanding) => {
     if (told !== undefined && sameStanding(told, standing)) return;
@@ -262,31 +264,42 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     if (event.type === "click") props.onViewed(repositoryPath(path));
   };
 
-  const onKey = (event: KeyboardEvent) => {
-    const path = standing()?.tree.getFocusedPath() ?? null;
-
-    if (path === null || path.endsWith("/")) return;
-
-    if (event.key === "Enter")
-      return props.onOpen(repositoryPath(path), event.metaKey || event.ctrlKey);
+  const viewedByKey = (tree: FileTree, event: KeyboardEvent): string | undefined => {
+    const path = tree.getFocusedPath();
 
     const plain =
       !event.isComposing && !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey);
 
-    const toggles = markOf.get(repositoryPath(path))?.viewed !== undefined;
+    if (path === null || !plain || event.key.toLowerCase() !== VIEWED_KEY) return undefined;
 
-    if (
-      !plain ||
-      event.key.toLowerCase() !== VIEWED_KEY ||
-      !toggles ||
-      props.onViewed === undefined
-    ) {
+    if (ahead.typing(tree, event)) return undefined;
+    const file = repositoryPath(path);
+
+    return markOf.get(file)?.viewed === undefined ? undefined : file;
+  };
+
+  const onKey = (event: KeyboardEvent) => {
+    const tree = standing()?.tree;
+
+    if (tree === undefined) return;
+    const path = tree.getFocusedPath();
+
+    if (event.key === "Enter") {
+      const apart = event.metaKey || event.ctrlKey;
+
+      if (apart && path !== null && !path.endsWith("/")) props.onOpen(repositoryPath(path), true);
+
       return;
     }
 
+    const viewed = props.onViewed === undefined ? undefined : viewedByKey(tree, event);
+
+    if (viewed !== undefined) props.onViewed?.(viewed);
+    else if (!ahead.typing(tree, event) && props.isShortcut?.(event) === true) return;
+    else if (!ahead.press(tree, event)) return;
+
     event.preventDefault();
     event.stopPropagation();
-    props.onViewed(repositoryPath(path));
   };
 
   host.addEventListener("mousedown", onToggle, true);

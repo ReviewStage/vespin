@@ -16,6 +16,7 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
 import { REFRESH_FAILED_WORDS } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { filesChangedKeyFor } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   Button,
@@ -1906,6 +1907,7 @@ export function AgentChangesTab({
         search={search}
         onOpen={choose}
         onViewed={list.markViewed}
+        isShortcut={(event) => filesChangedKeyFor(event) !== undefined}
       />
     </>,
     shownFile.path,

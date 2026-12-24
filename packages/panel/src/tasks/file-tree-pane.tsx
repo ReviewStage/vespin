@@ -166,6 +166,7 @@ interface FileTreeBodyProps {
   readWhole?: (() => Promise<TasksTreeAnswer>) | undefined;
   onOpen: (path: string, newTab: boolean) => void;
   onViewed?: ((path: string) => void) | undefined;
+  isShortcut?: ((event: KeyboardEvent) => boolean) | undefined;
   reading?: number | undefined;
 }
 
@@ -179,6 +180,7 @@ function FileTreeBody({
   readWhole,
   onOpen,
   onViewed,
+  isShortcut,
   reading,
   field,
   floating,
@@ -199,8 +201,30 @@ function FileTreeBody({
   const [scope, setScope] = useState<SearchScope>(SEARCH_SCOPE.UNREAD);
   const [standing, setStanding] = useState<TreeStanding>(TREE_READING);
   const everything = useRef<readonly FolderEntry[] | undefined>(undefined);
-  const latest = useRef({ listFolder, followFolders, onOpen, onViewed, file, query, only, marks });
-  latest.current = { listFolder, followFolders, onOpen, onViewed, file, query, only, marks };
+
+  const latest = useRef({
+    listFolder,
+    followFolders,
+    onOpen,
+    onViewed,
+    isShortcut,
+    file,
+    query,
+    only,
+    marks,
+  });
+
+  latest.current = {
+    listFolder,
+    followFolders,
+    onOpen,
+    onViewed,
+    isShortcut,
+    file,
+    query,
+    only,
+    marks,
+  };
   const following = followFolders !== undefined;
 
   useEffect(() => {
@@ -217,6 +241,7 @@ function FileTreeBody({
       onStanding: setStanding,
       onOpen: (path, newTab) => latest.current.onOpen(path, newTab),
       onViewed: (path) => latest.current.onViewed?.(path),
+      isShortcut: (event) => latest.current.isShortcut?.(event) === true,
     });
 
     handle.current = mounted;
