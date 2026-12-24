@@ -24,7 +24,7 @@ import type { HeldPicture } from "../use-attached-pictures.js";
 
 export type ThreadPlace = AgentDraftPlace & { readonly thread: string };
 
-type PictureOf = (file: AgentAttachment) => HeldPicture;
+export type PictureOf = (file: AgentAttachment) => HeldPicture;
 
 export function threadAskOf(item: {
   readonly agentId: string;
