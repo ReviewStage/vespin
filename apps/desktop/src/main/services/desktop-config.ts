@@ -1,4 +1,5 @@
 import type { AppLinkInbox } from "@repo/features/app-links";
+import type { Rollouts } from "@repo/features/rollouts";
 import type { RunMode } from "@repo/host";
 import type { AppFlavor } from "@repo/host/app-flavor";
 import type { HostReporter } from "@repo/host/effect";
@@ -25,6 +26,7 @@ export interface DesktopConfig {
   readonly platform: NodeJS.Platform;
   readonly resourceDirectory: string;
   readonly hostedServiceBaseUrl: string;
+  readonly rollouts: Rollouts;
   readonly launch: DesktopLaunch;
   readonly report: HostReporter["report"];
   readonly openExternal: (url: string) => Promise<void>;

@@ -1,12 +1,4 @@
 @layer components {
-  .ui-format-toolbar-rule {
-    flex: none;
-    width: 1px;
-    height: var(--ui-space-16);
-    margin: 0 var(--ui-space-2);
-    background: var(--ui-color-border-strong);
-  }
-
   .ui-format-toolbar .ui-button[aria-pressed="true"] {
     --ui-button-fill: color-mix(in srgb, var(--ui-color-accent-text) 14%, transparent);
     --ui-button-ink: var(--ui-color-accent-text);
