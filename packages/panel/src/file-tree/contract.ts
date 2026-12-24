@@ -1,11 +1,3 @@
-import { coarsePointerNow } from "../coarse-pointer.js";
-
-const TREE_ROW_HEIGHT = { POINTER: 32, FINGER: 40 } as const;
-
-export function treeRowHeight(): number {
-  return coarsePointerNow() ? TREE_ROW_HEIGHT.FINGER : TREE_ROW_HEIGHT.POINTER;
-}
-
 export interface FolderEntry {
   readonly name: string;
   readonly folder: boolean;
@@ -53,36 +45,11 @@ export interface FileMark {
   readonly viewed?: boolean | undefined;
 }
 
-export interface FileTreeProps {
-  readonly readFolder: ReadFolder;
-  readonly onStanding: (standing: TreeStanding) => void;
-  readonly onOpen: (path: string, newTab: boolean) => void;
-  readonly onViewed?: (path: string) => void;
-  readonly isShortcut?: (event: KeyboardEvent) => boolean;
-  readonly onRows?: (rows: number) => void;
-}
-
-export interface RevealOptions {
-  readonly focus: boolean;
-}
-
-export interface FileTreeHandle {
-  readonly reveal: (path: string, options: RevealOptions) => void;
-  readonly search: (query: string) => void;
-  readonly only: (paths: readonly string[] | undefined) => void;
-  readonly within: (entries: readonly FolderEntry[]) => void;
-  readonly mark: (marks: readonly FileMark[]) => void;
-  readonly listed: (path: string, listing: FolderListing) => void;
-  readonly relist: () => void;
-  readonly unmount: () => void;
-}
-
 export interface FileTypeIcon {
   readonly symbol: string;
   readonly type: string;
 }
 
 export interface FileTreeModule {
-  readonly mount: (host: HTMLElement, props: FileTreeProps) => FileTreeHandle;
   readonly fileIcon: (name: string) => FileTypeIcon;
 }

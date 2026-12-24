@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Circle,
   CircleAlert,
   CircleArrowUp,
   CircleCheck,
@@ -27,6 +28,7 @@ import {
   FastForward,
   FileText,
   Folder,
+  FolderOpen,
   Hammer,
   Hand,
   HardDrive,
@@ -135,6 +137,8 @@ export const CheckWithMeIcon = lucideGlyph(UserCheck, "ui-glyph");
 export const BalancedStyleIcon = lucideGlyph(Scale, "ui-glyph");
 
 export const AutonomousStyleIcon = lucideGlyph(Zap, "ui-glyph");
+
+export const CircleIcon = lucideGlyph(Circle, "ui-glyph");
 
 export const CircleCheckIcon = lucideGlyph(CircleCheck, "ui-glyph");
 
@@ -251,6 +255,8 @@ export const TerminalIcon = lucideGlyph(SquareTerminal, "settings-icon");
 export const DeveloperIcon = lucideGlyph(Hammer, "settings-icon");
 
 export const DocumentIcon = lucideGlyph(FileText, "icon-button-glyph");
+
+export const FolderOpenIcon = lucideGlyph(FolderOpen, "ui-glyph");
 
 export const FolderIcon = lucideGlyph(Folder, "icon-button-glyph");
 

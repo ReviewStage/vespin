@@ -10,24 +10,15 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useSideBundles } from "../bundle-loader.js";
-import {
-  type FileTreeHandle,
-  type ReadFolder,
-  type TreeStanding,
-  treeRowHeight,
-} from "../file-tree/contract.js";
+import type { ReadFolder } from "../file-tree/contract.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
-import { FileTreeStage, TREE_READING } from "./file-tree-pane.js";
+import { FileTreeRows } from "./file-tree-rows.js";
 
 const FOLDED_LABEL = "Folders";
 
 const FOLDED_MIDDLE = -1;
 const FOLDED_ALL = -2;
-
-const TREE_BOUNDS = { MAX_HEIGHT: 360, INSET: 4 } as const;
 
 interface Opened {
   readonly path: string;
@@ -64,23 +55,10 @@ function CrumbTree({
   onClose: (returnFocus: boolean) => void;
   onExited: () => void;
 }): React.JSX.Element {
-  const { fileTree } = useSideBundles();
-  const loaded = useQuery(fileTree);
-  const retryBundle = () => void loaded.refetch();
-  const module = loaded.data;
   const box = useRef<HTMLDivElement>(null);
-  const host = useRef<HTMLDivElement>(null);
-  const handle = useRef<FileTreeHandle | undefined>(undefined);
-  const [rows, setRows] = useState<number | undefined>(undefined);
-  const [standing, setStanding] = useState<TreeStanding>(TREE_READING);
-  const latest = useRef({ listFolder, onOpen, onClose });
-  latest.current = { listFolder, onOpen, onClose };
+  const latest = useRef({ onClose });
+  latest.current = { onClose };
   const { folder, file, opener } = opened;
-
-  const height =
-    rows === undefined
-      ? undefined
-      : Math.min(rows * treeRowHeight() + 2 * TREE_BOUNDS.INSET, TREE_BOUNDS.MAX_HEIGHT);
 
   useEffect(() => {
     const element = box.current;
@@ -88,30 +66,6 @@ function CrumbTree({
     if (element === null || element.contains(document.activeElement)) return;
     element.focus({ preventScroll: true });
   }, []);
-
-  useEffect(() => {
-    const element = host.current;
-
-    if (module === undefined || element === null) return undefined;
-
-    const tree = module.mount(element, {
-      readFolder: (path) => latest.current.listFolder(fromRoot(folder, path)),
-      onStanding: setStanding,
-      onOpen: (path, newTab) => {
-        latest.current.onClose(false);
-        latest.current.onOpen(fromRoot(folder, path), newTab);
-      },
-      onRows: setRows,
-    });
-
-    handle.current = tree;
-    tree.reveal(file, { focus: true });
-
-    return () => {
-      handle.current = undefined;
-      tree.unmount();
-    };
-  }, [module, folder, file]);
 
   useEffect(() => {
     const leave = () => latest.current.onClose(false);
@@ -149,20 +103,20 @@ function CrumbTree({
         role="dialog"
         aria-label={label}
         tabIndex={-1}
-        style={height === undefined ? undefined : { height }}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || isComposingKey(event)) return;
           event.stopPropagation();
           latest.current.onClose(true);
         }}
       >
-        <FileTreeStage
-          module={module}
-          missed={loaded.isError}
-          host={host}
-          standing={standing}
-          onRetry={() => handle.current?.relist()}
-          onRetryBundle={retryBundle}
+        <FileTreeRows
+          file={file}
+          focus
+          listFolder={(path) => listFolder(fromRoot(folder, path))}
+          onOpen={(path, newTab) => {
+            onClose(false);
+            onOpen(fromRoot(folder, path), newTab);
+          }}
         />
       </MenuSurface>
     </RectFloat>

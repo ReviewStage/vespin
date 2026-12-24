@@ -108,7 +108,7 @@ export function filterFiles(
   return files.filter((file) => file.path.toLowerCase().includes(asked));
 }
 
-function compareStep(a: string, aFolder: boolean, b: string, bFolder: boolean): number {
+export function compareTreeSteps(a: string, aFolder: boolean, b: string, bFolder: boolean): number {
   if (aFolder !== bFolder) return aFolder ? -1 : 1;
   const aDot = a.startsWith(".");
 
@@ -127,7 +127,7 @@ function compareTreePaths(a: string, b: string): number {
 
     if (aStep === bStep) continue;
 
-    return compareStep(aStep, at < aSteps.length - 1, bStep, at < bSteps.length - 1);
+    return compareTreeSteps(aStep, at < aSteps.length - 1, bStep, at < bSteps.length - 1);
   }
 
   return aSteps.length - bSteps.length;

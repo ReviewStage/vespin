@@ -50,8 +50,7 @@
   --comment-mark-active-edge: light-dark(rgba(176, 112, 0, 1), rgba(255, 200, 87, 0.95));
 }
 
-diffs-container,
-file-tree-container {
+diffs-container {
   color-scheme: inherit;
 }
 

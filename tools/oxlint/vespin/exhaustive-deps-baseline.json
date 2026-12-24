@@ -38,7 +38,6 @@
   "packages/panel/src/tasks/description-document-editor.tsx": 6,
   "packages/panel/src/tasks/edit-history-body.tsx": 1,
   "packages/panel/src/tasks/edit-ref.tsx": 1,
-  "packages/panel/src/tasks/file-tree-pane.tsx": 2,
   "packages/panel/src/tasks/inbox-feed.tsx": 4,
   "packages/panel/src/tasks/manager-chat-tab.tsx": 1,
   "packages/panel/src/tasks/mention-picker.tsx": 1,

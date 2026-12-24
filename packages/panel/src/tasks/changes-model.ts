@@ -32,13 +32,7 @@ import {
   type DiffFileTexts,
   type DiffSelection,
 } from "../diff-view/contract.js";
-import {
-  FILE_MARK,
-  type FileMark,
-  type FileMarkStatus,
-  type FolderEntry,
-  type ReadFolder,
-} from "../file-tree/contract.js";
+import { FILE_MARK, type FileMark, type FileMarkStatus } from "../file-tree/contract.js";
 
 export const EXPANSION_REFUSAL = {
   NOT_TEXT: "not-text",
@@ -290,29 +284,6 @@ export function changeMarks(
     threads: threads.get(file.path) ?? 0,
     viewed: beside.viewed?.(file.path),
   }));
-}
-
-export function changedFolders(paths: readonly string[]): ReadFolder {
-  const folders = new Map<string, Map<string, boolean>>();
-
-  for (const path of paths) {
-    const segments = path.split("/");
-    segments.forEach((name, at) => {
-      const folder = segments.slice(0, at).join("/");
-      const entries = folders.get(folder) ?? new Map<string, boolean>();
-      folders.set(folder, entries);
-      entries.set(name, entries.get(name) === true || at < segments.length - 1);
-    });
-  }
-
-  return (path) => {
-    const entries: FolderEntry[] = [...(folders.get(path) ?? [])].map(([name, folder]) => ({
-      name,
-      folder,
-    }));
-
-    return Promise.resolve({ entries, truncated: false });
-  };
 }
 
 function filePatch(file: AgentChangedFile): string | undefined {

@@ -94,7 +94,6 @@ import {
 } from "./changes-list.js";
 import {
   blobShaOf,
-  changedFolders,
   changeMarks,
   commentLines,
   commentLinesLabel,
@@ -1619,6 +1618,10 @@ function ChangedFilesSkeleton({
   );
 }
 
+function isFilesChangedKey(event: React.KeyboardEvent): boolean {
+  return filesChangedKeyFor(event) !== undefined;
+}
+
 export function AgentChangesTab({
   source,
   shown,
@@ -1658,7 +1661,7 @@ export function AgentChangesTab({
     const drawn = files ?? pullRequest?.files ?? [];
     const paths = drawn.map((file) => file.path);
 
-    return { files: drawn, paths, ordered: treeOrder(drawn), folders: changedFolders(paths) };
+    return { files: drawn, paths, ordered: treeOrder(drawn) };
   }, [pullRequest, files]);
 
   const viewSettings = useFileViewSettings();
@@ -1829,7 +1832,6 @@ export function AgentChangesTab({
           {...treeFrame}
           file={shownFile?.path ?? ""}
           only={changed.paths}
-          listFolder={changed.folders}
           search={search}
           onOpen={choose}
           reading={count}
@@ -1903,11 +1905,10 @@ export function AgentChangesTab({
         file={shownFile.path}
         only={changed.paths}
         marks={marks}
-        listFolder={changed.folders}
         search={search}
         onOpen={choose}
         onViewed={list.markViewed}
-        isShortcut={(event) => filesChangedKeyFor(event) !== undefined}
+        isShortcut={isFilesChangedKey}
       />
     </>,
     shownFile.path,

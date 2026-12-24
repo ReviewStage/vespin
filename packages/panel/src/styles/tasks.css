@@ -217,7 +217,8 @@
 }
 
 .file-crumb-tree .file-tree-host {
-  --trees-bg-override: var(--ui-color-overlay);
+  max-height: 360px;
+  padding: 0;
 }
 
 .file-view[data-pane-beside="false"] :is(.file-tree-pane, .terminal-shells) {
@@ -229,10 +230,6 @@
   width: var(--ui-space-12);
   flex: none;
   border-left: 1px solid var(--ui-color-border);
-}
-
-.file-view:is([data-pane-over="peek"], [data-pane-over="open"]) .file-tree-host {
-  --trees-bg-override: var(--ui-color-overlay);
 }
 
 @container side-panel (width < 550px) {
@@ -551,66 +548,35 @@
 }
 
 .file-tree-host {
-  --file-tree-indent: calc(var(--ui-space-16) + var(--ui-space-2));
-  --trees-padding-inline-override: var(--ui-space-8);
-  --trees-item-margin-x-override: var(--ui-space-0);
-  --trees-item-padding-x-override: var(--ui-space-8);
-  --trees-item-row-gap-override: var(--ui-space-8);
-  --trees-icon-width-override: var(--ui-icon-16);
-  --trees-level-gap-override: calc(
-    var(--file-tree-indent) -
-    var(--ui-space-8) -
-    var(--ui-icon-16) /
-    2 +
-    0.5px
-  );
-  --trees-border-radius-override: var(--ui-radius-8);
-  --trees-bg-override: var(--ui-color-ground);
-  --trees-bg-muted-override: var(--ui-color-fill-hover);
-  --trees-fg-override: var(--ui-color-text);
-  --trees-fg-muted-override: var(--ui-color-text-soft);
-  --trees-selected-bg-override: var(--ui-color-fill-selected);
-  --trees-selected-fg-override: var(--ui-color-text);
-  --trees-selected-focused-border-color-override: var(--ui-color-focus-ring);
-  --trees-border-color-override: var(--ui-color-border);
-  --trees-indent-guide-bg-override: var(--ui-color-border);
-  --trees-focus-ring-color-override: var(--ui-color-focus-ring);
-  --trees-focus-ring-width-override: var(--ui-focus-ring-width);
-  --trees-focus-ring-offset-override: var(--ui-focus-ring-inset);
-  --trees-font-family-override: var(--ui-font-sans);
-  --trees-font-size-override: var(--ui-type-caption-size);
-  --trees-git-added-color-override: var(--ui-color-complete);
-  --trees-git-modified-color-override: var(--ui-color-attention);
-  --trees-git-deleted-color-override: var(--ui-color-danger-text);
-  --trees-git-renamed-color-override: var(--ui-color-working);
+  overflow-y: auto;
+  padding: var(--ui-space-4) var(--ui-space-8);
+  scrollbar-width: thin;
 }
 
-:root:not([data-keyboard="true"]) .file-tree-host {
-  --trees-focus-ring-color-override: transparent;
-  --trees-selected-focused-border-color-override: transparent;
-}
-
-@media (pointer: coarse) {
-  .file-tree-host {
-    --file-tree-indent: var(--ui-space-20);
-  }
-}
-
-.file-tree-host > *,
-.file-tree-view > * {
-  min-height: 0;
-  flex: 1;
-}
-
-.file-tree-view {
+.file-tree-marks,
+.file-tree-counts,
+.file-tree-counts > span {
   display: flex;
-  min-height: 0;
-  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-space-4);
 }
 
-.file-tree-view[hidden],
-.file-tree-host[hidden] {
-  display: none;
+.file-tree-counts {
+  min-width: 0;
+  height: var(--ui-space-16);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.file-tree-counts > span {
+  height: 100%;
+}
+
+.file-tree-marks svg {
+  display: block;
+  width: var(--ui-icon-12);
+  height: var(--ui-icon-12);
 }
 
 .actor-stack-badge > .review-face-badge > svg {

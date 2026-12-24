@@ -24,8 +24,6 @@ export type SideBundles = {
   >;
 };
 
-export const TREE_LOAD_FAILED = "The files could not be shown.";
-
 export const TERMINAL_LOAD_FAILED = "The terminal could not be shown.";
 
 export const DIFF_LOAD_FAILED = "The diff could not be shown.";
@@ -36,7 +34,7 @@ export const PDF_REFUSED_LINE = "This PDF could not be shown.";
 
 const LOAD_FAILED = {
   descriptionEditor: "The editor could not be loaded.",
-  fileTree: TREE_LOAD_FAILED,
+  fileTree: "The files' icons could not be loaded.",
   terminal: TERMINAL_LOAD_FAILED,
   diagram: DIAGRAM_REFUSED_LINE,
   diffView: DIFF_LOAD_FAILED,
