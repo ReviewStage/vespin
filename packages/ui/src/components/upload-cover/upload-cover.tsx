@@ -13,13 +13,7 @@ import {
 } from "../card/card.js";
 import { FailureCopy } from "../failure-copy/failure-copy.js";
 import { RetryButton } from "../retry-button/retry-button.js";
-import {
-  SPINNER_INK,
-  SPINNER_MEANS,
-  SPINNER_SIZE,
-  Spinner,
-  SpinnerRing,
-} from "../spinner/spinner.js";
+import { SPINNER_MEANS, SPINNER_SIZE, Spinner, SpinnerRing } from "../spinner/spinner.js";
 import { UPLOAD_METER_PLACE, UploadMeter } from "./upload-meter.js";
 
 export const UPLOAD_COVER_STATE = {
@@ -139,7 +133,6 @@ export function UploadCover(
           label={`Uploading ${props.name}`}
           means={SPINNER_MEANS.PROGRESS}
           size={SPINNER_SIZE.REGION}
-          ink={SPINNER_INK.ON_VEIL}
         />
         <UploadMeter name={props.name} progress={props.progress} place={UPLOAD_METER_PLACE.BLOCK} />
       </span>

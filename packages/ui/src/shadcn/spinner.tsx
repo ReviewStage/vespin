@@ -1,28 +1,39 @@
+import type { ComponentPropsWithRef } from "react";
 import { cn } from "../cn.js";
 
-const VIEW_SIZE = 16;
-const RING_CENTER = VIEW_SIZE / 2;
-const RING_RADIUS = 6;
-const RING_STROKE = 2;
-const ARC_PATH = `M${RING_CENTER} ${RING_CENTER - RING_RADIUS}a${RING_RADIUS} ${RING_RADIUS} 0 0 1 ${RING_RADIUS} ${RING_RADIUS}`;
+export type ShadcnSpinnerProps = Omit<
+  ComponentPropsWithRef<"svg">,
+  "children" | "width" | "height" | "viewBox"
+> & {
+  label?: string | undefined;
+};
 
-export function ShadcnSpinner({ className, ...props }: React.ComponentProps<"span">) {
+export function ShadcnSpinner({ label, className, ...rest }: ShadcnSpinnerProps) {
   return (
-    <span
-      data-slot="spinner"
-      aria-hidden="true"
-      className={cn("ui-spinner-ring grid size-full", className)}
-      {...props}
+    <svg
+      {...rest}
+      className={cn("ui-spinner", className)}
+      viewBox="0 0 16 16"
+      role={label ? "status" : undefined}
+      aria-label={label || undefined}
+      aria-hidden={label ? undefined : "true"}
     >
-      <svg
-        className="size-full! fill-none stroke-current"
-        aria-hidden="true"
-        viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`}
-        strokeWidth={RING_STROKE}
-      >
-        <circle className="opacity-20" cx={RING_CENTER} cy={RING_CENTER} r={RING_RADIUS} />
-        <path d={ARC_PATH} strokeLinecap="round" />
-      </svg>
-    </span>
+      <circle
+        cx="8"
+        cy="8"
+        r="6"
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity="0.2"
+        strokeWidth="2"
+      />
+      <path
+        d="M8 2a6 6 0 0 1 6 6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }

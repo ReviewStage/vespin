@@ -33,7 +33,7 @@ test("a labeled spinner is a status that says its label", () => {
 
   expect(spinner?.getAttribute("role")).toBe("status");
   expect(spinner?.getAttribute("aria-hidden")).toBeNull();
-  expect(spinner?.textContent).toBe("Loading members");
+  expect(spinner?.getAttribute("aria-label")).toBe("Loading members");
 });
 
 test.each([undefined, ""])("a spinner labeled %j is hidden from assistive tech", (label) => {

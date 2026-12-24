@@ -30,9 +30,7 @@
   }
 
   .ui-chip[data-tone]
-    .ui-chip-face:not(:has(> svg:not(.settings-chevron))):not(:has(> img)):not(
-      :has(> .ui-spinner)
-    )::before {
+    .ui-chip-face:not(:has(> svg:not(.settings-chevron))):not(:has(> img))::before {
     content: "";
     flex: none;
     width: 7px;

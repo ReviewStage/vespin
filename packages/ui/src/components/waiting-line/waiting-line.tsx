@@ -3,7 +3,7 @@ import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
 const LEAD_ROW = "flex items-start gap-ui-12";
 
-const QUIET_ROW = "flex items-center gap-icon-gap";
+const QUIET_ROW = "flex items-center gap-icon-gap text-muted-foreground";
 
 const LEAD_SLOT = "flex h-lh w-ui-16 flex-none items-center justify-center text-label";
 

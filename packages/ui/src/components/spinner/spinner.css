@@ -1,12 +1,15 @@
 @layer components {
-  .ui-spinner-ring {
+  .ui-spinner {
+    display: inline-block;
+    flex: none;
+    vertical-align: middle;
     animation: ui-spinner-turn var(--ui-spinner-turn) linear infinite;
     animation-play-state: var(--ui-loop-motion-essential);
   }
 
   @keyframes ui-spinner-turn {
     to {
-      transform: rotate(360deg);
+      rotate: 360deg;
     }
   }
 }
