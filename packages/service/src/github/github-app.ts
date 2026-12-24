@@ -1399,7 +1399,7 @@ function githubAppServiceOver(
 
   const installationReach = (connected: readonly WorkspaceInstallation[], fullName: string) =>
     Effect.gen(function* () {
-      const [owner = ""] = fullName.split("/");
+      const { owner } = repositoryParts(fullName);
       const unreached = (failure: GitHubRepositoryUnreached): ReachResult => Result.fail(failure);
 
       if (connected.length === 0) {
@@ -1591,7 +1591,7 @@ function githubAppServiceOver(
         if (Result.isFailure(kept)) return kept;
         const linked = yield* installationsOfWorkspace(key.organizationId);
         const running = linked.filter((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
-        const [owner = ""] = key.fullName.split("/");
+        const { owner } = repositoryParts(key.fullName);
         const reached = kept.success;
 
         const checked = isChecked(

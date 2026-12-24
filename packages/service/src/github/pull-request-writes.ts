@@ -89,7 +89,7 @@ export const pullRequestNodeId = /* @__PURE__ */ Effect.fn("web/pullRequestNodeI
   fullName: string,
   number: number,
 ): Effect.fn.Return<string, GitHubWriteFailure> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
   const read = yield* githubWrite(bearer, NODE_ID_QUERY, { owner, name, number }, NodeIdSchema);
   const id = read.repository?.pullRequest?.id;
 
@@ -928,7 +928,7 @@ export const pullRequestViewedStates = /* @__PURE__ */ Effect.fn("web/pullReques
     fullName: string,
     number: number,
   ): Effect.fn.Return<readonly FileViewed[], GitHubWriteFailure> {
-    const [owner = "", name = ""] = fullName.split("/");
+    const { owner, repo: name } = repositoryParts(fullName);
     const files: FileViewed[] = [];
     let after: string | null = null;
 

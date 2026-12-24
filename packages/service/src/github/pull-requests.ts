@@ -1892,7 +1892,7 @@ function conversationReadOf(
   fullName: string,
   number: number,
 ): Read<ConversationRead> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
   const asked = { owner, name, number };
 
   const olderComments = (before: string) =>
@@ -2120,7 +2120,7 @@ function openPullRequestsOf(
   fullName: string,
   number: number,
 ): Effect.Effect<OpenListing> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   const ask = (after: string | null, merging: boolean) => ({ owner, name, number, after, merging });
 
@@ -2465,7 +2465,7 @@ export function viewerReactionsOf(
   fullName: string,
   number: number,
 ): Effect.Effect<ViewerReads | undefined> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return bearer.client
     .graphql(VIEWER_REACTIONS_QUERY, { owner, name, number }, ViewerAnswerSchema)
@@ -2616,7 +2616,7 @@ export function pullRequestDeployments(
   fullName: string,
   number: number,
 ): Effect.Effect<readonly PullRequestDeployment[]> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return bearer.client
     .graphql(DEPLOYMENTS_QUERY, { owner, name, number }, DeploymentsAnswerSchema)
@@ -2819,7 +2819,7 @@ export function viewerPendingReviewOf(
   fullName: string,
   number: number,
 ): Effect.Effect<ViewerPendingReview | null> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return bearer.client
     .graphql(VIEWER_PENDING_QUERY, { owner, name, number }, ViewerPendingAnswerSchema)
@@ -2992,7 +2992,7 @@ export function viewerRightsOf(
   fullName: string,
   number: number,
 ): Effect.Effect<ViewerRights> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return bearer.client
     .graphql(VIEWER_RIGHTS_QUERY, { owner, name, number }, ViewerRightsAnswerSchema)
