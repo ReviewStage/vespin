@@ -40,7 +40,7 @@ function menuItems(): HTMLElement[] {
 
 test("a path past its most crumbs folds its middle into a menu that opens each one", () => {
   const onPress = vi.fn();
-  const names = ["acme/relay", "src", "db", "src", "invites", "accept.ts"];
+  const names = ["acme/relay", "src", "src", "db", "invites", "accept.ts"];
 
   const room = drawPath(
     names.map((label, at) => ({
@@ -51,13 +51,13 @@ test("a path past its most crumbs folds its middle into a menu that opens each o
   );
 
   const words = [...room.querySelectorAll(".ui-breadcrumb-label")].map((each) => each.textContent);
-  expect(words).toEqual(["acme/relay", "src", "invites", "accept.ts"]);
+  expect(words).toEqual(["acme/relay", "db", "invites", "accept.ts"]);
   expect(room.querySelector('[aria-current="page"]')?.textContent).toBe("accept.ts");
 
   const trigger = room.querySelector<HTMLElement>('[aria-haspopup="menu"]');
   pressed(trigger);
   expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-  expect(menuItems().map((item) => item.textContent)).toEqual(["src", "db"]);
+  expect(menuItems().map((item) => item.textContent)).toEqual(["src", "src"]);
   expect(menuItems().every((item) => item.querySelector(".ph-mask") !== null)).toBe(true);
 
   pressed(menuItems()[1]);
@@ -77,7 +77,9 @@ test("a folded crumb whose own popup stands is closed by the trigger, not covere
     })),
   );
 
-  pressed(room.querySelector('[aria-haspopup="menu"]'));
+  const trigger = room.querySelector('[aria-expanded="true"]');
+  expect(trigger?.getAttribute("aria-haspopup")).toBe("dialog");
+  pressed(trigger);
   expect(onPress).toHaveBeenCalledExactlyOnceWith(1);
   expect(menuItems()).toEqual([]);
 });

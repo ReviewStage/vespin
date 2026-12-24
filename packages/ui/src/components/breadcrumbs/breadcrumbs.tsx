@@ -249,6 +249,7 @@ function FoldedCrumbs({
         {...trigger}
         render={<button type="button" />}
         aria-label={`Show ${hidden.length} more in the path`}
+        aria-haspopup={standing?.popup ?? trigger["aria-haspopup"]}
         aria-expanded={trigger["aria-expanded"] || standing !== undefined}
         onClick={(event) => {
           if (standing?.onPress === undefined) trigger.onClick(event);
