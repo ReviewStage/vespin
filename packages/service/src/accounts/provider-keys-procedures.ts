@@ -400,18 +400,17 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         };
 
         yield* hostedStoreOrUnavailable(
-          saveProviderKey(
+          saveProviderKey({
             userId,
             workspaceId,
             provider,
             kind,
             sealed,
-            providerKeyHint(key),
-            null,
+            hint: providerKeyHint(key),
+            fastAccess: null,
             now,
-            null,
             placement,
-          ),
+          }),
         );
         yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
         yield* settleProviderKeyAsks(userId, workspaceId, provider);
@@ -439,24 +438,23 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const now = yield* DateTime.nowAsDate;
 
       yield* hostedStoreOrUnavailable(
-        saveProviderKey(
+        saveProviderKey({
           userId,
           workspaceId,
           provider,
           kind,
           sealed,
-          baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
-          checked.fastAccess ?? null,
+          hint: baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
+          fastAccess: checked.fastAccess ?? null,
           now,
-          null,
-          {
+          placement: {
             ...(input.subscriptionId === undefined
               ? undefined
               : { subscriptionId: input.subscriptionId }),
             baseUrl,
             status: planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused,
           },
-        ),
+        }),
       );
 
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });

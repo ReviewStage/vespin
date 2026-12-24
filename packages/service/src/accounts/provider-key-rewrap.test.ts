@@ -44,16 +44,16 @@ const storeKey = (
   key: string,
   kind: ProviderKeyKind = PROVIDER_KEY_KIND.API_KEY,
 ) =>
-  saveProviderKey(
+  saveProviderKey({
     userId,
     workspaceId,
     provider,
     kind,
-    sealProviderKey(keys, { userId, provider, kind }, Redacted.make(key)),
-    "sk-…test",
-    null,
-    new Date(0),
-  );
+    sealed: sealProviderKey(keys, { userId, provider, kind }, Redacted.make(key)),
+    hint: "sk-…test",
+    fastAccess: null,
+    now: new Date(0),
+  });
 
 const openedUnder = (
   keys: KeyRing,

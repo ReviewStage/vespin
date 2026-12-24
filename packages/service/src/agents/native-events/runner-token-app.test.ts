@@ -180,17 +180,17 @@ const signIn = (userId: string, workspaceId: string, minutesLeft: number) =>
       accessExpiresAt,
     });
 
-    yield* saveProviderKey(
+    yield* saveProviderKey({
       userId,
       workspaceId,
-      PROVIDER_KEY_PROVIDER.OPENAI,
-      PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
       sealed,
       hint,
-      null,
+      fastAccess: null,
       now,
       accessExpiresAt,
-    );
+    });
   });
 
 it.layer(getTestDB())("the runner's token route", (it) => {

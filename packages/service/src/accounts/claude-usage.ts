@@ -112,21 +112,29 @@ export function rereadClaudeUsage(userId: string, ring: KeyRing, row: ProviderKe
       yield* Effect.forEach(
         claudeUsageWindows(headers),
         (window) =>
-          setPlanUsage(userId, OWNER_KIND.provider, OWNER_KIND.kind, window, asked, asked, row.id),
+          setPlanUsage({
+            userId,
+            provider: OWNER_KIND.provider,
+            kind: OWNER_KIND.kind,
+            window,
+            heardAt: asked,
+            savedBy: asked,
+            subscriptionId: row.id,
+          }),
         { discard: true },
       );
 
       if (status < ANSWERED.FROM || status > ANSWERED.TO) return;
-      yield* setPlanStatus(
+      yield* setPlanStatus({
         userId,
-        OWNER_KIND.provider,
-        OWNER_KIND.kind,
-        PROVIDER_KEY_STATUS.VERIFIED,
-        undefined,
-        asked,
-        heard,
-        row.id,
-      );
+        provider: OWNER_KIND.provider,
+        kind: OWNER_KIND.kind,
+        status: PROVIDER_KEY_STATUS.VERIFIED,
+        limitResetsAt: undefined,
+        savedBy: asked,
+        now: heard,
+        subscriptionId: row.id,
+      });
     }).pipe(Effect.tapError(logStoreFailure)),
   );
 }

@@ -63,16 +63,16 @@ async function accountWithKeys(
     );
 
     await database.run(
-      saveProviderKey(
+      saveProviderKey({
         userId,
         workspaceId,
-        providerId,
-        PROVIDER_KEY_KIND.API_KEY,
+        provider: providerId,
+        kind: PROVIDER_KEY_KIND.API_KEY,
         sealed,
-        "sk-…test",
-        null,
-        new Date(0),
-      ),
+        hint: "sk-…test",
+        fastAccess: null,
+        now: new Date(0),
+      }),
     );
   }
 
@@ -120,16 +120,16 @@ async function accountWithSetupToken(): Promise<Account> {
 
   const token = "sk-ant-oat01-account-setup-token-1111";
   await database.run(
-    saveProviderKey(
+    saveProviderKey({
       userId,
       workspaceId,
-      owner.provider,
-      owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(token)),
-      "sk-ant-…1111",
-      null,
-      new Date(0),
-    ),
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(ring.success, owner, Redacted.make(token)),
+      hint: "sk-ant-…1111",
+      fastAccess: null,
+      now: new Date(0),
+    }),
   );
 
   return { userId, workspaceId };
@@ -219,18 +219,17 @@ test("a call straight to a provider, such as dictation, a chapter, or a replay's
     const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
 
     await database.run(
-      saveProviderKey(
+      saveProviderKey({
         userId,
         workspaceId,
         provider,
-        owner.kind,
-        sealProviderKey(ring.success, owner, Redacted.make(key)),
-        "…test",
-        null,
-        new Date(0),
-        null,
+        kind: owner.kind,
+        sealed: sealProviderKey(ring.success, owner, Redacted.make(key)),
+        hint: "…test",
+        fastAccess: null,
+        now: new Date(0),
         placement,
-      ),
+      }),
     );
   }
 

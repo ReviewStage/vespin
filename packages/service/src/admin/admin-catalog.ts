@@ -215,17 +215,14 @@ function prompts(): AdminCatalogPrompt[] {
     prompt(
       harnessLabel(harness),
       "coderInstructions",
-      coderInstructions(
-        PLACEHOLDER_REPOSITORY,
-        AGENT_BRIEF.DESCRIPTION,
-        PLACEHOLDER_TASK,
-        PLACEHOLDER_AGENT,
-        PLACEHOLDER_STANDING,
-        undefined,
-        null,
-        false,
+      coderInstructions({
+        repository: PLACEHOLDER_REPOSITORY,
+        brief: AGENT_BRIEF.DESCRIPTION,
+        ownTask: PLACEHOLDER_TASK,
+        own: PLACEHOLDER_AGENT,
+        standing: PLACEHOLDER_STANDING,
         harness,
-      ),
+      }),
     ),
   );
 

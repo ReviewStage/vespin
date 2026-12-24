@@ -717,16 +717,16 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
         kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
       };
 
-      yield* saveProviderKey(
-        owner,
+      yield* saveProviderKey({
+        userId: owner,
         workspaceId,
-        kind.provider,
-        kind.kind,
-        sealProviderKey(ring.success, kind, Redacted.make("sk-ant-oat01-fixture")),
-        "sk-ant-oat…ture",
-        null,
-        new Date(0),
-      );
+        provider: kind.provider,
+        kind: kind.kind,
+        sealed: sealProviderKey(ring.success, kind, Redacted.make("sk-ant-oat01-fixture")),
+        hint: "sk-ant-oat…ture",
+        fastAccess: null,
+        now: new Date(0),
+      });
     }
 
     if (chatGpt !== "none") {
@@ -748,17 +748,17 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
         accessExpiresAt,
       });
 
-      yield* saveProviderKey(
-        owner,
+      yield* saveProviderKey({
+        userId: owner,
         workspaceId,
-        PROVIDER_KEY_PROVIDER.OPENAI,
-        PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
         sealed,
         hint,
-        null,
-        new Date(0),
+        fastAccess: null,
+        now: new Date(0),
         accessExpiresAt,
-      );
+      });
 
       if (chatGpt === "signed_out") {
         const [row] = yield* listProviderKeyRows(
@@ -798,16 +798,16 @@ const saveCredential = (
     const ring = parseKeyRing(Redacted.make(RING));
     assert.ok(Result.isSuccess(ring));
     const kind = { userId: owner, provider, kind: credential };
-    yield* saveProviderKey(
-      owner,
+    yield* saveProviderKey({
+      userId: owner,
       workspaceId,
-      kind.provider,
-      kind.kind,
-      sealProviderKey(ring.success, kind, Redacted.make(`${provider}-api-key-fixture`)),
-      "sk-…ture",
-      null,
-      new Date(0),
-    );
+      provider: kind.provider,
+      kind: kind.kind,
+      sealed: sealProviderKey(ring.success, kind, Redacted.make(`${provider}-api-key-fixture`)),
+      hint: "sk-…ture",
+      fastAccess: null,
+      now: new Date(0),
+    });
   });
 
 const providerOfCase = (model: string): ModelProvider =>

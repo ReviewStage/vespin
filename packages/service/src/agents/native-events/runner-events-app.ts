@@ -557,18 +557,19 @@ function landWrite(
 
       const resets = row.provider === PROVIDER_KEY_PROVIDER.GOOGLE && resetsAt !== undefined;
 
-      return setPlanStatus(
-        target.userId,
-        row.provider,
-        row.kind,
-        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && !resets
-          ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
-          : write.status,
-        resetsAt === undefined ? undefined : new Date(resetsAt),
-        new Date(write.turnOpenedAt ?? now),
-        new Date(now),
+      return setPlanStatus({
+        userId: target.userId,
+        provider: row.provider,
+        kind: row.kind,
+        status:
+          ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && !resets
+            ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
+            : write.status,
+        limitResetsAt: resetsAt === undefined ? undefined : new Date(resetsAt),
+        savedBy: new Date(write.turnOpenedAt ?? now),
+        now: new Date(now),
         subscriptionId,
-      );
+      });
     }
 
     case NATIVE_WRITE.PLAN_USAGE: {
@@ -577,20 +578,20 @@ function landWrite(
 
       if (row === undefined || subscriptionId === undefined) return Effect.void;
 
-      return setPlanUsage(
-        target.userId,
-        row.provider,
-        row.kind,
-        {
+      return setPlanUsage({
+        userId: target.userId,
+        provider: row.provider,
+        kind: row.kind,
+        window: {
           usedPercent: write.usedPercent,
           ...(write.windowMins !== undefined && { windowMins: write.windowMins }),
           ...(write.model !== undefined && { model: write.model }),
           ...(write.resetsAt !== undefined && { resetsAt: write.resetsAt }),
         },
-        new Date(now),
-        new Date(write.turnOpenedAt ?? now),
+        heardAt: new Date(now),
+        savedBy: new Date(write.turnOpenedAt ?? now),
         subscriptionId,
-      );
+      });
     }
 
     case NATIVE_WRITE.PLAN_USAGE_READ: {

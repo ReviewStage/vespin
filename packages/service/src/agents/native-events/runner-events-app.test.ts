@@ -710,16 +710,16 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   const signedIn = (userId: string, workspaceId: string, at = new Date(0)) =>
-    saveProviderKey(
+    saveProviderKey({
       userId,
       workspaceId,
-      PROVIDER_KEY_PROVIDER.OPENAI,
-      PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-      { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-sign-in" },
-      "ChatGPT",
-      null,
-      at,
-    );
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      sealed: { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-sign-in" },
+      hint: "ChatGPT",
+      fastAccess: null,
+      now: at,
+    });
 
   const refusedLaunch = (
     lineId: string,
@@ -821,18 +821,21 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const agent = yield* agentOn(HARNESS.CODEX, ["Find the queue."]);
         yield* signedIn(agent.userId, agent.workspaceId);
 
-        const second = yield* saveProviderKey(
-          agent.userId,
-          agent.workspaceId,
-          PROVIDER_KEY_PROVIDER.OPENAI,
-          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-second-sign-in" },
-          "ChatGPT",
-          null,
-          new Date(0),
-          null,
-          { add: true },
-        );
+        const second = yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          sealed: {
+            keyVersion: 1,
+            sealedDataKey: "sealed-data-key",
+            sealedKey: "sealed-second-sign-in",
+          },
+          hint: "ChatGPT",
+          fastAccess: null,
+          now: new Date(0),
+          placement: { add: true },
+        });
 
         yield* agentPaidBy(agent.agentId, AGENT_PAYER.CHATGPT_SUBSCRIPTION, second);
 
@@ -937,28 +940,28 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
 
-        const plan = yield* saveProviderKey(
-          agent.userId,
-          agent.workspaceId,
-          PROVIDER_KEY_PROVIDER.GOOGLE,
-          PROVIDER_KEY_KIND.GEMINI_PLAN,
-          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
-          "Google AI",
-          null,
-          new Date(0),
-        );
+        const plan = yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+          sealed: { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
+          hint: "Google AI",
+          fastAccess: null,
+          now: new Date(0),
+        });
 
         yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
 
-        yield* setPlanUsage(
-          agent.userId,
-          PROVIDER_KEY_PROVIDER.GOOGLE,
-          PROVIDER_KEY_KIND.GEMINI_PLAN,
-          { usedPercent: 70, windowMins: 1440, model: "Gemini" },
-          new Date(-1),
-          new Date(0),
-          plan,
-        );
+        yield* setPlanUsage({
+          userId: agent.userId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+          window: { usedPercent: 70, windowMins: 1440, model: "Gemini" },
+          heardAt: new Date(-1),
+          savedBy: new Date(0),
+          subscriptionId: plan,
+        });
 
         yield* post(
           agent.bearer,
@@ -1058,16 +1061,16 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       const post = yield* standing;
       const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
 
-      const key = yield* saveProviderKey(
-        agent.userId,
-        agent.workspaceId,
-        PROVIDER_KEY_PROVIDER.CURSOR,
-        PROVIDER_KEY_KIND.API_KEY,
-        { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
-        "…mnop",
-        null,
-        new Date(0),
-      );
+      const key = yield* saveProviderKey({
+        userId: agent.userId,
+        workspaceId: agent.workspaceId,
+        provider: PROVIDER_KEY_PROVIDER.CURSOR,
+        kind: PROVIDER_KEY_KIND.API_KEY,
+        sealed: { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
+        hint: "…mnop",
+        fastAccess: null,
+        now: new Date(0),
+      });
 
       yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
 
@@ -1127,16 +1130,20 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
 
-        const key = yield* saveProviderKey(
-          agent.userId,
-          agent.workspaceId,
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          PROVIDER_KEY_KIND.API_KEY,
-          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-anthropic-key" },
-          "…wxyz",
-          null,
-          new Date(0),
-        );
+        const key = yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+          sealed: {
+            keyVersion: 1,
+            sealedDataKey: "sealed-data-key",
+            sealedKey: "sealed-anthropic-key",
+          },
+          hint: "…wxyz",
+          fastAccess: null,
+          now: new Date(0),
+        });
 
         yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
 
@@ -1214,16 +1221,20 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const post = yield* standingWith({}, reporting);
         const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
 
-        const key = yield* saveProviderKey(
-          agent.userId,
-          agent.workspaceId,
-          PROVIDER_KEY_PROVIDER.CURSOR,
-          PROVIDER_KEY_KIND.API_KEY,
-          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
-          "…mnop",
-          null,
-          new Date(0),
-        );
+        const key = yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.CURSOR,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+          sealed: {
+            keyVersion: 1,
+            sealedDataKey: "sealed-data-key",
+            sealedKey: "sealed-cursor-key",
+          },
+          hint: "…mnop",
+          fastAccess: null,
+          now: new Date(0),
+        });
 
         yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
 
@@ -1382,16 +1393,16 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const post = yield* standingWith({}, reporting);
         const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
 
-        const plan = yield* saveProviderKey(
-          agent.userId,
-          agent.workspaceId,
-          PROVIDER_KEY_PROVIDER.GOOGLE,
-          PROVIDER_KEY_KIND.GEMINI_PLAN,
-          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
-          "…mnop",
-          null,
-          new Date(0),
-        );
+        const plan = yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+          sealed: { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
+          hint: "…mnop",
+          fastAccess: null,
+          now: new Date(0),
+        });
 
         yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
 

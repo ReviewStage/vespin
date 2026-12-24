@@ -351,16 +351,16 @@ const savePlanSealedWith = (userId: string, sealedWith: string, token = PLAN_TOK
       kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
     };
 
-    return yield* saveProviderKey(
+    return yield* saveProviderKey({
       userId,
-      yield* homeWorkspaceIdOf(userId),
-      owner.provider,
-      owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(token)),
-      "sk-ant-oat…oken",
-      null,
-      new Date(0),
-    );
+      workspaceId: yield* homeWorkspaceIdOf(userId),
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(ring.success, owner, Redacted.make(token)),
+      hint: "sk-ant-oat…oken",
+      fastAccess: null,
+      now: new Date(0),
+    });
   });
 
 const savePlan = (userId: string) => savePlanSealedWith(userId, RING);
@@ -533,18 +533,17 @@ const saveGatewayKey = (
       kind: PROVIDER_KEY_KIND.API_KEY,
     };
 
-    return yield* saveProviderKey(
+    return yield* saveProviderKey({
       userId,
-      yield* homeWorkspaceIdOf(userId),
-      owner.provider,
-      owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(gateway.token)),
-      "…oken",
-      null,
-      new Date(0),
-      null,
-      { baseUrl: gateway.url, add },
-    );
+      workspaceId: yield* homeWorkspaceIdOf(userId),
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(ring.success, owner, Redacted.make(gateway.token)),
+      hint: "…oken",
+      fastAccess: null,
+      now: new Date(0),
+      placement: { baseUrl: gateway.url, add },
+    });
   });
 
 const repositoryAgent = (
@@ -1641,18 +1640,17 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           [onMachine, false],
           [onCloud, true],
         ] as const) {
-          yield* saveProviderKey(
+          yield* saveProviderKey({
             userId,
-            yield* homeWorkspaceIdOf(userId),
-            owner.provider,
-            owner.kind,
-            sealProviderKey(ring.success, owner, Redacted.make(gateway.token)),
-            "…oken",
-            null,
-            new Date(0),
-            null,
-            { baseUrl: gateway.url, add },
-          );
+            workspaceId: yield* homeWorkspaceIdOf(userId),
+            provider: owner.provider,
+            kind: owner.kind,
+            sealed: sealProviderKey(ring.success, owner, Redacted.make(gateway.token)),
+            hint: "…oken",
+            fastAccess: null,
+            now: new Date(0),
+            placement: { baseUrl: gateway.url, add },
+          });
         }
 
         const api = runnerSandboxApi();
@@ -1679,18 +1677,21 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           false,
         );
 
-        yield* saveProviderKey(
+        yield* saveProviderKey({
           userId,
-          yield* homeWorkspaceIdOf(userId),
-          owner.provider,
-          owner.kind,
-          sealProviderKey(ring.success, owner, Redacted.make("plain-key-after-the-gateways")),
-          "…ways",
-          null,
-          new Date(0),
-          null,
-          { add: true },
-        );
+          workspaceId: yield* homeWorkspaceIdOf(userId),
+          provider: owner.provider,
+          kind: owner.kind,
+          sealed: sealProviderKey(
+            ring.success,
+            owner,
+            Redacted.make("plain-key-after-the-gateways"),
+          ),
+          hint: "…ways",
+          fastAccess: null,
+          now: new Date(0),
+          placement: { add: true },
+        });
 
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const mac = runnerSandboxApi();

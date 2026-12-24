@@ -115,16 +115,16 @@ const GOAL_SET = {
 const savedKey = (userId: string, workspaceId: string, provider: ProviderKeyProvider) => {
   const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
 
-  return saveProviderKey(
+  return saveProviderKey({
     userId,
     workspaceId,
     provider,
-    owner.kind,
-    sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
-    "sk-…",
-    null,
-    new Date(0),
-  );
+    kind: owner.kind,
+    sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
+    hint: "sk-…",
+    fastAccess: null,
+    now: new Date(0),
+  });
 };
 
 interface AccountAsked {
@@ -257,16 +257,16 @@ const claudePlan = (userId: string, workspaceId: string) => {
     kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   };
 
-  return saveProviderKey(
+  return saveProviderKey({
     userId,
     workspaceId,
-    owner.provider,
-    owner.kind,
-    sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-ant-oat01-${randomUUID()}`)),
-    "sk-ant-oat…",
-    null,
-    new Date(0),
-  );
+    provider: owner.provider,
+    kind: owner.kind,
+    sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-ant-oat01-${randomUUID()}`)),
+    hint: "sk-ant-oat…",
+    fastAccess: null,
+    now: new Date(0),
+  });
 };
 
 const CLAUDE_TOP = { parent_tool_use_id: null, session_id: "00000000-0000-4000-8000-000000000001" };
