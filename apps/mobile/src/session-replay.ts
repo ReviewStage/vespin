@@ -1,3 +1,5 @@
+import type { ProductEvent } from "@repo/features/analytics";
+import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import {
   type AppStateSnapshot,
@@ -15,6 +17,7 @@ import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
 import { recordsReplay, replayFollower, screenNameOf } from "./replay-account.js";
+import { useTasksWorkspace } from "./tasks/tasks-workspace.js";
 
 const SESSION_REPLAY_SAMPLE_RATE = {
   TESTFLIGHT: 1,
@@ -55,7 +58,7 @@ function replayClient(): PostHog | undefined {
   if (!records) return undefined;
 
   return new PostHog(build.projectApiKey, {
-    host: POSTHOG_PROXY.INGEST_ORIGIN,
+    host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
     defaultOptIn: false,
     captureAppLifecycleEvents: false,
     disableSurveys: true,
@@ -79,15 +82,34 @@ function recordedAccount(state: AppStateSnapshot): string | undefined {
   return bootstrap.permitted ? bootstrap.accountId : undefined;
 }
 
-const follower = replay === undefined ? undefined : replayFollower(replay, reportReplayFailure);
+const UNVERSIONED = "0.0.0";
+
+const follower =
+  replay === undefined
+    ? undefined
+    : replayFollower(replay, Constants.expoConfig?.version ?? UNVERSIONED, reportReplayFailure);
+
+export function captureAppEvent(event: ProductEvent): void {
+  follower?.capture(event);
+}
 
 export function useSessionReplay(): void {
   const { data: accountId, isSuccess } = useQuery({ ...appStateQuery, select: recordedAccount });
+  const { data: sharing } = useQuery({ ...appStateQuery, select: sharesUsageData });
+  const workspaceId = useTasksWorkspace()?.id;
   const screen = screenNameOf(useSegments());
+
+  useEffect(() => {
+    if (sharing === false) follower?.dropWaiting();
+  }, [sharing]);
 
   useEffect(() => {
     if (follower !== undefined && isSuccess) void follower.follow(accountId);
   }, [accountId, isSuccess]);
+
+  useEffect(() => {
+    if (follower !== undefined) void follower.showWorkspace(workspaceId);
+  }, [workspaceId]);
 
   useEffect(() => {
     if (follower !== undefined) void follower.showScreen(screen);

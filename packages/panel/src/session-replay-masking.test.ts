@@ -10,7 +10,7 @@ type Mask = (name: string, value: string, element?: Element) => string;
 const client = {
   init: vi.fn(),
   opt_in_capturing: vi.fn(),
-  register: vi.fn(),
+  capture: () => expect.unreachable("a recording counts no product event"),
   identify: vi.fn(),
   startSessionRecording: vi.fn(),
   opt_out_capturing: () => expect.unreachable("a recording opts nobody out"),
@@ -37,7 +37,7 @@ async function mask(): Promise<Mask> {
     namesOwnAddress: () => false,
     importRecorder: () => Promise.resolve(undefined),
     importClient: () => Promise.resolve(client),
-  })({ permitted: true, appVersion: "0.0.0", packaged: true, accountId: "user-1" });
+  }).apply({ permitted: true, appVersion: "0.0.0", packaged: true, accountId: "user-1" });
   await vi.waitFor(() => expect(client.init).toHaveBeenCalledOnce());
 
   // SAFETY: `init` is handed the client's options second, as PostHog's own signature takes them.

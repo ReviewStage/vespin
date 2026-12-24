@@ -1,9 +1,3 @@
-import {
-  isProductSurfaceEventName,
-  type ProductEventPropertiesFor,
-  type ProductSurfaceEventName,
-  productEventFromWire,
-} from "@repo/features/analytics";
 import type { UnparsedWireValue } from "@repo/wire";
 import { wireResult as result, type WireGuard } from "@repo/wire/wire-guard";
 import { Array as Arr, Predicate, Schema } from "effect";
@@ -62,15 +56,9 @@ const droppedFileArgs = args<[file: string]>(
   (values) => values.length === 1 && Predicate.isString(values[0]) && values[0] !== "",
 );
 
-const GUARD_EVENT_AT = 0;
-
 const isRowsWanted = Schema.is(taskListRowsWantedSchema);
 
 const isAsk = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)));
-
-type SurfaceEventArguments = {
-  [Name in ProductSurfaceEventName]: [name: Name, properties: ProductEventPropertiesFor<Name>];
-}[ProductSurfaceEventName];
 
 export const BRIDGE = {
   requestAppState: entry({
@@ -96,17 +84,6 @@ export const BRIDGE = {
     kind: "send",
     channel: "app:network-online",
     args: args<[online: boolean]>((v) => v.length === 1 && Predicate.isBoolean(v[0])),
-  }),
-  recordSurfaceEvent: entry({
-    kind: "send",
-    channel: "app:record-surface-event",
-    args: args<SurfaceEventArguments>(
-      (v) =>
-        v.length === 2 &&
-        isProductSurfaceEventName(v[0]) &&
-        productEventFromWire({ name: v[0], at: GUARD_EVENT_AT, properties: v[1] ?? {} }) !==
-          undefined,
-    ),
   }),
   grantDroppedFiles: entry({
     kind: "send",
@@ -147,12 +124,7 @@ type DerivedAppBridge = {
     : (...args: ArgumentsOf<Bridge[Method]>) => void;
 };
 
-export type PreloadBridge = Omit<DerivedAppBridge, "recordSurfaceEvent" | PreloadOwnMethod> & {
-  recordSurfaceEvent<Name extends ProductSurfaceEventName>(
-    name: Name,
-    properties: ProductEventPropertiesFor<Name>,
-  ): void;
-};
+export type PreloadBridge = Omit<DerivedAppBridge, PreloadOwnMethod>;
 
 export type PushPayloadFor<Method extends PushMethod> = PushPayload<(typeof PUSH_METHOD)[Method]>;
 

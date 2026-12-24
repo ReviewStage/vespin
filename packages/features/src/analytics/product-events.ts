@@ -92,16 +92,6 @@ export const PRODUCT_SURFACE_EVENT = {
 export type ProductSurfaceEventName =
   (typeof PRODUCT_SURFACE_EVENT)[keyof typeof PRODUCT_SURFACE_EVENT];
 
-const readsProductSurfaceEventName = Schema.is(
-  Schema.Literals(Object.values(PRODUCT_SURFACE_EVENT)),
-);
-
-export function isProductSurfaceEventName(
-  value: UnparsedWireValue,
-): value is ProductSurfaceEventName {
-  return readsProductSurfaceEventName(value);
-}
-
 export const PRODUCT_EVENT_PROPERTY = {
   APP_VERSION: "app_version",
   IMAGE_COUNT: "image_count",
@@ -1659,6 +1649,8 @@ export const PRODUCT_PLATFORM = {
 
 export type ProductPlatform = (typeof PRODUCT_PLATFORM)[keyof typeof PRODUCT_PLATFORM];
 
+export const PRODUCT_RELEASE_ENVIRONMENT = "production";
+
 export type ProductClientPlatform = Exclude<ProductPlatform, typeof PRODUCT_PLATFORM.SERVER>;
 
 export const PRODUCT_EVENT_BUILD_FIELD = {
@@ -1690,6 +1682,11 @@ export function productEventBuildFromWire(value: UnparsedWireValue): ProductEven
 }
 
 export type RecordProductEvent = <Name extends ProductEventName>(
+  name: Name,
+  properties: ProductEventPropertiesFor<Name>,
+) => void;
+
+export type RecordSurfaceEvent = <Name extends ProductSurfaceEventName>(
   name: Name,
   properties: ProductEventPropertiesFor<Name>,
 ) => void;

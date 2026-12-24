@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+
+import { PRODUCT_EVENT, PRODUCT_PLATFORM } from "@repo/features/analytics";
+import site from "posthog-js";
+import app, { type CaptureResult } from "posthog-js/dist/module.no-external";
+import { expect, test, vi } from "vitest";
+import { sessionReplay } from "./session-replay.js";
+
+const PROJECT_KEY = "phc_test";
+
+test("the web app continues the visit the marketing site began, and its opt-out leaves the site counting", async () => {
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response("{}", { status: 200 })));
+  site.init(PROJECT_KEY, {
+    api_host: "/k7x2",
+    autocapture: false,
+    capture_pageview: false,
+    disable_session_recording: true,
+  });
+  site.capture("$pageview");
+  const visitor = site.get_distinct_id();
+  const visit = site.get_session_id();
+
+  const replay = sessionReplay({
+    platform: PRODUCT_PLATFORM.WEB,
+    projectApiKey: () => PROJECT_KEY,
+    host: { api: "/k7x2", ui: "https://us.posthog.com" },
+    address: "https://vespin.dev/app",
+    namesOwnAddress: () => false,
+    importRecorder: () => import("posthog-js/dist/posthog-recorder"),
+    consentName: "app_replay_consent",
+  });
+
+  const sent: CaptureResult[] = [];
+  app.on("eventCaptured", (event) => sent.push(event));
+  const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
+  replay.capture({ name: PRODUCT_EVENT.ACCOUNT_SIGN_IN, at: Date.now(), properties: {} });
+  replay.apply({ ...signedIn, permitted: true });
+  await vi.waitFor(() => expect(app.sessionRecordingStarted()).toBe(true));
+
+  const identify = sent.find((event) => event.event === "$identify");
+  const counted = sent.find((event) => event.event === PRODUCT_EVENT.ACCOUNT_SIGN_IN);
+  expect(identify?.properties.$anon_distinct_id).toBe(visitor);
+  expect(counted?.properties).toMatchObject({ distinct_id: "user-1", $session_id: visit });
+
+  replay.apply({ ...signedIn, permitted: false });
+  expect(app.has_opted_out_capturing()).toBe(true);
+  expect(site.has_opted_out_capturing()).toBe(false);
+});

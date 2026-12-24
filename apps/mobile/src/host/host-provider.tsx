@@ -1,5 +1,5 @@
+import type { RecordSurfaceEvent } from "@repo/features/analytics";
 import { TASKS_READ } from "@repo/features/tasks-view";
-import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
@@ -71,7 +71,7 @@ const UNVERSIONED = "0.0.0";
 
 export const APP_VERSION = Constants.expoConfig?.version ?? UNVERSIONED;
 
-export type HostCount = AppBridge["recordSurfaceEvent"];
+export type HostCount = RecordSurfaceEvent;
 
 type Standing =
   | {
@@ -488,7 +488,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   taskList: following.taskList,
                   acts: host.acts,
                   follow: host.follow,
-                  count: host.bridge.recordSurfaceEvent,
+                  count: host.count,
                   inboxRows: host.inboxRows,
                 },
           );

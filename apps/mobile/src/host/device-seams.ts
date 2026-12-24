@@ -13,6 +13,7 @@ import { protectUntilFirstUnlock } from "../file-protection-module.js";
 import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
+import { captureAppEvent } from "../session-replay.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
 import { expoFileSystem, hostStateRootIn } from "./expo-file-system.js";
@@ -102,6 +103,7 @@ function setBadgeCount(count: number): void {
 export function deviceSeams(): DeviceSeams {
   return {
     fileSystem: expoFileSystem({ File, Directory }),
+    captureEvent: captureAppEvent,
     createId: () => randomUUID(),
     openExternal: async (url, landing) => {
       if (landing === undefined) {

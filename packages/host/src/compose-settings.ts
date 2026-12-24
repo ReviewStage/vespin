@@ -36,7 +36,12 @@ import type { Composer } from "./composer.js";
 import type { SETTINGS_ACTS } from "./contract/index.js";
 import { startedAndStopped } from "./effect/composer.js";
 import { HostKernelTag, lateService } from "./effect/kernel.js";
-import { AccountSource, AppIdentity, SettingsChangedElsewhere } from "./effect/seams.js";
+import {
+  AccountSource,
+  AppIdentity,
+  PlatformEventCapture,
+  SettingsChangedElsewhere,
+} from "./effect/seams.js";
 import { EXPERIMENT_UNANSWERED, experimentWriter } from "./experiment-write.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { ActReporter, type HostActTable } from "./host-acts.js";
@@ -85,6 +90,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const kernel = yield* HostKernelTag;
     const { tokenCipher, tokenVault } = yield* AccountSource;
     const identity = yield* AppIdentity;
+    const capture = Option.getOrUndefined(yield* Effect.serviceOption(PlatformEventCapture));
     const changedElsewhere = yield* Effect.serviceOption(SettingsChangedElsewhere);
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     const fileSystem = yield* FileSystem.FileSystem;
@@ -127,6 +133,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       packaged: identity.packaged,
       platform: identity.platform,
       sends: runMode.sendsNetwork,
+      capture,
       now: kernel.now,
       credential,
       httpClient: named,
