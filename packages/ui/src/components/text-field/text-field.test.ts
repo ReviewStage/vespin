@@ -622,18 +622,19 @@ test("a field's prefix describes it and stays out of its value", () => {
   assert.equal(field.value, "acme");
 });
 
-test("a counted field shows its length only as it nears its limit", () => {
-  const counted = (value: string) =>
-    render(
-      createElement(TextField, {
-        label: "Name",
-        counted: true,
-        maxLength: 10,
-        value,
-        onChange: () => undefined,
-      }),
-    ).textContent;
+test("a counted field shows its length against its limit and is described by it", () => {
+  const page = render(
+    createElement(TextField, {
+      label: "Name",
+      counted: true,
+      maxLength: 10,
+      value: "Ada",
+      onChange: () => undefined,
+    }),
+  );
 
-  assert.equal(counted("Ada"), "");
-  assert.equal(counted("Ada Lovel"), "9/10");
+  const describedBy =
+    fieldNamed(page, "Name").getAttribute("aria-describedby") ?? assert.fail("not described");
+
+  assert.equal(document.getElementById(describedBy)?.textContent, "3/10");
 });

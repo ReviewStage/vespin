@@ -1,6 +1,8 @@
+import { formatCount } from "@repo/features/number-format";
 import { FIELD_WORDS } from "@repo/features/words";
 import {
   type ClipboardEvent,
+  isValidElement,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
@@ -11,14 +13,13 @@ import {
 import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
-import { CloseIcon, HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
+import { ClearIcon, HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ShadcnInput } from "../../shadcn/input.js";
 import { ShadcnTextarea } from "../../shadcn/textarea.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { CopyButton } from "../copy-button/copy-button.js";
 import type { FieldControl } from "../form-field/form-field.js";
-import { LengthCounter } from "../length-counter/length-counter.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export const TEXT_FIELD_TYPE = {
@@ -115,7 +116,7 @@ const TEXT_FIELD_SIZE_CLASS = {
   [TEXT_FIELD_SIZE.TITLE]:
     "h-auto p-0 border-0 bg-transparent focus:bg-transparent text-title font-title tracking-title outline-none",
   [TEXT_FIELD_SIZE.COMPACT]:
-    "h-control-compact rounded-control-compact border-border bg-well px-ui-6 text-caption leading-body text-ellipsis focus:border-muted-foreground focus:bg-well focus:outline-none pointer-coarse:text-caption-touch",
+    "h-control-compact rounded-control-compact bg-well px-ui-6 text-caption leading-body text-ellipsis focus:bg-well focus:outline-none pointer-coarse:text-caption-touch",
   [TEXT_FIELD_SIZE.INLINE]:
     "data-[size=inline]:block data-[size=inline]:h-auto data-[size=inline]:w-full data-[size=inline]:rounded-none data-[size=inline]:border-0 data-[size=inline]:bg-transparent data-[size=inline]:focus:bg-transparent data-[size=inline]:p-0 data-[size=inline]:text-inherit data-[size=inline]:outline-none data-[size=inline]:[font:inherit] pointer-coarse:data-[size=inline]:text-touch",
 } as const satisfies Record<TextFieldSize, string | undefined>;
@@ -136,45 +137,55 @@ const TEXT_FIELD_WIDTH_CLASS = {
 } as const satisfies Record<TextFieldWidth, string | undefined>;
 
 const FIELD_MOTION =
-  "transition-[border-color,background-color,box-shadow] duration-(--ui-duration-hover) ease-plain";
+  "transition-[border-color,background-color,box-shadow] duration-(--ui-duration-quick) ease-plain";
 
-const ENTRY_RING = `${FIELD_MOTION} focus:border-muted-foreground focus:shadow-field-ring aria-invalid:border-destructive aria-invalid:focus:border-destructive aria-invalid:focus:shadow-field-ring-invalid`;
+const ENTRY_EDGE = `${FIELD_MOTION} placeholder:text-soft-foreground border-field-edge hover:border-field-edge-hover focus:border-field-edge-focus aria-invalid:border-field-refused-edge aria-invalid:focus:border-field-refused-edge-focus`;
 
-const TEXT_FIELD_RING = {
-  [TEXT_FIELD_SIZE.CONTROL]: ENTRY_RING,
+const ENTRY_FACE = `${ENTRY_EDGE} bg-surface shadow-field focus:bg-surface read-only:cursor-default read-only:bg-field-still read-only:shadow-none read-only:focus:bg-field-still aria-invalid:bg-field-refused aria-invalid:focus:bg-field-refused`;
+
+const ENTRY_FACE_CLASS = {
+  [TEXT_FIELD_SIZE.CONTROL]: ENTRY_FACE,
   [TEXT_FIELD_SIZE.TITLE]: undefined,
-  [TEXT_FIELD_SIZE.COMPACT]: ENTRY_RING,
+  [TEXT_FIELD_SIZE.COMPACT]: ENTRY_EDGE,
   [TEXT_FIELD_SIZE.INLINE]: undefined,
 } as const satisfies Record<TextFieldSize, string | undefined>;
 
 const SHELL =
-  "ui-text-field box-border flex w-full min-w-0 cursor-text items-center text-body text-foreground data-[disabled=true]:cursor-default data-[disabled=true]:opacity-disabled data-[invalid=true]:animate-field-shake";
+  "ui-text-field box-border flex w-full min-w-0 cursor-text items-center text-body text-foreground data-[still=true]:cursor-default data-[disabled=true]:opacity-disabled data-[invalid=true]:animate-field-shake";
 
-const SHELL_RING = `${FIELD_MOTION} focus-within:border-muted-foreground focus-within:bg-field-focus focus-within:shadow-field-ring data-[invalid=true]:border-destructive data-[invalid=true]:focus-within:border-destructive data-[invalid=true]:focus-within:shadow-field-ring-invalid`;
+const SHELL_EDGE = `${FIELD_MOTION} border border-field-edge not-focus-within:not-data-invalid:hover:border-field-edge-hover focus-within:border-field-edge-focus data-[invalid=true]:border-field-refused-edge data-[invalid=true]:focus-within:border-field-refused-edge-focus`;
 
 const SHELL_SIZE_CLASS = {
-  [TEXT_FIELD_SIZE.CONTROL]: `h-control rounded-control border border-border-strong bg-field ${SHELL_RING}`,
+  [TEXT_FIELD_SIZE.CONTROL]: `h-control rounded-control bg-surface shadow-field data-[still=true]:bg-field-still data-[still=true]:shadow-none data-[invalid=true]:bg-field-refused ${SHELL_EDGE}`,
   [TEXT_FIELD_SIZE.TITLE]: undefined,
-  [TEXT_FIELD_SIZE.COMPACT]: `h-control-compact rounded-control-compact border border-border bg-well text-caption ${SHELL_RING} focus-within:bg-well`,
+  [TEXT_FIELD_SIZE.COMPACT]: `h-control-compact rounded-control-compact bg-well text-caption ${SHELL_EDGE}`,
   [TEXT_FIELD_SIZE.INLINE]: undefined,
 } as const satisfies Record<TextFieldSize, string | undefined>;
 
 const SHELL_GROUND_CLASS = {
   [TEXT_FIELD_GROUND.INPUT]: undefined,
-  [TEXT_FIELD_GROUND.CARD]: "bg-surface focus-within:bg-surface",
+  [TEXT_FIELD_GROUND.CARD]: "bg-surface",
 } as const satisfies Record<TextFieldGround, string | undefined>;
 
 const SHELLED_INPUT =
-  "h-full flex-1 self-baseline rounded-none border-0 bg-transparent focus:bg-transparent aria-invalid:animate-none disabled:opacity-100";
+  "h-full flex-1 self-baseline rounded-none border-0 bg-transparent placeholder:text-soft-foreground focus:bg-transparent aria-invalid:animate-none data-[revealed=true]:animate-field-reveal data-[revealed=false]:animate-field-conceal disabled:opacity-100";
+
+const AFFIXED_INPUT = "min-w-ui-96";
 
 const FIELD_SLOT =
-  "ui-text-field-slot pointer-events-none flex flex-none items-center self-baseline text-muted-foreground before:invisible before:w-0 before:content-['x'] [&>svg]:size-control-icon";
+  "ui-text-field-slot pointer-events-none flex min-w-0 flex-initial items-center self-baseline overflow-hidden whitespace-nowrap text-soft-foreground before:invisible before:w-0 before:content-['x'] [&>svg]:size-control-icon [&>svg]:flex-none";
 
-const FIELD_PREFIX = `${FIELD_SLOT} ps-control-inset [&>svg]:me-icon-gap`;
+const FIELD_PREFIX = `${FIELD_SLOT} max-w-7/10 ps-control-inset [mask-image:linear-gradient(to_right,transparent,#000_var(--ui-control-inset))] [&>svg]:me-icon-gap`;
 
-const FIELD_SUFFIX = `${FIELD_SLOT} pe-control-inset`;
+const FIELD_PREFIX_WORDS = "min-w-0 text-left [direction:rtl]";
 
-const FIELD_ACTS = "flex flex-none items-center gap-ui-2 pe-ui-4";
+const FIELD_SUFFIX = `${FIELD_SLOT} max-w-2/5 pe-control-inset [mask-image:linear-gradient(to_left,transparent,#000_var(--ui-control-inset))]`;
+
+const FIELD_COUNT =
+  "self-end px-ui-2 font-body text-caption font-text text-soft-foreground tabular-nums transition-[color] duration-(--ui-duration-quick) ease-plain data-[full=true]:text-foreground data-[over=true]:text-danger";
+
+const FIELD_ACTS =
+  "flex flex-none items-center gap-ui-2 pe-ui-4 [--ui-color-text-muted:var(--ui-color-text-soft)]";
 
 const TIME_FIELD =
   "appearance-none py-time-inset [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:min-h-time-value [&::-webkit-date-and-time-value]:text-start";
@@ -329,13 +340,14 @@ export function TextField({
   }): React.JSX.Element {
   const entry = useRef<HTMLInputElement>(null);
   const slotId = useId();
-  const [shown, setShown] = useState(false);
+  const [turned, setTurned] = useState<boolean | undefined>(undefined);
+  const shown = turned === true;
   const text = String(props.value ?? "");
   const filled = text !== "";
   const secret = props.type === TEXT_FIELD_TYPE.PASSWORD;
   const reveals = secret && revealable && filled;
 
-  if (shown && !reveals) setShown(false);
+  if (turned !== undefined && !reveals) setTurned(undefined);
 
   const prefixed = prefix !== undefined;
   const suffixed = suffix !== undefined;
@@ -354,6 +366,7 @@ export function TextField({
   const describedBy = [
     prefixed ? `${slotId}prefix` : undefined,
     suffixed ? `${slotId}suffix` : undefined,
+    props.counted === true ? `${slotId}count` : undefined,
     attributes["aria-describedby"],
   ]
     .filter((part) => part !== undefined)
@@ -368,7 +381,8 @@ export function TextField({
         TEXT_FIELD_END_CLASS[end],
         TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
         props.type === TEXT_FIELD_TYPE.TIME && TIME_FIELD,
-        shelled ? SHELLED_INPUT : [TEXT_FIELD_RING[size], TEXT_FIELD_WIDTH_CLASS[width]],
+        shelled ? SHELLED_INPUT : [ENTRY_FACE_CLASS[size], TEXT_FIELD_WIDTH_CLASS[width]],
+        (prefixed || suffixed) && width === TEXT_FIELD_WIDTH.FILL && AFFIXED_INPUT,
         prefixed && "ps-0",
       )}
       type={shown && reveals ? TEXT_FIELD_TYPE.TEXT : (props.type ?? TEXT_FIELD_TYPE.TEXT)}
@@ -378,6 +392,7 @@ export function TextField({
       inputMode={inputMode}
       onFocus={selectOnFocus ? (event) => event.target.select() : undefined}
       data-size={size}
+      data-revealed={turned}
       {...attributes}
       aria-describedby={describedBy === "" ? undefined : describedBy}
       spellCheck={secret ? false : props.spellCheck}
@@ -437,7 +452,9 @@ export function TextField({
     entry.current?.focus();
   };
 
-  return (
+  const still = props.disabled === true || props.readOnly === true;
+
+  const shell = (
     // biome-ignore lint/a11y/noStaticElementInteractions: a press on the box's bare ground lands the caret in its words for the pointer alone; the words themselves are the keyboard's.
     <span
       className={cn(
@@ -448,6 +465,7 @@ export function TextField({
       )}
       data-invalid={attributes["aria-invalid"]}
       data-disabled={props.disabled === true ? true : undefined}
+      data-still={still ? true : undefined}
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget || props.disabled === true) return;
         event.preventDefault();
@@ -456,18 +474,19 @@ export function TextField({
     >
       {prefixed ? (
         <span id={`${slotId}prefix`} aria-hidden className={FIELD_PREFIX}>
-          {prefix}
+          {isValidElement(prefix) ? (
+            prefix
+          ) : (
+            <span className={FIELD_PREFIX_WORDS}>
+              <bdi>{prefix}</bdi>
+            </span>
+          )}
         </span>
       ) : null}
       {input}
-      {props.counted === true ? (
-        <span className="pointer-events-none flex flex-none pe-ui-8 empty:hidden">
-          <LengthCounter length={text.length} limit={props.maxLength} />
-        </span>
-      ) : null}
       {suffixed ? (
         <span id={`${slotId}suffix`} aria-hidden className={FIELD_SUFFIX}>
-          {suffix}
+          {isValidElement(suffix) ? suffix : <span className="min-w-0">{suffix}</span>}
         </span>
       ) : null}
       {clears || reveals || copies || trailing !== undefined ? (
@@ -475,7 +494,7 @@ export function TextField({
           {clears ? (
             <Tooltip label={FIELD_WORDS.CLEAR} fixedCopy>
               <IconButton
-                icon={<CloseIcon />}
+                icon={<ClearIcon />}
                 label={FIELD_WORDS.CLEAR}
                 size={BUTTON_SIZE.COMPACT}
                 keepFocus
@@ -486,11 +505,18 @@ export function TextField({
           {reveals ? (
             <Tooltip label={toggle} fixedCopy>
               <IconButton
-                icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
+                icon={
+                  <span
+                    key={toggle}
+                    className={cn("inline-grid", turned !== undefined && "animate-field-glyph")}
+                  >
+                    {shown ? <HideSecretIcon /> : <ShowSecretIcon />}
+                  </span>
+                }
                 label={toggle}
                 size={BUTTON_SIZE.COMPACT}
                 disabled={props.disabled}
-                onClick={() => setShown((now) => !now)}
+                onClick={() => setTurned(!shown)}
               />
             </Tooltip>
           ) : null}
@@ -506,6 +532,22 @@ export function TextField({
           {trailing}
         </span>
       ) : null}
+    </span>
+  );
+
+  if (props.counted !== true) return shell;
+
+  return (
+    <span className={cn("flex min-w-0 flex-col gap-ui-6", TEXT_FIELD_WIDTH_CLASS[width])}>
+      {shell}
+      <span
+        id={`${slotId}count`}
+        className={FIELD_COUNT}
+        data-full={text.length === props.maxLength ? true : undefined}
+        data-over={text.length > props.maxLength ? true : undefined}
+      >
+        {formatCount(text.length)}/{formatCount(props.maxLength)}
+      </span>
     </span>
   );
 }
@@ -540,7 +582,7 @@ export function TextArea({
     <ShadcnTextarea
       ref={ref}
       className={cn(
-        look === TEXT_AREA_LOOK.WELL && ENTRY_RING,
+        look === TEXT_AREA_LOOK.WELL && ENTRY_FACE,
         grow && TEXT_AREA_GROW,
         look === TEXT_AREA_LOOK.BARE && TEXT_AREA_BARE,
         grow && look === TEXT_AREA_LOOK.BARE && "min-h-text-area-bare-least",

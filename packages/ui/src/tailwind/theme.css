@@ -94,6 +94,13 @@
   --color-button-edge: var(--ui-button-edge);
   --color-well: var(--ui-color-well);
   --color-field-focus: var(--ui-color-input-focus);
+  --color-field-edge: var(--ui-color-field-edge);
+  --color-field-edge-hover: var(--ui-color-field-edge-hover);
+  --color-field-edge-focus: var(--ui-color-field-edge-focus);
+  --color-field-still: var(--ui-color-field-still);
+  --color-field-refused: var(--ui-color-field-refused);
+  --color-field-refused-edge: var(--ui-color-field-refused-edge);
+  --color-field-refused-edge-focus: var(--ui-color-field-refused-edge-focus);
   --color-ground: var(--ui-color-ground);
   --font-body: var(--ui-font-sans);
   --text-title: var(--ui-type-title-size);
@@ -131,13 +138,15 @@
   --spacing-search-clear: calc(var(--ui-control-height) - 2px - 2 * var(--ui-space-2));
   --spacing-menu-search: calc(var(--ui-menu-row-height) + 2 * var(--ui-space-2) + 2px);
   --radius-control-compact: calc(var(--ui-control-radius) - var(--ui-space-2));
-  --shadow-field-ring: inset 0 0 0 var(--ui-focus-ring-width) var(--ui-color-fill-strong);
-  --shadow-field-ring-invalid: inset 0 0 0 var(--ui-focus-ring-width) var(--ui-color-danger-tint);
+  --shadow-field: var(--ui-shadow-field);
   --shadow-selected-edge: inset 0 0 0 1px var(--ui-color-border-selected);
   --shadow-menu-open-edge: inset 0 0 0 1px var(--ui-color-border-menu-open);
   --color-border-menu-open: var(--ui-color-border-menu-open);
   --ease-plain: var(--ui-motion-exit);
-  --animate-field-shake: field-shake var(--ui-duration-fast) var(--ui-motion-exit);
+  --animate-field-shake: field-shake var(--ui-duration-fast) var(--ui-motion-pane);
+  --animate-field-reveal: field-reveal var(--ui-duration-fast) var(--ui-motion-pane);
+  --animate-field-conceal: field-conceal var(--ui-duration-fast) var(--ui-motion-pane);
+  --animate-field-glyph: field-glyph var(--ui-duration-fast) var(--ui-motion-pane);
   --animate-arrive: arrive-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
   --animate-leave: leave-fade var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   --animate-pop-in:
@@ -155,17 +164,30 @@
     tick-down var(--ui-duration-fast) var(--ui-spring-fast) backwards;
 
   @keyframes field-shake {
-    20% {
+    30% {
       transform: translateX(-3px);
     }
-    40% {
-      transform: translateX(3px);
-    }
-    60% {
-      transform: translateX(-2px);
-    }
-    80% {
+    65% {
       transform: translateX(2px);
+    }
+  }
+  @keyframes field-reveal {
+    from {
+      opacity: 0.4;
+      filter: blur(4px);
+    }
+  }
+  @keyframes field-conceal {
+    from {
+      opacity: 0.5;
+      filter: blur(3px);
+    }
+  }
+  @keyframes field-glyph {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+      filter: blur(2px);
     }
   }
   @keyframes arrive-fade {
