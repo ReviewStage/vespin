@@ -158,3 +158,5 @@ export {
 } from "./uuid.js";
 
 export { valueKind } from "./value-kind.js";
+
+export { Viewer, viewerUserId } from "./viewer.js";
