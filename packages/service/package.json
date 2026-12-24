@@ -100,6 +100,7 @@
     "./ios-updates/publisher-token": "./src/ios-updates/publisher-token.js",
     "./integrations/integration-result-purge": "./src/integrations/integration-result-purge.js",
     "./integrations/integration-seams": "./src/integrations/integration-seams.js",
+    "./integrations/integrations-procedures": "./src/integrations/integrations-procedures.js",
     "./integrations/integrations": "./src/integrations/integrations.js",
     "./custom-mcp/custom-mcp-app": "./src/custom-mcp/custom-mcp-app.js",
     "./integrations/integrations-app": "./src/integrations/integrations-app.js",

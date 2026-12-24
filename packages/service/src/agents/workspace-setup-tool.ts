@@ -51,11 +51,10 @@ import { integrationAccountSeams } from "../integrations/integration-account-sea
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import {
+  INTEGRATION_READS,
   renameAccount,
   statusesAnswer,
-  type ToolsCache,
   toolsAnswer,
-  type UnnamedHold,
 } from "../integrations/integrations-procedures.js";
 import { mcpClientsRead } from "../member-mcp/mcp-client-operations.js";
 import { memberMcpResourceUrl } from "../member-mcp/resource.js";
@@ -86,10 +85,6 @@ type SetupServices =
 type SetupFailure = HostedRefusal | SlackBotUpdateUnconfirmed;
 
 type SetupWork<A> = Effect.Effect<A, SetupFailure, SetupServices>;
-
-const UNNAMED: UnnamedHold = new Map();
-
-const TOOLS: ToolsCache = new Map();
 
 const S = WORKSPACE_SETUP_SUBJECT;
 
@@ -490,7 +485,7 @@ function listed(
     case S.INTEGRATIONS:
       return statusesAnswer(
         integrationAccountSeams(),
-        UNNAMED,
+        INTEGRATION_READS.unnamed,
         { organizationId: workspaceId, userId },
         false,
       );
@@ -502,7 +497,7 @@ function listed(
         : Effect.map(
             toolsAnswer(
               integrationAccountSeams(),
-              TOOLS,
+              INTEGRATION_READS.tools,
               { organizationId: workspaceId, userId },
               {
                 provider: account.provider,
