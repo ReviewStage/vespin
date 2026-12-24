@@ -7,6 +7,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TrendBadge,
 } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
@@ -52,6 +53,13 @@ function RollingNumbers(): React.JSX.Element {
           <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setRange((now) => now + 1)}>
             Next figure
           </Button>
+        </Inline>
+      </CatalogSection>
+      <CatalogSection id="rolling-number-trend" title="A trend against a figure before it">
+        <Inline gap={GAP.CONTROL}>
+          <TrendBadge recent={112} prior={100} />
+          <TrendBadge recent={79} prior={100} />
+          <TrendBadge recent={100} prior={100} />
         </Inline>
       </CatalogSection>
     </>
