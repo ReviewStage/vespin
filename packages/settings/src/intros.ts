@@ -29,13 +29,6 @@ export function introsSeenFrom(value: UnparsedWireValue): readonly Intro[] {
   return [...new Set(seenIdsFrom(value).filter(isIntro))];
 }
 
-export function introsSeenUnion(
-  one: UnparsedWireValue,
-  other: UnparsedWireValue,
-): string | undefined {
-  return seenIdsUnion(one, other);
-}
-
 export function introsSeenWith(stored: UnparsedWireValue, intro: Intro): string {
   return seenIdsWith(stored, intro);
 }

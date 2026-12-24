@@ -24,7 +24,6 @@ import {
   type ExperimentChoices,
   experimentChoicesFrom,
   experimentOn,
-  introsSeenUnion,
   NO_EXPERIMENTS,
   PERMISSION_MODE_LIST,
   PULL_REQUEST_OPEN_LIST,
@@ -32,7 +31,7 @@ import {
   SEEN_IDS_MAX,
   SOUND_WHEN_LIST,
   type SoundWhen,
-  tipsSeenUnion,
+  seenIdsUnion,
   WORKING_STYLE_LIST,
   type WorkingStyle,
 } from "@repo/settings";
@@ -168,8 +167,8 @@ function diffDisplayOf(row: PreferenceRow): Partial<Record<DiffDisplayField, str
 }
 
 function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
-  const introsSeen = introsSeenUnion(row.introsSeen ?? undefined, undefined);
-  const tipsSeen = tipsSeenUnion(row.tipsSeen ?? undefined, undefined);
+  const introsSeen = seenIdsUnion(row.introsSeen ?? undefined, undefined);
+  const tipsSeen = seenIdsUnion(row.tipsSeen ?? undefined, undefined);
 
   return {
     preferences:
