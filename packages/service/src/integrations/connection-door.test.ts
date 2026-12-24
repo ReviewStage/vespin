@@ -70,6 +70,7 @@ import {
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
   callConnectionTool,
+  connectionInstructions,
   listConnectionTools,
   nativeAgentConnections,
   nativeAgentUnconnected,
@@ -547,6 +548,30 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.deepEqual(handed, [INTEGRATION_PROVIDER.GITHUB, LINEAR]);
         assert.deepEqual(unconnected, [INTEGRATION_PROVIDER.NOTION]);
       }),
+  );
+
+  it.effect("a defect while reading a connection's instructions is logged and answers none", () =>
+    Effect.gen(function* () {
+      const { admitted } = yield* memberWithLinear;
+      const logged: string[] = [];
+      const services = doorServices(linearTokenOf(admitted.caller), hearing(), logged);
+
+      const defective = {
+        ...admitted,
+        get target(): never {
+          throw new TypeError("a bug in the connection code");
+        },
+      };
+
+      const instructions = yield* connectionInstructions(defective, LINEAR).pipe(
+        Effect.provide(services),
+      );
+
+      expect(instructions).toEqual(Option.none());
+      expect(logged).toEqual([
+        expect.stringContaining("linear's instructions were not read: TypeError"),
+      ]);
+    }),
   );
 
   it.effect(
