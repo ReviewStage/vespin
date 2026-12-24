@@ -6,6 +6,11 @@ import {
 } from "@repo/database/core/query";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
+import {
   type Agent,
   type AgentIdTaken,
   type AgentPlace,
@@ -888,9 +893,11 @@ const machineOfStart = Effect.fnUntraced(function* (
       ? inheritedPlaceOf(userId, source)
       : yield* defaultPlaceOf(userId, task, ask.automationOrigin !== undefined));
 
-  if (place.machine === AGENT_MACHINE.VERCEL) return IN_THE_CLOUD;
+  const placed = agentPlaceOf(place);
 
-  const { deviceId, name, paused } = yield* ownDeviceOf(userId, place.deviceId);
+  if (placed.kind === AGENT_PLACE.CLOUD) return IN_THE_CLOUD;
+
+  const { deviceId, name, paused } = yield* ownDeviceOf(userId, placed);
 
   if (paused && ask.runsOn === undefined && source === undefined) return IN_THE_CLOUD;
 
@@ -901,7 +908,7 @@ const machineOfStart = Effect.fnUntraced(function* (
 
 const ownDeviceOf = Effect.fnUntraced(function* (
   userId: string,
-  deviceId: string | null | undefined,
+  place: Exclude<AgentMachinePlace, { readonly kind: typeof AGENT_PLACE.CLOUD }>,
 ): Effect.fn.Return<
   {
     readonly machine: typeof AGENT_MACHINE.DEVICE;
@@ -913,9 +920,9 @@ const ownDeviceOf = Effect.fnUntraced(function* (
   DatabaseServices
 > {
   const device =
-    deviceId === null || deviceId === undefined
+    place.kind === AGENT_PLACE.DEVICE_REMOVED
       ? undefined
-      : (yield* hostedStoreOrUnavailable(devicesNamed([deviceId]))).get(deviceId);
+      : (yield* hostedStoreOrUnavailable(devicesNamed([place.deviceId]))).get(place.deviceId);
 
   if (device === undefined) {
     return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY));

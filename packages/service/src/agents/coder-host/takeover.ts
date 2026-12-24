@@ -1,5 +1,10 @@
 import { claudeProjectKey, RUNNER_TRANSCRIPTS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
+import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
@@ -623,14 +628,16 @@ const SANDBOX_CHECKOUTS: MachineCheckouts = {
 
 const checkoutsOn = (
   userId: string,
-  machine: AgentMachineKind,
-  deviceId: string | null | undefined,
+  place: AgentMachinePlace,
 ): Effect.Effect<Option.Option<MachineCheckouts>, HostedRefusal, DatabaseServices> => {
-  if (machine !== AGENT_MACHINE.DEVICE) return Effect.succeed(Option.some(SANDBOX_CHECKOUTS));
-
-  if (deviceId === null || deviceId === undefined) return Effect.succeed(Option.none());
-
-  return hostedStoreOrUnavailable(macCheckoutsOf(userId, deviceId));
+  switch (place.kind) {
+    case AGENT_PLACE.CLOUD:
+      return Effect.succeed(Option.some(SANDBOX_CHECKOUTS));
+    case AGENT_PLACE.DEVICE:
+      return hostedStoreOrUnavailable(macCheckoutsOf(userId, place.deviceId));
+    case AGENT_PLACE.DEVICE_REMOVED:
+      return Effect.succeed(Option.none());
+  }
 };
 
 const sessionCutOf = Effect.fnUntraced(function* (from: StartFrom) {
@@ -659,8 +666,8 @@ const carriedSessionOf = Effect.fnUntraced(function* (
   const place = ask.runsOn ?? inheritedPlaceOf(userId, source);
 
   const [onto, off] = yield* Effect.all([
-    checkoutsOn(userId, place.machine, "deviceId" in place ? place.deviceId : undefined),
-    checkoutsOn(source.userId, sourceMachine, source.deviceId),
+    checkoutsOn(userId, agentPlaceOf(place)),
+    checkoutsOn(source.userId, agentPlaceOf(source)),
   ]);
 
   if (Option.isNone(onto) || Option.isNone(off)) return undefined;
@@ -811,11 +818,7 @@ export const openedTakingOver = <E, R>(
     const { from, rules } = inherited;
 
     if (from !== undefined && agent.startedFrom?.session !== undefined) {
-      const checkouts = yield* checkoutsOn(
-        agent.userId,
-        agent.machine ?? AGENT_MACHINE.VERCEL,
-        agent.deviceId,
-      );
+      const checkouts = yield* checkoutsOn(agent.userId, agentPlaceOf(agent));
 
       const rekey = Option.map(checkouts, (each) => ({
         projectKey: claudeProjectKey(each.checkoutPathOf(agent.id)),

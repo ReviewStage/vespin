@@ -1,6 +1,11 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type AgentBootRow, agentBootOf } from "@repo/database/models/agent-boot-store";
 import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
+import {
   type Agent,
   type AgentDelegation,
   type AgentRouting,
@@ -170,11 +175,11 @@ const bootOnPage = (row: AgentBootRow): AgentBoot => ({
   ...(row.step === undefined ? undefined : { step: row.step }),
 });
 
-const hostAsleepOn = (deviceId: string | null | undefined): TranscriptEffect<HostAsleep> =>
-  deviceId == null
+const hostAsleepOn = (place: AgentMachinePlace): TranscriptEffect<HostAsleep> =>
+  place.kind !== AGENT_PLACE.DEVICE
     ? Effect.succeed({})
-    : Effect.map(devicesNamed([deviceId]), (devices) => {
-        const host = devices.get(deviceId)?.name;
+    : Effect.map(devicesNamed([place.deviceId]), (devices) => {
+        const host = devices.get(place.deviceId)?.name;
 
         return host === undefined ? {} : { host };
       });
@@ -211,7 +216,9 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     const hostLost = failed && !onHostVm ? hostLostOf(turn) : undefined;
 
     const hostAsleep =
-      failed && onHostVm && hostVmLapsedOf(turn) ? yield* hostAsleepOn(own.deviceId) : undefined;
+      failed && onHostVm && hostVmLapsedOf(turn)
+        ? yield* hostAsleepOn(agentPlaceOf(own))
+        : undefined;
 
     const graceEdge = statusClockEdge(turn, standing);
     const boot = bootRow === undefined ? undefined : bootOnPage(bootRow);

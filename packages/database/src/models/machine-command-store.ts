@@ -1,3 +1,4 @@
+import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import {
   AUTOMATION_FIRING,
   AUTOMATION_RUN_STATUS,
@@ -506,6 +507,7 @@ const findMacOwner = SqlSchema.findOneOption({
     managerId: Schema.NullOr(Schema.String),
     workspaceId: Schema.NullOr(Schema.String),
     targetDeviceId: Schema.NullOr(Schema.String),
+    machine: Schema.Literals(Object.values(AGENT_MACHINE)),
     deviceId: Schema.NullOr(Schema.String),
     starterId: Schema.NullOr(Schema.String),
   }),
@@ -520,6 +522,7 @@ const findMacOwner = SqlSchema.findOneOption({
           >`case when ${ownAgent.taskId} is null then ${ownAgent.id} end`,
           workspaceId: task.organizationId,
           targetDeviceId: ownAgent.targetDeviceId,
+          machine: ownAgent.machine,
           deviceId: ownAgent.deviceId,
           starterId: sql<
             string | null
@@ -636,6 +639,7 @@ export interface MachineRouting {
   readonly managerId: string | null;
   readonly workspaceId: string | null;
   readonly targetDeviceId: string | null;
+  readonly machine: AgentMachineKind;
   readonly deviceId: string | null;
   readonly starterId: string | null;
 }
@@ -649,6 +653,7 @@ export function machineRoutingOf(target: ConversationTarget): TaskStoreEffect<Ma
       managerId: null,
       workspaceId: null,
       targetDeviceId: null,
+      machine: AGENT_MACHINE.VERCEL,
       deviceId: null,
       starterId: null,
     })),

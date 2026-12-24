@@ -10,6 +10,7 @@ import {
   RUNNER_REPLACED_DETAIL,
   settleRunnerLostTurns,
 } from "@repo/database/models/abandoned-turns";
+import { agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
   readAgentOfConversation,
@@ -715,7 +716,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
       return yield* machineRoomAfterLimit(
         applying.target.userId,
         applying.workspaceId,
-        applying.deviceId,
+        agentPlaceOf(applying),
         provider,
         cutShort,
         loginResetsAt,

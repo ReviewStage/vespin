@@ -1,5 +1,10 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
 import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import {
   deviceLoginLimitedUntil,
@@ -503,13 +508,13 @@ const SETUP_REFUSAL = {
 
 const freshDevice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  deviceId: string | null | undefined,
+  place: AgentMachinePlace,
 ): Effect.fn.Return<Device | undefined, StoreFailure, DatabaseServices> {
-  if (deviceId === null || deviceId === undefined) return undefined;
+  if (place.kind !== AGENT_PLACE.DEVICE) return undefined;
   const now = yield* Clock.currentTimeMillis;
   const since = new Date(now - Duration.toMillis(THIS_MAC.FRESH));
 
-  return (yield* devicesSeenSince(userId, since)).find((each) => each.id === deviceId);
+  return (yield* devicesSeenSince(userId, since)).find((each) => each.id === place.deviceId);
 });
 
 export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -523,7 +528,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   inRepository: boolean,
 ): Effect.fn.Return<AgentMachineChoice, StoreFailure | LocalAgentRefused, DatabaseServices> {
   if (asked.machine !== AGENT_MACHINE.DEVICE) return IN_A_SANDBOX;
-  const device = yield* freshDevice(userId, asked.deviceId);
+  const device = yield* freshDevice(userId, agentPlaceOf(asked));
 
   if (device === undefined) {
     return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.MAC_AWAY });
@@ -575,10 +580,10 @@ const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCa
     Option.exists(standing, (device) => device.capabilities.includes(capability)),
   );
 
-export const hostMeets = (userId: string, deviceId: string | null | undefined, floor: string) => {
-  if (deviceId === null || deviceId === undefined) return Effect.succeed(false);
+export const hostMeets = (userId: string, place: AgentMachinePlace, floor: string) => {
+  if (place.kind !== AGENT_PLACE.DEVICE) return Effect.succeed(false);
 
-  return Effect.map(deviceLayout(userId, deviceId), (standing) => {
+  return Effect.map(deviceLayout(userId, place.deviceId), (standing) => {
     const version = Option.getOrUndefined(standing)?.version;
 
     return version !== null && version !== undefined && hostVersionMeets(version, floor);
@@ -590,14 +595,15 @@ export const keyReachOf = (
   agent: PlacedAgent,
 ): Effect.Effect<KeyReach, StoreFailure, DatabaseServices> => {
   if (runsOnHostVm(agent)) {
-    return Effect.map(hostMeets(userId, agent.deviceId, HOST_VM_GATEWAY_HOST_FLOOR), (meets) =>
-      meets ? KEY_REACH.HOST_VM : KEY_REACH.CLOUD,
+    return Effect.map(
+      hostMeets(userId, agentPlaceOf(agent), HOST_VM_GATEWAY_HOST_FLOOR),
+      (meets) => (meets ? KEY_REACH.HOST_VM : KEY_REACH.CLOUD),
     );
   }
 
   if (runsInSandbox(agent)) return Effect.succeed(KEY_REACH.CLOUD);
 
-  return Effect.map(hostMeets(userId, agent.deviceId, GATEWAY_HOST_FLOOR), (meets) =>
+  return Effect.map(hostMeets(userId, agentPlaceOf(agent), GATEWAY_HOST_FLOOR), (meets) =>
     meets ? KEY_REACH.MACHINE : KEY_REACH.NO_GATEWAY,
   );
 };
@@ -706,15 +712,16 @@ interface MachineOrder {
 const machineOrderOf = Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
-  deviceId: string | null | undefined,
+  place: AgentMachinePlace,
   provider: ModelProvider,
 ): Effect.fn.Return<MachineOrder, StoreFailure, DatabaseServices> {
   const now = yield* Clock.currentTimeMillis;
 
-  if (deviceId === null || deviceId === undefined) {
+  if (place.kind !== AGENT_PLACE.DEVICE) {
     return { loginLimitedUntil: undefined, handed: [], rows: [], now };
   }
 
+  const { deviceId } = place;
   const runtime = harnessOfProvider(provider);
   const limited = yield* deviceLoginLimitedUntil(userId, deviceId, runtime, new Date(now));
   const loginLimitedUntil = limited?.getTime();
@@ -733,17 +740,17 @@ const machineOrderOf = Effect.fnUntraced(function* (
 const machineTurnPayerOf = Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
-  deviceId: string | null | undefined,
+  place: AgentMachinePlace,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const stood = yield* machineOrderOf(userId, workspaceId, deviceId, provider);
+  const stood = yield* machineOrderOf(userId, workspaceId, place, provider);
 
   if (stood.loginLimitedUntil === undefined) return ON_MACHINE_LOGIN;
 
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.handed, stood.now));
 
   const { handed, now } = asked
-    ? yield* machineOrderOf(userId, workspaceId, deviceId, provider)
+    ? yield* machineOrderOf(userId, workspaceId, place, provider)
     : stood;
 
   const first = firstPayerRow(handed, now);
@@ -781,7 +788,7 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* nextTurnPayerOf(userId, workspaceId, provider, yield* keyReachOf(userId, agent));
   }
 
-  return yield* machineTurnPayerOf(userId, workspaceId, agent.deviceId, provider);
+  return yield* machineTurnPayerOf(userId, workspaceId, agentPlaceOf(agent), provider);
 });
 
 function payerNameOf(provider: ModelProvider, rows: AccountKeyRows, row: ProviderKeyRow): string {
@@ -854,18 +861,18 @@ export interface AfterLimit {
 export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
-  deviceId: string | null | undefined,
+  place: AgentMachinePlace,
   provider: ModelProvider,
   cutShort: TurnPayer,
   loginResetsAt: number | undefined,
 ): Effect.fn.Return<AfterLimit, StoreFailure, DatabaseServices> {
   const onLogin = cutShort.payer === AGENT_PAYER.MAC_SIGN_IN;
 
-  if (onLogin && deviceId !== null && deviceId !== undefined) {
+  if (onLogin && place.kind === AGENT_PLACE.DEVICE) {
     const now = yield* Clock.currentTimeMillis;
     const resetsAt = loginResetsAt ?? now + Duration.toMillis(MACHINE_LOGIN.UNNAMED_RESET_HOLD);
 
-    yield* recordDeviceLoginLimit(userId, deviceId, harnessOfProvider(provider), {
+    yield* recordDeviceLoginLimit(userId, place.deviceId, harnessOfProvider(provider), {
       resetsAt: new Date(resetsAt),
       named: loginResetsAt !== undefined,
     });
@@ -874,7 +881,7 @@ export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function*
   const { loginLimitedUntil, handed, rows, now } = yield* machineOrderOf(
     userId,
     workspaceId,
-    deviceId,
+    place,
     provider,
   );
 

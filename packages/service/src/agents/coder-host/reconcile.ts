@@ -17,6 +17,7 @@ import {
   lapsedAgentBoot,
   lapsedAgentBoots,
 } from "@repo/database/models/agent-boot-store";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { heldAgentSandboxes } from "@repo/database/models/agent-sandbox-holds";
 import {
   type Agent,
@@ -132,8 +133,10 @@ class RunnerLost extends Data.TaggedError("RunnerLost")<{
 
 const deviceLapse = (agent: ReconciledAgent, now: number) =>
   Effect.gen(function* () {
-    if (agent.machine !== AGENT_MACHINE.DEVICE || agent.deviceId == null) return undefined;
-    const device = (yield* devicesNamed([agent.deviceId])).get(agent.deviceId);
+    const place = agentPlaceOf(agent);
+
+    if (place.kind !== AGENT_PLACE.DEVICE) return undefined;
+    const device = (yield* devicesNamed([place.deviceId])).get(place.deviceId);
     const seenBefore = new Date(now - DEVICE_LEASE.MS);
 
     if (device === undefined || device.lastSeenAt >= seenBefore) return undefined;

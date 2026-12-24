@@ -1,4 +1,5 @@
 import { CONNECTION_LOST_DETAIL, CURSOR_SIGNED_OUT_DETAIL } from "@repo/agent-runner/protocol";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -378,8 +379,10 @@ function macOf(
   agent: Pick<AgentLine, "machine" | "deviceId">,
   macs: ReadonlyMap<string, Device>,
 ): AgentSummary["mac"] {
-  if (agent.machine !== AGENT_MACHINE.DEVICE || agent.deviceId == null) return undefined;
-  const device = macs.get(agent.deviceId);
+  const place = agentPlaceOf(agent);
+
+  if (place.kind !== AGENT_PLACE.DEVICE) return undefined;
+  const device = macs.get(place.deviceId);
 
   return device === undefined
     ? undefined
@@ -389,9 +392,11 @@ function macOf(
 export function summaryDevices(
   agents: readonly Pick<AgentLine, "machine" | "deviceId">[],
 ): readonly string[] {
-  return agents.flatMap((agent) =>
-    agent.machine === AGENT_MACHINE.DEVICE && agent.deviceId != null ? [agent.deviceId] : [],
-  );
+  return agents.flatMap((agent) => {
+    const place = agentPlaceOf(agent);
+
+    return place.kind === AGENT_PLACE.DEVICE ? [place.deviceId] : [];
+  });
 }
 
 function summaryFields(

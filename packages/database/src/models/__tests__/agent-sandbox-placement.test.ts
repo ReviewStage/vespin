@@ -16,6 +16,7 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "../../testing/index.js";
+import { AGENT_PLACE } from "../agent-place.js";
 import { agentSandboxSiteOf, placedCloudAgentSandboxProvider } from "../agent-sandbox-placement.js";
 
 const MIGRATION = "20261212030420_agent_sandbox_provider";
@@ -176,7 +177,9 @@ it.layer(getTestDB())("an agent's sandbox provider", (it) => {
 
       assert.deepEqual(placed, Option.none());
       assert.equal(yield* storedProvider(agentId), null);
-      assert.equal(Option.getOrUndefined(yield* agentSandboxSiteOf(agentId))?.onDevice, true);
+      assert.deepEqual(Option.getOrUndefined(yield* agentSandboxSiteOf(agentId))?.place, {
+        kind: AGENT_PLACE.DEVICE_REMOVED,
+      });
     }),
   );
 });
