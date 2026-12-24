@@ -15,11 +15,12 @@ import {
   agentSync,
   automationSync,
   inboxItemSync,
+  managerMemberSync,
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
 import type { Viewer } from "@repo/wire";
-import { and, eq, exists, not, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, not, notExists, type SQL, sql } from "drizzle-orm";
 import { Effect, type Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import type { SyncMoved } from "../sync/live-query.js";
@@ -38,6 +39,26 @@ export interface LiveRowScope<Reached = SQL> extends ScopeTables {
 export interface LiveListScope<Reached = SQL> extends ScopeTables {
   reached(viewer: Viewer): Reached;
   lost(userId: string, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
+}
+
+function lostItems(_userId: string, moved: SyncMoved) {
+  const keys = moved.keys(inboxItemSync, inboxItem.id);
+
+  if (keys.length === 0) return undefined;
+
+  return liveStatementOf(
+    queryBuilder
+      .select({ id: sql<string>`moved.id`.as("id") })
+      .from(sql`jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(id)`)
+      .where(
+        notExists(
+          queryBuilder
+            .select({ one: inboxItem.id })
+            .from(inboxItem)
+            .where(sql`${inboxItem.id} = moved.id::uuid`),
+        ),
+      ),
+  );
 }
 
 const ONE = { one: sql`1` };
@@ -96,6 +117,18 @@ export const LIVE_SCOPE = {
     admission: TASK_ADMISSION_TABLES,
     reached: taskScope,
     lost: lostReach,
+  },
+  ITEMS: {
+    rows: [inboxItemSync, agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: itemScope,
+    lost: lostItems,
+  },
+  TASK_ITEMS: {
+    rows: [inboxItemSync, agentSync, taskSync],
+    admission: [managerMemberSync],
+    reached: itemScope,
+    lost: lostItems,
   },
   AUTOMATIONS: {
     rows: [automationSync],

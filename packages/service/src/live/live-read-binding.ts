@@ -269,6 +269,11 @@ interface ScopedDeltaBinding<Read extends AnyLiveRead, Reached>
     moved: SyncMoved,
     reached: Reached,
   ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
+  lost?(
+    params: LiveReadParams<Read>,
+    moved: SyncMoved,
+    reached: Reached,
+  ): Option.Option<LiveStatement> | undefined;
   statements(
     params: LiveReadParams<Read>,
     moved: SyncMoved,
@@ -277,9 +282,19 @@ interface ScopedDeltaBinding<Read extends AnyLiveRead, Reached>
   readonly page?: ScopedPageBinding<Read, Reached>;
 }
 
+interface RowScopeBinding<Read extends AnyLiveRead, Reached = SQL> {
+  readonly of: LiveRowScope<Reached>;
+  readonly id: keyof Read["params"] & string;
+}
+
+interface ListScopeBinding<Read extends AnyLiveRead, Reached> {
+  readonly of: LiveListScope<Reached>;
+  readonly within?: RowScopeBinding<Read>;
+}
+
 type ScopeBinding<Read extends AnyLiveRead, Reached> =
-  | { readonly of: LiveRowScope<Reached>; readonly id: keyof Read["params"] & string }
-  | { readonly of: LiveListScope<Reached> };
+  | RowScopeBinding<Read, Reached>
+  | ListScopeBinding<Read, Reached>;
 
 export interface ScopedLiveReadBinding<
   Read extends AnyLiveRead,
@@ -408,11 +423,17 @@ function scopeDerived<Read extends AnyLiveRead, Reached>(
     Viewer.cases.Member.make({ userId: params[user] });
 
   if (!("id" in scope)) {
-    const { of } = scope;
+    const { of, within } = scope;
 
     return {
       reached: (params) => of.reached(viewer(params)),
       lost: (params, moved) => of.lost(params[user], moved),
+      ...(within === undefined
+        ? undefined
+        : {
+            admit: (params: LiveReadParams<Read>) =>
+              admitted(within.of.reached(viewer(params), params[within.id])),
+          }),
     };
   }
 
@@ -469,14 +490,15 @@ function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics, Reac
 
   if (narrowing === undefined) return { ...derived, delta: WHOLE_ON_MOVE };
 
-  const { page, withheld, ...narrowed } = narrowing;
+  const { page, withheld, lost: ownLost, ...narrowed } = narrowing;
 
   return {
     ...derived,
     delta: {
       ...narrowed,
       whole,
-      lost,
+      lost:
+        ownLost === undefined ? lost : (params, moved) => ownLost(params, moved, reached(params)),
       ...(withheld === undefined
         ? undefined
         : { withheld: (params, moved) => withheld(params, moved, reached(params)) }),
