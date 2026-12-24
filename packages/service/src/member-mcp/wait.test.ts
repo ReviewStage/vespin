@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
+import { closedItem } from "@repo/database/models/inbox-lifecycle";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { createTask } from "@repo/database/models/task-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -12,7 +13,6 @@ import {
   openTaskAgent,
   openWorkspace,
 } from "@repo/database/testing";
-import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import { eq } from "drizzle-orm";
@@ -133,7 +133,7 @@ it.layer(getTestDB())("wait_for_agent", (it) => {
         yield* Effect.flatMap(Database, (db) =>
           db
             .update(inboxItem)
-            .set({ status: INBOX_STATUS.CLOSED, openAskMessageId: null })
+            .set(closedItem({ by: userId, key: randomUUID(), at: new Date() }))
             .where(eq(inboxItem.id, first)),
         );
 

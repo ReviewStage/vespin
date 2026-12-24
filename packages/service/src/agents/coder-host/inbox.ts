@@ -1168,7 +1168,7 @@ function threadPost(
 
   if (ask === undefined) return { ...written, ...place };
 
-  return { ...written, ...place, ask: keptInboxAsk(ask, options.media), needsReply: true };
+  return { ...written, ...place, ask: keptInboxAsk(ask, options.media) };
 }
 
 function addresseeOf(to: string): string | undefined {

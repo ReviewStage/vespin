@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
+import { openItem } from "@repo/database/models/inbox-lifecycle";
 import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatPage,
@@ -662,6 +663,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             closedBy: owner,
             answerKey: note.clientKey,
             postedAt: SENT_AT,
+            settledAt: SENT_AT,
             updatedAt: SENT_AT,
           })
           .returning({ id: inboxItem.id });
@@ -720,6 +722,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             closedBy: owner,
             answerKey: resolve.clientKey,
             postedAt: SENT_AT,
+            settledAt: SENT_AT,
             updatedAt: SENT_AT,
           })
           .returning({ id: inboxItem.id });
@@ -757,7 +760,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         yield* db
           .update(inboxItem)
-          .set({ status: INBOX_STATUS.OPEN, answerKey: null, closedBy: null })
+          .set(openItem(null))
           .where(eq(inboxItem.id, item?.id ?? ""));
 
         assert.deepEqual(yield* drawn(), {
@@ -815,6 +818,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           closedBy: null,
           answerKey: null,
           postedAt: SENT_AT,
+          settledAt: SENT_AT,
           updatedAt: SENT_AT,
         })
         .returning({ id: inboxItem.id });

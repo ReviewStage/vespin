@@ -2,11 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_LINE } from "@repo/features/inbox-list-model";
-import {
-  INBOX_MESSAGE_AUTHOR,
-  INBOX_STATUS,
-  type InboxMessageAuthor,
-} from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, type InboxMessageAuthor } from "@repo/features/inbox-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   MESSAGE_SEARCH_FIELD,
@@ -40,6 +36,7 @@ import {
   openManagerAgent,
   openWorkspace,
 } from "../../testing/index.js";
+import { closedItem } from "../inbox-lifecycle.js";
 import { searchMessages } from "../message-search.js";
 import { createTask } from "../task-store.js";
 
@@ -371,7 +368,7 @@ it.layer(getTestDB())("message search", (it) => {
 
         yield* db
           .update(inboxItem)
-          .set({ status: INBOX_STATUS.CLOSED, closedBy: owner })
+          .set(closedItem({ by: owner, key: randomUUID(), at: new Date() }))
           .where(eq(inboxItem.id, resolved.itemId));
 
         const byId = (looks: readonly Look[]) =>

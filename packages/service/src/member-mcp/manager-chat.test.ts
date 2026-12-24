@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
+import { answeredItem } from "@repo/database/models/inbox-lifecycle";
 import {
   readManagerChatThread,
   writeManagerChatMessage,
@@ -23,7 +24,6 @@ import {
   INBOX_APPROVAL_OPTION,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
-  INBOX_STATUS,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { managerChatReadingAnswerSchema } from "@repo/features/manager-chat-reading-wire";
@@ -153,7 +153,13 @@ it.effect(
 
         yield* db
           .update(inboxItem)
-          .set({ status: INBOX_STATUS.ANSWERED, openAskMessageId: null, answeredBy: member.userId })
+          .set(
+            answeredItem({
+              by: member.userId,
+              key: randomUUID(),
+              at: new Date("2026-12-15T09:06:00Z"),
+            }),
+          )
           .where(eq(inboxItem.id, settled));
 
         return { manager: manager.id, chief: chief.id, asking, teammates, settled };

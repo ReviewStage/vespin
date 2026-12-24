@@ -23,6 +23,7 @@ import {
   openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
+import { answeredItem } from "../inbox-lifecycle.js";
 import {
   claimedStallEscalation,
   claimedStallNudge,
@@ -332,7 +333,7 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
       const db = yield* Database;
       yield* db
         .update(inboxItem)
-        .set({ status: INBOX_STATUS.ANSWERED, openAskMessageId: null })
+        .set(answeredItem({ by: workspace.owner, key: randomUUID(), at: at(3 * HOUR) }))
         .where(eq(inboxItem.id, askId));
 
       expect((yield* quietAt(asking.taskId, at(3 * HOUR))).length).toBe(1);

@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
+import { answeredItem } from "@repo/database/models/inbox-lifecycle";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -146,6 +147,7 @@ const askKeyedBy = (
         answeredBy: answered?.by ?? null,
         openAskMessageId: answered === undefined ? yield* messageRowOf(agentId, messageId) : null,
         postedAt: at(30),
+        settledAt: answered === undefined ? null : at(30),
         updatedAt: at(30),
       })
       .returning({ id: inboxItem.id });
@@ -583,7 +585,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
         yield* db
           .update(inboxItem)
-          .set({ status: INBOX_STATUS.ANSWERED, answeredBy: reader, openAskMessageId: null })
+          .set(answeredItem({ by: reader, key: randomUUID(), at: at(30) }))
           .where(eq(inboxItem.id, item));
 
         assert.deepEqual(yield* heldOf(replied), [asked, ...afterReply.slice(1)]);

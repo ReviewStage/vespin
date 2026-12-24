@@ -356,7 +356,6 @@ const openAskedMember = (
         title: "How long should an invitation last?",
         body: "Pick how long an invitation stays open.",
         ask,
-        needsReply: true,
       }),
     );
 

@@ -21,6 +21,12 @@ import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import { fromMessageReachedBy, threadFromMessage } from "@repo/database/models/from-message";
 import {
+  answeredItem,
+  askingItem,
+  closedItem,
+  openItem,
+} from "@repo/database/models/inbox-lifecycle";
+import {
   dropInboxMessageVersion,
   keepInboxMessageVersions,
 } from "@repo/database/models/inbox-message-versions";
@@ -379,8 +385,6 @@ function messagesOf(source: SQL, readerId: string): SQL<unknown> {
   return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'slackAuthor', ${MESSAGE.slackAuthor}, 'viaClientId', ${MESSAGE.viaClientId}, 'viaName', ${VIA_NAME}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
 }
 
-const SETTLED = sql`${inboxItem.status} <> ${INBOX_STATUS.OPEN}`;
-
 const TOUCHED = sql<number>`${inboxItem.touched} + 1`;
 
 const NOTICE = sql`${inboxItem.openAskMessageId} is null`;
@@ -458,7 +462,7 @@ export const WAITS_ON_NAME = sql<
 
 const SETTLED_AT = sql<
   number | null
->`floor(extract(epoch from coalesce(${inboxItem.settledAt}, case when ${SETTLED} then ${inboxItem.updatedAt} end)) * 1000)::float8`;
+>`floor(extract(epoch from ${inboxItem.settledAt}) * 1000)::float8`;
 
 function inboxColumns(readerId: string) {
   return {
@@ -689,9 +693,6 @@ const PostWriteSchema = Schema.Struct({
   agentId: Schema.String,
   key: Schema.String,
   title: Schema.String,
-  needsReply: Schema.Boolean,
-  status: Schema.Literals(Object.values(INBOX_STATUS)),
-  settledAt: Schema.NullOr(Schema.Date),
   addresseeId: Schema.NullOr(Schema.String),
   now: Schema.Date,
 });
@@ -968,7 +969,7 @@ const holdAsk = SqlSchema.void({
   Request: Schema.Struct({ itemId: Schema.String, messageId: Schema.NullOr(Schema.String) }),
   execute: ({ itemId, messageId }) =>
     Database.use((db) =>
-      db.update(inboxItem).set({ openAskMessageId: messageId }).where(eq(inboxItem.id, itemId)),
+      db.update(inboxItem).set(askingItem(messageId)).where(eq(inboxItem.id, itemId)),
     ),
 });
 
@@ -1058,7 +1059,6 @@ const touchItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          settledAt: sql`case when ${SETTLED} then coalesce(${inboxItem.settledAt}, ${inboxItem.updatedAt}) end`,
           updatedAt: now,
           touched: TOUCHED,
         })
@@ -1164,15 +1164,8 @@ const upsertItem = SqlSchema.findOne({
     const posted = {
       version: INBOX_WIRE_VERSION,
       title: write.title,
-      needsReply: write.needsReply,
-      status: write.status,
-      answerKey: null,
-      answeredBy: null,
-      closedReason: null,
-      closedBy: null,
-      settledAt: write.settledAt,
+      ...openItem(null),
       updatedAt: write.now,
-      openAskMessageId: null,
       addresseeId: write.addresseeId,
     };
 
@@ -1192,7 +1185,7 @@ const upsertItem = SqlSchema.findOne({
         .onConflictDoUpdate({
           target: [inboxItem.agentId, inboxItem.key],
           set: { ...posted, revision: sql`${inboxItem.revision} + 1`, touched: TOUCHED },
-          setWhere: itemMovesTo(write.status),
+          setWhere: itemMovesTo(INBOX_STATUS.OPEN),
         })
         .returning({ id: inboxItem.id, revision: inboxItem.revision }),
     );
@@ -1212,13 +1205,9 @@ const closeItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          closedReason: reason,
-          closedBy: null,
+          ...closedItem({ reason, at: now }),
           revision: sql`${inboxItem.revision} + 1`,
-          settledAt: now,
           readThrough: sql`greatest(${inboxItem.readThrough}, ${now.toISOString()}::timestamptz)`,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -1294,13 +1283,9 @@ const closeThreadAsks = SqlSchema.findAll({
       return db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          closedReason: REPLACED_IN_THREAD,
-          closedBy: null,
+          ...closedItem({ reason: REPLACED_IN_THREAD, at: now }),
           revision: sql`${inboxItem.revision} + 1`,
-          settledAt: now,
           readThrough: sql`greatest(${inboxItem.readThrough}, ${now.toISOString()}::timestamptz)`,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -1976,7 +1961,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
     updatedAt: inboxItem.updatedAt,
     readThrough: readThroughFor(readerId),
     ...liveReminderFor(readerId),
-    settledAt: sql`coalesce(${inboxItem.settledAt}, case when ${SETTLED} then ${inboxItem.updatedAt} end)`,
+    settledAt: inboxItem.settledAt,
   };
 
   const items = liveRowsStatement(
@@ -2982,12 +2967,8 @@ const answerItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.ANSWERED,
-          answerKey,
-          answeredBy: userId,
-          settledAt: now,
+          ...answeredItem({ by: userId, key: answerKey, at: now }),
           updatedAt: now,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -3017,11 +2998,7 @@ const acknowledgeNotice = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.ANSWERED,
-          answerKey,
-          answeredBy: userId,
-          settledAt: now,
-          openAskMessageId: null,
+          ...answeredItem({ by: userId, key: answerKey, at: now }),
           touched: TOUCHED,
         })
         .where(
@@ -3093,13 +3070,8 @@ const memberCloseItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          answerKey: closeKey,
-          closedBy: userId,
-          closedReason: null,
-          settledAt: now,
+          ...closedItem({ by: userId, key: closeKey, at: now }),
           updatedAt: now,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -3113,11 +3085,6 @@ const memberCloseItem = SqlSchema.findOneOption({
         .returning({ id: inboxItem.id, txid: CURRENT_TXID }),
     ),
 });
-
-interface PostView {
-  readonly title: string;
-  readonly needsReply: boolean;
-}
 
 export type PostPicture = StoredInboxImage & { readonly name: string };
 
@@ -3134,7 +3101,7 @@ export type InboxBodyPicture = MessageFileToKeep & {
 
 interface PostWrite {
   readonly key: string;
-  readonly view: PostView;
+  readonly title: string;
   readonly body: (addressOf: PictureAddress) => string;
   readonly ask: InboxAsk | undefined;
   readonly pictures: readonly MessageFile[];
@@ -3269,12 +3236,6 @@ function replaceThreadAsksIn(
   });
 }
 
-function postColumns(view: PostView, ask: InboxAsk | undefined) {
-  const needsReply = ask === undefined ? false : view.needsReply;
-
-  return { title: view.title, needsReply, status: INBOX_STATUS.OPEN, settledAt: null } as const;
-}
-
 function askedOnChatRow(
   agentId: string,
   chatId: string,
@@ -3331,7 +3292,7 @@ function keepPost(
       ...agent,
       organizationId,
       key: post.key,
-      ...postColumns(post.view, post.ask),
+      title: post.title,
       addresseeId: post.addresseeId,
       now,
     }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
@@ -3396,7 +3357,6 @@ interface InboxThreadPost {
   readonly title?: string | undefined;
   readonly body: string;
   readonly ask?: InboxAsk | undefined;
-  readonly needsReply?: boolean | undefined;
   readonly addresseeId?: string | undefined;
   readonly onChatRow?: boolean | undefined;
   readonly cause?: WorkCause | undefined;
@@ -3525,14 +3485,13 @@ function postThreadWrite(
         if (title === undefined) return Result.fail(INBOX_POST_REFUSAL.NO_TITLE);
         const now = yield* DateTime.nowAsDate;
         const { kept, idOf } = yield* Effect.sync(() => picturesByPath(pictures));
-        const view = { title, needsReply: post.needsReply ?? true };
 
         const body = (addressOf: PictureAddress) =>
           withPictureAddresses(post.body, idOf, addressOf);
 
         const write = {
           key: post.key,
-          view,
+          title,
           body,
           ask: post.ask,
           pictures: [...kept, ...optionFiles],
@@ -4093,12 +4052,8 @@ const withdrawAnswer = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.OPEN,
-          answerKey: null,
-          answeredBy: null,
-          settledAt: null,
+          ...openItem(openAsk),
           updatedAt: now,
-          openAskMessageId: openAsk,
           touched: TOUCHED,
         })
         .where(
@@ -4254,13 +4209,8 @@ const withdrawClose = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.OPEN,
-          answerKey: null,
-          closedBy: null,
-          closedReason: null,
-          settledAt: null,
+          ...openItem(openAsk),
           updatedAt: now,
-          openAskMessageId: openAsk,
           touched: TOUCHED,
         })
         .where(
@@ -4352,13 +4302,13 @@ const handOffItem = SqlSchema.findOneOption({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          answerKey: handOffKey,
-          closedBy: userId,
-          closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
-          settledAt: now,
+          ...closedItem({
+            by: userId,
+            key: handOffKey,
+            reason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+            at: now,
+          }),
           updatedAt: now,
-          openAskMessageId: null,
           touched: TOUCHED,
         })
         .where(
@@ -5514,12 +5464,9 @@ const insertStartedItem = SqlSchema.findOne({
           ...item,
           revision: 1,
           version: INBOX_WIRE_VERSION,
+          ...answeredItem({ by: memberId, key: clientKey, at: now }),
           needsReply: false,
-          status: INBOX_STATUS.ANSWERED,
-          answerKey: clientKey,
-          answeredBy: memberId,
           postedAt: now,
-          settledAt: now,
           updatedAt: now,
         })
         .returning({ id: inboxItem.id }),

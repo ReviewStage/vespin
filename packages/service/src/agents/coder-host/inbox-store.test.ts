@@ -146,7 +146,6 @@ const SETTINGS = {
   title: "Require a review on main",
   body: "Turn on a required review for `main` in the repository's settings.",
   ask: { type: INBOX_ASK.DO, steps: [] },
-  needsReply: false,
 } as const satisfies InboxThreadPost;
 
 const post = (agent: InboxAgent, write: InboxThreadPost = SETTINGS) =>
@@ -1042,13 +1041,37 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const other = yield* openUser;
         const posted = yield* post(agent);
         const { id } = posted;
+        const asked = openAskOf(posted);
+
+        const kept = Effect.map(
+          Database.use((db) => db.select().from(inboxItem).where(eq(inboxItem.id, id))),
+          ([row]) => ({
+            settled: row?.settledAt instanceof Date,
+            asking: [row?.needsReply, row?.openAskMessageId, row?.askMessageId],
+            by: [row?.answeredBy, row?.closedBy, row?.closedReason],
+          }),
+        );
+
+        const open = { settled: false, asking: [true, asked, asked], by: [null, null, null] };
+        assert.deepEqual(yield* kept, open);
         assert.ok(Option.isNone(yield* answerDone(other, posted)));
         const key = randomUUID();
         assert.ok(Option.isSome(yield* answerDone(agent.userId, posted, key)));
+        assert.deepEqual(yield* kept, {
+          settled: true,
+          asking: [true, null, asked],
+          by: [agent.userId, null, null],
+        });
         assert.ok(Option.isNone(yield* withdrawInboxAnswer(agent.userId, id, randomUUID())));
         const reopened = Option.getOrThrow(yield* withdrawInboxAnswer(agent.userId, id, key));
         assert.equal(reopened.status, INBOX_STATUS.OPEN);
+        assert.deepEqual(yield* kept, open);
         yield* closeInboxItem(agent, SETTINGS.key, "Did it myself.");
+        assert.deepEqual(yield* kept, {
+          settled: true,
+          asking: [true, null, asked],
+          by: [null, null, "Did it myself."],
+        });
         assert.ok(
           Option.isNone(yield* answerDone(agent.userId, reopened)),
           "a closed item takes no answer",

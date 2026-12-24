@@ -131,7 +131,6 @@ const managerAskedIn = (
           title: "Which base?",
           body: "The fix can go on `main` or on the release branch.",
           ask: { type: INBOX_ASK.DO, steps: [] },
-          needsReply: false,
         },
       ),
     );

@@ -135,6 +135,7 @@
     "./models/sent-messages": "./src/models/sent-messages.js",
     "./models/origins": "./src/models/origins.js",
     "./models/manager-chat-messages": "./src/models/manager-chat-messages.js",
+    "./models/inbox-lifecycle": "./src/models/inbox-lifecycle.js",
     "./models/inbox-message-versions": "./src/models/inbox-message-versions.js",
     "./models/message-previews": "./src/models/message-previews.js",
     "./models/message-quotes": "./src/models/message-quotes.js",
