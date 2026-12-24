@@ -156,20 +156,20 @@ const DRAWN_CHUNK = 25;
 
 const DRAWN_SLICE_MS = 8;
 
-function inChunks(
-  keys: readonly string[],
-  draw: (keys: readonly string[]) => void,
+function inChunks<Item>(
+  items: readonly Item[],
+  draw: (items: readonly Item[]) => void,
 ): Effect.Effect<void> {
   return Effect.gen(function* () {
     let sliceFrom = yield* Clock.currentTimeMillis;
 
-    for (let at = 0; at < keys.length; at += DRAWN_CHUNK) {
+    for (let at = 0; at < items.length; at += DRAWN_CHUNK) {
       if (at > 0 && (yield* Clock.currentTimeMillis) - sliceFrom >= DRAWN_SLICE_MS) {
         yield* Effect.yieldNow;
         sliceFrom = yield* Clock.currentTimeMillis;
       }
 
-      draw(keys.slice(at, at + DRAWN_CHUNK));
+      draw(items.slice(at, at + DRAWN_CHUNK));
     }
   });
 }
@@ -576,6 +576,7 @@ export function taskListCollections(
     });
 
     const ticks = yield* drawnPerTick(drawn);
+    const summarized = Effect.suspend(() => inChunks(tasks.livePlans(), tasks.liveSummarized));
     stood = true;
     plansDrawn([...redrawnAsStood.plans]);
     agentsDrawn([...redrawnAsStood.agents]);
@@ -620,6 +621,7 @@ export function taskListCollections(
             agentsDrawn,
           );
           yield* inChunks(planIds(), tasks.apartSummarized);
+          yield* summarized;
           yield* ticks.drawn;
         });
 
@@ -983,6 +985,7 @@ export function taskListCollections(
             const [plansMoved, agentsMoved] = yield* answering(
               Effect.gen(function* () {
                 const plansTaken = yield* plans.answer(rows.plans, plansAnswered);
+                yield* Effect.yieldNow;
                 const agentsTaken = yield* agents.answer(rows.agents, agentsAnswered);
 
                 yield* settleCold;
@@ -993,6 +996,7 @@ export function taskListCollections(
 
             yield* inChunks(plansMoved, plansDrawn);
             yield* inChunks(agentsMoved, agentsDrawn);
+            yield* summarized;
             yield* past && !first ? ticks.soon : ticks.drawn;
 
             return plansMoved.length + agentsMoved.length > 0;
