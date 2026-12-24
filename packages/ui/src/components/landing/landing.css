@@ -1066,61 +1066,117 @@
     }
   }
 
-  .ui-landing-keys {
-    --ui-landing-key-tile: 84px;
-    --ui-landing-key-mark: 36px;
-    --ui-landing-key-gap: 14px;
+  .ui-landing-orbit {
+    --ui-landing-orbit-body: 64px;
+    --ui-landing-orbit-mark: 28px;
+    --ui-landing-orbit-hub: 104px;
     display: flex;
     justify-content: center;
-    overflow: clip;
-    padding-block: 24px;
   }
 
-  .ui-landing-keys::before {
+  .ui-landing-orbit-system {
+    position: relative;
+    width: min(100%, 480px);
+    aspect-ratio: 1;
+  }
+
+  .ui-landing-orbit-dial {
+    position: absolute;
+    inset: 31%;
+    width: 38%;
+    height: 38%;
+    fill: none;
+    stroke: var(--ui-color-text-muted);
+    stroke-width: 3;
+    stroke-dasharray: 0.5 4.5;
+    opacity: 0.5;
+  }
+
+  .ui-landing-orbit-path {
+    position: absolute;
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--ui-radius-full);
+  }
+
+  .ui-landing-orbit-path[data-ring="inner"] {
+    inset: 22%;
+  }
+
+  .ui-landing-orbit-path[data-ring="outer"] {
+    inset: calc(var(--ui-landing-orbit-body) / 2);
+  }
+
+  .ui-landing-orbit-turn {
     position: absolute;
     inset: 0;
-    background: radial-gradient(
-      closest-side,
-      color-mix(in srgb, var(--ui-color-accent) 18%, transparent),
-      transparent
-    );
-    content: "";
-    pointer-events: none;
   }
 
-  .ui-landing-key-grid {
-    display: grid;
-    grid-template-columns: repeat(7, var(--ui-landing-key-tile));
-    flex: none;
-    gap: var(--ui-landing-key-gap);
-    mask-image: radial-gradient(closest-side, black 70%, transparent);
+  .ui-landing-orbit-path[data-ring="inner"] :is(.ui-landing-orbit-turn, .ui-landing-orbit-body) {
+    animation: ui-landing-orbit-lap 60s linear -8s infinite;
+    animation-play-state: var(--ui-loop-motion);
   }
 
-  .ui-landing-key-tile {
+  .ui-landing-orbit-path[data-ring="outer"] :is(.ui-landing-orbit-turn, .ui-landing-orbit-body) {
+    animation: ui-landing-orbit-lap 96s linear -34s infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  .ui-landing-orbit-path .ui-landing-orbit-turn > .ui-landing-orbit-body {
+    animation-direction: reverse;
+  }
+
+  .ui-landing-orbit-body {
+    animation: ui-landing-orbit-lap var(--ui-landing-orbit-lap) linear var(--ui-landing-orbit-start)
+      infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  .ui-landing-orbit-body {
+    position: absolute;
+    top: calc(var(--ui-landing-orbit-body) / -2);
+    left: calc(50% - var(--ui-landing-orbit-body) / 2);
     display: flex;
     align-items: center;
     justify-content: center;
-    width: var(--ui-landing-key-tile);
-    height: var(--ui-landing-key-tile);
+    box-sizing: border-box;
+    width: var(--ui-landing-orbit-body);
+    height: var(--ui-landing-orbit-body);
     border: 1px solid var(--ui-color-border);
-    border-radius: var(--ui-radius-14);
+    border-radius: var(--ui-radius-full);
     background: var(--ui-color-float-solid);
-    color: var(--ui-color-accent);
-    opacity: 0.55;
+    color: var(--ui-color-text);
   }
 
-  .ui-landing-key-tile[data-lit] {
-    box-shadow: 0 0 60px -12px color-mix(in srgb, var(--ui-color-accent) 55%, transparent);
-    opacity: 1;
+  .ui-landing-orbit-body:last-child {
+    top: calc(100% - var(--ui-landing-orbit-body) / 2);
   }
 
-  .ui-landing-key-tile[data-hub] {
-    border-color: color-mix(in srgb, var(--ui-color-accent) 60%, transparent);
+  .ui-landing-orbit-body > * {
+    width: var(--ui-landing-orbit-mark);
+    height: var(--ui-landing-orbit-mark);
   }
 
-  .ui-landing-key-tile > * {
-    width: var(--ui-landing-key-mark);
-    height: var(--ui-landing-key-mark);
+  .ui-landing-orbit-body path {
+    fill: currentColor;
+  }
+
+  .ui-landing-orbit-hub {
+    position: absolute;
+    inset: calc(50% - var(--ui-landing-orbit-hub) / 2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ui-landing-orbit-hub > * {
+    width: 64%;
+    height: 64%;
+  }
+
+  @keyframes ui-landing-orbit-lap {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .ui-landing-manager-head {
@@ -1427,11 +1483,10 @@
       padding: 20px 0 22px;
     }
 
-    .ui-landing-keys {
-      --ui-landing-key-tile: 46px;
-      --ui-landing-key-mark: 22px;
-      --ui-landing-key-gap: 10px;
-      mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
+    .ui-landing-orbit {
+      --ui-landing-orbit-body: 48px;
+      --ui-landing-orbit-mark: 22px;
+      --ui-landing-orbit-hub: 76px;
     }
 
     .ui-landing-card[data-aside="true"] {
