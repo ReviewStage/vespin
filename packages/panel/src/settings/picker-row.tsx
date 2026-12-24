@@ -29,6 +29,7 @@ interface PickerProps {
   describedBy?: string | undefined;
   invalid?: true | undefined;
   value: string | undefined;
+  checked?: ReadonlySet<string> | undefined;
   valueLabel: string;
   valueReplayMasked?: boolean | undefined;
   valueIcon?: React.ReactNode;
@@ -39,6 +40,7 @@ interface PickerProps {
   placeholder?: string | undefined;
   noMatch: string;
   note?: React.ReactNode;
+  lead?: React.ReactNode;
   anchor?: string | undefined;
   disabled?: boolean | undefined;
   locked?: string | undefined;
@@ -51,6 +53,7 @@ interface PickerProps {
   menuWidth?: PopoverWidth | undefined;
   onOpen?: (() => void) | undefined;
   onSearch?: ((query: string) => void) | undefined;
+  onQuery?: ((query: string) => void) | undefined;
   openRequest?: number | undefined;
   onPick: (id: string) => void;
 }
@@ -60,6 +63,7 @@ export function Picker({
   describedBy,
   invalid,
   value,
+  checked,
   valueLabel,
   valueReplayMasked = false,
   valueIcon,
@@ -70,6 +74,7 @@ export function Picker({
   placeholder,
   noMatch,
   note,
+  lead,
   anchor,
   disabled,
   locked,
@@ -82,6 +87,7 @@ export function Picker({
   menuWidth = POPOVER_WIDTH.NARROW,
   onOpen,
   onSearch,
+  onQuery,
   openRequest,
   onPick,
 }: PickerProps): React.JSX.Element {
@@ -147,12 +153,16 @@ export function Picker({
           label={label}
           placeholder={placeholder}
           value={value}
+          checked={checked}
+          checkboxes={checked !== undefined}
           note={note}
+          lead={lead}
           noMatch={noMatch}
           align={align}
           width={menuWidth}
           replayUnmasked={replayUnmasked}
           onSearch={onSearch}
+          onQuery={onQuery}
           rows={rows.map((listed) =>
             listed.actions === undefined
               ? listed
@@ -175,13 +185,13 @@ export function Picker({
               : {
                   ...pinned,
                   onPress: () => {
-                    close();
+                    if (checked === undefined) close();
                     press();
                   },
                 };
           })}
           onPick={(id) => {
-            close();
+            if (checked === undefined) close();
             onPick(id);
           }}
           onClose={close}

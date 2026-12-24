@@ -180,6 +180,9 @@ const IOS = {
   ),
   GEMINI_PLAN: notYet("Gemini's plan connects from the desktop's and the web's Settings for now"),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
+  SLACK_CHANNELS: notYet(
+    "A Slack trigger's channels are picked from a list on the desktop and the web first; iOS takes their names as text",
+  ),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
   TASKS: notYet("iOS v1's Tasks tab and task page don't offer this yet"),
   SETTLED_TASKS: byDesign(
@@ -729,6 +732,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_REPOSITORY_SETUP_PUT]: panel(IOS.CLOUD_SCRIPTS),
   [PORT_ACT_KIND.WORKSPACE_RUN_ACTIONS_PUT]: panel(IOS.CLOUD_SCRIPTS),
   [PORT_ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: EVERYWHERE,
+  [PORT_ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: panel(IOS.SLACK_CHANNELS),
   [PORT_ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: EVERYWHERE,

@@ -59,6 +59,20 @@ export const workspaceSlackBotChannelsAnswerSchema = EffectSchema.Struct({
 
 export type WorkspaceSlackBotChannels = typeof workspaceSlackBotChannelsAnswerSchema.Type;
 
+export type WorkspaceSlackChannel = WorkspaceSlackBotChannels["channels"][number];
+
+export function slackChannelNamed<Channel extends { readonly id: string; readonly name: string }>(
+  channels: readonly Channel[],
+  named: string,
+): Channel | undefined {
+  const name = named.replace(/^#/u, "").toLowerCase();
+
+  return (
+    channels.find((channel) => channel.id.toLowerCase() === name) ??
+    channels.find((channel) => channel.name.toLowerCase() === name)
+  );
+}
+
 export const workspaceSlackBotAnswerSchema = EffectSchema.Struct({
   configured: EffectSchema.Boolean,
   team: EffectSchema.optionalKey(slackTeamSchema),

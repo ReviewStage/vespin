@@ -212,6 +212,7 @@ export interface WorkspacesClient {
     | "sentryDisconnect"
     | "slackBot"
     | "slackBotInstall"
+    | "slackChannels"
     | "slackBotDisconnect"
     | "photo"
     | "removeMember"
@@ -1274,6 +1275,7 @@ function workspaceConnectionActs(
   | "WORKSPACE_SENTRY_DISCONNECT"
   | "WORKSPACE_SLACK_BOT_INSTALL"
   | "WORKSPACE_SLACK_BOT_DISCONNECT"
+  | "WORKSPACE_SLACK_CHANNELS_READ"
 > {
   const { dependencies, served, gate } = reach;
   const { client } = dependencies;
@@ -1320,6 +1322,8 @@ function workspaceConnectionActs(
     ),
     WORKSPACE_SLACK_BOT_INSTALL: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.slackBotInstall(workspaceId)),
+    WORKSPACE_SLACK_CHANNELS_READ: ({ workspaceId }) =>
+      workspaceAsked(reach, client.workspaces.slackChannels(workspaceId)),
     WORKSPACE_SLACK_BOT_DISCONNECT: declaredWrite(
       dependencies.pool,
       slackBotDisconnect(({ workspaceId }) =>

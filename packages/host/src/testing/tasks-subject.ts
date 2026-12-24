@@ -1279,6 +1279,7 @@ export function fakeService(tasks: Task[]): FakeService {
           return service.slackBotAnswer;
         }),
       slackBotInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      slackChannels: () => Effect.succeed(UNANSWERED_WORKSPACE),
       slackBotDisconnect: (workspaceId) =>
         Effect.suspend(() => {
           service.reads.push(`slack-bot-disconnect:${workspaceId}`);

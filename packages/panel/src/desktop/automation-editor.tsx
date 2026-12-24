@@ -233,6 +233,7 @@ import { automationDeleteQuestion } from "./automation-words.js";
 import { useRunsPanel } from "./folded-groups.js";
 import { type NarrowColumns, useNarrowFocus } from "./narrow-focus.js";
 import { PhoneHead, phoneFindGroups } from "./phone-head.js";
+import { SlackChannelsRow } from "./slack-channels-row.js";
 import { type RunsRead, useAutomationRuns } from "./use-automation-runs.js";
 import {
   type AutomationWriteAnswer,
@@ -1419,9 +1420,9 @@ function SlackRows({
         parse={slackEventOf}
         onChange={(event) => onDraft(withIntegrationEvent(draft, event))}
       />
-      <FilterRow
-        label={SLACK_WORDS.CHANNELS}
-        detail={SLACK_WORDS.CHANNELS_DETAIL}
+      <SlackChannelsRow
+        workspaceId={workspaceId}
+        connected={slackBot}
         values={channels ?? []}
         problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
