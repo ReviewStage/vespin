@@ -77,16 +77,29 @@ export function useReplyLift(thread: ChatThreadMark): Animated.Value {
   const [lift] = useState(() => new Animated.Value(1));
   const { root, replies, repliedAt } = thread;
   const seen = useRef({ root, replies });
+  const rising = useRef(false);
 
   useLayoutEffect(() => {
     const was = seen.current;
     seen.current = { root, replies };
 
-    if (reduceMotion || was.root !== root) return;
+    if (was.root !== root) {
+      if (rising.current) {
+        rising.current = false;
+        lift.setValue(1);
+      }
+
+      return;
+    }
+
+    if (reduceMotion) return;
 
     if (!replyArrived(was.replies, { replies, repliedAt }, openedAt)) return;
     lift.setValue(was.replies === 0 ? 0 : NUDGED_FROM);
-    Animated.spring(lift, LIFT_SPRING).start();
+    rising.current = true;
+    Animated.spring(lift, LIFT_SPRING).start(({ finished }) => {
+      if (finished) rising.current = false;
+    });
   }, [root, replies, repliedAt, openedAt, reduceMotion, lift]);
 
   return lift;

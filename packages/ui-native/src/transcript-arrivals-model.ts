@@ -50,13 +50,20 @@ export function arrivedSince(
 
   if (from < 0) return NONE_ARRIVED;
   const standing = new Set(said.map(({ place }) => place.row));
-  const confirmed = heldSaid.some((item) => !item.received && !standing.has(item.place.row));
 
-  const rows = said
-    .slice(from + 1)
-    .filter(
-      (item) => item.at !== undefined && item.at >= openedAt && (item.received || !confirmed),
-    );
+  let confirming = heldSaid.filter(
+    (item) => !item.received && !standing.has(item.place.row),
+  ).length;
+
+  const rows = said.slice(from + 1).filter((item) => {
+    if (!item.received && confirming > 0) {
+      confirming -= 1;
+
+      return false;
+    }
+
+    return item.at !== undefined && item.at >= openedAt;
+  });
 
   return rows.length === 0 ? NONE_ARRIVED : { rows, grew: true };
 }

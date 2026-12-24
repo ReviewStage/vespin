@@ -72,6 +72,11 @@ describe("which rows of a transcript arrive", () => {
     const answer = said("answer", AFTER);
     expect(arrivedRows([...HELD, sending], [...HELD, confirmed])).toEqual([]);
     expect(arrivedRows([...HELD, sending], [...HELD, confirmed, answer])).toEqual(["answer"]);
+
+    const next = said("next-client-key", AFTER, { received: false });
+    expect(arrivedRows([...HELD, sending], [...HELD, confirmed, next])).toEqual([
+      "next-client-key",
+    ]);
   });
 
   it("grows the newest message as its first reply lands, not one read late", () => {
