@@ -686,6 +686,7 @@ function CommentEntry({
   unread?: boolean;
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const edited = useDraft({
     kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
@@ -846,7 +847,7 @@ function CommentEntry({
   };
 
   return (
-    <div className="comment-entry" data-entry={entry.id}>
+    <div className="comment-entry" data-entry={entry.id} data-menu-open={menuOpen}>
       <WrittenComment
         writer={entry.writer}
         agents={doors.agents}
@@ -879,7 +880,7 @@ function CommentEntry({
                   />
                 </Tooltip>
               ) : null}
-              <CommentMenu groups={groups} />
+              <CommentMenu groups={groups} onOpenChange={setMenuOpen} />
             </CommentTools>
             <ConfirmDialog
               open
@@ -1310,6 +1311,8 @@ function ReplyField({
           variant === REPLY_VARIANT.REPLY &&
           words === "" &&
           other === undefined &&
+          failure === undefined &&
+          box.note === undefined &&
           !(files.attachments.length > 0 || files.reading || box.dictating)
         }
         {...files.drop.target}
@@ -2906,7 +2909,7 @@ export function DescriptionCommentLayer({
       })}
       {shown === undefined || shownTop === undefined ? null : (
         <div
-          className="comment-float"
+          className="comment-float comment-float-threads"
           style={{ top: hung.get(shown.id) ?? shownTop + HUNG_DROP }}
           ref={cardRef(shown.id)}
         >
@@ -3661,6 +3664,7 @@ export function PendingPageComment({
 }): React.JSX.Element {
   const { author, nameRef } = useReaderWriter();
   const [editing, setEditing] = useState<string | undefined>(undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
   const words = heldWords(comment);
   const open = editing !== undefined;
   const { markEditing } = review;
@@ -3712,7 +3716,7 @@ export function PendingPageComment({
   };
 
   return (
-    <div className="comment-entry" data-pending={clientKey}>
+    <div className="comment-entry" data-pending={clientKey} data-menu-open={menuOpen}>
       <Comment
         author={author}
         nameRef={nameRef}
@@ -3720,7 +3724,7 @@ export function PendingPageComment({
         trailing={
           editing === undefined ? (
             <CommentTools>
-              <CommentMenu groups={groups} />
+              <CommentMenu groups={groups} onOpenChange={setMenuOpen} />
             </CommentTools>
           ) : undefined
         }

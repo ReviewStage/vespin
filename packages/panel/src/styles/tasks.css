@@ -2014,12 +2014,12 @@ svg.lucide {
   );
 }
 
-:is(.comment-float, .page-comment-float):has(> .ui-scroll-area) {
+:is(.comment-float-threads, .page-comment-threads) {
   border-radius: var(--comment-tray-radius);
   box-shadow: var(--ui-menu-shadow);
 }
 
-:is(.comment-float, .page-comment-float) > .ui-scroll-area {
+:is(.comment-float-threads, .page-comment-threads) > .ui-scroll-area {
   border-radius: inherit;
 }
 
@@ -2050,11 +2050,12 @@ svg.lucide {
 }
 
 .comment-event-mark {
-  display: grid;
+  display: flex;
   width: var(--ui-space-16);
   height: var(--ui-space-16);
-  place-items: center;
-  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ui-radius-full);
   background: var(--ui-color-text-muted);
   color: var(--ui-color-ground);
 }
@@ -2080,10 +2081,12 @@ svg.lucide {
     right: 0;
   }
 
-  .comment-entry:is(
-    :hover,
-    :has(.comment-tools:focus-within, .comment-tools [aria-expanded="true"])
-  ) {
+  .comment-entry:is(:hover, :focus-within, [data-menu-open="true"]) {
+    .comment-tools {
+      position: relative;
+      opacity: 1;
+    }
+
     .ui-comment-trailing {
       position: static;
       margin-inline-start: auto;
@@ -2210,10 +2213,6 @@ svg.lucide {
 
 .comment-field[data-row="true"] .ui-composer-foot-bar {
   gap: var(--ui-tight-gap);
-}
-
-.comment-field[data-row="true"]:has(.ui-composer-foot-note) {
-  display: block;
 }
 
 .comment-field:is([data-variant="first"], [data-variant="edit"]) {
