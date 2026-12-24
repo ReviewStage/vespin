@@ -80,6 +80,7 @@
     "vespin/enforce-delete-with-where": "error",
     "vespin/enforce-update-with-where": "error",
     "vespin/github-through-module": "error",
+    "vespin/import-boundary": "error",
     "vespin/live-query-through-window": "error",
     "vespin/no-array-is-array": "error",
     "vespin/no-browser-form-validation": "error",

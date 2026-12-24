@@ -11,6 +11,7 @@ import { enforceDeleteWithWhereRule } from "./rules/enforce-delete-with-where.ts
 import { enforceUpdateWithWhereRule } from "./rules/enforce-update-with-where.ts";
 import { entityChoiceThroughHelperRule } from "./rules/entity-choice-through-helper.ts";
 import { githubThroughModuleRule } from "./rules/github-through-module.ts";
+import { importBoundaryRule } from "./rules/import-boundary.ts";
 import { liveQueryThroughWindowRule } from "./rules/live-query-through-window.ts";
 import { nativeSizeOnScaleRule } from "./rules/native-size-on-scale.ts";
 import { noArrayIsArrayRule } from "./rules/no-array-is-array.ts";
@@ -65,6 +66,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "enforce-update-with-where": enforceUpdateWithWhereRule,
     "github-through-module": githubThroughModuleRule,
     "app-state-through-slice": appStateThroughSliceRule,
+    "import-boundary": importBoundaryRule,
     "live-query-through-window": liveQueryThroughWindowRule,
     "native-size-on-scale": nativeSizeOnScaleRule,
     "no-array-is-array": noArrayIsArrayRule,
