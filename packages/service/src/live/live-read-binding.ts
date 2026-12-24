@@ -255,7 +255,7 @@ type PageBinding<Read extends AnyLiveRead> = LivePageBinding<
   PartStatements<Read>
 >;
 
-interface ScopedPageBinding<Read extends AnyLiveRead, Reached>
+export interface ScopedPageBinding<Read extends AnyLiveRead, Reached>
   extends Omit<PageBinding<Read>, "parents" | "statements"> {
   parents(params: LiveReadParams<Read>, reached: Reached): ReturnType<PageBinding<Read>["parents"]>;
   statements(params: LiveReadParams<Read>, page: LivePage, reached: Reached): PartStatements<Read>;

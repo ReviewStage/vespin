@@ -16,6 +16,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { devicesNamed, registerDevice } from "@repo/database/models/device-store";
+import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { readSyncWindow, syncStanding } from "@repo/database/models/sync-log";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
@@ -26,7 +27,7 @@ import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/ori
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -68,8 +69,10 @@ import {
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { agentsOfTask, pullRequestsOfTask } from "@repo/features/task-agents-model";
+import { agentsOfTask } from "@repo/features/task-agents-model";
 import {
+  agentPinOf,
+  agentPullRequestOf,
   listedAgentOf,
   PERSON_PAGE_READ,
   PERSON_PAGE_TASKS,
@@ -83,10 +86,8 @@ import {
   TASK_ROWS_READ,
   TASK_SEARCH_LIMIT,
   TASK_SEARCH_READ,
-  taskAgentPinsOfLiveRows,
   taskAgentsOfLiveRows,
-  taskListOfLiveRows,
-  taskPullRequestsOfLiveRows,
+  taskListOf,
 } from "@repo/features/task-list-live";
 import {
   DESCRIPTION_ACTOR,
@@ -110,7 +111,6 @@ import {
   summaryOf as heldSummaryOf,
   standingsOf,
 } from "../../agents/coder-host/stop.js";
-import { withTaskAgents } from "../../agents/task-agents.js";
 import { TURN_FAILURE } from "../../core.js";
 import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
 import { personPageRead } from "./person-page.js";
@@ -118,7 +118,7 @@ import { TASK_LIST_TABLES } from "./task-list-statements.js";
 import { taskPageRead } from "./task-page.js";
 import { taskRelationsRead, taskRowsRead } from "./task-rows.js";
 import { taskSearchRead } from "./task-search.js";
-import { tasksRead } from "./tasks.js";
+import { tasksRead, tasksServed } from "./tasks.js";
 
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
@@ -222,6 +222,9 @@ const lineOf = (
       turnId,
     });
   });
+
+const pinsIn = ({ agents }: typeof TASK_LIST_READ.rows.Type) =>
+  agents.flatMap((row) => agentPinOf(row) ?? []);
 
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
@@ -362,7 +365,7 @@ const summaryOf = ({
 };
 
 const liveListOf = (userId: string, now: number) =>
-  Effect.map(liveRowsOf(userId), (rows) => taskListOfLiveRows(rows, now));
+  Effect.map(liveRowsOf(userId), (rows) => taskListOf(rows, now));
 
 const heldTaskAgentsOf = (userId: string, taskId: string, now: number) =>
   Effect.gen(function* () {
@@ -409,7 +412,7 @@ const heldListOf = (userId: string, now: number) =>
   });
 
 function countedOf(plan: HeldTaskSummary): TaskSummary {
-  const { agents, ...rest } = plan;
+  const { agents, runsOn: _runsOn, ...rest } = plan;
 
   if (agents === undefined) return rest;
   const { agents: _agents, pullRequests: _pullRequests, ...counts } = agents;
@@ -441,7 +444,7 @@ const heldList = (userId: string) =>
     const subTasks = subTasksAmong(tasks);
 
     return {
-      tasks: (yield* withTaskAgents(userId, tasks)).map((plan) => ({
+      tasks: (yield* tasksServed.read({ userId, input: {} })).tasks.map((plan) => ({
         ...countedOf(plan),
         ...(subTasks.has(plan.id) ? { subTasks: subTasks.get(plan.id) } : undefined),
         followers: (followers.get(plan.id) ?? []).map(({ userId, assignee, machines }) => ({
@@ -483,7 +486,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
 
         const pinsOf = (reader: string) =>
           Effect.map(liveRowsOf(reader), (rows) =>
-            taskAgentPinsOfLiveRows(rows).map(({ agentId, taskId, pinPosition }) => ({
+            pinsIn(rows).map(({ agentId, taskId, pinPosition }) => ({
               agentId,
               taskId,
               pinPosition,
@@ -588,7 +591,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
       const held = whole.tasks.find(({ id }) => id === plan.id);
       assert.ok(held !== undefined);
 
-      const agentPinned = taskAgentPinsOfLiveRows(whole).some(({ taskId }) => taskId === plan.id);
+      const agentPinned = pinsIn(whole).some(({ taskId }) => taskId === plan.id);
 
       assert.equal(served, row.stands, "the service's window");
       assert.equal(standsLive(held, agentPinned, since), row.stands, "the reader's window");
@@ -646,6 +649,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* turnOf(latest, TURN_STATUS.FAILED, 20_000, { settled: true });
 
         yield* openAgent(owner, { taskId: shelved.id, blank: true }, STARTING_GRACE_MILLIS * 3);
+
         const retried = yield* openAgent(owner, { taskId: shelved.id }, 20 * 60_000);
         yield* turnOf(retried, TURN_STATUS.FAILED, 15 * 60_000, { settled: true });
         const retry = yield* openAgent(owner, { taskId: shelved.id }, 10 * 60_000);
@@ -765,9 +769,10 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         );
         assert.equal(read.tasks.find((each) => each.id === shelved.id)?.agents?.failed, 0);
         const rows = yield* liveRowsOf(owner);
-        const pullRequests = pullRequestsOfTask(taskPullRequestsOfLiveRows(rows), plan.id);
-        assert.equal(pullRequests[0]?.queued, true, "a queued pull request says so");
-        assert.equal(pullRequests[0]?.author, "octo-dev", "it names who opened it");
+        const marked = rows.agents.flatMap((row) => agentPullRequestOf(row) ?? []);
+        const [opened] = marked.filter(({ taskId }) => taskId === plan.id);
+        assert.equal(opened?.pullRequest.queued, true, "a queued pull request says so");
+        assert.equal(opened?.pullRequest.author, "octo-dev", "it names who opened it");
         const liveAgents = agentsOfTask(taskAgentsOfLiveRows(rows, NOW), plan.id);
         assert.deepEqual(
           [unanswered.id, orphaned.id].map(
@@ -795,6 +800,82 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           "each summary carries its newest turn as the row records it, a Stop asked and why it failed among it",
         );
         assert.deepEqual((yield* liveListOf(outsider, NOW)).tasks, []);
+      }),
+  );
+
+  it.effect(
+    "answer the held list with where a task runs and its newest agents, to a member and to no one else",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const outsider = yield* openUser;
+        yield* openWorkspace(outsider);
+        const plan = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* joinWorkspace(plan.workspaceId, teammate);
+        const oldest = yield* openAgent(owner, { taskId: plan.id }, 50 * 60_000);
+        yield* turnOf(oldest, TURN_STATUS.RUNNING, 49 * 60_000);
+        const settledAgo = [40, 30, 20];
+
+        const settled = yield* Effect.forEach(settledAgo, (minutes) =>
+          Effect.gen(function* () {
+            const agent = yield* openAgent(owner, { taskId: plan.id }, minutes * 60_000);
+            yield* turnOf(agent, TURN_STATUS.SETTLED, minutes * 60_000, { settled: true });
+
+            return agent;
+          }),
+        );
+
+        const [, second, newest] = settled;
+        assert.ok(second !== undefined && newest !== undefined);
+        yield* openedPullRequest(owner, newest.id, PUBLISHED);
+        yield* db
+          .update(conversations)
+          .set({
+            nativeHanded: sql`jsonb_build_object(${HANDED_SWITCH_KEY.PENDING}::text, '{"choice":{"model":"openai/other","effort":"low"}}'::jsonb)`,
+          })
+          .where(eq(conversations.id, newest.conversationId));
+        const placed = yield* startTask(owner, { name: "Studio runs" });
+        const deviceId = randomUUID();
+        yield* registerDevice(owner, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+        yield* openAgent(owner, { taskId: placed.id }, 60_000, {
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId,
+        });
+
+        const heldBy = (userId: string) =>
+          Effect.gen(function* () {
+            const at = yield* clockAt(NOW);
+
+            return yield* tasksServed
+              .read({ userId, input: {} })
+              .pipe(Effect.provideService(Clock.Clock, at));
+          });
+
+        const { tasks } = yield* heldBy(teammate);
+        const heldOf = (id: string) => tasks.find((each) => each.id === id);
+        const agents = heldOf(plan.id)?.agents;
+
+        assert.deepEqual(
+          agents?.agents.map(({ id }) => id),
+          [oldest.id, newest.id, second.id],
+          "an agent at work leads, then the newest settled ones, three in all",
+        );
+        assert.equal(agents?.total, 4);
+        assert.equal(
+          agents?.agents[1]?.model,
+          "anthropic/claude-opus-5.5",
+          "a switch still pending does not move the held line",
+        );
+        assert.equal(agents?.pullRequests[0]?.number, PUBLISHED.number);
+        assert.equal(heldOf(plan.id)?.runsOn, undefined);
+        const runsOn = heldOf(placed.id)?.runsOn;
+        assert.deepEqual(
+          [runsOn?.machine, runsOn?.deviceId, runsOn?.device?.name, runsOn?.owner?.userId],
+          [AGENT_MACHINE.DEVICE, deviceId, "Studio", owner],
+        );
+        assert.deepEqual(yield* heldBy(outsider), { tasks: [] });
       }),
   );
 
@@ -1266,7 +1347,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
 
         const fromMessagesOf = (reader: string) =>
           Effect.map(liveRowsOf(reader), (rows) => {
-            const tasks = taskListOfLiveRows(rows, NOW).tasks;
+            const tasks = taskListOf(rows, NOW).tasks;
             const listed = taskAgentsOfLiveRows(rows, NOW).find(({ id }) => id === agent.id);
 
             return {

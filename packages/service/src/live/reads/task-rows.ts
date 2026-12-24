@@ -33,7 +33,7 @@ export const taskRowsRead = bindLiveRead(TASK_ROWS_READ, {
   scope: { of: LIVE_SCOPE.TASKS },
   reads: TASK_LIST_READS,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: (params, reached) => subjectStatements(params.userId, reached, namedSubject(params)),
+  statements: (params) => subjectStatements(params.userId, namedSubject(params)),
   delta: subjectDelta(namedSubject),
 });
 
@@ -75,7 +75,6 @@ export const taskRelationsRead = bindLiveRead(TASK_RELATIONS_READ, {
   scope: { of: LIVE_SCOPE.TASKS },
   reads: TASK_LIST_READS,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: (params, reached) =>
-    subjectStatements(params.userId, reached, relatedSubject(params)),
+  statements: (params) => subjectStatements(params.userId, relatedSubject(params)),
   delta: subjectDelta(relatedSubject),
 });

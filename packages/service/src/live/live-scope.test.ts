@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database, queryBuilder } from "@repo/database/core/query";
 import { selfScope } from "@repo/database/core/scope";
+import { memberQueries } from "@repo/database/core/scoped-db";
 import { attachmentReadableBy } from "@repo/database/models/attachment-reach";
 import { writePage } from "@repo/database/models/task-pages";
 import {
@@ -187,11 +188,12 @@ it("the task list is written as its hand-written form was", () => {
   const liveSince = "1000";
   const since = instantParam(liveSince);
   const reached = taskReachableBy(userId);
+  const db = memberQueries(userId);
 
   expect(tasksRead.statements({ userId, liveSince })).toEqual(
     Option.all({
-      tasks: tasksStatement(userId, reached, liveTaskOf(userId, since)),
-      agents: agentsStatement(userId, listedAgentOf(userId, reached, since)),
+      tasks: tasksStatement(db, userId, liveTaskOf(userId, since)),
+      agents: agentsStatement(db, userId, listedAgentOf(db, userId, since)),
       issues: issuesStatement(),
     }),
   );

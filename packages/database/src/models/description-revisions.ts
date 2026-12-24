@@ -5,18 +5,14 @@ import {
 } from "@repo/features/description-sections";
 import {
   DESCRIPTION_ACTOR,
-  DESCRIPTION_HISTORY_BOUNDS,
   type Description,
   type DescriptionEditor,
   type DescriptionLastEdit,
   type DescriptionRevisionAnswer,
-  type DescriptionRevisionLine,
-  type DescriptionRevisionsAnswer,
   UNKNOWN_AGENT_LABEL,
 } from "@repo/features/task-wire";
 import { withVia } from "@repo/features/write-via";
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
@@ -136,53 +132,7 @@ const findLastEdit = findRowOption({
     ),
 });
 
-const restored = alias(descriptionRevision, "restored");
-
 type LastEditRow = RowOf<typeof findLastEdit>;
-
-const findRevisionLines = findRows({
-  Request: Schema.Struct({
-    db: MemberDatabaseSchema,
-    taskId: Schema.String,
-    before: Schema.NullOr(Schema.Number),
-  }),
-  execute: ({ db, taskId, before }) =>
-    db
-      .selectDescriptionRevisions(
-        {
-          actor: descriptionRevision.actor,
-          editorId: user.id,
-          editorName: user.name,
-          at: descriptionRevision.at,
-          agentModel: agentTable.model,
-          agentTitle: agentTable.title,
-          agentId: descriptionRevision.agentId,
-          seq: descriptionRevision.seq,
-          startedAt: descriptionRevision.startedAt,
-          changes: descriptionRevision.changes,
-          restoredFrom: descriptionRevision.restoredFrom,
-          restoredAt: restored.at,
-          viaClientId: descriptionRevision.viaClientId,
-          viaName: oauthClient.name,
-        },
-        and(
-          eq(descriptionRevision.taskId, taskId),
-          before === null ? undefined : lt(descriptionRevision.seq, before),
-        ),
-      )
-      .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
-      .leftJoin(user, eq(user.id, descriptionRevision.userId))
-      .leftJoin(oauthClient, eq(oauthClient.clientId, descriptionRevision.viaClientId))
-      .leftJoin(
-        restored,
-        and(
-          eq(restored.taskId, descriptionRevision.taskId),
-          eq(restored.seq, descriptionRevision.restoredFrom),
-        ),
-      )
-      .orderBy(desc(descriptionRevision.seq))
-      .limit(DESCRIPTION_HISTORY_BOUNDS.PAGE + 1),
-});
 
 const findRevisionContents = findRows({
   Request: Schema.Struct({
@@ -374,35 +324,6 @@ export function readSectionWriters(
       base,
       written.map((row) => ({ text: row.description, who: writerOf(row), at: row.at.getTime() })),
     );
-  });
-}
-
-export function listRevisions(
-  db: MemberDatabase,
-  taskId: string,
-  before?: number,
-): Effect.Effect<DescriptionRevisionsAnswer, StoreFailure, DatabaseServices> {
-  return Effect.map(findRevisionLines({ db, taskId, before: before ?? null }), (rows) => {
-    const page = rows.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE);
-
-    const revisions = page.map(
-      (row): DescriptionRevisionLine => ({
-        seq: row.seq,
-        lastEdit: lastEditOf(row),
-        ...(row.agentId === null ? undefined : { agentId: row.agentId }),
-        startedAt: row.startedAt.getTime(),
-        changes: row.changes,
-        ...(row.restoredFrom === null || row.restoredAt === null
-          ? undefined
-          : { restoredFrom: { seq: row.restoredFrom, at: row.restoredAt.getTime() } }),
-      }),
-    );
-
-    const oldest = page.at(-1);
-
-    return rows.length > page.length && oldest !== undefined
-      ? { revisions, earlier: oldest.seq }
-      : { revisions };
   });
 }
 

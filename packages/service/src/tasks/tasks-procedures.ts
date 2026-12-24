@@ -6,7 +6,7 @@ import {
   readAgentByKey,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
-import { listRevisions, readRevision } from "@repo/database/models/description-revisions";
+import { readRevision } from "@repo/database/models/description-revisions";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
 import {
@@ -21,7 +21,6 @@ import {
 } from "@repo/database/models/task-block-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import {
-  listTasks,
   readTask,
   readTaskDescription,
   type StoredTask,
@@ -59,9 +58,7 @@ import { summaryOf } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { SandboxDeleteReach } from "../agents/session-sandboxes.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
-import { withTaskAgents } from "../agents/task-agents.js";
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
-import { refreshRepositoryReads } from "../github/repository-reads.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -70,6 +67,8 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
+import { tasksServed } from "../live/reads/tasks.js";
 import {
   accountMiddleware,
   hosted,
@@ -343,16 +342,8 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
   const writer: Effect.Effect<StoreWriter> = storeWriter({ tools: CODER_TOOL_SET });
   const tasks = hosted.tasks.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: tasks.list.effect(function* ({ context }) {
-      yield* refreshRepositoryReads(context.userId);
-
-      const tasks = yield* hostedStoreOrUnavailable(
-        Effect.flatMap(listTasks(context.db), (listed) => withTaskAgents(context.userId, listed)),
-      );
-
-      return { tasks: tasks };
-    }),
+  return tasks.router({
+    list: tasksServed.first,
 
     create: tasks.create.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const { db, userId } = context;
@@ -544,11 +535,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       }
     }),
 
-    descriptionRevisions: tasks.descriptionRevisions.effect(function* ({ input, context }) {
-      const taskId = yield* pathUuid(input.id);
-
-      return yield* hostedStoreOrUnavailable(listRevisions(context.db, taskId, input.before));
-    }),
+    descriptionRevisions: taskHistoryServed.first,
 
     descriptionRevision: tasks.descriptionRevision.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
@@ -578,5 +565,5 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
         ...(restored.txid === undefined ? undefined : { txid: restored.txid }),
       };
     }),
-  };
+  });
 }

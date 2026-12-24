@@ -5,6 +5,7 @@ import { inboxItemSync, laterItemSync } from "@repo/database/sync/tables";
 import { hostedOperations } from "@repo/features/contract";
 import { LATER_READ, type LaterLiveRow } from "@repo/features/later-live";
 import { sql } from "drizzle-orm";
+import { Effect } from "effect";
 import {
   LATER_SUBJECT_COLUMN,
   LATER_SUBJECT_JOINED,
@@ -45,7 +46,7 @@ export const laterServed = serve(
     topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
     delta: WHOLE_ON_MOVE,
     input: () => undefined,
-    answer: ({ items }) => ({ items }),
+    answer: ({ items }) => Effect.succeed({ items }),
   },
 );
 

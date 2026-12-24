@@ -3,7 +3,9 @@ export {
   accountBearer,
   accountCall,
   CALL_FAULT,
+  type CallAnswer,
   type CallCredential,
+  type CallRequest,
   callAnswered,
   fixedBearer,
   type HostedServiceOptions,
@@ -13,6 +15,7 @@ export {
   resolvedCredential,
   ServiceReach,
   type ServiceReachState,
+  sendInSession,
   sessionBearer,
 } from "./account-call.js";
 
