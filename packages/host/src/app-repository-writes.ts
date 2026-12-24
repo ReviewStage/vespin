@@ -27,8 +27,11 @@ interface AppRepositoriesSet extends TasksWorkspaceAppRepositoriesSetParams {
 
 export type AppRepositoryWrites = SessionListWrites<GitHubRepositoriesAnswer, AppRepositoriesSet>;
 
-function listedAfter(set: AppRepositoriesSet): FetchedChange<GitHubRepositoriesAnswer> {
-  const names = new Set(set.repositories.map((fullName) => fullName.toLowerCase()));
+function movedTo(
+  checked: boolean,
+  repositories: readonly string[],
+): FetchedChange<GitHubRepositoriesAnswer> {
+  const names = new Set(repositories.map((fullName) => fullName.toLowerCase()));
 
   const named = (each: GitHubRepository) =>
     each.access === GITHUB_ACCESS.APP && names.has(each.fullName.toLowerCase());
@@ -38,19 +41,26 @@ function listedAfter(set: AppRepositoriesSet): FetchedChange<GitHubRepositoriesA
 
   return (listing) => {
     const unchecked = listing.unchecked ?? [];
-    const from = set.checked ? unchecked : listing.repositories;
+    const from = checked ? unchecked : listing.repositories;
     const moved = from.filter(named);
 
     if (moved.length === 0) return listing;
-    const marked = moved.map((each) => ({ ...each, checked: set.checked }));
+    const marked = moved.map((each) => ({ ...each, checked }));
     const kept = from.filter((each) => !named(each));
-    const to = set.checked ? listing.repositories : unchecked;
+    const to = checked ? listing.repositories : unchecked;
     const arrived = [...to, ...marked].sort(byRecent);
 
-    return set.checked
+    return checked
       ? { ...listing, repositories: arrived, unchecked: kept }
       : { ...listing, repositories: kept, unchecked: arrived };
   };
+}
+
+function listedAfter(set: AppRepositoriesSet): FetchedChange<GitHubRepositoriesAnswer> {
+  const named = movedTo(set.checked, set.repositories);
+  const unchecked = movedTo(false, set.alsoUnchecked ?? []);
+
+  return (listing) => unchecked(named(listing));
 }
 
 export const appRepositoryWrites = sessionListWrites(REPOSITORY_LISTS, listedAfter);

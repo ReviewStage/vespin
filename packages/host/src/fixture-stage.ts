@@ -129,6 +129,7 @@ export const FIXTURE_STAGE = {
   GITHUB_APPROVAL: "github-approval",
   SETUP_GITHUB_APPROVAL: "setup-github-approval",
   SETUP_GITHUB_HELD: "setup-github-held",
+  SETUP_GITHUB: "setup-github",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -243,14 +244,14 @@ function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
-function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
+function openedOnSetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
   const audience = SETUP_AUDIENCE.TEAM;
   const at = setupSteps(audience).indexOf(SETUP_STEP.GITHUB);
 
   const settings = state.settings ?? { experiments: {}, stored: APP_SETTING_DEFAULTS };
 
   return {
-    ...applyGitHubApproval(state),
+    ...state,
     settings: {
       ...settings,
       accountRead: true,
@@ -322,6 +323,24 @@ function applySetupGitHubHeld(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
+  return openedOnSetupGitHub(applyGitHubApproval(state));
+}
+
+function applySetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
+  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
+    workspace,
+    held.rows === undefined
+      ? held
+      : { ...held, rows: { ...held.rows, repositories: [], unchecked: held.rows.repositories } },
+  ]);
+
+  return openedOnSetupGitHub({
+    ...state,
+    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
+  });
+}
+
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
@@ -375,6 +394,12 @@ export const FIXTURE_STAGES = {
     description: "Open setup on Connect GitHub with an account connected to another workspace",
     apply: applySetupGitHubHeld,
     tasksView: githubHeldView,
+  },
+  [FIXTURE_STAGE.SETUP_GITHUB]: {
+    name: FIXTURE_STAGE.SETUP_GITHUB,
+    profiles: [RUN_PROFILE.INBOX],
+    description: "Open setup on Connect GitHub, the App installed and no repository checked",
+    apply: applySetupGitHub,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 

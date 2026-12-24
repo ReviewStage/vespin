@@ -19,7 +19,6 @@ import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire"
 import { workspaceSlackBotAnswerSchema } from "@repo/features/slack-bot-wire";
 import {
   tasksWorkspaceAppRepositoriesSetParamsSchema,
-  tasksWorkspaceAppRepositorySetParamsSchema,
   tasksWorkspaceCreateParamsSchema,
   tasksWorkspaceDeleteParamsSchema,
   tasksWorkspaceExperimentSetParamsSchema,
@@ -38,7 +37,6 @@ import {
   tasksWorkspaceSlugSetParamsSchema,
   tasksWorkspaceTokenRepositoriesParamsSchema,
   tasksWorkspaceTokenRepositoriesSetParamsSchema,
-  tasksWorkspaceTokenRepositorySetParamsSchema,
   tasksWorkspaceTransferParamsSchema,
   workspacePeopleFollowSchema,
 } from "@repo/features/tasks-view";
@@ -250,23 +248,9 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
-  WORKSPACE_TOKEN_REPOSITORY_SET: hostAct({
-    input: tasksWorkspaceTokenRepositorySetParamsSchema,
-    output: EffectSchema.Array(workspaceTokenRepositorySchema),
-    refusal: "Could not change that workspace's repositories on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-  }),
   WORKSPACE_TOKEN_REPOSITORIES_SET: hostAct({
     input: tasksWorkspaceTokenRepositoriesSetParamsSchema,
     output: EffectSchema.Array(workspaceTokenRepositorySchema),
-    refusal: "Could not change that workspace's repositories on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_APP_REPOSITORY_SET: hostAct({
-    input: tasksWorkspaceAppRepositorySetParamsSchema,
-    output: githubRepositoriesAnswerSchema,
     refusal: "Could not change that workspace's repositories on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,

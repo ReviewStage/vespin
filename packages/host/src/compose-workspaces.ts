@@ -34,7 +34,6 @@ import {
   type TasksView,
   type TasksWorkspaceAnswer,
   type TasksWorkspaceAppRepositoriesSetParams,
-  type TasksWorkspaceAppRepositorySetParams,
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
   type TasksWorkspaceInviteBatchParams,
@@ -50,7 +49,6 @@ import {
   type TasksWorkspaceSlugSetParams,
   type TasksWorkspaceTokenRepositoriesAnswer,
   type TasksWorkspaceTokenRepositoriesSetParams,
-  type TasksWorkspaceTokenRepositorySetParams,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
 import type {
@@ -216,9 +214,7 @@ export interface WorkspacesClient {
     | "photo"
     | "removeMember"
     | "tokenRepositories"
-    | "setTokenRepository"
     | "setTokenRepositories"
-    | "setAppRepository"
     | "setAppRepositories"
     | "environment"
     | "putVariable"
@@ -763,31 +759,20 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
         ),
     });
 
-    const tokenRepositoriesWrite = <
-      Params extends { readonly workspaceId: string; readonly added: boolean },
-    >(
-      named: (params: Params) => readonly string[],
-      call: (
-        params: Params,
-      ) => Effect.Effect<
-        WorkspaceCallResult<readonly WorkspaceTokenRepository[]>,
-        never,
-        HttpClient.HttpClient
-      >,
-    ) => {
-      type Stamped = Params & {
-        readonly repositories: readonly string[];
-        readonly addedBy: string;
-        readonly addedAt: number;
-        readonly session: number;
-      };
-
-      return declaredWrite(
+    const tokenRepositoryActs = {
+      WORKSPACE_TOKEN_REPOSITORIES_SET: declaredWrite(
         dependencies.pool,
-        tokenRepositoryWritten.set<TasksWorkspaceTokenRepositoriesAnswer, Stamped>(
-          (set) =>
+        tokenRepositoryWritten.set<
+          TasksWorkspaceTokenRepositoriesAnswer,
+          TasksWorkspaceTokenRepositoriesSetParams & {
+            readonly addedBy: string;
+            readonly addedAt: number;
+            readonly session: number;
+          }
+        >(
+          ({ addedBy: _addedBy, addedAt: _addedAt, session: _session, ...change }) =>
             gate()
-              ? Effect.map(served(call(set)), (changed) =>
+              ? Effect.map(served(client.workspaces.setTokenRepositories(change)), (changed) =>
                   changed.ok
                     ? { answer: { repositories: changed.answer }, rows: changed.answer }
                     : { refused: workspaceFailed(changed) },
@@ -796,29 +781,15 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
           WORKSPACE_UNANSWERED,
         ),
         {
-          read: (params: Params) =>
+          read: (params: TasksWorkspaceTokenRepositoriesSetParams) =>
             Effect.map(Clock.currentTimeMillis, (addedAt) => ({
               ...params,
-              repositories: named(params),
               addedBy: dependencies.accountId() ?? "",
               addedAt,
               session: tokenRepositoryWritten.session(),
             })),
           answered: workspaceAnswered("repositories"),
         },
-      );
-    };
-
-    const tokenRepositoryActs = {
-      WORKSPACE_TOKEN_REPOSITORY_SET: tokenRepositoriesWrite(
-        ({ repository }: TasksWorkspaceTokenRepositorySetParams) => [repository],
-        ({ workspaceId, repository, added }) =>
-          client.workspaces.setTokenRepository(workspaceId, repository, added),
-      ),
-      WORKSPACE_TOKEN_REPOSITORIES_SET: tokenRepositoriesWrite(
-        ({ repositories }: TasksWorkspaceTokenRepositoriesSetParams) => repositories,
-        ({ workspaceId, repositories, added }) =>
-          client.workspaces.setTokenRepositories(workspaceId, repositories, added),
       ),
     };
 
@@ -1337,32 +1308,21 @@ function workspaceSettingActs(
   { tokens }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
-  | "WORKSPACE_TOKEN_REPOSITORY_SET"
-  | "WORKSPACE_TOKEN_REPOSITORIES_SET"
-  | "WORKSPACE_APP_REPOSITORY_SET"
-  | "WORKSPACE_APP_REPOSITORIES_SET"
+  "WORKSPACE_TOKEN_REPOSITORIES_SET" | "WORKSPACE_APP_REPOSITORIES_SET"
 > {
   const { client } = dependencies;
 
-  const appRepositoriesWrite = <
-    Params extends { readonly workspaceId: string; readonly checked: boolean },
-  >(
-    named: (params: Params) => readonly string[],
-    call: (
-      params: Params,
-    ) => Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient>,
-  ) => {
-    type Stamped = Params & {
-      readonly repositories: readonly string[];
-      readonly session: number;
-    };
-
-    return declaredWrite(
+  return {
+    ...tokens.tokenRepositoryActs,
+    WORKSPACE_APP_REPOSITORIES_SET: declaredWrite(
       dependencies.pool,
-      dependencies.tasks.appRepositoryWritten.set<TasksWorkspaceAppRepositoryAnswer, Stamped>(
-        (set) =>
+      dependencies.tasks.appRepositoryWritten.set<
+        TasksWorkspaceAppRepositoryAnswer,
+        TasksWorkspaceAppRepositoriesSetParams & { readonly session: number }
+      >(
+        ({ session: _session, ...change }) =>
           gate()
-            ? Effect.map(served(call(set)), (changed) =>
+            ? Effect.map(served(client.workspaces.setAppRepositories(change)), (changed) =>
                 changed.ok
                   ? { answer: { listing: changed.answer }, rows: changed.answer }
                   : { refused: workspaceFailed(changed) },
@@ -1371,28 +1331,13 @@ function workspaceSettingActs(
         WORKSPACE_UNANSWERED,
       ),
       {
-        read: (params: Params) =>
+        read: (params: TasksWorkspaceAppRepositoriesSetParams) =>
           Effect.sync(() => ({
             ...params,
-            repositories: named(params),
             session: dependencies.tasks.appRepositoryWritten.session(),
           })),
         answered: workspaceAnswered("listing"),
       },
-    );
-  };
-
-  return {
-    ...tokens.tokenRepositoryActs,
-    WORKSPACE_APP_REPOSITORY_SET: appRepositoriesWrite(
-      ({ repository }: TasksWorkspaceAppRepositorySetParams) => [repository],
-      ({ workspaceId, repository, checked }) =>
-        client.workspaces.setAppRepository(workspaceId, repository, checked),
-    ),
-    WORKSPACE_APP_REPOSITORIES_SET: appRepositoriesWrite(
-      ({ repositories }: TasksWorkspaceAppRepositoriesSetParams) => repositories,
-      ({ workspaceId, repositories, checked }) =>
-        client.workspaces.setAppRepositories(workspaceId, repositories, checked),
     ),
   };
 }

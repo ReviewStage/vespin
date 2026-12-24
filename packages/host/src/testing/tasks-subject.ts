@@ -229,7 +229,6 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   >;
   pullRequests: Record<string, Record<string, Map<number, GitHubRepositoryPullRequestAnswer>>>;
   pullRequestQuota: number | undefined;
-  tokenRepositorySet: { readonly ok: true; readonly answer: readonly [] } | undefined;
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
   machines: WorkspaceMachinesAnswer | undefined;
   billing: BillingStatusAnswer | undefined;
@@ -800,7 +799,6 @@ export function fakeService(tasks: Task[]): FakeService {
     places: {},
     pullRequests: {},
     pullRequestQuota: undefined,
-    tokenRepositorySet: undefined,
     sandboxSetup: undefined,
     machines: undefined,
     billing: undefined,
@@ -1007,9 +1005,7 @@ export function fakeService(tasks: Task[]): FakeService {
     },
     workspaces: {
       tokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      setTokenRepository: () => Effect.succeed(service.tokenRepositorySet ?? UNANSWERED_WORKSPACE),
       setTokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      setAppRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
       setAppRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
       environment: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),

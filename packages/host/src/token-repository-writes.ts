@@ -33,17 +33,19 @@ function listedAfter(
   set: TokenRepositoriesSet,
 ): FetchedChange<readonly WorkspaceTokenRepository[]> {
   const { addedBy, addedAt } = set;
-  const named = new Set(set.repositories.map((fullName) => fullName.toLowerCase()));
+  const adding = set.added ? set.repositories : [];
+  const removing = [...(set.added ? [] : set.repositories), ...(set.alsoRemoved ?? [])];
+  const removed = new Set(removing.map((fullName) => fullName.toLowerCase()));
 
   return (repositories) => {
-    if (!set.added) return repositories.filter((each) => !named.has(each.fullName.toLowerCase()));
-    const listed = new Set(repositories.map((each) => each.fullName.toLowerCase()));
+    const kept = repositories.filter((each) => !removed.has(each.fullName.toLowerCase()));
+    const listed = new Set(kept.map((each) => each.fullName.toLowerCase()));
 
-    const arrived = set.repositories
+    const arrived = adding
       .filter((fullName) => !listed.has(fullName.toLowerCase()))
       .map((fullName) => ({ fullName, addedBy, addedAt, removable: true }));
 
-    return [...arrived, ...repositories];
+    return [...arrived, ...kept];
   };
 }
 

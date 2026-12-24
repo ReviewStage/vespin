@@ -93,7 +93,6 @@ import {
 import {
   formerMemberSchema,
   workspaceAppRepositoriesRequestSchema,
-  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -108,7 +107,6 @@ import {
   workspaceSchema,
   workspaceSlugSetRequestSchema,
   workspaceTokenRepositoriesRequestSchema,
-  workspaceTokenRepositoryRequestSchema,
   workspaceTransferSchema,
 } from "./workspace-wire.js";
 
@@ -902,21 +900,11 @@ export const workspacePeopleFollowSchema = EffectSchema.Struct({ workspaceId: wo
 
 export const tasksWorkspaceTokenRepositoriesParamsSchema = workspaceLeaveRequestSchema;
 
-export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenRepositoryRequestSchema;
-
-export type TasksWorkspaceTokenRepositorySetParams =
-  typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
-
 export const tasksWorkspaceTokenRepositoriesSetParamsSchema =
   workspaceTokenRepositoriesRequestSchema;
 
 export type TasksWorkspaceTokenRepositoriesSetParams =
   typeof tasksWorkspaceTokenRepositoriesSetParamsSchema.Type;
-
-export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
-
-export type TasksWorkspaceAppRepositorySetParams =
-  typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
 
 export const tasksWorkspaceAppRepositoriesSetParamsSchema = workspaceAppRepositoriesRequestSchema;
 

@@ -29,6 +29,7 @@ import {
 } from "@repo/features/github-repositories-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { TASK_FILE_REFUSAL, TASK_TREE_ENTRY } from "@repo/features/task-wire";
+import type { WorkspaceAppRepositoriesRequest } from "@repo/features/workspace-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { recordingHttpClient } from "@repo/wire/testing";
@@ -840,6 +841,35 @@ it.layer(getTestDB())("the token repositories route", (it) => {
       }),
   );
 
+  it.effect("one change adds a repository and removes another", () =>
+    Effect.gen(function* () {
+      const github = tokenGitHub(7343);
+      const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7343);
+      yield* addWorkspaceTokenRepositories(member, workspace, ["octo-member/kept"], new Date(1));
+
+      const answered = yield* answer(
+        bearers,
+        github,
+        new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES_SET, ORIGIN), {
+          method: "PUT",
+          headers: { authorization: `Bearer ${member}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            workspaceId: workspace,
+            repositories: ["octo-member/side"],
+            added: true,
+            alsoRemoved: ["Octo-Member/kept"],
+          }),
+        }),
+      );
+
+      expect(
+        readOf(workspaceTokenRepositoriesAnswerSchema, answered).repositories.map(
+          (one) => one.fullName,
+        ),
+      ).toEqual(["octo-member/side"]);
+    }),
+  );
+
   it.effect("a removal of several names that fails on one removes none", () =>
     Effect.gen(function* () {
       const github = tokenGitHub(7342);
@@ -933,7 +963,7 @@ const readRepositories = (
 
 it.layer(getTestDB())("the App repositories route", (it) => {
   it.effect(
-    "a new installation starts with nothing checked, one write checks every repository named, and one GitHub adds later stays unchecked",
+    "a new installation starts with nothing checked, one write checks every repository named and unchecks others, and one GitHub adds later stays unchecked",
     () =>
       Effect.gen(function* () {
         const { owner, bearers } = yield* openBearer;
@@ -948,34 +978,41 @@ it.layer(getTestDB())("the App repositories route", (it) => {
 
         const before = yield* readRepositories(bearers, github, owner, workspace);
 
-        const every = listed(
-          yield* answer(
+        const set = (change: Omit<WorkspaceAppRepositoriesRequest, "workspaceId">) =>
+          answer(
             bearers,
             github,
             new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES_SET, ORIGIN), {
               method: "PUT",
               headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
-              body: JSON.stringify({
-                workspaceId: workspace,
-                repositories: ["ACME/relay", "acme/ledger", "acme/atlas"],
-                checked: true,
-              }),
+              body: JSON.stringify({ workspaceId: workspace, ...change }),
             }),
-          ),
-        );
+          ).pipe(Effect.map(listed));
+
+        const some = yield* set({ repositories: ["ACME/relay", "acme/ledger"], checked: true });
+
+        const moved = yield* set({
+          repositories: ["acme/atlas"],
+          checked: true,
+          alsoUnchecked: ["acme/Relay"],
+        });
 
         const grown = granting(7341, LATER_GRANTS);
         const later = yield* readRepositories(bearers, grown, owner, workspace);
 
         expect(
-          [before, every, later].map((one) => [
+          [before, some, moved, later].map((one) => [
             appRepositoryNames(one.repositories),
             appRepositoryNames(one.unchecked),
           ]),
         ).toEqual([
           [[], ["acme/Atlas", "acme/ledger", "acme/relay"]],
-          [["acme/Atlas", "acme/ledger", "acme/relay"], []],
-          [["acme/Atlas", "acme/ledger", "acme/relay"], ["acme/brand-new"]],
+          [["acme/ledger", "acme/relay"], ["acme/Atlas"]],
+          [["acme/Atlas", "acme/ledger"], ["acme/relay"]],
+          [
+            ["acme/Atlas", "acme/ledger"],
+            ["acme/brand-new", "acme/relay"],
+          ],
         ]);
       }),
   );
