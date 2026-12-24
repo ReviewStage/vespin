@@ -195,10 +195,13 @@ function fieldBreaks(
     const to = readFields[name];
     const needed = readRequired.includes(name);
 
-    if (to === undefined)
-      return side === SIDE.INPUT && !isRecord(reader.additionalProperties)
-        ? [{ at: field, change: "is no longer accepted", oldKept: false }]
-        : [];
+    if (to === undefined) {
+      if (side === SIDE.OUTPUT) return [];
+
+      return isRecord(reader.additionalProperties)
+        ? nodeBreaks(record(from), reader.additionalProperties, side, field)
+        : [{ at: field, change: "is no longer accepted", oldKept: false }];
+    }
 
     if (from === undefined) {
       if (side === SIDE.OUTPUT) return [{ at: field, change: "was removed", oldKept: false }];
@@ -234,6 +237,9 @@ function nestedBreaks(
   return nested.flatMap(([key, suffix]) => {
     const from = sent[key];
     const to = reader[key];
+
+    if (side === SIDE.INPUT && to === false && isRecord(from))
+      return [{ at: `${at}${suffix}`, change: "is no longer accepted", oldKept: false }];
 
     if (!isRecord(to)) return [];
 
@@ -296,7 +302,17 @@ function nodeBreaks(
 
     if (closest !== undefined) return closest;
 
-    if (side === SIDE.OUTPUT && readers.some(({ type }) => type === one.type)) return [];
+    if (side === SIDE.OUTPUT && readers.some(({ type }) => type === one.type)) {
+      const [replaced = []] = readers
+        .flatMap((old) =>
+          old.type !== one.type || senders.some((sender) => sameKind(sender, old))
+            ? []
+            : [alternativeBreaks(one, old, side, at)],
+        )
+        .toSorted((a, b) => a.length - b.length);
+
+      return replaced;
+    }
 
     return [
       {

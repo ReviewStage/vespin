@@ -121,3 +121,37 @@ test("a row a live read no longer fills fails", () => {
     ).map(({ at }) => at),
   ).toEqual(["relays.list rows.relays.name"]);
 });
+
+test("an output kind that replaces another is held to the fields of the one it replaced", () => {
+  const kind = <const Kind extends string>(name: Kind) => ({ kind: Schema.Literal(name) });
+  const old = Schema.Struct({ ...kind("old"), name: Schema.String });
+  const added = Schema.Struct({ ...kind("new"), size: Schema.Int });
+
+  const since = (answers: Fields) =>
+    contractBreaks(
+      { version: 1, procedures: printed(input, old) },
+      { version: 2, procedures: printed(input, answers) },
+    ).map(({ at, change }) => `${at} ${change}`);
+
+  expect(since(added)).toEqual(["relays.change output.name was removed"]);
+  expect(since(Schema.Union([old, added]))).toEqual([]);
+});
+
+test("an input's keys outside its declared fields are compared", () => {
+  const words = Schema.Record(Schema.String, Schema.String);
+  const sized = Schema.Struct({ size: Schema.Int });
+
+  const between = (from: Fields, to: Fields) =>
+    contractBreaks(
+      { version: 1, procedures: printed(from, output) },
+      { version: 2, procedures: printed(to, output) },
+    ).map(({ at, change }) => `${at} ${change}`);
+
+  expect(between(words, Schema.Struct({}))).toEqual([
+    "relays.change input{} is no longer accepted",
+  ]);
+  expect(between(sized, words)).toEqual([
+    "relays.change input.size no longer accepts one integer it did",
+  ]);
+  expect(between(Schema.Struct({ note: Schema.String }), words)).toEqual([]);
+});
