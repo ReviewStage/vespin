@@ -89,7 +89,8 @@ desktop's, each with its replica in memory (the default) and kept in SQLite (the
 runs agree within 10%, and writes `artifacts/first-sync/first-sync.json`.
 
 - `--runs`, `--launches`: how many runs, and launches of each kind in a run
-- `--scale`: the share of the largest account to seed
+- `--scale`: the share of the largest account to seed. The 25 settled Inbox
+  threads stay, since the service sends that many whatever the account's size
 - `--latency`: milliseconds the service waits before each page. It is 0, so the
   numbers are the client's own work; a real first sync adds a round trip a page
 - `--out`: the folder the numbers go to

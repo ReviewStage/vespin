@@ -177,10 +177,17 @@ function inMainProcess(entry: string, origin: string, replica: Replica): Promise
       },
     );
 
-    // SAFETY: `main-process.ts` sends the `FirstSync` it measured and nothing else.
-    child.once("message", (synced) => resolve(synced as FirstSync));
+    let synced: FirstSync | undefined;
+
+    child.once("message", (said) => {
+      // SAFETY: `main-process.ts` sends the `FirstSync` it measured and nothing else.
+      synced = said as FirstSync;
+    });
     child.once("error", reject);
-    child.once("exit", (code) => reject(new Error(`the main process ended (${code}) unmeasured`)));
+    child.once("close", (code) => {
+      if (code === 0 && synced !== undefined) resolve(synced);
+      else reject(new Error(`the main process ended (${code}) unmeasured`));
+    });
   });
 }
 
