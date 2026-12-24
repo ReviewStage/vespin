@@ -20,7 +20,6 @@ import { cn } from "../../cn.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayWords } from "../../session-replay-marks.js";
-import { UNDERLINE_BAR } from "../../underline-bar.js";
 import { type CountPart, CountParts } from "../choice/count-part.js";
 import {
   ROVING_ORIENTATION,
@@ -121,7 +120,7 @@ const BAR =
   "ui-choice-bar ui-scroll-area relative items-center flex-nowrap min-w-0 max-w-full [scrollbar-width:none]";
 
 const WORDS_FRAME =
-  "ui-choice-bar-frame relative flex min-w-0 max-w-full self-stretch items-center pe-control-icon [.ui-pane-bar-middle>&]:flex-1";
+  "ui-choice-bar-frame relative flex min-w-0 max-w-full self-stretch items-center pe-control-icon [.ui-pane-bar-middle>&]:flex-1 [.ui-pane-bar>.ui-pane-bar-middle>&]:mt-[calc(-1*var(--ui-pane-bar-foot,var(--ui-tight-gap)))] [.ui-pane-bar>.ui-pane-bar-middle>&]:mb-[calc(-1*var(--ui-pane-bar-foot,var(--ui-tight-gap))-1px)]";
 
 const WORDS_BAR = "[.ui-choice-bar-frame>&]:flex-1";
 
@@ -130,8 +129,8 @@ const WORDS_MORE =
 
 const BAR_LOOK = {
   underline:
-    "flex flex-auto [.ui-collection-page-filters>&]:basis-full self-stretch items-stretch @container/ui-choice-bar",
-  segmented: "inline-flex gap-0.5 p-0 rounded-control bg-muted bg-clip-content",
+    "flex flex-auto [.ui-collection-page-filters>&]:basis-full self-stretch items-stretch @container/ui-choice-bar shadow-[inset_0_-1px_0_var(--ui-color-border)] [.ui-pane-bar_&]:shadow-none [.ui-pane-bar>.ui-pane-bar-middle>&]:mt-[calc(-1*var(--ui-pane-bar-foot,var(--ui-tight-gap)))] [.ui-pane-bar>.ui-pane-bar-middle>&]:mb-[calc(-1*var(--ui-pane-bar-foot,var(--ui-tight-gap))-1px)]",
+  segmented: "inline-flex p-0 rounded-choice-tray bg-choice-tray bg-clip-content",
 } as const satisfies Record<ChoiceBarLook, string>;
 
 const SEGMENTED_REACH = {
@@ -142,8 +141,8 @@ const SEGMENTED_REACH = {
 } as const satisfies Record<ChoiceBarSize, string>;
 
 const UNDERLINE_GAP = {
-  regular: "gap-0.5 [--ui-choice-pad:calc(var(--spacing)*2)]",
-  compact: "gap-0 [--ui-choice-pad:calc(var(--spacing)*1.5)]",
+  regular: "gap-5",
+  compact: "gap-4",
 } as const satisfies Record<ChoiceBarSize, string>;
 
 const SEGMENTED_WIDTH = {
@@ -151,36 +150,35 @@ const SEGMENTED_WIDTH = {
   stretch: "flex-auto w-auto",
 } as const;
 
-const TIGHT_BAR =
-  "fold-tight:data-[fold]:gap-0 fold-tight:data-[fold]:[--ui-choice-pad:calc(var(--spacing)*1.5)]";
+const TIGHT_BAR = "fold-tight:data-[fold]:gap-2";
 
 const TIGHT_OPTION = "fold-tight:[[data-fold]_&]:gap-1";
 
 const OPTION = cn(
   "ui-choice-bar-option relative inline-flex items-center justify-center m-0 [border:0] [background:none]",
-  "outline-offset-[var(--ui-focus-ring-inset)] text-muted-foreground font-ui font-label whitespace-nowrap",
-  "[transition:background-color_var(--ui-duration-hover)_var(--ui-motion-exit),color_var(--ui-duration-hover)_var(--ui-motion-exit)]",
+  "outline-offset-[var(--ui-focus-ring-inset)] text-choice-soft font-ui font-label whitespace-nowrap",
+  "[transition:color_var(--ui-choice-ease)_var(--ui-motion-exit)]",
   "cursor-press select-none disabled:cursor-default disabled:opacity-disabled",
-  "hover:not-disabled:text-foreground aria-selected:text-foreground aria-checked:text-foreground",
+  "not-aria-selected:not-aria-checked:not-disabled:hover:text-choice-ink aria-selected:text-foreground aria-checked:text-foreground",
   "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-[max(100%,var(--ui-touch-target))] pointer-coarse:before:[transform:translateY(-50%)] pointer-coarse:before:content-['']",
 );
 
 const OPTION_LOOK = {
   segmented: {
     regular: "h-choice-segment py-0 px-3 gap-icon-gap-regular text-label",
-    compact: "h-choice-segment-compact py-0 px-2 gap-icon-gap-compact text-caption",
+    compact: "h-choice-segment-compact py-0 px-2.5 gap-icon-gap-regular text-caption",
   },
   underline: {
     regular:
-      "h-auto min-h-control self-stretch py-0 px-[var(--ui-choice-pad)] gap-icon-gap-regular text-label",
+      "h-auto min-h-choice-fill [.ui-pane-bar_&]:min-h-control self-stretch py-0 px-0.5 gap-icon-gap-regular text-label",
     compact:
-      "h-auto min-h-choice-fill-compact self-stretch py-0 px-[var(--ui-choice-pad)] gap-icon-gap-compact text-caption",
+      "h-auto min-h-choice-fill-compact self-stretch py-0 px-0.5 gap-icon-gap-regular text-caption",
   },
 } as const satisfies Record<ChoiceBarLook, Record<ChoiceBarSize, string>>;
 
 const OPTION_LOOK_STATE = {
   segmented:
-    "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 aria-selected:touch-pan-y aria-checked:touch-pan-y rounded-choice-segment [[data-ui-profile=web]_&]:text-foreground",
+    "my-choice-inset first-of-type:ms-choice-inset last-of-type:me-choice-inset aria-selected:touch-pan-y aria-checked:touch-pan-y rounded-choice-segment",
   underline: "rounded-none",
 } as const satisfies Record<ChoiceBarLook, string>;
 
@@ -193,16 +191,23 @@ const THUMB_BOX =
   "ui-choice-bar-thumb absolute top-0 left-0 hidden [[data-thumb]_&]:block pointer-events-none";
 
 const THUMB_LOOK = {
-  underline: UNDERLINE_BAR,
-  segmented:
-    "bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
+  underline:
+    "after:absolute after:inset-x-0 after:bottom-[calc(-1*var(--ui-tabs-underline-drop,0px))] after:h-ui-2 after:rounded-t-(--ui-space-2) after:bg-foreground after:content-['']",
+  segmented: "bg-choice-thumb [box-shadow:var(--ui-shadow-thumb)]",
 } as const satisfies Record<ChoiceBarLook, string>;
 
 const ICON =
   "ui-choice-bar-icon inline-flex [--ui-glyph-size:var(--ui-control-icon)] [&>svg]:size-control-icon";
 
 const COUNT =
-  "ui-choice-bar-count inline-flex items-center gap-1 text-muted-foreground text-caption tabular-nums font-caption";
+  "ui-choice-bar-count inline-flex items-center justify-center gap-1 rounded-ui-full bg-fill-strong text-choice-ink text-choice-count tabular-nums font-ui-semibold";
+
+const COUNT_SIZE = {
+  regular: "h-4.5 min-w-4.5 px-1.25",
+  compact: "h-4 min-w-4 px-1",
+} as const satisfies Record<ChoiceBarSize, string>;
+
+const UNAVAILABLE = "opacity-disabled [&>.ui-choice-bar-option]:opacity-100";
 
 interface ThumbBox {
   readonly start: number;
@@ -235,7 +240,21 @@ function gliding(thumb: HTMLElement): boolean {
     );
 }
 
-function placeThumb(bar: HTMLElement, slide: boolean): void {
+function wordsInset(bar: HTMLElement, option: HTMLElement): number {
+  if (bar.dataset.look !== CHOICE_BAR_LOOK.UNDERLINE) return 0;
+
+  return Number.parseFloat(getComputedStyle(option).paddingInlineStart) || 0;
+}
+
+const THUMB_MOVE = {
+  CHOICE: "choice",
+  WORDS: "words",
+  RESIZE: "resize",
+} as const;
+
+type ThumbMove = (typeof THUMB_MOVE)[keyof typeof THUMB_MOVE];
+
+function placeThumb(bar: HTMLElement, by: ThumbMove): void {
   const chosen = bar.querySelector<HTMLElement>(CHOSEN);
   const thumb = bar.querySelector<HTMLElement>(THUMB_ELEMENT);
 
@@ -245,10 +264,12 @@ function placeThumb(bar: HTMLElement, slide: boolean): void {
     return;
   }
 
+  const inset = wordsInset(bar, chosen);
+
   const box = {
-    start: chosen.offsetLeft,
-    end: chosen.offsetLeft + chosen.offsetWidth,
-    width: chosen.offsetWidth,
+    start: chosen.offsetLeft + inset,
+    end: chosen.offsetLeft + chosen.offsetWidth - inset,
+    width: chosen.offsetWidth - 2 * inset,
     top: chosen.offsetTop,
     height: chosen.offsetHeight,
   };
@@ -257,10 +278,14 @@ function placeThumb(bar: HTMLElement, slide: boolean): void {
 
   if (shown && THUMB_SIDES.every((side) => thumbAt(thumb, side) === box[side])) return;
 
-  if (slide) {
+  if (by === THUMB_MOVE.CHOICE) {
     thumb.dataset.toward =
       box.start < thumbAt(thumb, "start") ? THUMB_TOWARD.START : THUMB_TOWARD.END;
+  } else if (by === THUMB_MOVE.WORDS) {
+    delete thumb.dataset.toward;
   }
+
+  const slide = by !== THUMB_MOVE.RESIZE;
 
   bar.setAttribute("data-thumb", shown && (slide || gliding(thumb)) ? THUMB.SLIDING : THUMB.PLACED);
 
@@ -282,8 +307,12 @@ function revealChosen(bar: HTMLElement): void {
 
 function useThumb(chosen: string | undefined, placed: OptionsPlaced, words: string) {
   const bar = useRef<HTMLDivElement | null>(null);
+  const placedOn = useRef(chosen);
   useLayoutEffect(() => {
-    if (bar.current !== null) placeThumb(bar.current, true);
+    const move = placedOn.current === chosen ? THUMB_MOVE.WORDS : THUMB_MOVE.CHOICE;
+    placedOn.current = chosen;
+
+    if (bar.current !== null) placeThumb(bar.current, move);
   }, [chosen, placed, words]);
   useLayoutEffect(() => {
     if (bar.current !== null) revealChosen(bar.current);
@@ -293,7 +322,7 @@ function useThumb(chosen: string | undefined, placed: OptionsPlaced, words: stri
     if (element === null || !("ResizeObserver" in globalThis)) return undefined;
 
     const resized = new ResizeObserver(() => {
-      if (bar.current !== null) placeThumb(bar.current, false);
+      if (bar.current !== null) placeThumb(bar.current, THUMB_MOVE.RESIZE);
     });
 
     resized.observe(element);
@@ -689,6 +718,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
           ? [SEGMENTED_WIDTH[stretch ? "stretch" : "hug"], SEGMENTED_REACH[size]]
           : [UNDERLINE_GAP[size], tight && TIGHT_BAR],
         words && WORDS_BAR,
+        disabled && UNAVAILABLE,
       )}
       data-look={look}
       data-size={size}
@@ -728,7 +758,9 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
               </span>
             </span>
             {item.mark}
-            {count === undefined ? null : <span className={COUNT}>{count}</span>}
+            {count === undefined ? null : (
+              <span className={cn(COUNT, COUNT_SIZE[size])}>{count}</span>
+            )}
           </TogglePrimitive>
         );
 

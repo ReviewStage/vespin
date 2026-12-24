@@ -1633,7 +1633,9 @@ body,
 }
 
 :where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .ui-pane-bar {
-  padding-block: var(--ui-space-2) calc(var(--ui-tight-gap) - 1px);
+  --ui-pane-bar-foot: calc(var(--ui-tight-gap) - 1px);
+
+  padding-block: var(--ui-space-2) var(--ui-pane-bar-foot);
 }
 
 :where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .conversation-log {
@@ -1849,6 +1851,8 @@ body,
   > .ui-side-split
   > :not(.ui-side-split-pane)
   > .ui-pane-bar:first-child {
+  --ui-pane-bar-foot: 0px;
+
   padding-inline-start: var(--content-inset);
   padding-top: var(--ui-tight-gap);
   padding-bottom: 0;

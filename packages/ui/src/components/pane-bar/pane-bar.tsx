@@ -41,7 +41,9 @@ const START = "ui-pane-bar-start flex flex-none items-center";
 
 const END = "ui-pane-bar-end flex flex-none items-center";
 const MARK = "ui-pane-bar-mark flex flex-none items-center [&>svg]:size-control-icon";
-const MIDDLE = "ui-pane-bar-middle flex min-w-0 flex-auto items-center gap-control-gap";
+
+const MIDDLE =
+  "ui-pane-bar-middle flex [.ui-pane-bar>&]:self-stretch min-w-0 flex-auto items-center gap-control-gap";
 
 const ACTIONS = "ui-pane-bar-actions ml-auto flex flex-none items-center gap-tight-gap";
 

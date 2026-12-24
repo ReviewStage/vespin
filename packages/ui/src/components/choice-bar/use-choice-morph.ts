@@ -27,7 +27,7 @@ export function useChoiceMorph(bar: RefObject<HTMLElement | null>, words: string
 
   useLayoutEffect(() => {
     if (bar.current === null) return;
-    const timing = tokenTiming(bar.current, MOTION_TOKEN.DURATION_FAST, MOTION_TOKEN.EASE_PANE);
+    const timing = tokenTiming(bar.current, MOTION_TOKEN.DURATION_FAST, MOTION_TOKEN.EASE_GLIDE);
 
     for (const option of optionsOf(bar.current)) {
       const count = option.querySelector<HTMLElement>(COUNT);

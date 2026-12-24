@@ -112,7 +112,7 @@ const FEEDBACK_DISPLAY = {
 } as const;
 
 const CONTENT_TEXT = {
-  text: ["toolbar-title", "shortcut"],
+  text: ["toolbar-title", "shortcut", "choice-count"],
   "font-weight": ["toolbar-title"],
   leading: ["reading"],
   spacing: ["glyph", "glyph-inset", "working-mark", "inline-ref-mark"],
@@ -446,7 +446,9 @@ const merge = extendTailwindMerge({
         "combobox-lead",
         "list-gap",
         "touch",
+        "choice-fill",
         "choice-fill-compact",
+        "choice-inset",
         "choice-segment",
         "choice-segment-compact",
         "caption-glyph",
@@ -476,6 +478,7 @@ const merge = extendTailwindMerge({
         "ui-8",
         "ui-10",
         "ui-full",
+        "choice-tray",
         "choice-segment",
         "choice-box",
         ...PANEL_WORK_COLUMN.radius,

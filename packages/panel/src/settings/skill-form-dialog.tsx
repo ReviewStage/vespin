@@ -831,20 +831,18 @@ export function SkillFormDialog({
         )
       ) : editing === undefined ? (
         <Stack gap={GAP.FIELD}>
-          <div className="border-b border-border">
-            <ChoiceBar
-              label={SKILLS_LINE.HOW}
-              items={MODES}
-              value={mode}
-              look={CHOICE_BAR_LOOK.UNDERLINE}
-              panels={(each) => ({ tab: modeTabIds[each], panel: modePanelId })}
-              disabled={busy}
-              onChange={(next) => {
-                writing.clear();
-                setMode(next);
-              }}
-            />
-          </div>
+          <ChoiceBar
+            label={SKILLS_LINE.HOW}
+            items={MODES}
+            value={mode}
+            look={CHOICE_BAR_LOOK.UNDERLINE}
+            panels={(each) => ({ tab: modeTabIds[each], panel: modePanelId })}
+            disabled={busy}
+            onChange={(next) => {
+              writing.clear();
+              setMode(next);
+            }}
+          />
           <div id={modePanelId} role="tabpanel" aria-labelledby={modeTabIds[mode]}>
             {linking ? (
               <FromLink
