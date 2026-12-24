@@ -53,7 +53,7 @@ import {
   NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
-import { entityPool } from "@repo/sync";
+import { entityPool, QUEUED_ON_RESET } from "@repo/sync";
 import {
   Cause,
   Deferred,
@@ -1100,13 +1100,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const forgetEntities = Effect.gen(function* () {
       yield* outboxRenewed;
       yield* openingsStopped;
-      yield* pool.letGoQueued;
+      yield* tasks.draftsForgotten;
+      yield* Effect.orDie(pool.resetReplica(QUEUED_ON_RESET.DISCARDED));
       yield* agents.refused.forgotten;
       offlineRefused.clear();
-      yield* tasks.draftsForgotten;
       yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
-
-      if (local !== undefined) yield* local.forget;
     });
 
     const watchGate = yield* GateWatch;

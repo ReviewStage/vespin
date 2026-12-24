@@ -120,13 +120,12 @@ export interface LocalOpening {
 }
 
 interface LocalCopy {
-  readonly store: PoolStore;
+  readonly store: PoolStore & { readonly forget: Effect.Effect<void> };
   readonly open: (
     accountId: string,
     refused: RefusedMessages,
     opening?: LocalOpening,
   ) => Effect.Effect<readonly QueuedEntry[] | undefined>;
-  readonly forget: Effect.Effect<void>;
   readonly keepsInbox: KeepsInbox;
   readonly words: HeardWords;
   readonly held: HeldKeptStore;
@@ -225,7 +224,21 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   yield* Effect.addFinalizer(() => close);
 
-  const store: PoolStore = {
+  const forget = Effect.gen(function* () {
+    yield* openingStopped;
+    yield* close;
+    unopenedWords = keptWordsInMemory();
+    const forgotten = account;
+    account = undefined;
+
+    if (forgotten === undefined) return;
+
+    yield* backend
+      .forget(forgotten)
+      .pipe(Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.FORGET_FAILED, failure)));
+  });
+
+  const store: LocalCopy["store"] = {
     outbox: {
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
@@ -239,6 +252,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     },
     collections: () => opened?.collections,
     settled: Effect.suspend(() => opened?.settled ?? Effect.void),
+    forget,
   };
 
   const held: HeldKeptStore = {
@@ -397,26 +411,11 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       return Cause.hasInterruptsOnly(exit.cause) ? undefined : yield* exit;
     });
 
-  const forget = Effect.gen(function* () {
-    yield* openingStopped;
-    yield* close;
-    unopenedWords = keptWordsInMemory();
-    const forgotten = account;
-    account = undefined;
-
-    if (forgotten === undefined) return;
-
-    yield* backend
-      .forget(forgotten)
-      .pipe(Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.FORGET_FAILED, failure)));
-  });
-
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
   return {
     store,
     open,
-    forget,
     keepsInbox,
     words,
     held,

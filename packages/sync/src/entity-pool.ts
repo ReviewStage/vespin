@@ -7,6 +7,7 @@ import {
 } from "@tanstack/db";
 import {
   Clock,
+  Data,
   Deferred,
   Duration,
   Effect,
@@ -318,12 +319,22 @@ export interface CollectionsStore {
   readonly heldRows: number | undefined;
 }
 
+export const QUEUED_ON_RESET = {
+  SENT_FIRST: "sent-first",
+  DISCARDED: "discarded",
+} as const;
+
+export type QueuedOnReset = (typeof QUEUED_ON_RESET)[keyof typeof QUEUED_ON_RESET];
+
+export class ReplicaWritesWaiting extends Data.TaggedError("ReplicaWritesWaiting") {}
+
 export interface PoolStore {
   readonly outbox?: OutboxStore | undefined;
   readonly rows?: RowsStore | undefined;
   readonly collections?: (() => CollectionsStore | undefined) | undefined;
   readonly settled?: Effect.Effect<void> | undefined;
   readonly stood?: Effect.Effect<void> | undefined;
+  readonly forget?: Effect.Effect<void> | undefined;
 }
 
 export interface PoolOptions {
@@ -374,7 +385,7 @@ export interface EntityPool {
     writes: readonly AnyWrite[],
   ) => Effect.Effect<void>;
   readonly resend: Effect.Effect<void>;
-  readonly letGoQueued: Effect.Effect<void>;
+  readonly resetReplica: (queued: QueuedOnReset) => Effect.Effect<void, ReplicaWritesWaiting>;
 }
 
 interface Holding<Row, Change = unknown> {
@@ -448,6 +459,7 @@ interface Queue {
   readonly lock: Semaphore.Semaphore;
   readonly moves: PubSub.PubSub<void>;
   waiting: readonly Waiting[];
+  resets: number;
 }
 
 function movedTo(queue: Queue, waiting: readonly Waiting[]): Effect.Effect<void> {
@@ -467,15 +479,15 @@ interface KindPlace {
 
 interface KindRows<Row extends object, Change> {
   readonly kind: RowKind<Row, Change>;
-  readonly synced: SyncedCollection<Row, string>;
+  synced: SyncedCollection<Row, string>;
   readonly reads: Set<Holding<Row, Change>>;
   standing: readonly Standing<Change>[];
   readonly lastWrites: Map<string, Turn>;
   readonly takenAt: Map<string, bigint>;
-  readonly drawn: SyncedCollection<Row, string>;
+  drawn: SyncedCollection<Row, string>;
   readonly heard: () => void;
   readonly eased: () => void;
-  readonly scope: Scope.Closeable;
+  scope: Scope.Closeable;
   used: number;
   own: number;
   busy: number;
@@ -2070,6 +2082,10 @@ function written<Row extends object, Change, Input, Answer>(
     }
 
     const askedAs = queue.options?.holder?.();
+    const askedIn = queue.resets;
+
+    const stillAsked = () => queue.resets === askedIn && queue.options?.holder?.() === askedAs;
+
     const mintKey = queue.options?.mintKey;
 
     const key =
@@ -2187,7 +2203,7 @@ function written<Row extends object, Change, Input, Answer>(
       yield* drawnOn;
       yield* awaitEach(before, (each) => (entry === undefined ? each.reached : each.answered));
 
-      if (plan !== undefined && entry !== undefined && behindWaiting()) {
+      if (plan !== undefined && entry !== undefined && (behindWaiting() || !stillAsked())) {
         return { behind: { plan, entry } } as const;
       }
 
@@ -2292,7 +2308,7 @@ function written<Row extends object, Change, Input, Answer>(
           retried: Effect.gen(function* () {
             if (!(yield* answeredAhead)) return RETRIED.BEHIND;
 
-            if (queue.options?.holder?.() !== askedAs) {
+            if (!stillAsked()) {
               yield* letGo;
 
               return RETRIED.LET_GO;
@@ -2333,12 +2349,7 @@ function written<Row extends object, Change, Input, Answer>(
           joined: (next) => {
             const coalesced = plan?.coalesced;
 
-            if (
-              plan === undefined ||
-              coalesced === undefined ||
-              !joinable.now ||
-              queue.options?.holder?.() !== askedAs
-            ) {
+            if (plan === undefined || coalesced === undefined || !joinable.now || !stillAsked()) {
               return undefined;
             }
 
@@ -2437,6 +2448,7 @@ function written<Row extends object, Change, Input, Answer>(
               answered.unanswered === true &&
               plan !== undefined &&
               entry !== undefined &&
+              stillAsked() &&
               room()
             ) {
               yield* waits(entry, plan.queued(input));
@@ -2518,6 +2530,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       lock: yield* Semaphore.make(1),
       moves: yield* PubSub.unbounded<void>(),
       waiting: [],
+      resets: 0,
     };
 
     const watchers = new Set<() => void>();
@@ -2579,9 +2592,8 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     const closing = new WeakMap<Map<object, unknown>, Map<object, Effect.Effect<void>>>();
 
-    const released = (kinds: Map<object, unknown>, rows: KindRows<object, unknown>) =>
+    const dropped = (kinds: Map<object, unknown>, rows: KindRows<object, unknown>) =>
       Effect.suspend(() => {
-        if (kinds.get(rows.kind) !== rows || !idle(rows)) return Effect.void;
         const closes = closing.get(kinds) ?? new Map<object, Effect.Effect<void>>();
         closing.set(kinds, closes);
         const closed = Deferred.makeUnsafe<void>();
@@ -2598,6 +2610,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           ),
         );
       });
+
+    const released = (kinds: Map<object, unknown>, rows: KindRows<object, unknown>) =>
+      Effect.suspend(() =>
+        kinds.get(rows.kind) === rows && idle(rows) ? dropped(kinds, rows) : Effect.void,
+      );
 
     const relieved = (kinds: Map<object, unknown>, fits: (held: number) => boolean) =>
       Effect.gen(function* () {
@@ -2620,6 +2637,43 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     const settledFor = (stored: StoredKind | undefined) =>
       stored === undefined ? Effect.void : (options?.store?.settled ?? Effect.void);
+
+    const collectionsMade = <Row extends object, Change>(
+      kind: RowKind<Row, Change>,
+      place: KindPlace,
+    ) =>
+      Effect.gen(function* () {
+        const kindScope = yield* Scope.fork(place.scope);
+
+        const { synced, drawn } = yield* Scope.provide(kindScope)(
+          Effect.gen(function* () {
+            const synced = yield* syncedCollection(kind.key, place.keep);
+
+            for (const { field, after, later } of kind.indexed ?? []) {
+              const persisted =
+                after === undefined
+                  ? {}
+                  : { options: { persistedWith: after.map((name) => [name]) } };
+
+              const built = Effect.sync(() => {
+                synced.collection.createIndex(field, { indexType: BasicIndex, ...persisted });
+              });
+
+              yield* later === undefined
+                ? built
+                : Effect.flatMap(laterOf(place), (indexed) =>
+                    Effect.forkScoped(Effect.andThen(Deferred.await(indexed), built)),
+                  );
+            }
+
+            const drawn = yield* syncedCollection(kind.key);
+
+            return { synced, drawn };
+          }),
+        );
+
+        return { kindScope, synced, drawn };
+      });
 
     const madeRowsOf = <Row extends object, Change>(
       kind: RowKind<Row, Change>,
@@ -2650,38 +2704,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         inFlight.set(kind, Deferred.await(handed));
 
         const makingRows = Effect.flatMap(
-          Effect.gen(function* () {
-            const kindScope = yield* Scope.fork(place.scope);
-
-            const { synced, drawn } = yield* Scope.provide(kindScope)(
-              Effect.gen(function* () {
-                const synced = yield* syncedCollection(kind.key, place.keep);
-
-                for (const { field, after, later } of kind.indexed ?? []) {
-                  const persisted =
-                    after === undefined
-                      ? {}
-                      : { options: { persistedWith: after.map((name) => [name]) } };
-
-                  const built = Effect.sync(() => {
-                    synced.collection.createIndex(field, { indexType: BasicIndex, ...persisted });
-                  });
-
-                  yield* later === undefined
-                    ? built
-                    : Effect.flatMap(laterOf(place), (indexed) =>
-                        Effect.forkScoped(Effect.andThen(Deferred.await(indexed), built)),
-                      );
-                }
-
-                const drawn = yield* syncedCollection(kind.key);
-
-                return { synced, drawn };
-              }),
-            );
-
-            return { kindScope, synced, drawn };
-          }),
+          collectionsMade(kind, place),
           ({ kindScope, synced, drawn }) => {
             const raced = made();
 
@@ -2798,6 +2821,79 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         return yield* heldFirst(kind, first, place);
       });
 
+    const letGoQueued = Effect.suspend(() => {
+      const waiting = queue.waiting;
+
+      if (waiting.length === 0) return Effect.void;
+
+      return Effect.andThen(
+        movedTo(queue, []),
+        Effect.forEach(waiting, (each) => each.letGo, { discard: true }),
+      );
+    });
+
+    const openKinds = () => {
+      const collections = options?.store?.collections?.();
+
+      return collections === undefined ? undefined : storedKinds.get(collections);
+    };
+
+    const emptied = (kinds: Map<object, unknown>, rows: KindRows<object, unknown>) =>
+      Effect.gen(function* () {
+        yield* movedBy(rows, [...new Set(rows.standing.flatMap((write) => write.keys))], () => {
+          rows.standing = [];
+        });
+        rows.lastWrites.clear();
+        rows.whole = undefined;
+        const window = heldWindows.get(rows);
+        heldWindows.delete(rows);
+
+        if (window !== undefined) yield* Scope.close(window.scope, Exit.void);
+
+        rows.takenAt.clear();
+
+        for (const holding of rows.reads) {
+          holding.held = new Set();
+          holding.adopted = new Set();
+          holding.reported.clear();
+          holding.unreported.clear();
+          holding.reportsWhole = true;
+          holding.unrestored = false;
+        }
+
+        if (kinds !== memoryKinds || rows.reads.size === 0) return yield* dropped(kinds, rows);
+        const closed = rows.scope;
+        const { kindScope, synced, drawn } = yield* collectionsMade(rows.kind, { kinds, scope });
+        rows.synced = synced;
+        rows.drawn = drawn;
+        rows.scope = kindScope;
+        heard();
+        yield* Scope.close(closed, Exit.void);
+      });
+
+    const emptiedAll = Effect.uninterruptible(
+      Effect.gen(function* () {
+        queue.resets += 1;
+        const stored = openKinds();
+        yield* letGoQueued;
+        yield* options?.store?.forget ?? Effect.void;
+
+        for (const kinds of stored === undefined ? [memoryKinds] : [stored, memoryKinds]) {
+          yield* Effect.forEach(kindsIn(kinds), (rows) => emptied(kinds, rows), { discard: true });
+        }
+      }),
+    );
+
+    const sentFirst = Effect.gen(function* () {
+      yield* resent(queue);
+
+      const writing = [memoryKinds, openKinds() ?? new Map<object, unknown>()].some((kinds) =>
+        kindsIn(kinds).some((rows) => rows.busy > 0),
+      );
+
+      if (writing || queue.waiting.length > 0) return yield* new ReplicaWritesWaiting();
+    });
+
     return {
       stand: (kind, read) =>
         Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows)),
@@ -2820,8 +2916,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       warm: (kind) => Effect.asVoid(firstOf(kind, true)),
       first: (kind) => firstOf(kind, false),
       relieve: Effect.suspend(() => {
-        const collections = options?.store?.collections?.();
-        const kinds = collections === undefined ? undefined : storedKinds.get(collections);
+        const kinds = openKinds();
 
         return kinds === undefined ? Effect.void : relieved(kinds, () => false);
       }),
@@ -2866,16 +2961,8 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           ),
         ),
       resend: Effect.suspend(() => resent(queue)),
-      letGoQueued: Effect.suspend(() => {
-        const waiting = queue.waiting;
-
-        if (waiting.length === 0) return Effect.void;
-
-        return Effect.andThen(
-          movedTo(queue, []),
-          Effect.forEach(waiting, (each) => each.letGo, { discard: true }),
-        );
-      }),
+      resetReplica: (queued) =>
+        queued === QUEUED_ON_RESET.DISCARDED ? emptiedAll : Effect.andThen(sentFirst, emptiedAll),
     };
   });
 }
