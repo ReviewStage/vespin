@@ -289,6 +289,25 @@ test("inside a field, a text entry is named by the label and described by the hi
   assert.deepEqual(reads(undefined), hinted);
 });
 
+test("a counted field is described by its hint and its count", () => {
+  const page = render(
+    createElement(FormField, {
+      label: "Name",
+      description: "Everyone sees it.",
+      count: { length: 23, limit: 24 },
+      children: (field) =>
+        createElement(TextField, { field, value: "", onChange: () => undefined }),
+    }),
+  );
+
+  const describedBy = page.querySelector("input")?.getAttribute("aria-describedby") ?? "";
+
+  assert.deepEqual(
+    describedBy.split(" ").map((id) => document.getElementById(id)?.textContent),
+    ["Everyone sees it.", "23/24"],
+  );
+});
+
 test("a field's required mark is drawn but left out of its spoken name, and its Optional mark is a word of its own", () => {
   const page = render(
     createElement(

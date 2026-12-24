@@ -145,6 +145,7 @@
   --animate-drop-in:
     arrive-fade var(--ui-duration-quick) var(--ui-motion-exit),
     drop-in var(--ui-duration-fast) var(--ui-spring-fast);
+  --animate-message-in: message-in var(--ui-duration-pane) var(--ui-motion-pane);
   --animate-tick-up:
     arrive-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards,
     tick-up var(--ui-duration-fast) var(--ui-spring-fast) backwards;
@@ -190,6 +191,13 @@
   @keyframes drop-in {
     from {
       transform: translateY(-4px);
+    }
+  }
+  @keyframes message-in {
+    from {
+      opacity: 0;
+      transform: translateY(-3px);
+      filter: blur(2px);
     }
   }
   @keyframes tick-up {

@@ -1,5 +1,6 @@
 import { FIELD_WORDS } from "@repo/features/words";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
+import { cn } from "../../cn.js";
 import type { ShownError } from "../../reported-failure.js";
 import { said } from "../../said.js";
 import { Field, FieldDescription, FieldLabel } from "../../shadcn/field.js";
@@ -15,16 +16,25 @@ export interface FieldControl {
   readonly "aria-required": true | undefined;
 }
 
-const OPTIONAL_MARK =
-  "ui-field-optional ms-ui-2 whitespace-nowrap text-caption font-text text-muted-foreground";
+const LABEL = "ui-field-label flex min-w-0 cursor-default items-baseline gap-ui-6 px-ui-2";
 
-const REQUIRED_MARK = "ui-field-required ms-ui-2 font-text text-muted-foreground";
+const OPTIONAL_MARK =
+  "ui-field-optional flex-none whitespace-nowrap text-caption font-text text-soft-foreground";
+
+const REQUIRED_MARK = "ui-field-required ms-ui-2 whitespace-nowrap font-text text-soft-foreground";
+
+const FOOT = "flex min-h-caption-leading min-w-0 items-start gap-ui-12";
+
+const MESSAGE =
+  "*:px-ui-2 [&>[data-slot=field-error]:not(:empty,[data-leaving=true])]:animate-message-in";
 
 const SWAP =
-  "grid min-w-0 grid-cols-1 *:col-start-1 *:row-start-1 *:data-[leaving=true]:hidden [&_.ui-error-line-copy]:-my-ui-4";
+  "grid min-w-0 flex-1 grid-cols-1 *:col-start-1 *:row-start-1 *:data-[leaving=true]:hidden [&_.ui-error-line-copy]:-my-ui-4";
 
 const HINT =
-  "transition-opacity duration-(--ui-duration-quick) ease-plain data-[replaced=true]:invisible data-[replaced=true]:opacity-0";
+  "text-soft-foreground data-[replaced=true]:invisible data-[replaced=false]:animate-message-in";
+
+const COUNT = "flex flex-none pe-ui-2 *:not-data-[full=true]:text-soft-foreground";
 
 export function FormField({
   label,
@@ -50,59 +60,70 @@ export function FormField({
   const labelId = `${id}label`;
   const descriptionId = `${id}description`;
   const errorId = `${id}error`;
+  const countId = `${id}count`;
   const failed = error !== undefined && said(error.words);
   const described = said(description);
 
-  const describedBy = failed ? errorId : described ? descriptionId : undefined;
+  const counted = count !== undefined;
+  const footed = described || counted;
+  const [swapped, setSwapped] = useState(failed);
 
-  const labeled = (
-    <FieldLabel
-      className={labelHidden ? VISUALLY_HIDDEN_CLASS : "ui-field-label"}
-      id={labelId}
-      htmlFor={controlId}
-    >
-      <span className="ui-field-words">{label}</span>
-      {optional ? (
-        <>
-          {" "}
-          <span className={OPTIONAL_MARK}>{FIELD_WORDS.OPTIONAL}</span>
-        </>
-      ) : requiredMark ? (
-        <span className={REQUIRED_MARK} aria-hidden>
-          *
-        </span>
-      ) : null}
-    </FieldLabel>
-  );
+  if (failed && !swapped) setSwapped(true);
+
+  const describedBy = [
+    failed ? errorId : described ? descriptionId : undefined,
+    counted ? countId : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" ");
 
   return (
-    <Field data-invalid={failed}>
-      {count === undefined ? (
-        labeled
-      ) : (
-        <div className="flex min-w-0 items-baseline justify-between gap-control-gap">
-          {labeled}
-          <LengthCounter length={count.length} limit={count.limit} />
-        </div>
-      )}
+    <Field className="gap-ui-8" data-invalid={failed}>
+      <FieldLabel
+        className={labelHidden ? VISUALLY_HIDDEN_CLASS : LABEL}
+        id={labelId}
+        htmlFor={controlId}
+      >
+        <span className="ui-field-words min-w-0">
+          {label}
+          {requiredMark && !optional ? (
+            <span className={REQUIRED_MARK} aria-hidden>
+              *
+            </span>
+          ) : null}
+        </span>
+        {optional ? (
+          <>
+            {" "}
+            <span className={OPTIONAL_MARK}>{FIELD_WORDS.OPTIONAL}</span>
+          </>
+        ) : null}
+      </FieldLabel>
       {children({
         id: controlId,
         labelId,
-        "aria-describedby": describedBy,
+        "aria-describedby": describedBy === "" ? undefined : describedBy,
         "aria-invalid": failed ? true : undefined,
         "aria-required": optional ? undefined : true,
       })}
-      <div className={described ? SWAP : "contents"}>
-        {described ? (
-          <FieldDescription
-            id={descriptionId}
-            className={HINT}
-            data-replaced={failed ? "true" : undefined}
-          >
-            {description}
-          </FieldDescription>
+      <div className={footed ? FOOT : "contents"}>
+        <div className={cn(MESSAGE, footed ? SWAP : "contents")}>
+          {described ? (
+            <FieldDescription
+              id={descriptionId}
+              className={HINT}
+              data-replaced={swapped ? failed : undefined}
+            >
+              {description}
+            </FieldDescription>
+          ) : null}
+          <ErrorLine id={errorId} error={failed ? error : undefined} />
+        </div>
+        {counted ? (
+          <span id={countId} className={COUNT}>
+            <LengthCounter length={count.length} limit={count.limit} />
+          </span>
         ) : null}
-        <ErrorLine id={errorId} error={failed ? error : undefined} />
       </div>
     </Field>
   );

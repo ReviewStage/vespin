@@ -8,7 +8,7 @@ import { CatalogSection } from "../section";
 const NAME_LIMIT = 24;
 
 function CountedField(): React.JSX.Element {
-  const [name, setName] = useState("Acme design systems");
+  const [name, setName] = useState("Acme design systems Ltd");
 
   return (
     <FormField
