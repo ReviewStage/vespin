@@ -69,6 +69,7 @@
 @import "./components/video-player/before-after-player.css";
 @import "./components/video-player/recording-step-rail.css";
 @import "./components/video-player/video-player.css";
+@import "./components/text-area/text-area.css";
 @import "./components/text-field/text-field.css";
 @import "./components/time/time.css";
 @import "./components/time-picker/time-picker.css";

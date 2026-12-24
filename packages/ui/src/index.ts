@@ -526,6 +526,8 @@ export * from "./components/task-row/task-row.js";
 
 export * from "./components/text/text.js";
 
+export { TextAreaFrame } from "./components/text-area/text-area.js";
+
 export * from "./components/text-button/text-button.js";
 
 export * from "./components/text-field/text-field.js";
