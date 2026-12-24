@@ -42,12 +42,15 @@ async function shellFollowed(shell: AppStateBridgeReads) {
   );
 
   await following.written;
-  const state = following.held();
-
-  if (state === undefined) throw new Error("The app answered no state for its window");
 
   return {
-    state: shellStateOf(state),
+    now: () => {
+      const state = following.held();
+
+      if (state === undefined) throw new Error("The app answered no state for its window");
+
+      return shellStateOf(state);
+    },
     onChanged: (listener: typeof tell) => {
       tell = listener;
     },
@@ -57,7 +60,7 @@ async function shellFollowed(shell: AppStateBridgeReads) {
 export async function openRendererClient(client: RendererClient, shell: AppBridge): Promise<void> {
   const followed = await shellFollowed(shell);
 
-  if (followed.state.account.status === ACCOUNT_STATUS.SIGNED_OUT) {
+  if (followed.now().account.status === ACCOUNT_STATUS.SIGNED_OUT) {
     await forgetWebStores(tabStorage()).catch((error) =>
       report("The window's signed-out stores were not cleared", error),
     );
@@ -71,7 +74,7 @@ export async function openRendererClient(client: RendererClient, shell: AppBridg
     line: workerLine(worker),
     storage: tabStorage(),
     serviceBaseUrl: client.serviceBaseUrl,
-    shell: followed.state,
+    shell: followed.now(),
     acts: acts.port2,
     service: servicePort(),
     report,
