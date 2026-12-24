@@ -17,6 +17,7 @@ const FETCH_FAILURE = {
   UNWRITTEN: "could not be saved",
   NO_TAR: "found no system tar to unpack it",
   UNPACKED: "could not be unpacked",
+  UNPACKABLE: "could not be packed",
 } as const;
 
 type FetchFailure = (typeof FETCH_FAILURE)[keyof typeof FETCH_FAILURE];
@@ -90,7 +91,7 @@ const systemTar = Effect.gen(function* () {
   return Option.none<string>();
 });
 
-export const unpackedArchive = (saved: string, into: string, members: readonly string[] = []) =>
+const tarRan = (args: readonly string[], failure: FetchFailure) =>
   Effect.gen(function* () {
     const tar = yield* systemTar;
 
@@ -98,19 +99,25 @@ export const unpackedArchive = (saved: string, into: string, members: readonly s
 
     const code = yield* Effect.scoped(
       Effect.flatMap(
-        ChildProcess.make(tar.value, ["-xf", saved, "-C", into, ...members], {
+        ChildProcess.make(tar.value, [...args], {
           stdin: "ignore",
           stdout: "ignore",
           stderr: "ignore",
-          env: { PATH: SYSTEM_FOLDERS.join(":") },
+          env: { PATH: SYSTEM_FOLDERS.join(":"), COPYFILE_DISABLE: "1" },
           extendEnv: false,
         }),
         (handle) => handle.exitCode,
       ),
-    ).pipe(Effect.mapError((): FetchFailure => FETCH_FAILURE.UNPACKED));
+    ).pipe(Effect.mapError(() => failure));
 
-    if (Number(code) !== 0) return yield* Effect.fail(FETCH_FAILURE.UNPACKED);
+    if (Number(code) !== 0) return yield* Effect.fail(failure);
   });
+
+export const unpackedArchive = (saved: string, into: string, members: readonly string[] = []) =>
+  tarRan(["-xf", saved, "-C", into, ...members], FETCH_FAILURE.UNPACKED);
+
+export const packedArchive = (saved: string, from: string, members: readonly string[]) =>
+  tarRan(["-cf", saved, "-C", from, ...members], FETCH_FAILURE.UNPACKABLE);
 
 export interface StagedPlace {
   readonly parent: string;

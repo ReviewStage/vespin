@@ -34,6 +34,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
+import { AGENT_IMAGE, type AgentImage } from "./daemon/agent-image.js";
 import { HOST_VM_GATEWAY_STAND_IN } from "./daemon/gateway-decider.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import type { DiskFreeBytes } from "./daemon/smolvm-disk.js";
@@ -52,7 +53,11 @@ const OTHER_REQUEST_ID = "5f1d2e3c-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
 const THIRD_REQUEST_ID = "9c2e4a61-3b5d-4f7e-8a1c-6d0b2f4e8a13";
 const SANDBOX = "agent-7f3a";
 const DIGEST = `sha256:${"a".repeat(64)}`;
+const ARCHIVE = "/images/agent.tar";
 const DEFAULT_GROUP = "ubuntu";
+
+const IMAGE_READY = (): Effect.Effect<AgentImage> =>
+  Effect.succeed({ state: AGENT_IMAGE.READY, archive: ARCHIVE });
 
 const MACHINES = "/api/v1/machines";
 
@@ -629,6 +634,7 @@ const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
 
 interface AnsweringOptions extends FakeSmolvmOptions {
   readonly heard?: string[];
+  readonly image?: () => Effect.Effect<AgentImage>;
   readonly capacity?: HostCapacity;
   readonly machines?: string;
   readonly diskFreeBytes?: DiskFreeBytes;
@@ -687,6 +693,7 @@ const answeringAll = (
       socket,
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
+      image: options.image ?? IMAGE_READY,
       machines: options.machines,
       diskFreeBytes: options.diskFreeBytes,
       arch: DEVICE_ARCH.ARM64,
@@ -748,6 +755,7 @@ interface Queued {
 
 interface HostingOptions extends FakeSmolvmOptions {
   readonly unsavedAnswers?: number;
+  readonly image?: () => Effect.Effect<AgentImage>;
   readonly standing?: FakeMachineState;
   readonly restarted?: boolean;
   readonly serve?: Stream.Stream<HostVmsServe>;
@@ -854,6 +862,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       socket,
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
+      image: options.image ?? IMAGE_READY,
       arch: DEVICE_ARCH.ARM64,
       capacity: ROOMY_MAC,
       serve:
@@ -902,6 +911,25 @@ const touched = (calls: readonly SmolvmCall[]) =>
   calls.map((call) => `${call.method} ${call.path}`);
 
 describe("composeSandboxRequests", () => {
+  it.effect("answers a create as downloading while the agent image is still coming", () =>
+    Effect.gen(function* () {
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [{ kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
+        undefined,
+        { image: () => Effect.succeed({ state: AGENT_IMAGE.DOWNLOADING }) },
+      );
+
+      expect(outcomes).toEqual([
+        expect.objectContaining({
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.IMAGE_DOWNLOADING,
+        }),
+      ]);
+      expect(calls).toEqual([]);
+    }),
+  );
+
   it.effect("makes a VM from the image's digest, boots it, and makes the user in it", () =>
     Effect.gen(function* () {
       const machines = new Map<string, FakeMachineState>();
@@ -932,7 +960,7 @@ describe("composeSandboxRequests", () => {
 
       expect(calls.find((call) => call.path === MACHINES && call.method === "POST")?.body).toEqual({
         name: SANDBOX,
-        image: `ghcr.io/reviewstage/agent-image@${DIGEST}`,
+        image: ARCHIVE,
         cpus: 4,
         memoryMb: 8192,
         network: true,

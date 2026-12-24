@@ -7,7 +7,6 @@ import {
   type ClaimedSandboxRequest,
   SANDBOX_FAILURE_CODE,
   SANDBOX_FILE_ENCODING,
-  SANDBOX_IMAGE_REPOSITORY,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_BOUNDS,
   SANDBOX_REQUEST_KIND,
@@ -40,6 +39,7 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
+import { AGENT_IMAGE, type AgentImage } from "./daemon/agent-image.js";
 import type { GatewayDecider } from "./daemon/gateway-decider.js";
 import { HOST_VM_REPORT, type HostVmGuard, hostVmsReported } from "./daemon/host-vm-report.js";
 import {
@@ -146,6 +146,14 @@ const REASON = {
     code: SANDBOX_FAILURE_CODE.CREATE_DEADLINE,
     said: "the VM was not made within 30 minutes",
   },
+  IMAGE_DOWNLOADING: {
+    code: SANDBOX_FAILURE_CODE.IMAGE_DOWNLOADING,
+    said: "the agent image is still downloading",
+  },
+  IMAGE_UNDOWNLOADED: {
+    code: SANDBOX_FAILURE_CODE.IMAGE_UNDOWNLOADED,
+    said: "the agent image could not be downloaded",
+  },
   VANISHED: { code: SANDBOX_FAILURE_CODE.VM_VANISHED, said: "the VM was deleted before it booted" },
   NO_COMMAND: {
     code: SANDBOX_FAILURE_CODE.NO_COMMAND,
@@ -228,6 +236,7 @@ interface SandboxRequestsDependencies {
   readonly socket: string;
   readonly decider: GatewayDecider;
   readonly seeds: string;
+  readonly image: (digest: string) => Effect.Effect<AgentImage>;
   readonly machines?: string | undefined;
   readonly diskFreeBytes?: DiskFreeBytes | undefined;
   readonly arch: DeviceArch;
@@ -801,6 +810,7 @@ const vmAnswers = (
   capacity: HostCapacity,
   following: CommandFollowing,
   seeds: SeedFiles,
+  image: SandboxRequestsDependencies["image"],
   disk: DiskGuard | undefined,
 ) => {
   const seedLock = Semaphore.makeUnsafe(1);
@@ -907,11 +917,11 @@ const vmAnswers = (
     );
   };
 
-  const made = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) =>
+  const made = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>, archive: string) =>
     Effect.flatMap(hostMemoryAvailableMib, (available) =>
       madeUnderFreeName({
         name,
-        image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
+        image: archive,
         ...fittedToHost(args, capacity, available),
         network: true,
         env: args.env ?? {},
@@ -992,7 +1002,12 @@ const vmAnswers = (
     );
 
     if (!seeded) return settledNow(MISSING);
-    const making = yield* Effect.forkChild(made(name, args));
+    const now = yield* image(args.image);
+
+    if (now.state === AGENT_IMAGE.DOWNLOADING) return settledNow(failed(REASON.IMAGE_DOWNLOADING));
+
+    if (now.state === AGENT_IMAGE.FAILED) return settledNow(failed(REASON.IMAGE_UNDOWNLOADED));
+    const making = yield* Effect.forkChild(made(name, args, now.archive));
 
     const joined = Fiber.join(making).pipe(
       Effect.map(settledNow),
@@ -1307,6 +1322,7 @@ export function composeSandboxRequests(
       socket,
       decider,
       seeds,
+      image,
       machines,
       diskFreeBytes: readDiskFree,
       arch,
@@ -1508,6 +1524,7 @@ export function composeSandboxRequests(
         capacity,
         commandFollowing(socket, followers),
         seedFilesIn(fileSystem, seeds),
+        image,
         diskGuard,
       );
 

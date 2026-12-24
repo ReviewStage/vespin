@@ -35,6 +35,7 @@ const SMOLVM_STATE = {
   SERVE_ENGINE: "serve-engine",
   SERVE_SEEN: "serve-seen",
   CACHE_DISKS: "cache-disks",
+  IMAGES: "images",
 } as const;
 
 const TEMPLATE_ARCHIVE = ".zst";
@@ -67,6 +68,7 @@ export interface SmolvmPlaces {
   readonly serveEngine: string;
   readonly serveSeen: string;
   readonly cacheDisks: string;
+  readonly images: string;
 }
 
 export interface SmolvmServeUnit {
@@ -106,6 +108,7 @@ export function smolvmPlaces(stateRoot: string): SmolvmPlaces {
     serveEngine: path.join(state, SMOLVM_STATE.SERVE_ENGINE),
     serveSeen: path.join(state, SMOLVM_STATE.SERVE_SEEN),
     cacheDisks: path.join(state, SMOLVM_STATE.CACHE_DISKS),
+    images: path.join(state, SMOLVM_STATE.IMAGES),
   };
 }
 
@@ -119,6 +122,8 @@ export function smolvmServeArgs(places: SmolvmPlaces): readonly string[] {
     places.machines,
     "--cache-disk-dir",
     places.cacheDisks,
+    "--local-image-dir",
+    places.images,
   ];
 }
 
@@ -274,6 +279,7 @@ export const smolvmServeFolders = Effect.fnUntraced(function* (places: SmolvmPla
   yield* ownerOnlyFolder(places.socketFolder);
   yield* ownerOnlyFolder(places.docker);
   yield* ownerOnlyFolder(places.cacheDisks);
+  yield* ownerOnlyFolder(places.images);
 });
 
 const templatesCopied = Effect.fnUntraced(function* (smolvm: string, engine: string) {

@@ -216,6 +216,7 @@ export type HostVms =
       readonly decider: GatewayDecider;
       readonly seeds: string;
       readonly machines: string;
+      readonly images: string;
       readonly restarted: boolean;
       readonly serve: Stream.Stream<HostVmsServe>;
     };
@@ -631,6 +632,7 @@ export const hostVms = Effect.fnUntraced(function* (
           decider,
           seeds: places.cacheDisks,
           machines: places.machines,
+          images: places.images,
           restarted,
           serve: SubscriptionRef.changes(serve),
         } satisfies HostVms;
