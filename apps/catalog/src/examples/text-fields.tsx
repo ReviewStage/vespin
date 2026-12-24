@@ -17,6 +17,7 @@ import {
   Text,
   TextArea,
   TextField,
+  TimePicker,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem } from "@repo/ui/reported-failure";
@@ -263,16 +264,7 @@ function TextFields(): React.JSX.Element {
             </Held>
             <Held start="09:00">
               {(value, onChange) => (
-                <FormField label="Time">
-                  {(field) => (
-                    <TextField
-                      field={field}
-                      type={TEXT_FIELD_TYPE.TIME}
-                      value={value}
-                      onChange={onChange}
-                    />
-                  )}
-                </FormField>
+                <TimePicker label="Time" value={value} onChange={(time) => onChange(time ?? "")} />
               )}
             </Held>
             <NumberHeld />

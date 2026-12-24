@@ -94,7 +94,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { clockText, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
+import { clockTime, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
 import {
   INTEGRATION_TRIGGER_FILTER,
   TRIGGER_PROVIDER,
@@ -174,6 +174,7 @@ import {
   TEXT_VARIANT,
   Text,
   TextField,
+  TimePicker,
   Toolbar,
   type ToolbarPickUp,
   Tooltip,
@@ -347,52 +348,6 @@ export function useAutomationTurn(
   };
 }
 
-const UNREADABLE_TIME = "Write the time as 2:00 AM.";
-
-function ClockField({
-  hour,
-  minute,
-  inputRef,
-  describedBy,
-  invalid,
-  onClock,
-  onUnreadable,
-}: {
-  hour: number;
-  minute: number;
-  inputRef: RefObject<HTMLInputElement | null>;
-  describedBy: string | undefined;
-  invalid: boolean | undefined;
-  onClock: (clock: { readonly hour: number; readonly minute: number }) => void;
-  onUnreadable: (unreadable: boolean) => void;
-}): React.JSX.Element {
-  const [typed, setTyped] = useState<string | undefined>(undefined);
-  const unreadable = typed !== undefined && clockOfWords(typed) === undefined;
-  useEffect(() => {
-    onUnreadable(unreadable);
-
-    return () => onUnreadable(false);
-  }, [unreadable, onUnreadable]);
-
-  return (
-    <TextField
-      ref={inputRef}
-      label="Time"
-      describedBy={describedBy}
-      invalid={invalid === true || unreadable}
-      value={typed ?? clockText(hour, minute)}
-      onEscape={() => inputRef.current?.blur()}
-      onChange={(text) => {
-        setTyped(text);
-        const clock = clockOfWords(text);
-
-        if (clock !== undefined) onClock(clock);
-      }}
-      onBlur={() => setTyped(unreadable ? typed : undefined)}
-    />
-  );
-}
-
 function OwnerRow({
   owner,
   owners,
@@ -556,30 +511,18 @@ function ScheduleRows({
   problem,
   onSchedule,
   onTimezone,
-  onUnreadable,
 }: {
   draft: AutomationDraft;
   problem: string | undefined;
   onSchedule: (schedule: ScheduleDraft) => void;
   onTimezone: (timezone: string) => void;
-  onUnreadable: (words: string | undefined) => void;
 }): React.JSX.Element {
   const now = new Date(useMinute());
   const cron = useRef<HTMLInputElement>(null);
-  const time = useRef<HTMLInputElement>(null);
   const { schedule, timezone } = draft;
   const zones = TIME_ZONES.includes(timezone) ? TIME_ZONES : [timezone, ...TIME_ZONES];
   const once = schedule.kind === SCHEDULE_KIND.ONCE;
   const today = dateToday(now.getTime(), timezone) ?? now.toISOString().slice(0, 10);
-  const [unreadableTime, setUnreadableTime] = useState(false);
-
-  const unreadable = unreadableTime ? UNREADABLE_TIME : undefined;
-
-  useEffect(() => {
-    onUnreadable(unreadable);
-
-    return () => onUnreadable(undefined);
-  }, [unreadable, onUnreadable]);
 
   const read = problem === undefined ? undefined : readSchedule(scheduleOf(draft), now);
 
@@ -675,14 +618,15 @@ function ScheduleRows({
                     <span
                       className={`${AUTOMATION_FIELD} automation-time-field [[data-ui-profile=web]_&]:w-automation-time`}
                     >
-                      <ClockField
-                        inputRef={time}
-                        hour={schedule.hour}
-                        minute={schedule.minute}
-                        describedBy={control["aria-describedby"]}
-                        invalid={control["aria-invalid"]}
-                        onClock={(clock) => onSchedule({ ...schedule, ...clock })}
-                        onUnreadable={setUnreadableTime}
+                      <TimePicker
+                        size="sm"
+                        aria-label="Time"
+                        value={clockTime(schedule)}
+                        aria-describedby={control["aria-describedby"]}
+                        aria-invalid={control["aria-invalid"]}
+                        onChange={(time) => {
+                          if (time !== null) onSchedule({ ...schedule, ...clockOfWords(time) });
+                        }}
                       />
                     </span>
                   )}
@@ -2205,7 +2149,6 @@ function EditorForm({
   onTarget,
   onPickAgent,
   onDraft,
-  onUnreadable,
   onSave,
 }: {
   draft: AutomationDraft;
@@ -2227,7 +2170,6 @@ function EditorForm({
   onTarget: (target: AutomationTargetKind) => void;
   onPickAgent: (agentId: string | null) => void;
   onDraft: (patch: Partial<AutomationDraft>) => void;
-  onUnreadable: (words: string | undefined) => void;
   onSave: () => void;
 }): React.JSX.Element {
   const choice = draftTriggerChoice(draft);
@@ -2329,7 +2271,6 @@ function EditorForm({
                 problem={problems[DRAFT_FIELD.SCHEDULE]}
                 onSchedule={(schedule) => onDraft({ schedule })}
                 onTimezone={(timezone) => onDraft({ timezone })}
-                onUnreadable={onUnreadable}
               />
             ) : kind === AUTOMATION_TRIGGER.GITHUB ? (
               <>
@@ -2715,14 +2656,12 @@ export function AutomationEditor({
   const taskBacked = automation !== undefined && automation.taskId !== null;
   const change = automation === undefined ? undefined : changeOf(draft, automation, defaults);
   const saved = automation === undefined ? undefined : automationDraft(automation, defaults);
-  const [unreadable, setUnreadable] = useState<string | undefined>(undefined);
-  const dirty = saved === undefined || !sameDraft(draft, saved) || unreadable !== undefined;
+  const dirty = saved === undefined || !sameDraft(draft, saved);
 
   const savedAgentId =
     saved !== undefined && saved.repository === draft.repository ? saved.agentId : null;
 
-  const written =
-    automation === undefined ? unreadable !== undefined || !sameDraft(draft, start) : dirty;
+  const written = automation === undefined ? !sameDraft(draft, start) : dirty;
 
   const narrow = room === SHELL_ROOM.NARROW;
   const split = useScreenSplit(room);
@@ -2742,12 +2681,7 @@ export function AutomationEditor({
     if (linked?.runId !== undefined) showRuns.current();
   }, [linked]);
   const now = useMinute();
-  const drafted = draftProblems(draft, repositoryHeld(automation), new Date(now), saved);
-
-  const problems: DraftProblems =
-    unreadable !== undefined && drafted[DRAFT_FIELD.SCHEDULE] === undefined
-      ? { ...drafted, [DRAFT_FIELD.SCHEDULE]: unreadable }
-      : drafted;
+  const problems = draftProblems(draft, repositoryHeld(automation), new Date(now), saved);
 
   const editDraft = (patch: Partial<AutomationDraft>) => {
     setDraft((was) => ({ ...was, ...patch }));
@@ -2985,7 +2919,6 @@ export function AutomationEditor({
             onTarget={chooseTarget}
             onPickAgent={pickAgent}
             onDraft={editDraft}
-            onUnreadable={setUnreadable}
             onSave={save}
           />
         </AutomationSetup>

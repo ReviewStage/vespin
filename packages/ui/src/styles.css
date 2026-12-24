@@ -71,6 +71,7 @@
 @import "./components/video-player/video-player.css";
 @import "./components/text-field/text-field.css";
 @import "./components/time/time.css";
+@import "./components/time-picker/time-picker.css";
 @import "./components/toast/toast.css";
 @import "./components/toolbar/toolbar.css";
 @import "./components/checkbox/checkbox.css";

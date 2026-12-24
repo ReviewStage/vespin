@@ -23,7 +23,6 @@ export const TEXT_FIELD_TYPE = {
   EMAIL: "email",
   URL: "url",
   PASSWORD: "password",
-  TIME: "time",
   NUMBER: "number",
 } as const;
 
@@ -99,9 +98,6 @@ const TEXT_FIELD_SIZE_CLASS = {
   [TEXT_FIELD_SIZE.TITLE]: "text-title font-title tracking-title",
   [TEXT_FIELD_SIZE.INLINE]: "[font:inherit] text-inherit pointer-coarse:text-touch",
 } as const satisfies Record<TextFieldSize, string | undefined>;
-
-const TIME_FIELD =
-  "appearance-none py-time-inset [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:min-h-time-value [&::-webkit-date-and-time-value]:text-start";
 
 const TEXT_AREA_GROW =
   "min-h-text-area-least max-h-text-area-grow-max field-sizing-content resize-none";
@@ -318,7 +314,6 @@ export function TextField({
             "ui-tf__input",
             TEXT_FIELD_SIZE_CLASS[size],
             TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
-            props.type === TEXT_FIELD_TYPE.TIME && TIME_FIELD,
           )}
           type={
             isPassword && revealed ? TEXT_FIELD_TYPE.TEXT : (props.type ?? TEXT_FIELD_TYPE.TEXT)
