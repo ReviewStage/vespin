@@ -112,6 +112,7 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly detail?: string;
   readonly hostOffline?: true;
   readonly hostRemoved?: true;
+  readonly imageDownloading?: true;
 }> {
   override get message(): string {
     const answer = `${asked(this.call)} failed: sandbox unavailable`;

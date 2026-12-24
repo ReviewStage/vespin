@@ -13,6 +13,7 @@ export const BOOT_WORDS = {
 
 const STEP_WORDS = {
   [BOOT_STEP.SANDBOX]: "Opening a sandbox…",
+  [BOOT_STEP.IMAGE]: "Downloading the agent image…",
   [BOOT_STEP.REPOSITORY]: "Checking out the repository…",
   [BOOT_STEP.AGENT]: "Starting the agent…",
 } as const satisfies Record<BootStep, string>;

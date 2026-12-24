@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -12,20 +13,22 @@ import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openChiefOfStaff, openWorkspace } from "@repo/database/testing";
-import { BOOT_FAILURE } from "@repo/features/agent-boot";
+import { BOOT_FAILURE, BOOT_PHASE, BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq, sql } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { endedAt } from "../../testing/agent-turns.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
-import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
-import { startBoot } from "./boot.js";
+import { MACHINE_UP, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { bootFailureReported, imageAskedAgain, startBoot } from "./boot.js";
+import { agentBootChecks } from "./reconcile.js";
 import { reportToStarter } from "./starter-report.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -353,6 +356,63 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
         expect(agentSessions.sent).toHaveLength(1);
         expect(said(agentSessions)).toContain("failed to boot");
       }),
+  );
+
+  it.effect("a boot whose host is still downloading its image waits and asks again", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { member, agent } = yield* openStarted();
+      const downloads = 30;
+      let booted = 0;
+
+      const sessions = {
+        ...agentSessions.sessions,
+        boot: () =>
+          Effect.sync(() => {
+            booted += 1;
+
+            return {
+              outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+              sessionId: `wrun_${randomUUID()}`,
+              up: Effect.succeed(
+                booted > downloads ? MACHINE_UP.AWAITS_HOST : MACHINE_UP.AWAITS_IMAGE,
+              ),
+            } as const;
+          }),
+      };
+
+      const sessionsFor = () => Effect.succeed(sessions);
+
+      const checks = agentBootChecks(
+        (failed, boot) => bootFailureReported(failed, boot, sessionsFor),
+        (waiting, attempt) => imageAskedAgain(waiting, attempt, sessionsFor),
+      );
+
+      yield* TestClock.setTime(agent.createdAt.getTime());
+      yield* startBoot(sessions, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Record the starter.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: member } },
+      }).pipe(Effect.provide(githubReaching([]).layer));
+
+      for (let minute = 1; minute <= downloads; minute += 1) {
+        expect(Option.getOrThrow(yield* agentBootOf(agent.id))).toMatchObject({
+          phase: BOOT_PHASE.STARTING,
+          step: BOOT_STEP.IMAGE,
+          phaseAt: agent.createdAt,
+        });
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* checks
+          .handle(agent.id, yield* Clock.currentTimeMillis)
+          .pipe(Effect.provide(githubReaching([]).layer));
+      }
+
+      expect(booted).toBe(downloads + 1);
+      expect(Option.getOrThrow(yield* agentBootOf(agent.id)).phase).toBe(BOOT_PHASE.STARTING);
+      expect(agentSessions.sent).toEqual([]);
+    }),
   );
 
   it.effect(
