@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { Effect } from "effect";
@@ -27,16 +28,24 @@ it.layer(getTestDB())("an agent's edit of the cloud setup", (it) => {
   it.effect("answers the script it replaced and the run action it removed", () =>
     Effect.gen(function* () {
       const reach = yield* ownedWorkspace;
-      yield* saveRepositorySetup(reach.userId, reach.workspaceId, RELAY, "pnpm install");
+      yield* saveRepositorySetup(
+        yield* memberDb(reach.userId),
+        reach.workspaceId,
+        RELAY,
+        "pnpm install",
+      );
 
       const saved = yield* runEditSandboxSetup(reach, {
         target: "setup",
         script: "pnpm install\npnpm build",
       });
 
-      const listed = yield* saveRunActions(reach.userId, reach.workspaceId, RELAY, [
-        { label: "Dev server", command: "pnpm dev" },
-      ]);
+      const listed = yield* saveRunActions(
+        yield* memberDb(reach.userId),
+        reach.workspaceId,
+        RELAY,
+        [{ label: "Dev server", command: "pnpm dev" }],
+      );
 
       const actionId = listed.runActions?.[0]?.actions[0]?.id;
       assert.ok(actionId !== undefined);

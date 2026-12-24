@@ -16,7 +16,14 @@ import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
-import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAccount,
+  openTaskAgent,
+  startTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
 import {
@@ -554,7 +561,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
         yield* setRunActions(
-          task.workspaceId,
+          yield* workspaceDb(userId, task.workspaceId, WORKSPACE_ROLE.OWNER),
           "acme/api",
           [
             { label: "Dev server", command: "pnpm dev:cloud" },
@@ -606,7 +613,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const kept = yield* Effect.forEach(["acme/api", "acme/web"], (repository) =>
           Effect.gen(function* () {
             yield* setRunActions(
-              task.workspaceId,
+              yield* workspaceDb(userId, task.workspaceId, WORKSPACE_ROLE.OWNER),
               repository,
               [{ label: "Dev server", command: `serve ${repository}` }],
               now,

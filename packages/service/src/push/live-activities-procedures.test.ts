@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listLiveActivityPhones } from "@repo/database/models/live-activity-store";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
 import { user } from "@repo/database/schemas/auth";
@@ -41,7 +42,7 @@ const openAccounts = (sender: Layer.Layer<ApnsSender> | Layer.Layer<never> = Lay
     }
 
     const phone = { deviceToken: token(), environment: PUSH_ENVIRONMENT.PRODUCTION };
-    yield* registerPushDevice(owner, {
+    yield* registerPushDevice(yield* memberDb(owner), {
       token: phone.deviceToken.toLowerCase(),
       environment: phone.environment,
       bundleId: BUNDLE_ID,

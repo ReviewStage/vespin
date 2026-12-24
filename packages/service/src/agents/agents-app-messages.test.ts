@@ -1032,7 +1032,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           task.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.API_KEY,
@@ -1084,7 +1084,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             .where(eq(agentTable.id, agent.id)),
         );
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           task.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.API_KEY,

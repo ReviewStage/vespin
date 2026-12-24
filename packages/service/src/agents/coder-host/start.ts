@@ -302,7 +302,9 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { preferences, keys, read } = yield* Effect.all(
     {
-      preferences: hostedStoreOrUnavailable(readMemberPreferences(userId, workspaceId)),
+      preferences: hostedStoreOrUnavailable(
+        readMemberPreferences(yield* memberDb(userId), workspaceId),
+      ),
       keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId, workspaceId)),
       read: catalog.read,
     },

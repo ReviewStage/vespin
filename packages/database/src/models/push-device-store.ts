@@ -10,6 +10,7 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { liveActivity } from "../schemas/live-activity.js";
 import { pushDevice } from "../schemas/push-device.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -229,9 +230,11 @@ const updateFailed = SqlSchema.void({
 });
 
 export function registerPushDevice(
-  userId: string,
+  db: MemberDatabase,
   registration: PushDeviceRegistration,
 ): PushDeviceEffect<void> {
+  const { userId } = db;
+
   return Effect.gen(function* () {
     const { token, environment } = registration;
     yield* deleteMovedLiveActivity({ userId, token, environment });
@@ -241,10 +244,10 @@ export function registerPushDevice(
 }
 
 export function unregisterPushDevice(
-  userId: string,
+  db: MemberDatabase,
   key: PushDeviceToken,
 ): PushDeviceEffect<boolean> {
-  return Effect.map(deleteOwnDevice({ userId, ...key }), (rows) => rows.length > 0);
+  return Effect.map(deleteOwnDevice({ userId: db.userId, ...key }), (rows) => rows.length > 0);
 }
 
 export function listPushDevices(userId: string): PushDeviceEffect<readonly PushDevice[]> {
@@ -256,11 +259,11 @@ export function deletePushDeviceToken(key: PushDeviceToken): PushDeviceEffect<bo
 }
 
 export function readPushDeviceStatus(
-  userId: string,
+  db: MemberDatabase,
   key: PushDeviceToken,
 ): PushDeviceEffect<Option.Option<PushDeviceStatusAnswer>> {
   return Effect.map(
-    findOwnStanding({ userId, ...key }),
+    findOwnStanding({ userId: db.userId, ...key }),
     Option.map((row) => ({
       notify: row.notify,
       lastDeliveredAt: row.lastDeliveredAt?.getTime() ?? null,
@@ -271,11 +274,14 @@ export function readPushDeviceStatus(
 }
 
 export function setPushDeviceNotify(
-  userId: string,
+  db: MemberDatabase,
   key: PushDeviceToken,
   notify: PushNotify,
 ): PushDeviceEffect<boolean> {
-  return Effect.map(updateOwnNotify({ userId, ...key, notify }), (rows) => rows.length > 0);
+  return Effect.map(
+    updateOwnNotify({ userId: db.userId, ...key, notify }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function recordPushDelivered(key: PushDeviceToken): PushDeviceEffect<void> {

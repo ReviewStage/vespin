@@ -1123,7 +1123,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
 
     return Effect.gen(function* () {
       const manager = yield* openManager;
-      yield* registerPushDevice(manager.userId, {
+      yield* registerPushDevice(yield* memberDb(manager.userId), {
         token: randomUUID().replaceAll("-", "").repeat(2),
         environment: PUSH_ENVIRONMENT.SANDBOX,
         bundleId: "dev.vespin.ios",

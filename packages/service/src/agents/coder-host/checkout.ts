@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
@@ -82,7 +83,7 @@ function identityOf(user: GitHubUser): CheckoutIdentity {
 
 const commitAuthorOf = (userId: string) =>
   Effect.map(
-    readAccountPreferences(userId),
+    Effect.flatMap(memberDb(userId), readAccountPreferences),
     (row) => row?.preferences.commitAuthor ?? COMMIT_AUTHOR_DEFAULT,
   );
 

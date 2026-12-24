@@ -23,35 +23,35 @@ export function workspaceEnvironmentProcedures(seams: WorkspaceEnvironmentProced
   const signedIn = hosted.workspaceEnvironment.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    list: handle(hostedOperations["workspaceEnvironment.list"], function* ({ input, userId }) {
-      return yield* listWorkspaceEnvironment(yield* keyRingIfHeld, userId, input.workspaceId);
+    list: handle(hostedOperations["workspaceEnvironment.list"], function* ({ input, db }) {
+      return yield* listWorkspaceEnvironment(yield* keyRingIfHeld, db, input.workspaceId);
     }),
 
     put: handle(
       hostedOperations["workspaceEnvironment.put"],
-      function* ({ input: { value, ...variable }, userId }) {
+      function* ({ input: { value, ...variable }, db }) {
         const answer = yield* putWorkspaceVariable(
           yield* hostedKeyRing,
-          userId,
+          db,
           variable,
           Redacted.make(value),
         );
 
-        yield* variablesSet(userId, variable.workspaceId);
+        yield* variablesSet(db.userId, variable.workspaceId);
 
         return answer;
       },
     ),
 
-    save: handle(hostedOperations["workspaceEnvironment.save"], function* ({ input, userId }) {
-      const answer = yield* saveWorkspaceVariables(yield* hostedKeyRing, userId, input);
-      yield* variablesSet(userId, input.workspaceId);
+    save: handle(hostedOperations["workspaceEnvironment.save"], function* ({ input, db }) {
+      const answer = yield* saveWorkspaceVariables(yield* hostedKeyRing, db, input);
+      yield* variablesSet(db.userId, input.workspaceId);
 
       return answer;
     }),
 
-    delete: handle(hostedOperations["workspaceEnvironment.delete"], function* ({ input, userId }) {
-      return yield* deleteWorkspaceVariable(yield* keyRingIfHeld, userId, input);
+    delete: handle(hostedOperations["workspaceEnvironment.delete"], function* ({ input, db }) {
+      return yield* deleteWorkspaceVariable(yield* keyRingIfHeld, db, input);
     }),
   });
 }

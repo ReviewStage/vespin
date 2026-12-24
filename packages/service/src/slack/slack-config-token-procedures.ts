@@ -5,8 +5,9 @@ import {
 } from "@repo/database/models/slack-config-token-store";
 import { hostedOperations } from "@repo/features/contract";
 import type { SlackConfigTokenAnswer } from "@repo/features/slack-config-token-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { DateTime, Effect, Option, Redacted } from "effect";
-import { answeredWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -23,9 +24,10 @@ export function slackConfigTokenProcedures(seams: SlackConfigTokenProcedureSeams
   const resource = hosted.slackConfigToken.use(accountMiddleware(seams.resolveUserId));
 
   return resource.router({
-    read: handle(hostedOperations["slackConfigToken.read"], function* ({ input, userId }) {
+    read: handle(hostedOperations["slackConfigToken.read"], function* ({ input, db, userId }) {
       const ring = yield* hostedKeyRing;
-      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
+      const { id: organizationId } = workspace;
 
       const token = yield* hostedStoreOrUnavailable(
         slackConfigTokenOf(ring, organizationId, userId),
@@ -34,9 +36,10 @@ export function slackConfigTokenProcedures(seams: SlackConfigTokenProcedureSeams
       return { saved: Option.isSome(token) } satisfies SlackConfigTokenAnswer;
     }),
 
-    save: handle(hostedOperations["slackConfigToken.save"], function* ({ input, userId }) {
+    save: handle(hostedOperations["slackConfigToken.save"], function* ({ input, db, userId }) {
       const ring = yield* hostedKeyRing;
-      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
+      const { id: organizationId } = workspace;
       const now = yield* DateTime.now;
 
       const saved = yield* hostedStoreOrUnavailable(
@@ -54,9 +57,10 @@ export function slackConfigTokenProcedures(seams: SlackConfigTokenProcedureSeams
       return { saved } satisfies SlackConfigTokenAnswer;
     }),
 
-    remove: handle(hostedOperations["slackConfigToken.remove"], function* ({ input, userId }) {
+    remove: handle(hostedOperations["slackConfigToken.remove"], function* ({ input, db, userId }) {
       yield* hostedKeyRing;
-      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
+      const { id: organizationId } = workspace;
       yield* hostedStoreOrUnavailable(removeSlackConfigToken(organizationId, userId));
 
       return { saved: false } satisfies SlackConfigTokenAnswer;

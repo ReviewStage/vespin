@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { dropChatGptDeviceLogin } from "@repo/database/models/chatgpt-device-login-store";
 import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { openProviderKey, sealProviderKey } from "@repo/database/models/provider-key-seal";
@@ -14,7 +15,7 @@ import {
   setSubscriptionLabel,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { reachesWorkspace } from "@repo/database/models/workspace-store";
 import { hostedOperations } from "@repo/features/contract";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import {
@@ -164,18 +165,18 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const keysWorkspaceOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   asked: string | undefined,
 ) {
   if (asked === undefined) {
-    const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(userId));
+    const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(db.userId));
 
     if (home === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
     return home;
   }
 
-  if (!(yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, asked)))) {
+  if (!(yield* hostedStoreOrUnavailable(reachesWorkspace(db, asked)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
@@ -183,13 +184,14 @@ export const keysWorkspaceOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const readerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   asked: string | undefined,
 ) {
-  const reader: KeysReader = {
-    userId,
+  const reader: KeysReader & { readonly db: MemberDatabase } = {
+    db,
+    userId: db.userId,
     ring: yield* hostedKeyRing,
-    workspaceId: yield* keysWorkspaceOf(userId, asked),
+    workspaceId: yield* keysWorkspaceOf(db, asked),
   };
 
   return reader;
@@ -352,13 +354,13 @@ const rejectedKey = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   polled: GeminiPlanPoll,
 ) {
   if (polled.connectedNow) {
     yield* recordServerEvent(
       SERVER_EVENT.PROVIDER_KEY_CREATE,
-      { userId },
+      { userId: db.userId },
       { provider: PROVIDER_KEY_PROVIDER.GOOGLE },
     );
   }
@@ -368,7 +370,7 @@ const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (polled.outcome === GEMINI_PLAN_LOGIN.CONNECTED) {
     return {
       ...answered,
-      keys: yield* keysAnswer(yield* readerOf(userId, polled.workspaceId)),
+      keys: yield* keysAnswer(yield* readerOf(db, polled.workspaceId)),
     };
   }
 
@@ -382,8 +384,8 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
   const keyed = hostedPart.use(accountMiddleware(seams.resolveUserId)).use(keyRingMiddleware);
 
   return keyed.router({
-    providerKeys: handle(hostedOperations["account.providerKeys"], function* ({ input, userId }) {
-      const reader = yield* readerOf(userId, input?.workspaceId);
+    providerKeys: handle(hostedOperations["account.providerKeys"], function* ({ input, db }) {
+      const reader = yield* readerOf(db, input?.workspaceId);
       yield* readChatGptUsage(reader.userId, reader.workspaceId, reader.ring);
 
       return yield* keysAnswer(reader);
@@ -391,8 +393,8 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     saveProviderKey: handle(
       hostedOperations["account.saveProviderKey"],
-      function* ({ input, userId }) {
-        const reader = yield* readerOf(userId, input.workspaceId);
+      function* ({ input, db, userId }) {
+        const reader = yield* readerOf(db, input.workspaceId);
         const { workspaceId, ring } = reader;
         const { provider } = input;
         const kind = input.kind ?? PROVIDER_KEY_KIND.API_KEY;
@@ -496,12 +498,12 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     copyProviderKeys: handle(
       hostedOperations["account.copyProviderKeys"],
-      function* ({ input, userId }) {
+      function* ({ input, db, userId }) {
         const ring = yield* hostedKeyRing;
         const { workspaceId, sourceWorkspaceId } = input;
 
         if (sourceWorkspaceId === workspaceId) {
-          return yield* keysAnswer(yield* readerOf(userId, workspaceId));
+          return yield* keysAnswer(yield* readerOf(db, workspaceId));
         }
 
         const now = yield* DateTime.nowAsDate;
@@ -530,8 +532,8 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     removeProviderKey: handle(
       hostedOperations["account.removeProviderKey"],
-      function* ({ input, userId }) {
-        const reader = yield* readerOf(userId, input.query.workspaceId);
+      function* ({ input, db, userId }) {
+        const reader = yield* readerOf(db, input.query.workspaceId);
         const { workspaceId, ring } = reader;
         const kind = input.query.kind ?? PROVIDER_KEY_KIND.API_KEY;
         const { subscriptionId } = input.query;
@@ -554,7 +556,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         }
 
         yield* hostedStoreOrUnavailable(
-          removeProviderKey(userId, workspaceId, input.query.provider, kind, subscriptionId),
+          removeProviderKey(reader.db, workspaceId, input.query.provider, kind, subscriptionId),
         );
 
         return yield* keysAnswer(reader);
@@ -563,11 +565,11 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     setProviderKeyForAgents: handle(
       hostedOperations["account.setProviderKeyForAgents"],
-      function* ({ input, userId }) {
-        const reader = yield* readerOf(userId, input.workspaceId);
+      function* ({ input, db }) {
+        const reader = yield* readerOf(db, input.workspaceId);
         yield* hostedStoreOrUnavailable(
           setProviderKeyForAgents(
-            reader.userId,
+            reader.db,
             reader.workspaceId,
             input.provider,
             input.kind,
@@ -580,29 +582,26 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       },
     ),
 
-    useResetCredit: handle(
-      hostedOperations["account.useResetCredit"],
-      function* ({ input, userId }) {
-        const reader = yield* readerOf(userId, input.workspaceId);
+    useResetCredit: handle(hostedOperations["account.useResetCredit"], function* ({ input, db }) {
+      const reader = yield* readerOf(db, input.workspaceId);
 
-        const outcome = yield* spentResetCredit(
-          reader.userId,
-          reader.workspaceId,
-          reader.ring,
-          input.subscriptionId,
-          input.idempotencyKey,
-        );
+      const outcome = yield* spentResetCredit(
+        reader.userId,
+        reader.workspaceId,
+        reader.ring,
+        input.subscriptionId,
+        input.idempotencyKey,
+      );
 
-        const keys = yield* keysAnswer(reader);
+      const keys = yield* keysAnswer(reader);
 
-        return Option.isNone(outcome) ? keys : { ...keys, resetCredit: outcome.value };
-      },
-    ),
+      return Option.isNone(outcome) ? keys : { ...keys, resetCredit: outcome.value };
+    }),
 
     refreshPlanUsage: handle(
       hostedOperations["account.refreshPlanUsage"],
-      function* ({ input, userId }) {
-        const reader = yield* readerOf(userId, input.workspaceId);
+      function* ({ input, db, userId }) {
+        const reader = yield* readerOf(db, input.workspaceId);
         const { workspaceId, ring } = reader;
 
         const [codex, claude] = yield* hostedStoreOrUnavailable(
@@ -626,12 +625,12 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     renameSubscription: handle(
       hostedOperations["account.renameSubscription"],
-      function* ({ input, userId }) {
-        const reader = yield* readerOf(userId, input.workspaceId);
+      function* ({ input, db }) {
+        const reader = yield* readerOf(db, input.workspaceId);
         const label = input.label?.trim() ?? "";
         yield* hostedStoreOrUnavailable(
           setSubscriptionLabel(
-            reader.userId,
+            reader.db,
             reader.workspaceId,
             input.provider,
             input.kind,
@@ -646,11 +645,11 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     setSubscriptionStopAt: handle(
       hostedOperations["account.setSubscriptionStopAt"],
-      function* ({ input, userId }) {
-        const reader = yield* readerOf(userId, input.workspaceId);
+      function* ({ input, db }) {
+        const reader = yield* readerOf(db, input.workspaceId);
         yield* hostedStoreOrUnavailable(
           setSubscriptionStopAt(
-            reader.userId,
+            reader.db,
             reader.workspaceId,
             input.subscriptionId,
             input.stopAtPercent,
@@ -663,11 +662,11 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     reorderSubscriptions: handle(
       hostedOperations["account.reorderSubscriptions"],
-      function* ({ input, userId }) {
-        const reader = yield* readerOf(userId, input.workspaceId);
+      function* ({ input, db }) {
+        const reader = yield* readerOf(db, input.workspaceId);
         yield* hostedStoreOrUnavailable(
           reorderSubscriptions(
-            reader.userId,
+            reader.db,
             reader.workspaceId,
             input.provider,
             input.subscriptionIds,
@@ -680,8 +679,8 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     startChatGptDeviceLogin: handle(
       hostedOperations["account.startChatGptDeviceLogin"],
-      function* ({ input, userId }) {
-        const { workspaceId, ring } = yield* readerOf(userId, input?.workspaceId);
+      function* ({ input, db, userId }) {
+        const { workspaceId, ring } = yield* readerOf(db, input?.workspaceId);
 
         if (!(yield* brake.check(userId)))
           return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
@@ -698,7 +697,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     pollChatGptDeviceLogin: handle(
       hostedOperations["account.pollChatGptDeviceLogin"],
-      function* ({ input, userId }) {
+      function* ({ input, db, userId }) {
         const ring = yield* hostedKeyRing;
 
         if (!(yield* pollBrake.check(userId))) {
@@ -723,7 +722,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
         return {
           ...answered,
-          keys: yield* keysAnswer(yield* readerOf(userId, polled.workspaceId)),
+          keys: yield* keysAnswer(yield* readerOf(db, polled.workspaceId)),
         };
       },
     ),
@@ -743,9 +742,9 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     startGeminiPlanLogin: handle(
       hostedOperations["account.startGeminiPlanLogin"],
-      function* ({ input, userId }) {
+      function* ({ input, db, userId }) {
         const { workspaceId: asked, ...landing } = input ?? {};
-        const { workspaceId } = yield* readerOf(userId, asked);
+        const { workspaceId } = yield* readerOf(db, asked);
 
         if (seams.agentBase === undefined) {
           return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
@@ -771,7 +770,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     pollGeminiPlanLogin: handle(
       hostedOperations["account.pollGeminiPlanLogin"],
-      function* ({ input, userId }) {
+      function* ({ input, db, userId }) {
         const ring = yield* hostedKeyRing;
 
         if (!(yield* pollBrake.check(userId))) {
@@ -779,7 +778,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         }
 
         return yield* geminiPlanAnswered(
-          userId,
+          db,
           yield* hostedStoreOrUnavailable(
             pollGeminiPlanLogin({ userId, loginId: input.loginId }, ring),
           ),
@@ -789,7 +788,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
     sendGeminiPlanLoginCode: handle(
       hostedOperations["account.sendGeminiPlanLoginCode"],
-      function* ({ input, userId }) {
+      function* ({ input, db, userId }) {
         const ring = yield* hostedKeyRing;
 
         if (!(yield* pollBrake.check(userId))) {
@@ -797,7 +796,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         }
 
         return yield* geminiPlanAnswered(
-          userId,
+          db,
           yield* hostedStoreOrUnavailable(
             sendGeminiPlanLoginCode(
               { userId, loginId: input.loginId },

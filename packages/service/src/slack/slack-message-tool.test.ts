@@ -955,7 +955,10 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           ],
         });
         expect(
-          yield* listWorkspaceSlackChannels(agent.userId, agent.organizationId).pipe(bot),
+          yield* listWorkspaceSlackChannels(
+            yield* memberDb(agent.userId),
+            agent.organizationId,
+          ).pipe(bot),
         ).toEqual({
           channels: [
             { id: CHANNEL, name: "release", private: false, joined: true },

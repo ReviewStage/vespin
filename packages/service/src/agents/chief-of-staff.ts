@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -116,7 +117,10 @@ function madeOn(
 
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
-    const preferences = yield* readMemberPreferences(membership.userId, membership.workspaceId);
+    const preferences = yield* readMemberPreferences(
+      yield* memberDb(membership.userId),
+      membership.workspaceId,
+    );
 
     if (
       preferences?.preferences.setupFinished !== true &&
@@ -146,7 +150,7 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   );
 
 const checkInZone = (userId: string, now: Date) =>
-  Effect.map(readAccountTimeZone(userId), (stored) =>
+  Effect.map(Effect.flatMap(memberDb(userId), readAccountTimeZone), (stored) =>
     Option.match(stored, {
       onNone: () => CHECK_IN.FALLBACK_ZONE,
       onSome: (timezone) =>

@@ -121,6 +121,7 @@ import {
   openTaskAgent,
   openWorkspace,
   startTask,
+  workspaceDb,
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
@@ -487,20 +488,26 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         const danaHome = yield* openWorkspace(dana);
         yield* TestClock.adjust("1 second");
         const danaOther = yield* openWorkspace(dana);
-        yield* writeMemberPreferences(dana, danaHome, {
+        yield* writeMemberPreferences(yield* memberDb(dana), danaHome, {
           agent: { model: "openai/gpt-6.1-sol", effort: "medium" },
           chaptersModel: CHAPTERS_MODEL.SONNET,
         });
-        yield* writeMemberPreferences(dana, danaOther, {
+        yield* writeMemberPreferences(yield* memberDb(dana), danaOther, {
           agent: { model: "anthropic/claude-opus-5.5", effort: "low" },
         });
-        yield* writeMemberPreferences(eli, yield* openWorkspace(eli), {
+        yield* writeMemberPreferences(yield* memberDb(eli), yield* openWorkspace(eli), {
           agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
           chaptersModel: CHAPTERS_MODEL.OPUS,
         });
 
-        const danaSound = yield* addSound(dana, "Glass", clipOf(1), SOUND_CLIP_SLOT.ASK);
-        yield* addSound(eli, "Knock", clipOf(2), SOUND_CLIP_SLOT.FINISH);
+        const danaSound = yield* addSound(
+          yield* memberDb(dana),
+          "Glass",
+          clipOf(1),
+          SOUND_CLIP_SLOT.ASK,
+        );
+
+        yield* addSound(yield* memberDb(eli), "Knock", clipOf(2), SOUND_CLIP_SLOT.FINISH);
         yield* keepRunsOnPick(dana, { machine: AGENT_MACHINE.VERCEL });
         yield* keepRunsOnPick(eli, { machine: AGENT_MACHINE.DEVICE, deviceId: randomUUID() });
 
@@ -560,7 +567,7 @@ it.layer(getTestDB())("the account's live reads", (it) => {
       Effect.gen(function* () {
         const dana = yield* openUser;
         const workspaceId = yield* openWorkspace(dana);
-        yield* writeMemberPreferences(dana, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(dana), workspaceId, {
           agentPermissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
         });
 
@@ -572,7 +579,7 @@ it.layer(getTestDB())("the account's live reads", (it) => {
           });
 
         const before = yield* digest();
-        yield* writeMemberPreferences(dana, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(dana), workspaceId, {
           agentPermissionMode: AGENT_PERMISSION_MODE.AUTO,
         });
 
@@ -1124,7 +1131,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         expect(yield* open(dana, "root0001")).toBe(false);
         expect(prompts).toHaveLength(0);
 
-        yield* writeAccountPreferences(dana, {
+        yield* writeAccountPreferences(yield* memberDb(dana), {
           experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
         });
 
@@ -2491,25 +2498,27 @@ it.layer(getTestDB())("a workspace's sandbox moved read", (it) => {
         const workspaceId = yield* openWorkspace(owner);
         yield* joinWorkspace(workspaceId, teammate);
         const elsewhere = yield* openWorkspace(outsider);
+        const owned = yield* workspaceDb(owner, workspaceId, WORKSPACE_ROLE.OWNER);
+        const outsiders = yield* workspaceDb(outsider, elsewhere, WORKSPACE_ROLE.OWNER);
         const savedAt = new Date("2026-12-01T12:00:00.000Z");
         const secretWords = "only-the-setup-get-answers-this";
 
-        yield* setWorkspaceSandboxVcpus(workspaceId, 8, savedAt);
-        yield* setInstallScript(workspaceId, `echo ${secretWords}`, savedAt);
+        yield* setWorkspaceSandboxVcpus(owned, 8, savedAt);
+        yield* setInstallScript(owned, `echo ${secretWords}`, savedAt);
         yield* setRepositorySetup(
-          workspaceId,
+          owned,
           "acme/relay",
           REPOSITORY_SCRIPT_KIND.SETUP,
           `echo ${secretWords}`,
           savedAt,
         );
         yield* setRunActions(
-          workspaceId,
+          owned,
           "acme/relay",
           [{ label: "Dev", command: `echo ${secretWords}` }],
           savedAt,
         );
-        yield* setInstallScript(elsewhere, "echo theirs", savedAt);
+        yield* setInstallScript(outsiders, "echo theirs", savedAt);
         const path = `/api/live/workspace-sandbox-moved?workspaceId=${workspaceId}`;
 
         const read = (bearer: string) =>
@@ -2872,13 +2881,13 @@ it.layer(getTestDB())("a workspace's environment variables' live read", (it) => 
         const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
         const secretValue = `secret-${randomUUID()}`;
 
-        yield* saveWorkspaceVariables(ring, owner, {
+        yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
           workspaceId,
           secret: true,
           variables: [{ name: "API_TOKEN", value: secretValue }],
         });
 
-        yield* saveWorkspaceVariables(ring, owner, {
+        yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
           workspaceId,
           secret: false,
           variables: [

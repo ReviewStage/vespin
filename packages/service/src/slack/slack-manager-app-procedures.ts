@@ -21,9 +21,10 @@ import {
   slackHandleClashingChannel,
   slackManagerAppUrl,
 } from "@repo/features/slack-manager-app-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
-import { answeredWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { listMembers } from "../accounts/workspace-members.js";
 import { agentLink } from "../agents/written-mentions.js";
 import {
@@ -365,9 +366,10 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
   const resource = hosted.slackManagerApp.use(accountMiddleware(seams.resolveUserId));
 
   return resource.router({
-    list: handle(hostedOperations["slackManagerApp.list"], function* ({ input, userId }) {
+    list: handle(hostedOperations["slackManagerApp.list"], function* ({ input, db, userId }) {
       yield* hostedKeyRing;
-      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
+      const { id: organizationId } = workspace;
 
       const standings = yield* hostedStoreOrUnavailable(
         slackManagerAppStandings(userId, organizationId),
@@ -415,9 +417,9 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
     }),
     create: handle(
       hostedOperations["slackManagerApp.create"],
-      function* ({ input, userId, request }) {
+      function* ({ input, db, userId, request }) {
         const ring = yield* hostedKeyRing;
-        const agent = yield* workspaceManager(userId, input.workspaceId, input.agentId);
+        const agent = yield* workspaceManager(db, input.workspaceId, input.agentId);
 
         const existing = yield* hostedStoreOrUnavailable(
           slackManagerAppOfAgent(ring, agent.organizationId, agent.id),
@@ -479,7 +481,7 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
     ),
     installUrl: handle(
       hostedOperations["slackManagerApp.installUrl"],
-      function* ({ input, userId, request }) {
+      function* ({ input, db, userId, request }) {
         const ring = yield* hostedKeyRing;
         const { origin } = new URL(request.url);
         const installer = { userId, organizationId: input.workspaceId, agentId: input.agentId };
@@ -489,7 +491,7 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
           onSome: (found) =>
             syncManagerSlackApp(ring, userId, found, origin).pipe(Effect.as(found.app)),
           onNone: () =>
-            workspaceManager(userId, input.workspaceId, input.agentId).pipe(
+            workspaceManager(db, input.workspaceId, input.agentId).pipe(
               Effect.flatMap((agent) =>
                 createManagerSlackApp(ring, userId, agent, pickedHandle(input.handle), origin),
               ),

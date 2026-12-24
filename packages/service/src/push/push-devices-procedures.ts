@@ -27,26 +27,23 @@ export function pushDevicesProcedures(seams: PushDevicesProcedureSeams) {
   const signedIn = hosted.pushDevices.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    register: handle(
-      hostedOperations["pushDevices.register"],
-      function* ({ input, userId, request }) {
-        const client = presentedClient(request.headers);
-        yield* hostedStoreOrUnavailable(
-          registerPushDevice(userId, {
-            token: input.token.toLowerCase(),
-            environment: input.environment,
-            bundleId: input.bundleId,
-            ...(client === undefined ? undefined : { apiVersion: client.apiVersion }),
-          }),
-        );
-
-        return DONE;
-      },
-    ),
-
-    unregister: handle(hostedOperations["pushDevices.unregister"], function* ({ input, userId }) {
+    register: handle(hostedOperations["pushDevices.register"], function* ({ input, db, request }) {
+      const client = presentedClient(request.headers);
       yield* hostedStoreOrUnavailable(
-        unregisterPushDevice(userId, {
+        registerPushDevice(db, {
+          token: input.token.toLowerCase(),
+          environment: input.environment,
+          bundleId: input.bundleId,
+          ...(client === undefined ? undefined : { apiVersion: client.apiVersion }),
+        }),
+      );
+
+      return DONE;
+    }),
+
+    unregister: handle(hostedOperations["pushDevices.unregister"], function* ({ input, db }) {
+      yield* hostedStoreOrUnavailable(
+        unregisterPushDevice(db, {
           token: input.token.toLowerCase(),
           environment: input.environment,
         }),
@@ -55,9 +52,9 @@ export function pushDevicesProcedures(seams: PushDevicesProcedureSeams) {
       return DONE;
     }),
 
-    status: handle(hostedOperations["pushDevices.status"], function* ({ input, userId }) {
+    status: handle(hostedOperations["pushDevices.status"], function* ({ input, db }) {
       const standing = yield* hostedStoreOrUnavailable(
-        readPushDeviceStatus(userId, {
+        readPushDeviceStatus(db, {
           token: input.token.toLowerCase(),
           environment: input.environment,
         }),
@@ -68,17 +65,17 @@ export function pushDevicesProcedures(seams: PushDevicesProcedureSeams) {
       return standing.value;
     }),
 
-    notify: handle(hostedOperations["pushDevices.notify"], function* ({ input, userId }) {
+    notify: handle(hostedOperations["pushDevices.notify"], function* ({ input, db }) {
       const held = yield* hostedStoreOrUnavailable(
         setPushDeviceNotify(
-          userId,
+          db,
           { token: input.token.toLowerCase(), environment: input.environment },
           input.notify,
         ),
       );
 
       if (!held) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      yield* refreshLiveActivitiesAfterResponse([userId]);
+      yield* refreshLiveActivitiesAfterResponse([db.userId]);
 
       return DONE;
     }),

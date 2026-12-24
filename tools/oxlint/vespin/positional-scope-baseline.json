@@ -1,31 +1,4 @@
 {
-  "packages/database/src/models/account-allowed-commands.ts": [
-    "listAllowedCommands",
-    "removeAllowedCommand"
-  ],
-  "packages/database/src/models/account-sounds.ts": [
-    "addSound",
-    "chooseSound",
-    "readSoundClip",
-    "removeSound",
-    "renameSound"
-  ],
-  "packages/database/src/models/account-store.ts": [
-    "accountChaptersProvider",
-    "accountExperimentOn",
-    "readAccountAccess",
-    "readAccountCreatedAt",
-    "readAccountCredit",
-    "readAccountPreferences",
-    "readMemberPreferences",
-    "writeAccountPreferences",
-    "writeMemberPreferences"
-  ],
-  "packages/database/src/models/account-time-zone.ts": [
-    "readAccountTimeZone",
-    "writeAccountTimeZone"
-  ],
-  "packages/database/src/models/account-view-choices.ts": ["writeViewChoice"],
   "packages/database/src/models/agent-approvals.ts": ["readApproval"],
   "packages/database/src/models/agent-boot-store.ts": [
     "agentBootAwaitsImage",
@@ -346,12 +319,6 @@
     "openIntegrationInstallIntent",
     "workspaceIntegrationInstallations"
   ],
-  "packages/database/src/models/invitation-store.ts": [
-    "cancelWorkspaceInvitation",
-    "isWorkspaceMemberAddress",
-    "pendingWorkspaceInvitations",
-    "workspaceMemberAddresses"
-  ],
   "packages/database/src/models/later-items.ts": [
     "completeLaterItem",
     "listLaterItems",
@@ -365,7 +332,6 @@
   ],
   "packages/database/src/models/live-activity-store.ts": [
     "claimLiveActivityStart",
-    "endLiveActivityOnPhone",
     "forgetLiveActivityToken",
     "listLiveActivityPhones",
     "listRunningAgentTurns",
@@ -376,7 +342,6 @@
     "recordLiveActivityEnded",
     "recordLiveActivityPushed",
     "recordLiveActivityRefreshDue",
-    "registerLiveActivityToken",
     "releaseLiveActivityStart"
   ],
   "packages/database/src/models/mac-app-icon-store.ts": [
@@ -415,11 +380,8 @@
   ],
   "packages/database/src/models/manager-faces.ts": ["pickManagerFace"],
   "packages/database/src/models/manager-member-store.ts": [
-    "addManagerMember",
     "leaveWorkspaceManagers",
-    "makeManagerPublic",
-    "managersOwnedBy",
-    "removeManagerMember"
+    "managersOwnedBy"
   ],
   "packages/database/src/models/memory-recall-store.ts": ["logMemoryRecalls", "tallyMemoryRecalls"],
   "packages/database/src/models/memory-store.ts": [
@@ -460,14 +422,6 @@
   ],
   "packages/database/src/models/native-call-keys.ts": ["nativeCallKeyOf"],
   "packages/database/src/models/oauth-grants.ts": ["listOAuthGrants", "revokeOAuthClient"],
-  "packages/database/src/models/organization-store.ts": [
-    "deleteWorkspaceRows",
-    "handOverWorkspace",
-    "removeWorkspaceMember",
-    "renameWorkspace",
-    "setWorkspaceLogo",
-    "setWorkspaceMemberRole"
-  ],
   "packages/database/src/models/origins.ts": [
     "agentRowWorksFor",
     "agentWorksFor",
@@ -489,23 +443,12 @@
     "claimPlanUsageAsk",
     "listAccountProviderKeyRows",
     "listProviderKeyRows",
-    "removeProviderKey",
-    "reorderSubscriptions",
     "resealProviderKey",
     "setPlanUsageWindows",
-    "setProviderKeyForAgents",
     "setProviderKeyStatus",
-    "setSubscriptionLabel",
-    "setSubscriptionStopAt",
     "withProviderKeyLocked"
   ],
-  "packages/database/src/models/push-device-store.ts": [
-    "listPushDevices",
-    "readPushDeviceStatus",
-    "registerPushDevice",
-    "setPushDeviceNotify",
-    "unregisterPushDevice"
-  ],
+  "packages/database/src/models/push-device-store.ts": ["listPushDevices"],
   "packages/database/src/models/recorded-session.ts": [
     "recordedSessionRuntime",
     "standingSessionsOf"
@@ -596,21 +539,10 @@
     "workspaceTurnQueued"
   ],
   "packages/database/src/models/usage-charges.ts": [
-    "earliestWorkspaceUsage",
-    "workspaceMonthDayTotals",
     "workspaceMonthMemberTotals",
-    "workspaceMonthRepositoryTotals",
-    "workspaceMonthTopAgents",
-    "workspaceMonthTotals",
-    "workspaceRangeSandboxDayTotals"
+    "workspaceMonthTotals"
   ],
   "packages/database/src/models/voice-calls.ts": ["listStandingVoiceCalls"],
-  "packages/database/src/models/workspace-activity.ts": [
-    "earliestWorkspaceAgent",
-    "workspaceAgentsStarted",
-    "workspaceAgentsStartedByDay",
-    "workspaceMergedPullRequests"
-  ],
   "packages/database/src/models/workspace-billing.ts": [
     "recordMetronomeContract",
     "recordMetronomeCustomer",
@@ -627,11 +559,8 @@
   ],
   "packages/database/src/models/workspace-environment-store.ts": [
     "listWorkspaceVariables",
-    "openWorkspaceConfigsFor",
     "openWorkspaceEnvironment",
-    "openWorkspaceEnvironmentNamingSecrets",
-    "removeWorkspaceVariable",
-    "setWorkspaceVariables"
+    "openWorkspaceEnvironmentNamingSecrets"
   ],
   "packages/database/src/models/workspace-experiment-store.ts": [
     "graduatedOnSince",
@@ -646,31 +575,19 @@
     "readWorkspaceSandboxProvider",
     "setWorkspaceSandboxProvider"
   ],
-  "packages/database/src/models/workspace-sandbox-script-run-store.ts": ["listScriptRuns"],
   "packages/database/src/models/workspace-sandbox-script-store.ts": [
-    "editRunActions",
-    "listRepositorySetups",
-    "listRunActions",
     "readInstallScript",
     "readRepositorySetup",
-    "readRunActions",
-    "removeInstallScript",
-    "removeRepositorySetup",
-    "setInstallScript",
-    "setRepositorySetup",
-    "setRunActions"
+    "readRunActions"
   ],
-  "packages/database/src/models/workspace-sandbox-size-store.ts": [
-    "readWorkspaceSandboxVcpus",
-    "setWorkspaceSandboxVcpus"
-  ],
+  "packages/database/src/models/workspace-sandbox-size-store.ts": ["readWorkspaceSandboxVcpus"],
   "packages/database/src/models/workspace-seeds.ts": [
     "forgetWorkspaceSeed",
     "recordWorkspaceSeed",
     "workspaceSeedOf",
     "workspaceSeedsIn"
   ],
-  "packages/database/src/models/workspace-slug-store.ts": ["setWorkspaceSlug", "workspaceIdOfSlug"],
+  "packages/database/src/models/workspace-slug-store.ts": ["workspaceIdOfSlug"],
   "packages/database/src/models/workspace-store.ts": [
     "agentReachableBy",
     "agentReadableBy",
@@ -703,7 +620,6 @@
     "workspaceReachableBy",
     "workspacesWithTasks"
   ],
-  "packages/database/src/models/workspace-token-usage.ts": ["workspaceTokenTotals"],
   "packages/database/src/models/write-receipts.ts": ["keepWriteReceipt", "writeReceiptStands"],
   "packages/database/src/models/writer.ts": ["unsentTurnLines"]
 }

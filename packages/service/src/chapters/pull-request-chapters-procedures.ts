@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { accountChaptersProvider } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import {
@@ -231,7 +231,9 @@ const generatingNow = /* @__PURE__ */ Effect.fnUntraced(function* (
 const ownKeysFor = (userId: string, workspaceId: string, named: ModelApiProvider | undefined) =>
   Effect.gen(function* () {
     const environment = yield* HostedEnvironment;
-    const preferred = named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(userId)));
+
+    const preferred =
+      named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(yield* memberDb(userId))));
 
     return yield* hostedStoreOrUnavailable(ownKeysOf(userId, workspaceId, preferred, environment));
   });

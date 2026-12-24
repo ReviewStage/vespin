@@ -10,6 +10,7 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
@@ -566,10 +567,12 @@ export function readServersOverAgent(
 }
 
 export function allowManagerServers(
-  ownerId: string,
+  db: MemberDatabase,
   managerId: string,
   servers: readonly string[],
 ): ManagerMemberEffect<boolean> {
+  const ownerId = db.userId;
+
   return Effect.map(
     updateAllowedServers({ managerId, userId: ownerId, allowedServers: [...new Set(servers)] }),
     (rows) => rows.length > 0,
@@ -604,10 +607,12 @@ export function managersOwnedBy(
 }
 
 export function addManagerMember(
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
   addedId: string,
 ): ManagerMemberEffect<Option.Option<readonly ManagerMember[]>> {
+  const { userId } = db;
+
   return inTransaction(
     Effect.gen(function* () {
       const locked = yield* lockReachedManager({ managerId, userId });
@@ -631,10 +636,12 @@ export function addManagerMember(
 }
 
 export function removeManagerMember(
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
   removedId: string,
 ): ManagerMemberEffect<Option.Option<ManagerDeparture>> {
+  const { userId } = db;
+
   return inTransaction(
     Effect.gen(function* () {
       const locked = yield* lockReachedManager({ managerId, userId });
@@ -680,9 +687,11 @@ export function managerToMakePrivate(
 }
 
 export function makeManagerPrivate(
-  adminId: string,
+  db: MemberDatabase,
   managerId: string,
 ): ManagerMemberEffect<readonly ManagerMember[], ManagerNotMadePrivate> {
+  const adminId = db.userId;
+
   return inTransaction(
     Effect.gen(function* () {
       yield* lockManager(managerId);
@@ -700,9 +709,11 @@ export function makeManagerPrivate(
 }
 
 export function makeManagerPublic(
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
 ): ManagerMemberEffect<readonly ManagerMember[], ManagerNotMadePublic> {
+  const { userId } = db;
+
   return inTransaction(
     Effect.gen(function* () {
       const locked = yield* lockReachedManager({ managerId, userId });
@@ -720,10 +731,12 @@ export function makeManagerPublic(
 }
 
 export function handOverManager(
-  ownerId: string,
+  db: MemberDatabase,
   managerId: string,
   heirId: string,
 ): ManagerMemberEffect<Option.Option<readonly ManagerMember[]>> {
+  const ownerId = db.userId;
+
   return inTransaction(
     Effect.gen(function* () {
       const locked = yield* lockReachedManager({ managerId, userId: ownerId });

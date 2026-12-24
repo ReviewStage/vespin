@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import { openIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import {
@@ -9,8 +10,9 @@ import {
 import type { Workspace } from "@repo/database/models/workspace-store";
 import type { WorkspaceSlackBot, WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Data, Effect, Option } from "effect";
-import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -54,19 +56,22 @@ function withTxid(slackBot: WorkspaceSlackBot, txid: Option.Option<string>): Wor
 }
 
 export const readSlackBot = Effect.fn("web/readSlackBot")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ) {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
 
   return yield* workspaceSlackBot(workspace);
 });
 
 export const listWorkspaceSlackChannels = Effect.fn("web/listWorkspaceSlackChannels")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceSlackBotChannels, HostedRefusal, DatabaseServices | SlackBot> {
-  const { id } = yield* answeredWorkspace(userId, workspaceId);
+  const {
+    workspace: { id },
+  } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
+
   const bot = yield* (yield* SlackBot).forWorkspace(id);
 
   if (!bot.connected) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -87,18 +92,18 @@ export const listWorkspaceSlackChannels = Effect.fn("web/listWorkspaceSlackChann
 });
 
 export const installSlackBot = Effect.fn("web/installSlackBot")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   origin: string,
 ) {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
 
   const settings = yield* (yield* SlackApp).settings.pipe(
     Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
   );
 
   const state = yield* hostedStoreOrUnavailable(
-    openIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK, userId, workspace.id),
+    openIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK, db.userId, workspace.id),
   );
 
   return {
@@ -112,31 +117,31 @@ export const installSlackBot = Effect.fn("web/installSlackBot")(function* (
 });
 
 export const disconnectSlackBot = Effect.fn("web/disconnectSlackBot")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ) {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const txid = yield* hostedStoreOrUnavailable(deleteSlackInstallation(workspace.id));
 
   return withTxid(yield* workspaceSlackBot(workspace), txid);
 });
 
 export const setSlackNotifications = Effect.fn("web/setSlackNotifications")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   notifications: boolean,
 ) {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
-  const txid = yield* hostedStoreOrUnavailable(writeSlackNotifications(userId, notifications));
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
+  const txid = yield* hostedStoreOrUnavailable(writeSlackNotifications(db.userId, notifications));
 
   return { ...(yield* workspaceSlackBot(workspace)), txid };
 });
 
 export const connectedSlackBot = Effect.fn("web/connectedSlackBot")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal, SlackBotServices> {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(workspace.id));
 
   if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -147,7 +152,7 @@ export const connectedSlackBot = Effect.fn("web/connectedSlackBot")(function* (
 });
 
 export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   update: SlackBotUpdate,
 ): Effect.fn.Return<
@@ -155,14 +160,14 @@ export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
   HostedRefusal | SlackBotUpdateUnconfirmed,
   SlackBotServices
 > {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const { notifications } = update;
 
   const txid =
     notifications === undefined
       ? Option.none<string>()
       : Option.some(
-          yield* hostedStoreOrUnavailable(writeSlackNotifications(userId, notifications)),
+          yield* hostedStoreOrUnavailable(writeSlackNotifications(db.userId, notifications)),
         );
 
   const answered = yield* workspaceSlackBot(workspace).pipe(

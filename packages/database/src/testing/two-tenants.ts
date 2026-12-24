@@ -87,7 +87,7 @@ import { DEVICE_LAYOUT } from "./devices.js";
 import { openInboxItem, openManagerAgent, openPrivateManager } from "./task-agents.js";
 import { createTask } from "./tasks.js";
 import { openRunningTurn } from "./turns.js";
-import { joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "./workspaces.js";
+import { joinWorkspace, openWorkspace, WORKSPACE_ROLE, workspaceDb } from "./workspaces.js";
 
 const TWO_TENANTS = { ONE: "tenantone", TWO: "tenanttwo" } as const;
 
@@ -132,15 +132,16 @@ type TenantPlace = Effect.Success<ReturnType<typeof openTenantPlace>>;
 const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
   Effect.gen(function* () {
     const db = yield* Database;
+    const member = yield* memberDb(userId);
     const deviceId = randomUUID();
-    yield* writeAccountPreferences(userId, { preferences: {} });
+    yield* writeAccountPreferences(member, { preferences: {} });
     yield* addSound(
-      userId,
+      member,
       `${mark} chime`,
       { contentType: SOUND_CLIP_TYPE.WAV, bytes: new Uint8Array(WAV_BYTES) },
       SOUND_CLIP_SLOT.FINISH,
     );
-    yield* writeViewChoice(userId, {
+    yield* writeViewChoice(member, {
       id: randomUUID(),
       key: VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS,
       organizationId: workspaceId,
@@ -207,16 +208,11 @@ const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
 const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =>
   Effect.gen(function* () {
     const db = yield* Database;
-    yield* setWorkspaceSandboxVcpus(workspaceId, 8, now);
-    yield* setInstallScript(workspaceId, `echo ${mark}`, now);
-    yield* setRepositorySetup(
-      workspaceId,
-      repository,
-      REPOSITORY_SCRIPT_KIND.SETUP,
-      `echo ${mark}`,
-      now,
-    );
-    yield* setRunActions(workspaceId, repository, [{ label: mark, command: `echo ${mark}` }], now);
+    const owned = yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.OWNER);
+    yield* setWorkspaceSandboxVcpus(owned, 8, now);
+    yield* setInstallScript(owned, `echo ${mark}`, now);
+    yield* setRepositorySetup(owned, repository, REPOSITORY_SCRIPT_KIND.SETUP, `echo ${mark}`, now);
+    yield* setRunActions(owned, repository, [{ label: mark, command: `echo ${mark}` }], now);
     yield* rememberMemory(workspaceId, userId, `${mark} ships from main.`, undefined);
     yield* installSkill(userId, {
       owner: { scope: INSTALLED_SKILL_SCOPE.WORKSPACE, organizationId: workspaceId },

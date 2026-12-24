@@ -39,8 +39,8 @@ const services = Layer.mergeAll(
 const memberWithCheckIn = Effect.gen(function* () {
   const userId = yield* openAccount;
   const workspaceId = yield* openWorkspace(userId);
-  yield* writeAccountPreferences(userId, { setupFinished: true });
-  yield* writeAccountTimeZone(userId, "America/New_York");
+  yield* writeAccountPreferences(yield* memberDb(userId), { setupFinished: true });
+  yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
   yield* chiefOfStaffEnsured({ userId, workspaceId });
   const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
 
@@ -179,7 +179,9 @@ const onMondayMorning = <A, E, R>(test: (steered: Steered[]) => Effect.Effect<A,
 
 const roundsTurned = (userId: string, on: boolean) =>
   Effect.andThen(
-    writeAccountPreferences(userId, { experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: on } }),
+    Effect.flatMap(memberDb(userId), (db) =>
+      writeAccountPreferences(db, { experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: on } }),
+    ),
     chiefOfStaffRoundsArmed(userId),
   );
 
@@ -261,11 +263,11 @@ it.layer(services)("a weekday check-in beside a Chief of Staff's rounds", (it) =
         Effect.gen(function* () {
           const userId = yield* openAccount;
           const workspaceId = yield* openWorkspace(userId);
-          yield* writeAccountPreferences(userId, {
+          yield* writeAccountPreferences(yield* memberDb(userId), {
             setupFinished: true,
             experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
           });
-          yield* writeAccountTimeZone(userId, "America/New_York");
+          yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
 
           yield* chiefOfStaffEnsured({ userId, workspaceId });
 

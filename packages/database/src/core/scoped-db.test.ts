@@ -46,6 +46,7 @@ import {
   openTaskAgent,
   openTwoTenants,
   openWorkspace,
+  WORKSPACE_ROLE,
 } from "../testing/index.js";
 import { Database } from "./query.js";
 import { memberDb, runAsSystem, scopedDb } from "./scoped-db.js";
@@ -710,6 +711,43 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           .from(workspaceTokenRepository)
           .where(everywhere),
       ).toEqual([{ id: foreign.workspace }]);
+    }),
+  );
+
+  it.effect("answers a workspace's handle only to a member who holds the role asked for", () =>
+    Effect.gen(function* () {
+      const [owner, admin, plain, outsider] = [
+        yield* openAccount,
+        yield* openAccount,
+        yield* openAccount,
+        yield* openAccount,
+      ];
+
+      const workspaceId = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
+      yield* joinWorkspace(workspaceId, plain, WORKSPACE_ROLE.MEMBER);
+
+      const answered = (userId: string) =>
+        Effect.forEach(
+          [WORKSPACE_ROLE.MEMBER, WORKSPACE_ROLE.ADMIN, WORKSPACE_ROLE.OWNER],
+          (role) =>
+            memberDb(userId).pipe(
+              Effect.flatMap((db) => db.requireRole(workspaceId, role)),
+              Effect.match({
+                onSuccess: (db) => [db.workspace.id, db.userId],
+                onFailure: (refused) => refused._tag,
+              }),
+            ),
+        );
+
+      const REQUIRED = "WorkspaceRoleRequired";
+      const UNREACHED = "WorkspaceUnreached";
+      const held = (userId: string) => [workspaceId, userId];
+
+      expect(yield* answered(owner)).toEqual([held(owner), held(owner), held(owner)]);
+      expect(yield* answered(admin)).toEqual([held(admin), held(admin), REQUIRED]);
+      expect(yield* answered(plain)).toEqual([held(plain), REQUIRED, REQUIRED]);
+      expect(yield* answered(outsider)).toEqual([UNREACHED, UNREACHED, UNREACHED]);
     }),
   );
 

@@ -305,7 +305,9 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
         const declining = yield* openGithubUser();
 
-        yield* writeAccountPreferences(declining, { commitAuthor: COMMIT_AUTHOR.APP });
+        yield* writeAccountPreferences(yield* memberDb(declining), {
+          commitAuthor: COMMIT_AUTHOR.APP,
+        });
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "2.000");
         yield* askedBy(agent, workspaceId, declining, "3.000");

@@ -16,6 +16,7 @@ import { Effect, Equivalence, Option, Redacted, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseClient, type DatabaseServices } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import {
   accountProviderKey,
   type StoredResetCredits,
@@ -772,14 +773,14 @@ export function resealProviderKey(
 }
 
 export function removeProviderKey(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
   subscriptionId?: string,
 ): TaskStoreEffect<void> {
   return deleteRow({
-    userId,
+    userId: db.userId,
     workspaceId,
     provider,
     kind,
@@ -788,7 +789,7 @@ export function removeProviderKey(
 }
 
 export function setProviderKeyForAgents(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
@@ -797,7 +798,7 @@ export function setProviderKeyForAgents(
 ): TaskStoreEffect<boolean> {
   return Effect.map(
     updateForAgents({
-      userId,
+      userId: db.userId,
       workspaceId,
       provider,
       kind,
@@ -809,34 +810,36 @@ export function setProviderKeyForAgents(
 }
 
 export function setSubscriptionLabel(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
   subscriptionId: string,
   label: string | null,
 ): TaskStoreEffect<void> {
-  return updateLabel({ userId, workspaceId, provider, kind, subscriptionId, label });
+  return updateLabel({ userId: db.userId, workspaceId, provider, kind, subscriptionId, label });
 }
 
 export function setSubscriptionStopAt(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   subscriptionId: string,
   stopAtPercent: number | null,
 ): TaskStoreEffect<boolean> {
   return Effect.map(
-    updateStopAt({ userId, workspaceId, subscriptionId, stopAtPercent }),
+    updateStopAt({ userId: db.userId, workspaceId, subscriptionId, stopAtPercent }),
     (rows) => rows.length > 0,
   );
 }
 
 export function reorderSubscriptions(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   provider: ProviderKeyProvider,
   ids: readonly string[],
 ): TaskStoreEffect<void> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {

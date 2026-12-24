@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
   parseKeyRing,
@@ -352,16 +353,19 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         teamName: "Team",
         userId: owner,
       });
-      const before = yield* readSlackBot(owner, workspace);
+      const before = yield* readSlackBot(yield* memberDb(owner), workspace);
 
       for (const [userId, error] of [
         [teammate, HOSTED_API_ERROR.NOT_PERMITTED],
         [stranger, HOSTED_API_ERROR.NOT_FOUND],
       ] as const) {
-        assert.deepEqual(yield* Effect.flip(disconnectSlackBot(userId, workspace)), { error });
+        assert.deepEqual(
+          yield* Effect.flip(disconnectSlackBot(yield* memberDb(userId), workspace)),
+          { error },
+        );
       }
 
-      assert.deepEqual(yield* readSlackBot(owner, workspace), before);
+      assert.deepEqual(yield* readSlackBot(yield* memberDb(owner), workspace), before);
     }).pipe(
       Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
       Effect.provideService(SlackApp, slackAppService(undefined, [])),
@@ -379,11 +383,11 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         teamName: "Team",
         userId: owner,
       });
-      const before = yield* readSlackBot(owner, workspace);
+      const before = yield* readSlackBot(yield* memberDb(owner), workspace);
 
       assert.deepEqual(before.channels, []);
-      assert.deepEqual(yield* connectedSlackBot(owner, workspace), before);
-      assert.deepEqual(yield* readSlackBot(owner, workspace), before);
+      assert.deepEqual(yield* connectedSlackBot(yield* memberDb(owner), workspace), before);
+      assert.deepEqual(yield* readSlackBot(yield* memberDb(owner), workspace), before);
     }).pipe(
       Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
       Effect.provideService(SlackApp, slackAppService(undefined, [])),
