@@ -1,4 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import { type DatabaseServices, inReadSnapshot } from "@repo/database/core/query";
 import {
   type KeyRing,
   type openWorkspaceVariable,
@@ -7,6 +7,7 @@ import {
 } from "@repo/database/models/provider-key-seal";
 import {
   type ListedWorkspaceVariable,
+  openWorkspaceConfigsFor,
   removeWorkspaceVariable,
   setWorkspaceVariables,
 } from "@repo/database/models/workspace-environment-store";
@@ -19,7 +20,6 @@ import { DateTime, Effect, Redacted, Result, type Types } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { workspaceEnvironmentServed } from "../live/reads/workspace-environment.js";
-import { workspaceConfigValues } from "./workspace-config-values.js";
 
 export interface WorkspaceVariableRef {
   readonly workspaceId: string;
@@ -63,13 +63,12 @@ const environmentAnswer = Effect.fn("web/workspaceEnvironmentAnswer")(function* 
   userId: string,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const configs = yield* workspaceConfigValues(ring, userId, workspaceId);
+  const variables = Effect.flatMap(
+    ring === undefined ? Effect.succeed([]) : openWorkspaceConfigsFor(ring, workspaceId, userId),
+    (configs) => workspaceEnvironmentServed.read({ userId, input: { workspaceId } }, { configs }),
+  );
 
-  return {
-    variables: yield* hostedStoreOrUnavailable(
-      workspaceEnvironmentServed.read({ userId, input: { workspaceId } }, { configs }),
-    ),
-  };
+  return { variables: yield* hostedStoreOrUnavailable(inReadSnapshot(variables)) };
 });
 
 export const listWorkspaceEnvironment = Effect.fn("web/listWorkspaceEnvironment")(function* (

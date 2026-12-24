@@ -145,11 +145,11 @@ export function serveRows<
     { userId, input }: ReadArgs<Input>,
     ...beside: BesideArgs<Read>
   ) {
-    const now = yield* Clock.currentTimeMillis;
-    const parts = select(scopedQueries(viewer), { input, userId, served: servedAt(now) })(true);
+    const served = servedAt(yield* Clock.currentTimeMillis);
+    const parts = select(scopedQueries(viewer), { input, userId, served })(true);
     const rows = yield* rowsOf(read, parts);
 
-    return answer(rows, now, ...beside);
+    return answer(rows, yield* Clock.currentTimeMillis, ...beside);
   });
 
   return {
