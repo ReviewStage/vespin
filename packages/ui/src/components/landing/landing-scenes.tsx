@@ -15,6 +15,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dayRuleText } from "@repo/features/time-format";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useRef } from "react";
+import { cssCustomProperties } from "../../css.js";
 import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
 import { SearchIcon } from "../../icons/lucide-glyphs.js";
 import { HarnessMark } from "../../marks/harness-mark.js";
@@ -270,11 +271,19 @@ const TOOL = INTEGRATION_PROVIDER;
 type WallTile = IntegrationProvider | (typeof TILE)[keyof typeof TILE];
 
 const INTEGRATION_WALL: readonly (readonly WallTile[])[] = [
-  [BLANK, BLANK, TOOL.EXECUTOR, TOOL.GOOGLE_CALENDAR, TOOL.MERCURY, BLANK, BLANK],
-  [BLANK, BLANK, TOOL.GRANOLA, TOOL.NOTION, TOOL.SENTRY, TOOL.RESEND, BLANK, BLANK],
-  [BLANK, BLANK, TOOL.STRIPE, TOOL.GITHUB, HUB, TOOL.SLACK, TOOL.POSTHOG, BLANK, BLANK],
-  [BLANK, BLANK, TOOL.NEON, TOOL.LINEAR, TOOL.VERCEL, TOOL.GMAIL, BLANK, BLANK],
-  [BLANK, BLANK, TOOL.SUPABASE, TOOL.GOOGLE_DRIVE, TOOL.YCOMBINATOR, BLANK, BLANK],
+  [BLANK, TOOL.GOOGLE_CALENDAR, TOOL.NOTION, TOOL.LINEAR, TOOL.SENTRY, TOOL.POSTHOG, BLANK],
+  [
+    TOOL.STRIPE,
+    TOOL.NEON,
+    TOOL.GMAIL,
+    TOOL.GITHUB,
+    HUB,
+    TOOL.SLACK,
+    TOOL.VERCEL,
+    TOOL.GOOGLE_DRIVE,
+    TOOL.SUPABASE,
+  ],
+  [BLANK, TOOL.EXECUTOR, TOOL.GRANOLA, TOOL.RESEND, TOOL.MERCURY, TOOL.YCOMBINATOR, BLANK],
 ];
 
 const INTEGRATION_NAMES = INTEGRATION_WALL.flat()
@@ -828,23 +837,29 @@ function WallMark({ tile }: { tile: WallTile }): ReactNode {
   return <ProviderMark provider={tile} size={PROVIDER_MARK_SIZE.TILE} />;
 }
 
+function tilesFromHub(row: number, rowLength: number, place: number): number {
+  return Math.hypot(place - (rowLength - 1) / 2, row - (INTEGRATION_WALL.length - 1) / 2);
+}
+
 function IntegrationsScene(): React.JSX.Element {
   return (
     <div
-      className="ui-landing-scene ui-landing-keys ui-landing-integrations"
+      className="ui-landing-scene ui-landing-integrations"
       role="img"
       aria-label={`${PRODUCT_NAME}'s mark among the tools it connects to: ${INTEGRATION_NAMES}`}
       {...DESKTOP_SURFACE}
     >
-      <div className="ui-landing-integration-wall" inert>
-        {INTEGRATION_WALL.map((row) => (
-          <div key={row.join()} className="ui-landing-integration-row">
-            {row.map((tile, place) => (
+      <div className="ui-landing-integration-wall" aria-hidden="true">
+        {INTEGRATION_WALL.map((tiles, row) => (
+          <div key={tiles.join()} className="ui-landing-integration-row">
+            {tiles.map((tile, place) => (
               <span
                 key={place}
-                className="ui-landing-key-tile"
-                data-lit={tile !== BLANK || undefined}
+                className="ui-landing-integration-tile"
                 data-hub={tile === HUB || undefined}
+                style={cssCustomProperties({
+                  "--ui-landing-integration-far": tilesFromHub(row, tiles.length, place),
+                })}
               >
                 <WallMark tile={tile} />
               </span>
