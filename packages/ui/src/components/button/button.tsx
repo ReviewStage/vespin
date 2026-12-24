@@ -394,7 +394,8 @@ const FILLED: ReadonlySet<ButtonVariant> = new Set([
   BUTTON_VARIANT.INK,
 ]);
 
-const TRAILING_ON_FILL = "text-current opacity-70 [--ui-shortcut-ink:currentColor]";
+const TRAILING_ON_FILL =
+  "text-current opacity-70 [--ui-shortcut-ink:currentColor] [--ui-shortcut-lit:transparent]";
 
 export function Button({
   icon,

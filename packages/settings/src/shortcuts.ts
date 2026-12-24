@@ -121,6 +121,8 @@ interface ShortcutKey {
   editsText?: true;
   unshifted?: string;
   aria?: string;
+  spoken?: string;
+  spokenOnMac?: string;
   placed?: true;
 }
 
@@ -160,42 +162,96 @@ export const SHORTCUT_KEY = {
   SEVEN: { accelerator: "7", glyph: "7", key: "7", code: "Digit7" },
   EIGHT: { accelerator: "8", glyph: "8", key: "8", code: "Digit8" },
   NINE: { accelerator: "9", glyph: "9", key: "9", code: "Digit9" },
-  PLUS: { accelerator: "Plus", glyph: "+", key: "+", code: "Equal", unshifted: "=", aria: "Plus" },
-  MINUS: { accelerator: "-", glyph: "−", key: "-", code: "Minus" },
-  EQUALS: { accelerator: "=", glyph: "=", key: "=", code: "Equal" },
-  UP: { accelerator: "Up", glyph: "↑", key: "ArrowUp", code: "ArrowUp" },
-  DOWN: { accelerator: "Down", glyph: "↓", key: "ArrowDown", code: "ArrowDown" },
-  LEFT: { accelerator: "Left", glyph: "←", key: "ArrowLeft", code: "ArrowLeft", editsText: true },
+  PLUS: {
+    accelerator: "Plus",
+    glyph: "+",
+    key: "+",
+    code: "Equal",
+    unshifted: "=",
+    aria: "Plus",
+    spoken: "Plus",
+  },
+  MINUS: { accelerator: "-", glyph: "−", key: "-", code: "Minus", spoken: "Minus" },
+  EQUALS: { accelerator: "=", glyph: "=", key: "=", code: "Equal", spoken: "Equals" },
+  UP: { accelerator: "Up", glyph: "↑", key: "ArrowUp", code: "ArrowUp", spoken: "Up arrow" },
+  DOWN: {
+    accelerator: "Down",
+    glyph: "↓",
+    key: "ArrowDown",
+    code: "ArrowDown",
+    spoken: "Down arrow",
+  },
+  LEFT: {
+    accelerator: "Left",
+    glyph: "←",
+    key: "ArrowLeft",
+    code: "ArrowLeft",
+    editsText: true,
+    spoken: "Left arrow",
+  },
   RIGHT: {
     accelerator: "Right",
     glyph: "→",
     key: "ArrowRight",
     code: "ArrowRight",
     editsText: true,
+    spoken: "Right arrow",
   },
-  COMMA: { accelerator: ",", glyph: ",", key: ",", code: "Comma" },
-  PERIOD: { accelerator: ".", glyph: ".", key: ".", code: "Period" },
-  SLASH: { accelerator: "/", glyph: "/", key: "/", code: "Slash", placed: true },
-  SEMICOLON: { accelerator: ";", glyph: ";", key: ";", code: "Semicolon", placed: true },
-  ENTER: { accelerator: "Enter", glyph: "⏎", key: "Enter", code: "Enter" },
-  TAB: { accelerator: "Tab", glyph: "⇥", key: "Tab", code: "Tab" },
-  ESCAPE: { accelerator: "Escape", glyph: "Esc", key: "Escape", code: "Escape" },
+  COMMA: { accelerator: ",", glyph: ",", key: ",", code: "Comma", spoken: "Comma" },
+  PERIOD: { accelerator: ".", glyph: ".", key: ".", code: "Period", spoken: "Period" },
+  SLASH: { accelerator: "/", glyph: "/", key: "/", code: "Slash", placed: true, spoken: "Slash" },
+  SEMICOLON: {
+    accelerator: ";",
+    glyph: ";",
+    key: ";",
+    code: "Semicolon",
+    placed: true,
+    spoken: "Semicolon",
+  },
+  ENTER: {
+    accelerator: "Enter",
+    glyph: "⏎",
+    key: "Enter",
+    code: "Enter",
+    spoken: "Enter",
+    spokenOnMac: "Return",
+  },
+  TAB: { accelerator: "Tab", glyph: "⇥", key: "Tab", code: "Tab", spoken: "Tab" },
+  ESCAPE: { accelerator: "Escape", glyph: "Esc", key: "Escape", code: "Escape", spoken: "Escape" },
   SPACE: { accelerator: "Space", glyph: "Space", key: " ", code: "Space", aria: "Space" },
   HOME: { accelerator: "Home", glyph: "Home", key: "Home", code: "Home" },
   END: { accelerator: "End", glyph: "End", key: "End", code: "End" },
-  OPEN_BRACKET: { accelerator: "[", glyph: "[", key: "[", code: "BracketLeft" },
-  CLOSE_BRACKET: { accelerator: "]", glyph: "]", key: "]", code: "BracketRight" },
+  OPEN_BRACKET: {
+    accelerator: "[",
+    glyph: "[",
+    key: "[",
+    code: "BracketLeft",
+    spoken: "Left bracket",
+  },
+  CLOSE_BRACKET: {
+    accelerator: "]",
+    glyph: "]",
+    key: "]",
+    code: "BracketRight",
+    spoken: "Right bracket",
+  },
   BACKSPACE: {
     accelerator: "Backspace",
     glyph: "⌫",
     key: "Backspace",
     code: "Backspace",
     editsText: true,
+    spoken: "Backspace",
+    spokenOnMac: "Delete",
   },
 } as const satisfies Record<string, ShortcutKey>;
 
 const KEY_GLYPHS: ReadonlyMap<string, string> = new Map(
   Object.values(SHORTCUT_KEY).map((key) => [key.accelerator, key.glyph]),
+);
+
+const KEY_BY_ACCELERATOR: ReadonlyMap<string, ShortcutKey> = new Map(
+  Object.values<ShortcutKey>(SHORTCUT_KEY).map((key) => [key.accelerator, key]),
 );
 
 export const COMMAND_KEY = {
@@ -246,6 +302,14 @@ const MODIFIER_SPELLING = {
   [COMMAND_KEY.META]: { order: MODIFIER_GLYPHS, names: new Map(Object.entries(MODIFIER_GLYPH)) },
   [COMMAND_KEY.CONTROL]: { order: MODIFIER_WORDS, names: new Map(Object.entries(MODIFIER_WORD)) },
 } as const;
+
+const MODIFIER_SPOKEN: ReadonlyMap<string, string> = new Map([
+  ["⌃", "Control"],
+  ["⌥", "Option"],
+  ["⇧", "Shift"],
+  ["⌘", "Command"],
+  ["Ctrl", "Control"],
+]);
 
 function modifierGlyph(name: string): string {
   return MODIFIER_SPELLING[commandKey].names.get(name) ?? name;
@@ -1254,6 +1318,15 @@ export function shortcutGlyphs(accelerator: string): readonly string[] {
   const ordered = order.filter((glyph) => held.has(glyph));
 
   return [...unknown, ...ordered, KEY_GLYPHS.get(key) ?? key];
+}
+
+export function shortcutSpoken(accelerator: string): string {
+  const glyphs = shortcutGlyphs(accelerator);
+  const held = glyphs.slice(0, -1).map((glyph) => MODIFIER_SPOKEN.get(glyph) ?? glyph);
+  const key = KEY_BY_ACCELERATOR.get(accelerator.split("+").at(-1) ?? "");
+  const onMac = commandKey === COMMAND_KEY.META ? key?.spokenOnMac : undefined;
+
+  return [...held, onMac ?? key?.spoken ?? glyphs.at(-1)].join(" ");
 }
 
 export function installBrowserChords(browser: boolean): () => void {

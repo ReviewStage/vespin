@@ -697,6 +697,19 @@
   --spacing-glyph: var(--ui-glyph-size, var(--ui-space-16));
   --spacing-glyph-inset: calc(var(--ui-glyph-size, var(--ui-space-16)) - var(--ui-space-2));
   --color-shortcut-ink: var(--ui-shortcut-ink, var(--ui-color-text-muted));
+  --color-shortcut-cap: color-mix(
+    in srgb,
+    var(--ui-shortcut-ink, var(--ui-color-text-muted)) 6%,
+    transparent
+  );
+  --spacing-shortcut-cap: var(--ui-shortcut-cap, var(--ui-type-caption-leading));
+  --radius-shortcut-cap: var(--ui-space-4);
+  --shadow-shortcut-cap:
+    inset 0 0 0 1px
+    color-mix(in srgb, var(--ui-shortcut-ink, var(--ui-color-text-muted)) 22%, transparent),
+    inset 0 -2px 0
+    color-mix(in srgb, var(--ui-shortcut-ink, var(--ui-color-text-muted)) 22%, transparent),
+    inset 0 2px 0 var(--ui-shortcut-lit, var(--ui-color-thumb));
   --text-shortcut: var(--ui-shortcut-text, var(--ui-type-caption-size));
   --spacing-working-mark: var(--ui-working-mark-size, var(--ui-space-16));
   --color-mark-strip-ink: var(--ui-mark-strip-ink);
