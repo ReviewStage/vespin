@@ -1124,6 +1124,9 @@
   }
 
   .ui-landing-integration-wall {
+    --ui-landing-key-tile: min(84px, 14.2cqw);
+    --ui-landing-key-mark: min(36px, 6.1cqw);
+    --ui-landing-key-gap: min(14px, 2.4cqw);
     display: flex;
     flex: none;
     flex-direction: column;
@@ -1137,6 +1140,7 @@
   }
 
   .ui-landing-integrations {
+    container-type: inline-size;
     mask-image: linear-gradient(to right, transparent, black 18%, black 82%, transparent);
   }
 
