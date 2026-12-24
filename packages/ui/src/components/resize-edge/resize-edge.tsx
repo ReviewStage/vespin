@@ -31,6 +31,8 @@ const EDGE_DRAG = {
 
 const KEY_STEP = 16;
 
+const KEY_STEP_LARGE = 64;
+
 const KEYS = {
   [RESIZE_EDGE_SIDE.LEFT]: { widens: "ArrowLeft", narrows: "ArrowRight" },
   [RESIZE_EDGE_SIDE.RIGHT]: { widens: "ArrowRight", narrows: "ArrowLeft" },
@@ -146,16 +148,17 @@ function follow(drag: Drag, at: number, options: ResizeEdgeOptions): void {
 }
 
 function keyedWidth(
-  key: string,
+  { key, shiftKey }: { key: string; shiftKey: boolean },
   width: number,
   max: number,
   options: ResizeEdgeOptions,
 ): number | undefined {
   const { widens, narrows } = KEYS[options.side];
+  const step = shiftKey ? KEY_STEP_LARGE : KEY_STEP;
 
-  if (key === widens) return width + KEY_STEP;
+  if (key === widens) return width + step;
 
-  if (key === narrows) return width - KEY_STEP;
+  if (key === narrows) return width - step;
 
   if (key === "Home") return options.bounds.MIN;
 
@@ -254,7 +257,7 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
       }
 
       const max = roomFor(event.currentTarget, options);
-      const asked = keyedWidth(event.key, Math.min(width, max), max, options);
+      const asked = keyedWidth(event, Math.min(width, max), max, options);
 
       if (asked === undefined) return;
       event.preventDefault();

@@ -167,6 +167,32 @@ test.each([
   expect(pane().style.width).toBe("480px");
 });
 
+test("keys on the edge step, leap with Shift, and stop at the pane's ends", () => {
+  room = 1200;
+  const { edge: findEdge } = drawSplit();
+  const edge = findEdge();
+
+  const press = (key: string, shiftKey = false) => {
+    act(() => {
+      edge.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));
+    });
+
+    return edge.getAttribute("aria-valuenow");
+  };
+
+  expect(edge.getAttribute("aria-valuenow")).toBe("480");
+  expect(edge.getAttribute("aria-valuemin")).toBe("280");
+  expect(edge.getAttribute("aria-valuemax")).toBe("800");
+  expect(press("ArrowLeft")).toBe("496");
+  expect(press("ArrowRight")).toBe("480");
+  expect(press("ArrowLeft", true)).toBe("544");
+  expect(press("ArrowRight", true)).toBe("480");
+  expect(press("End")).toBe("800");
+  expect(press("ArrowLeft", true)).toBe("800");
+  expect(press("Home")).toBe("280");
+  expect(press("ArrowRight", true)).toBe("280");
+});
+
 test("an expanded pane takes the whole room on a wide window", () => {
   room = 1500;
   const { host, pane } = drawSplit({ expanded: true });

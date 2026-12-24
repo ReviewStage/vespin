@@ -12,24 +12,6 @@
     max-height: 75%;
   }
 
-  .ui-docked-tray > .ui-resize-edge::after {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: var(--ui-space-32);
-    height: var(--ui-space-4);
-    border-radius: var(--ui-space-2);
-    background: var(--ui-color-border-strong);
-    content: "";
-    opacity: 0;
-    transform: translate(-50%, -50%);
-    transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
-  }
-
-  .ui-docked-tray > .ui-resize-edge:is(:hover, :active, :focus-visible)::after {
-    opacity: 1;
-  }
-
   .ui-docked-tray-head {
     background: var(--ui-color-fill-hover);
   }
