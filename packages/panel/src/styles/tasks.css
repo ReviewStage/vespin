@@ -2009,8 +2009,53 @@ svg.lucide {
   padding-right: var(--ui-space-6);
 }
 
+.comment-card[data-replied="true"] > .ui-comment {
+  position: relative;
+}
+
+.comment-card[data-replied="true"] > .ui-comment::before,
+.comment-entries > :not(:last-child)::before {
+  position: absolute;
+  top: calc(var(--ui-avatar-row) + var(--ui-tight-gap));
+  bottom: 0;
+  left: calc(var(--ui-avatar-row) / 2);
+  width: 1px;
+  translate: -50% 0;
+  background: var(--ui-color-border-strong);
+  content: "";
+}
+
+.comment-entries > :not(:last-child)::before {
+  top: calc(var(--ui-avatar-row) + 2 * var(--ui-tight-gap));
+}
+
+.comment-replies::before {
+  position: absolute;
+  bottom: 50%;
+  left: calc(var(--ui-avatar-row) / -2 - var(--ui-icon-gap));
+  width: calc(var(--ui-avatar-row) / 2 + var(--ui-space-4));
+  height: calc(50% + var(--ui-list-gap));
+  border-bottom: 1px solid var(--ui-color-border-strong);
+  border-left: 1px solid var(--ui-color-border-strong);
+  border-bottom-left-radius: var(--ui-radius-6);
+  content: "";
+}
+
+.comment-card[data-status="resolved"] .comment-words {
+  color: var(--ui-color-text-muted);
+}
+
+@media (hover: hover) {
+  .ui-comment .comment-tools {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+}
+
 .comment-tools:focus-within,
 .comment-tools:has([aria-expanded="true"]) {
+  position: relative;
   opacity: 1;
 }
 
@@ -2018,6 +2063,7 @@ svg.lucide {
   .comment-entry:hover .comment-tools,
   .ui-comment:hover .comment-tools,
   .annotation-card:hover .ui-disclosure-actions .comment-tools {
+    position: relative;
     opacity: 1;
   }
 }

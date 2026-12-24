@@ -506,8 +506,10 @@ function WrittenComment({
   writer,
   agents,
   said,
+  face,
   at,
   now,
+  edited,
   unread = false,
   trailing,
   children,
@@ -515,8 +517,10 @@ function WrittenComment({
   writer: DescriptionCommentWriter;
   agents: EditAgents | undefined;
   said?: string;
+  face?: ReactNode;
   at: number;
   now: number;
+  edited?: ReactNode;
   unread?: boolean;
   trailing?: ReactNode;
   children?: ReactNode;
@@ -525,11 +529,12 @@ function WrittenComment({
 
   return (
     <Comment
-      author={author}
+      author={face === undefined ? author : { ...author, face }}
       nameRef={nameRef}
       said={said}
       at={at}
       now={now}
+      edited={edited}
       unread={unread ? COMMENT_WORDS.UNREAD : undefined}
       trailing={trailing}
     >
@@ -569,15 +574,18 @@ function EventLine({
   agents: EditAgents | undefined;
   now: number;
 }): React.JSX.Element {
+  const resolved = entry.kind === DESCRIPTION_COMMENT_ENTRY.RESOLVED;
+
   return (
-    <div className="comment-event py-tight-gap" data-kind={entry.kind}>
+    <div className="comment-event relative py-tight-gap" data-kind={entry.kind}>
       <WrittenComment
         writer={entry.writer}
         agents={agents}
-        said={
-          entry.kind === DESCRIPTION_COMMENT_ENTRY.RESOLVED
-            ? COMMENT_WORDS.RESOLVED_IT
-            : COMMENT_WORDS.REOPENED_IT
+        said={resolved ? COMMENT_WORDS.RESOLVED_IT : COMMENT_WORDS.REOPENED_IT}
+        face={
+          <span className="inline-flex size-avatar-row items-center justify-center text-muted-foreground">
+            {resolved ? <CheckIcon aria-hidden="true" /> : <RotateCcwIcon aria-hidden="true" />}
+          </span>
         }
         at={entry.at}
         now={now}
@@ -654,11 +662,7 @@ function CommentEdited({
     <WriterMark writer={entry.writer} agents={agents} />,
   );
 
-  return (
-    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-      <EditedMark history={history} label={COMMENT_WORDS.EDITED} />
-    </Text>
-  );
+  return <EditedMark history={history} label={COMMENT_WORDS.EDITED} />;
 }
 
 function taskHolderOf(taskId: string | undefined): CommentHolder | undefined {
@@ -847,19 +851,21 @@ function CommentEntry({
         agents={doors.agents}
         at={entry.at}
         now={now}
+        edited={
+          entry.editedAt === undefined ? undefined : (
+            <CommentEdited
+              thread={thread}
+              entry={entry}
+              editedAt={entry.editedAt}
+              first={first}
+              agents={doors.agents}
+              words={shown}
+            />
+          )
+        }
         unread={unread}
         trailing={
           <>
-            {entry.editedAt === undefined ? null : (
-              <CommentEdited
-                thread={thread}
-                entry={entry}
-                editedAt={entry.editedAt}
-                first={first}
-                agents={doors.agents}
-                words={shown}
-              />
-            )}
             <CommentTools>
               {first ? (
                 <Tooltip label={settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN} fixedCopy>
@@ -1464,7 +1470,9 @@ function CommentCard({
   hover?: CardHover;
   lit?: boolean | undefined;
   "data-thread"?: string | undefined;
+  "data-status"?: DescriptionCommentThread["status"] | undefined;
   "data-pointed"?: boolean | undefined;
+  "data-replied"?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -1626,6 +1634,7 @@ function ThreadCard({
         hover={CARD_HOVER.WASH}
         lit={pointed}
         data-pointed={pointed}
+        data-replied={replies.length > 0}
         data-thread={thread.id}
       >
         {head}
@@ -1653,7 +1662,7 @@ function ThreadCard({
           {replies.length === 0 ? (
             <VisuallyHidden>{COMMENT_WORDS.OPEN_THREAD}</VisuallyHidden>
           ) : (
-            <span className="mt-list-gap mr-0 mb-0 ml-comment-indent flex items-center gap-item-gap text-caption-inline text-muted-foreground">
+            <span className="comment-replies relative mt-list-gap mr-0 mb-0 ml-comment-indent flex items-center gap-item-gap text-caption-inline text-muted-foreground">
               <span className="inline-flex">
                 {faces.map((writer) => (
                   <WriterMark key={JSON.stringify(writer)} writer={writer} agents={doors.agents} />
@@ -1672,7 +1681,7 @@ function ThreadCard({
   }
 
   return (
-    <CommentCard place={place} open data-thread={thread.id}>
+    <CommentCard place={place} open data-thread={thread.id} data-status={thread.status}>
       <CardHead>{head}</CardHead>
       <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
         <div className="comment-entries">

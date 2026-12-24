@@ -979,7 +979,7 @@
   --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);
-  --spacing-comment-indent: calc(16px + 5px);
+  --spacing-comment-indent: calc(var(--ui-avatar-row) + var(--ui-icon-gap));
   --color-comment-mark-edge: var(--comment-mark-edge);
   --color-quote-strike: color-mix(in srgb, currentColor 45%, transparent);
 }

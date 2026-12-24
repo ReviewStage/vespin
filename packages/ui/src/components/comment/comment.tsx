@@ -26,7 +26,7 @@ const FRAME = "ui-comment grid grid-cols-[auto_minmax(0,1fr)] gap-x-icon-gap gap
 const FACE = "ui-comment-face col-start-1 row-start-1 inline-flex self-center";
 
 const HEAD =
-  "ui-comment-head col-start-2 row-start-1 flex min-w-0 items-baseline gap-icon-gap text-label";
+  "ui-comment-head relative col-start-2 row-start-1 flex min-w-0 items-baseline gap-icon-gap text-label";
 
 const NAME = "ui-comment-name min-w-0";
 
@@ -34,7 +34,7 @@ const NAME_SAYING = "ui-comment-name flex min-w-0 items-baseline";
 const WHO = "ui-comment-who";
 const SAID = "ui-comment-said flex-none whitespace-pre font-ui-regular text-muted-foreground";
 const STATUS = "ui-comment-status inline-flex flex-none items-baseline";
-const TIME = "ui-comment-time flex-none";
+const TIME = "ui-comment-time flex-none tabular-nums";
 const EDITED = "ui-comment-edited flex-none";
 
 const UNREAD = "ui-comment-unread size-status-dot flex-none self-center rounded-disc bg-accent-ink";
