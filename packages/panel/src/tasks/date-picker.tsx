@@ -484,11 +484,14 @@ function DatePickerPanel({
 
   const timeField = (which: DateEnd, moment: DateWallMoment) => (
     <TimePicker
-      label={
+      size="sm"
+      aria-label={
         single ? WORDS.MOMENT_TIME : which === DATE_END.START ? WORDS.START_TIME : WORDS.END_TIME
       }
       value={moment.time ?? DEFAULT_TIME.START}
       onChange={(time) => {
+        if (time === null) return;
+
         const wall =
           which === DATE_END.START
             ? { start: { ...start, time }, end }

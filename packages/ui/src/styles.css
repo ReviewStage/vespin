@@ -66,6 +66,7 @@
 @import "./components/video-player/recording-step-rail.css";
 @import "./components/video-player/video-player.css";
 @import "./components/time/time.css";
+@import "./components/time-picker/time-picker.css";
 @import "./components/toast/toast.css";
 @import "./components/toolbar/toolbar.css";
 @import "./components/checkbox/checkbox.css";

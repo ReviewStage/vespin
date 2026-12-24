@@ -4,7 +4,6 @@ import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
 import { ShadcnInput } from "../../shadcn/input.js";
 import { ShadcnTextarea } from "../../shadcn/textarea.js";
-import type { ComboboxField } from "../combobox/use-combobox-field.js";
 import type { FieldControl } from "../form-field/form-field.js";
 
 export const TEXT_FIELD_TYPE = {
@@ -232,7 +231,6 @@ export function TextField({
   end = TEXT_FIELD_END.NONE,
   suffix,
   width = TEXT_FIELD_WIDTH.FILL,
-  combobox,
   ref,
   ...props
 }: TextEntryProps &
@@ -249,7 +247,6 @@ export function TextField({
     end?: TextFieldEnd | undefined;
     suffix?: string | undefined;
     width?: TextFieldWidth | undefined;
-    combobox?: ComboboxField | undefined;
     ref?: Ref<HTMLInputElement> | undefined;
   }): React.JSX.Element {
   const input = (
@@ -271,7 +268,6 @@ export function TextField({
       onFocus={selectOnFocus ? (event) => event.target.select() : undefined}
       data-size={size}
       {...entryAttributes(props)}
-      {...combobox?.field}
       value={props.value ?? ""}
       onPaste={
         preservePastedLines &&
@@ -307,7 +303,6 @@ export function TextField({
         props.onChange(Number.isFinite(typed) ? typed : undefined);
       }}
       onKeyDown={(event) => {
-        if (combobox?.onKeyDown(event) === true) return;
         answerEscape(event, props.onEscape);
 
         if (event.key !== "Enter" || onEnter === undefined || isComposingKey(event)) return;

@@ -186,7 +186,9 @@ function TextFields(): React.JSX.Element {
               )}
             </Held>
             <Held start="09:00">
-              {(value, onChange) => <TimePicker label="Time" value={value} onChange={onChange} />}
+              {(value, onChange) => (
+                <TimePicker label="Time" value={value} onChange={(time) => onChange(time ?? "")} />
+              )}
             </Held>
             <NumberHeld />
             <PercentHeld />

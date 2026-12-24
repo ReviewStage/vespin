@@ -521,7 +521,6 @@ const merge = extendTailwindMerge({
         "dialog-nudge",
         "dialog-shake",
         "menu-in",
-        "time-list-in",
         "tooltip-in",
         "tooltip-leave",
         ...PANEL_WINDOW.animate,

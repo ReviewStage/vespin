@@ -684,11 +684,14 @@ function ScheduleRows({
                       className={`${AUTOMATION_FIELD} automation-time-field [[data-ui-profile=web]_&]:w-automation-time`}
                     >
                       <TimePicker
-                        label="Time"
+                        size="sm"
+                        aria-label="Time"
                         value={clockTime(schedule)}
-                        describedBy={control["aria-describedby"]}
-                        invalid={control["aria-invalid"]}
-                        onChange={(time) => onSchedule({ ...schedule, ...clockOfWords(time) })}
+                        aria-describedby={control["aria-describedby"]}
+                        aria-invalid={control["aria-invalid"]}
+                        onChange={(time) => {
+                          if (time !== null) onSchedule({ ...schedule, ...clockOfWords(time) });
+                        }}
                       />
                     </span>
                   )}
