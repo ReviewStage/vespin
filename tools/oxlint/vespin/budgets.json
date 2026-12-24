@@ -82,5 +82,12 @@
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["packages/database/**", "**/*.test.*"],
     "pattern": "\\bcreateTaskOnce\\b"
+  },
+  "models-with-positional-scope": {
+    "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
+    "count": 730,
+    "direction": "fall",
+    "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
+    "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
   }
 }
