@@ -1,5 +1,9 @@
 import { AccountClient } from "@repo/credentials";
-import { type CliAccountStore, storedAccountCredential } from "@repo/credentials/cli";
+import {
+  type CliAccountFailed,
+  type CliAccountStore,
+  storedAccountCredential,
+} from "@repo/credentials/cli";
 import {
   type CallCredential,
   fixedBearer,
@@ -21,7 +25,7 @@ import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option, Predicate } from "effect";
 import { URL_FLAG } from "./flags.js";
-import { CommandFailed } from "./output.js";
+import { CommandFailed, note } from "./output.js";
 import { accountStore } from "./token-store.js";
 
 const ENVIRONMENT = {
@@ -78,29 +82,36 @@ export const CREDENTIAL_SOURCE = {
 
 type CredentialSource = (typeof CREDENTIAL_SOURCE)[keyof typeof CREDENTIAL_SOURCE];
 
-function credentialFor(input: {
-  readonly environmentToken: string | undefined;
-  readonly store: CliAccountStore;
-  readonly client: AccountClient;
-}): { readonly credential: CallCredential; readonly source: CredentialSource } {
-  return input.environmentToken === undefined
-    ? {
-        credential: storedAccountCredential(input.store, input.client),
-        source: CREDENTIAL_SOURCE.STORE,
-      }
-    : { credential: fixedBearer(input.environmentToken), source: CREDENTIAL_SOURCE.ENVIRONMENT };
+export function commandFailed(failed: CliAccountFailed): CommandFailed {
+  return new CommandFailed({ exit: failed.exit, message: failed.message });
 }
+
+const storedCredential = Effect.fnUntraced(function* (
+  store: CliAccountStore,
+  client: AccountClient,
+) {
+  const stored = yield* Effect.mapError(storedAccountCredential(store, client), commandFailed);
+
+  return {
+    ...stored,
+    renew: () => Effect.tapError(stored.renew(), (failed) => note(failed.message)),
+  } satisfies CallCredential;
+});
 
 export const session = Effect.gen(function* () {
   const origin = yield* serviceOrigin;
   const client = accountClient(origin);
   const store = yield* storeFor(origin);
 
-  const { credential, source } = credentialFor({
-    environmentToken: environmentValue(ENVIRONMENT.TOKEN),
-    store,
-    client,
-  });
+  const environmentToken = environmentValue(ENVIRONMENT.TOKEN);
+
+  const source: CredentialSource =
+    environmentToken === undefined ? CREDENTIAL_SOURCE.STORE : CREDENTIAL_SOURCE.ENVIRONMENT;
+
+  const credential: CallCredential =
+    environmentToken === undefined
+      ? yield* storedCredential(store, client)
+      : fixedBearer(environmentToken);
 
   const hosted: HostedClient = hostedClient({ baseUrl: origin, credential });
 
