@@ -1200,11 +1200,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* poolRows.end;
       yield* poolThreads.end;
       yield* poolTurns.end;
-      yield* messages.forget;
-      yield* threadsPool.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
+      yield* messages.forget;
+      yield* threadsPool.forget;
       yield* turns.forget;
       yield* accountAsks.reset;
       yield* integrations.reset;

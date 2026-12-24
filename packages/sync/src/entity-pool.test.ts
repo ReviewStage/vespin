@@ -1807,3 +1807,49 @@ it.effect(
       assert.deepEqual(pool.queued(), []);
     }).pipe(Effect.scoped),
 );
+
+const WRITES_OUT = [
+  { write: "a write that never queues", queues: false },
+  { write: "a write that may queue", queues: true },
+] as const;
+
+it.effect.each(WRITES_OUT)(
+  "$write answered after a reset leaves the next account's row alone, and one behind it is never sent",
+  ({ queues }) =>
+    Effect.gen(function* () {
+      const pool = yield* resettable();
+      const leaving = yield* Deferred.make<void>();
+      const sent: string[] = [];
+
+      const rename = (name: string) => {
+        const { queue, ...declared } = renameOver(() =>
+          Effect.gen(function* () {
+            sent.push(name);
+            yield* Deferred.await(leaving);
+
+            return { answer: "renamed", txid: undefined };
+          }),
+        );
+
+        return pool.write(queues && queue !== undefined ? { ...declared, queue } : declared, name);
+      };
+
+      const list = yield* standing(pool);
+      yield* list.rows.answer([TRIAGE]);
+      const first = yield* Effect.forkChild(rename("first"));
+      yield* settled;
+      const second = yield* Effect.forkChild(rename("second"));
+      yield* settled;
+
+      yield* pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
+      yield* list.rows.answer([TRIAGE]);
+      yield* Deferred.succeed(leaving, undefined);
+      yield* Fiber.await(first);
+      yield* Fiber.await(second);
+      yield* settled;
+
+      assert.deepEqual(sent, ["first"]);
+      assert.deepEqual(list.rows.rows(), [TRIAGE]);
+      assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.scoped),
+);

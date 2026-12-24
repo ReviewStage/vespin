@@ -459,7 +459,7 @@ interface Queue {
   readonly lock: Semaphore.Semaphore;
   readonly moves: PubSub.PubSub<void>;
   waiting: readonly Waiting[];
-  resets: number;
+  reset: Deferred.Deferred<void>;
 }
 
 function movedTo(queue: Queue, waiting: readonly Waiting[]): Effect.Effect<void> {
@@ -2000,6 +2000,14 @@ function written<Row extends object, Change, Input, Answer>(
   const interrupted = { undo: Effect.void };
 
   return Effect.gen(function* () {
+    const { reset } = queue;
+    const departed = () => Deferred.isDoneUnsafe(reset);
+
+    const untilReset = (step: Effect.Effect<void>) =>
+      Effect.suspend(() =>
+        departed() ? Effect.void : Effect.raceFirst(step, Deferred.await(reset)),
+      );
+
     const keys = [...new Set(declaration.keys(input))];
     const plan = declaration.queue;
 
@@ -2082,9 +2090,7 @@ function written<Row extends object, Change, Input, Answer>(
     }
 
     const askedAs = queue.options?.holder?.();
-    const askedIn = queue.resets;
-
-    const stillAsked = () => queue.resets === askedIn && queue.options?.holder?.() === askedAs;
+    const stillAsked = () => !departed() && queue.options?.holder?.() === askedAs;
 
     const mintKey = queue.options?.mintKey;
 
@@ -2207,6 +2213,8 @@ function written<Row extends object, Change, Input, Answer>(
         return { behind: { plan, entry } } as const;
       }
 
+      if (!stillAsked()) return yield* Effect.interrupt;
+
       return yield* attempt(false);
     });
 
@@ -2214,57 +2222,61 @@ function written<Row extends object, Change, Input, Answer>(
     const reachedNow = Deferred.succeed(turn.reached, undefined);
 
     const settled = (kept: Written<Change, Answer>) =>
-      Effect.gen(function* () {
-        const { standsAs } = kept;
+      untilReset(
+        Effect.gen(function* () {
+          const { standsAs } = kept;
 
-        if (kept.settled !== true && standsAs !== undefined) {
-          yield* movedBy(rows, keys, () => {
-            write.change = standsAs;
-          });
-        }
+          if (kept.settled !== true && standsAs !== undefined) {
+            yield* movedBy(rows, keys, () => {
+              write.change = standsAs;
+            });
+          }
 
-        const besideSettled = Effect.forEach(
-          besides,
-          (beside) => Effect.andThen(beside.confirmed(kept.answer), beside.unlay),
-          { concurrency: "unbounded", discard: true },
-        );
-
-        const ownSettled = Effect.gen(function* () {
-          if (kept.settled === true) return Effect.void;
-
-          yield* Effect.forEach(
-            yield* confirmersOf(rows, keys, settlingBefore),
-            (holding) =>
-              confirmedOn(
-                rows,
-                holding,
-                write,
-                kept,
-                awaitEach(before, (each) => each.dropped),
-              ),
+          const besideSettled = Effect.forEach(
+            besides,
+            (beside) => Effect.andThen(beside.confirmed(kept.answer), beside.unlay),
             { concurrency: "unbounded", discard: true },
           );
 
-          return rows.synced.accepted();
-        });
+          const ownSettled = Effect.gen(function* () {
+            if (kept.settled === true) return Effect.void;
 
-        const [accepted] = yield* Effect.all([ownSettled, besideSettled], {
-          concurrency: "unbounded",
-        });
+            yield* Effect.forEach(
+              yield* confirmersOf(rows, keys, settlingBefore),
+              (holding) =>
+                confirmedOn(
+                  rows,
+                  holding,
+                  write,
+                  kept,
+                  awaitEach(before, (each) => each.dropped),
+                ),
+              { concurrency: "unbounded", discard: true },
+            );
 
-        yield* awaitEach(before, (each) => each.dropped);
-        yield* accepted;
-      }).pipe(Effect.ensuring(drop));
+            return rows.synced.accepted();
+          });
+
+          const [accepted] = yield* Effect.all([ownSettled, besideSettled], {
+            concurrency: "unbounded",
+          });
+
+          yield* awaitEach(before, (each) => each.dropped);
+          yield* accepted;
+        }),
+      ).pipe(Effect.ensuring(drop));
 
     const takenBack = (refused: Refused<Answer, Change>) =>
-      Effect.gen(function* () {
-        const { taken } = refused;
+      untilReset(
+        Effect.gen(function* () {
+          const { taken } = refused;
 
-        if (taken !== undefined) {
-          yield* takenInPlace(rows, yield* confirmersOf(rows, keys, Effect.void), keys, taken);
-          yield* rows.synced.accepted();
-        }
-      }).pipe(Effect.ensuring(drop));
+          if (taken !== undefined) {
+            yield* takenInPlace(rows, yield* confirmersOf(rows, keys, Effect.void), keys, taken);
+            yield* rows.synced.accepted();
+          }
+        }),
+      ).pipe(Effect.ensuring(drop));
 
     const answeredAhead = Effect.scoped(
       Effect.gen(function* () {
@@ -2530,7 +2542,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       lock: yield* Semaphore.make(1),
       moves: yield* PubSub.unbounded<void>(),
       waiting: [],
-      resets: 0,
+      reset: Deferred.makeUnsafe<void>(),
     };
 
     const watchers = new Set<() => void>();
@@ -2871,27 +2883,30 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         yield* Scope.close(closed, Exit.void);
       });
 
-    const emptiedAll = Effect.uninterruptible(
-      Effect.gen(function* () {
-        queue.resets += 1;
-        const stored = openKinds();
-        yield* letGoQueued;
-        yield* options?.store?.forget ?? Effect.void;
+    const departs = Effect.sync(() => {
+      const left = queue.reset;
+      queue.reset = Deferred.makeUnsafe<void>();
+      Deferred.doneUnsafe(left, Exit.void);
+    });
 
-        for (const kinds of stored === undefined ? [memoryKinds] : [stored, memoryKinds]) {
-          yield* Effect.forEach(kindsIn(kinds), (rows) => emptied(kinds, rows), { discard: true });
-        }
-      }),
-    );
-
-    const sentFirst = Effect.gen(function* () {
-      yield* resent(queue);
-
+    const departsOnceSent = Effect.suspend(() => {
       const writing = [memoryKinds, openKinds() ?? new Map<object, unknown>()].some((kinds) =>
         kindsIn(kinds).some((rows) => rows.busy > 0),
       );
 
-      if (writing || queue.waiting.length > 0) return yield* new ReplicaWritesWaiting();
+      return writing || queue.waiting.length > 0
+        ? Effect.fail(new ReplicaWritesWaiting())
+        : departs;
+    });
+
+    const emptiedAll = Effect.gen(function* () {
+      const stored = openKinds();
+      yield* letGoQueued;
+      yield* options?.store?.forget ?? Effect.void;
+
+      for (const kinds of stored === undefined ? [memoryKinds] : [stored, memoryKinds]) {
+        yield* Effect.forEach(kindsIn(kinds), (rows) => emptied(kinds, rows), { discard: true });
+      }
     });
 
     return {
@@ -2962,7 +2977,12 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         ),
       resend: Effect.suspend(() => resent(queue)),
       resetReplica: (queued) =>
-        queued === QUEUED_ON_RESET.DISCARDED ? emptiedAll : Effect.andThen(sentFirst, emptiedAll),
+        queued === QUEUED_ON_RESET.DISCARDED
+          ? Effect.uninterruptible(Effect.andThen(departs, emptiedAll))
+          : Effect.andThen(
+              resent(queue),
+              Effect.uninterruptible(Effect.andThen(departsOnceSent, emptiedAll)),
+            ),
     };
   });
 }
