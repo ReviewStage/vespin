@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
-import { causeKind } from "@repo/runtime/effect";
+import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
@@ -274,7 +274,7 @@ export function connectionInstructions(
   admitted: AdmittedConversation,
   name: string,
 ): Effect.Effect<Option.Option<string>, never, ConnectionDoorServices> {
-  return Effect.gen(function* () {
+  const read = Effect.gen(function* () {
     const connection = yield* handedConnection(admitted, name);
 
     if (Option.isSome(connection)) {
@@ -286,7 +286,16 @@ export function connectionInstructions(
     return Option.map(yield* handedCustomServer(admitted, name), (server) =>
       customServerInstructions(server.connectionName, server.url),
     );
-  }).pipe(Effect.catchCause(() => Effect.succeedNone));
+  });
+
+  return catchAllButInterrupt(read, (cause) =>
+    Effect.as(
+      Effect.logWarning(
+        `integration server ${name}'s instructions were not read: ${causeKind(cause)}`,
+      ),
+      Option.none(),
+    ),
+  );
 }
 
 export function nativeAgentConnections(
