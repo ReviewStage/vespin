@@ -15,6 +15,7 @@ export { SiteBarPages } from "./site-frame.js";
 export { LANDING_SCENE, type LandingScene };
 
 const SCENE_FIELD: Readonly<Record<LandingScene, LandingFieldPattern | null>> = {
+  [LANDING_SCENE.OVERLOAD]: null,
   [LANDING_SCENE.INBOX]: LANDING_FIELD.FLOW,
   [LANDING_SCENE.CHIEF]: LANDING_FIELD.WAVES,
   [LANDING_SCENE.MANAGERS]: LANDING_FIELD.RINGS,

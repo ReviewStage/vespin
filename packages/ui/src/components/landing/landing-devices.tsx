@@ -6,7 +6,7 @@ const SCREEN = {
   PHONE: { WIDTH: 393, HEIGHT: 852 },
 } as const;
 
-function useFit(width: number) {
+export function useFit(width: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   useEffect(() => {

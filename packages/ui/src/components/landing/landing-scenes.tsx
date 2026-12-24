@@ -54,6 +54,7 @@ import {
   WorkspaceFace,
 } from "./landing-desktop.js";
 import { LandingPhone, LandingWindow } from "./landing-devices.js";
+import { LandingOverload } from "./landing-overload.js";
 import { heldStill } from "./landing-paint.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
 import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./landing-story.js";
@@ -75,6 +76,7 @@ import {
 } from "./landing-team.js";
 
 export const LANDING_SCENE = {
+  OVERLOAD: "overload",
   CHIEF: "chief",
   MANAGERS: "managers",
   INBOX: "inbox",
@@ -810,6 +812,19 @@ function DesktopChief(): React.JSX.Element {
   );
 }
 
+function OverloadScene(): React.JSX.Element {
+  return (
+    <LandingOverload
+      label={`Scattered terminals, pull request tabs, and chat windows collapse into one ${PRODUCT_NAME} workspace`}
+      workspace={
+        <div className="ui-landing-desktop" {...DESKTOP_SURFACE}>
+          <DesktopChief />
+        </div>
+      }
+    />
+  );
+}
+
 function PhonePlaces(): React.JSX.Element {
   return (
     <nav className="ui-landing-phone-places" aria-label="Places">
@@ -872,6 +887,7 @@ function DevicesScene(): React.JSX.Element {
 }
 
 const SCENES: Readonly<Record<LandingScene, () => React.JSX.Element>> = {
+  [LANDING_SCENE.OVERLOAD]: OverloadScene,
   [LANDING_SCENE.CHIEF]: ChiefScene,
   [LANDING_SCENE.MANAGERS]: ManagersScene,
   [LANDING_SCENE.INBOX]: InboxScene,

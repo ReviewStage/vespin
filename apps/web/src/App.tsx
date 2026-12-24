@@ -120,6 +120,11 @@ export function App(): React.JSX.Element {
       cast={LANDING_CAST}
     >
       <LandingSection
+        title="All your agents in one workspace."
+        lead={`${PRODUCT_NAME} keeps your agents' terminals, pull requests, and chats together, so you don't have to track them across windows.`}
+        scene={LANDING_SCENE.OVERLOAD}
+      />
+      <LandingSection
         title="Your personal Chief of Staff."
         lead="Your point person for all your work. Ask for a feature or a fix, and it hands the work to the right agents and monitors it until it's finished."
         scene={LANDING_SCENE.CHIEF}
