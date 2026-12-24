@@ -20,6 +20,7 @@
 @import "./components/copy-button/copy-button.css";
 @import "./components/swatch/swatch.css";
 @import "./components/calendar/calendar.css";
+@import "./components/date-picker/date-picker.css";
 @import "./components/call/call-controls.css";
 @import "./components/block-list/block-list.css";
 @import "./components/card/card.css";
@@ -75,6 +76,7 @@
 @import "./components/choice-list/choice-list.css";
 @import "./components/readable-controls/readable-controls.css";
 @import "./components/choice-bar/choice-bar.css";
+@import "./components/select/select.css";
 @import "./components/settings-page/settings-page.css";
 @import "./components/settings-section/settings-section.css";
 @import "./components/slider/slider.css";

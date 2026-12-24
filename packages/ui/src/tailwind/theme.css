@@ -203,6 +203,39 @@
     }
   }
 
+  --spacing-calendar-cell: var(--ui-calendar-cell);
+  --spacing-calendar-day: calc(var(--ui-calendar-cell) - 2 * var(--ui-space-2));
+  --spacing-calendar-step: calc(var(--ui-space-32) - var(--ui-space-2));
+  --spacing-calendar-weekday: calc(var(--ui-space-24) + var(--ui-space-2));
+  --spacing-calendar-dot: calc(var(--ui-space-6) / 2);
+  --radius-calendar-day: calc(var(--ui-control-radius) - 1px);
+  --animate-calendar-title: arrive-fade var(--ui-duration-pane) var(--ui-motion-pane) backwards;
+  --animate-calendar-next: ui-calendar-next var(--ui-duration-fast) var(--ui-motion-pane) backwards;
+  --animate-calendar-previous: ui-calendar-previous var(--ui-duration-fast) var(--ui-motion-pane)
+    backwards;
+  --animate-calendar-pick: ui-calendar-pick var(--ui-duration-fast) var(--ui-motion-exit);
+
+  @keyframes ui-calendar-next {
+    from {
+      opacity: 0;
+      transform: translateX(calc(var(--ui-space-16) - var(--ui-space-2)));
+    }
+  }
+  @keyframes ui-calendar-previous {
+    from {
+      opacity: 0;
+      transform: translateX(calc(var(--ui-space-2) - var(--ui-space-16)));
+    }
+  }
+  @keyframes ui-calendar-pick {
+    from {
+      transform: scale(0.82);
+    }
+    60% {
+      transform: scale(1.06);
+    }
+  }
+
   --spacing-row-mark: 14px;
   --spacing-section-gap: var(--ui-section-gap);
   --tracking-identity: -0.01em;

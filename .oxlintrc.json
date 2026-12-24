@@ -126,7 +126,7 @@
   },
   "overrides": [
     {
-      "files": ["packages/host/src/node/smolvm/smolvm-api.ts"],
+      "files": ["packages/device/src/node/smolvm/smolvm-api.ts"],
       "rules": {
         "anti-slop/no-runtime-typeof": "off",
         "anti-slop/require-readable-spacing": "off",
