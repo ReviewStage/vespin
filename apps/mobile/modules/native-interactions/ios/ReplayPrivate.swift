@@ -66,6 +66,21 @@ private struct ReplayPrivateMark: UIViewRepresentable {
   func updateUIView(_ view: UIView, context: Context) {}
 }
 
+internal enum ReplayPrivateFields {
+  nonisolated(unsafe) private static var started = false
+
+  static func start() {
+    guard !started else { return }
+    started = true
+    NotificationCenter.default.addObserver(
+      forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main
+    ) { notice in
+      guard let field = notice.object as? UITextField, field.accessibilityIdentifier?.isEmpty ?? true else { return }
+      field.accessibilityIdentifier = ReplayPrivateModifier.noCapture
+    }
+  }
+}
+
 internal enum ReplayChrome {
   static let noMask = "ph-no-mask"
   static let menuClass = "ContextMenu"
