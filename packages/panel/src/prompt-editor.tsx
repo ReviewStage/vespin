@@ -3,6 +3,7 @@ import {
   ComposerFrame,
   cssCustomProperties,
   type FieldControl,
+  MoreRoomButton,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -11,7 +12,15 @@ import {
 import { markdownClass } from "@repo/ui/markdown-class";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useSideBundles } from "./bundle-loader.js";
 import { heldColoring } from "./code-coloring.js";
@@ -86,10 +95,12 @@ interface PromptEditorPickerWiring {
 }
 
 function MountedPrompt({
+  id,
   module,
   props,
   handle,
 }: {
+  id: string;
   module: DescriptionEditorModule;
   props: MountedPromptEditorProps;
   handle: RefObject<PromptEditorHandle | undefined>;
@@ -144,7 +155,7 @@ function MountedPrompt({
     };
   }, [module, handle]);
 
-  return <div ref={host} className="prompt-editor-host" />;
+  return <div ref={host} id={id} className="prompt-editor-host" />;
 }
 
 function PromptEditorSurface({
@@ -171,6 +182,8 @@ function PromptEditorSurface({
   const ownHandle = useRef<PromptEditorHandle | undefined>(undefined);
   const handle = pickers?.handle ?? ownHandle;
   const codeHeaders = useEditorDrawings<EditorCodeBlock>();
+  const hostId = useId();
+  const [expanded, setExpanded] = useState(false);
   const editable = !readOnly && !disabled;
   const isInvalid = invalid ?? field?.["aria-invalid"] === true;
 
@@ -243,9 +256,11 @@ function PromptEditorSurface({
         className="prompt-editor-frame"
         data-disabled={disabled ? "true" : undefined}
         data-readonly={readOnly ? "true" : undefined}
+        data-expanded={expanded ? "true" : undefined}
         style={cssCustomProperties({ "--prompt-editor-rows": rows })}
       >
         <MountedPrompt
+          id={hostId}
           module={module.data}
           props={{
             markdown: value,
@@ -268,6 +283,14 @@ function PromptEditorSurface({
           }}
           handle={handle}
         />
+        <span className="prompt-editor-more-room">
+          <MoreRoomButton
+            expanded={expanded}
+            onExpandedChange={setExpanded}
+            controls={hostId}
+            disabled={disabled}
+          />
+        </span>
         {showCounter && maxLength !== undefined ? (
           <div className="prompt-editor-foot">
             <Text variant={TEXT_VARIANT.CAPTION} tone={counterTone}>

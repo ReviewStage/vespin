@@ -318,6 +318,8 @@ export * from "./components/meta-reason/meta-reason.js";
 
 export * from "./components/more-button/more-button.js";
 
+export * from "./components/more-room-button/more-room-button.js";
+
 export * from "./components/name-value-rows/name-value-rows.js";
 
 export * from "./components/nav-item/nav-item.js";

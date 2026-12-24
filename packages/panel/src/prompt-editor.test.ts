@@ -138,7 +138,7 @@ describe("PromptEditor", () => {
     handle.destroy();
   });
 
-  test("mounts masked and syncs external value and readOnly", async () => {
+  test("mounts masked and syncs external value, readOnly, and room", async () => {
     const container = document.body.appendChild(document.createElement("div"));
     root = createRoot(container);
 
@@ -174,6 +174,22 @@ describe("PromptEditor", () => {
     await render("## Updated", true);
     expect(prose?.querySelector("h2")?.textContent).toBe("Updated");
     expect(prose?.getAttribute("contenteditable")).toBe("false");
+
+    const press = (label: string) => {
+      const button = container.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+      expect(document.getElementById(button?.getAttribute("aria-controls") ?? "")).toBe(
+        prose?.closest(".prompt-editor-host"),
+      );
+      act(() => button?.click());
+    };
+
+    const frame = prose?.closest(".prompt-editor-frame");
+    expect(frame?.hasAttribute("data-expanded")).toBe(false);
+    press("More room");
+    expect(frame?.getAttribute("data-expanded")).toBe("true");
+    expect(container.querySelector(EDITOR_ROOT_SELECTOR)).toBe(prose);
+    press("Less room");
+    expect(frame?.hasAttribute("data-expanded")).toBe(false);
   });
 
   test("triggers @ mentions and / skills, chips known skills, and round-trips Markdown", () => {

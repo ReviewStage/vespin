@@ -6,11 +6,14 @@ import {
   Menu,
   type MenuEntry,
   MoreButton,
+  MoreRoomButton,
   PageToolbar,
   PencilIcon,
+  Text,
   TrashIcon,
   useMenu,
 } from "@repo/ui";
+import { useId, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -42,6 +45,18 @@ function AutomationHeader(): React.JSX.Element {
   );
 }
 
+function MoreRoom(): React.JSX.Element {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+
+  return (
+    <Inline gap={GAP.CONTROL}>
+      <MoreRoomButton expanded={expanded} onExpandedChange={setExpanded} controls={id} />
+      <Text id={id}>{expanded ? "Expanded" : "Collapsed"}</Text>
+    </Inline>
+  );
+}
+
 function MoreButtons(): React.JSX.Element {
   return (
     <>
@@ -53,6 +68,9 @@ function MoreButtons(): React.JSX.Element {
           <MoreButton thing="Repository" size={BUTTON_SIZE.COMPACT} />
           <MoreButton thing="Task" disabled />
         </Inline>
+      </CatalogSection>
+      <CatalogSection id="more-room-button" title="A field's room">
+        <MoreRoom />
       </CatalogSection>
     </>
   );
