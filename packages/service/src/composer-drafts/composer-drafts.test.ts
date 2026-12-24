@@ -1,22 +1,22 @@
 import { expect, it } from "@effect/vitest";
-import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "@repo/features/agent-wire";
-import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
-import { INBOX_REPLY } from "@repo/features/inbox-wire";
-import { Effect, Option } from "effect";
+import { readAttachmentBlobTombstones } from "@repo/database/models/attachment-blob-tombstones";
+import {
+  deleteComposerDraft,
+  readComposerDraftFile,
+  upsertComposerDraft,
+} from "@repo/database/models/composer-drafts";
 import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
   openAccount,
   openWorkspace,
-} from "../../testing/index.js";
-import { readAttachmentBlobTombstones } from "../attachment-blob-tombstones.js";
-import {
-  deleteComposerDraft,
-  listComposerDrafts,
-  readComposerDraftFile,
-  upsertComposerDraft,
-} from "../composer-drafts.js";
+} from "@repo/database/testing";
+import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
+import { INBOX_REPLY } from "@repo/features/inbox-wire";
+import { Effect, Option } from "effect";
+import { listComposerDrafts } from "../live/reads/composer-drafts.js";
 
 const T1 = new Date("2026-12-11T10:00:00.000Z");
 const T2 = new Date("2026-12-11T10:05:00.000Z");
@@ -125,7 +125,7 @@ it.layer(getTestDB())("composer drafts", (it) => {
         expect(oversized._tag).toBe("ComposerDraftFilesTooLarge");
 
         const [kept] = yield* listComposerDrafts(owner, workspaceId);
-        expect(kept?.updatedAt).toEqual(T3);
+        expect(kept?.updatedAt).toBe(T3.getTime());
         expect(kept?.files?.map((file) => file.id)).toEqual([second.stored.id]);
 
         const read = yield* readComposerDraftFile(owner, workspaceId, second.stored.id);

@@ -304,7 +304,6 @@ export const automationsServed = serve(
     admit: ({ workspaceId }) =>
       workspaceId === "" ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST) : Effect.void,
     input: ({ workspaceId }) => ({ workspaceId }),
-    serves: () => ({}),
     answer: ({ automations }, now) =>
       Effect.succeed({ automations: automations.map((row) => automationSummaryOf(row, now)) }),
   },

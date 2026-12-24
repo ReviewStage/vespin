@@ -161,7 +161,7 @@ export function liveRowsStatement<
   );
 }
 
-type BesideOf<Read extends AnyLiveRead> = Schema.Struct<Read["beside"]>["Type"];
+export type BesideOf<Read extends AnyLiveRead> = Schema.Struct<Read["beside"]>["Type"];
 
 export type PartOf<Read extends AnyLiveRead> = keyof Read["parts"] & string;
 
@@ -623,6 +623,11 @@ export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
   Topics extends LiveTopics,
 >(read: Read, binding: ScopedLiveReadBinding<Read, Topics, Viewer>): BoundLiveRead<Read, Topics>;
+export function bindLiveRead<
+  Read extends AnyLiveRead & { readonly name: LiveReadName },
+  Topics extends LiveTopics,
+  Reached,
+>(read: Read, binding: ScopedLiveReadBinding<Read, Topics, Reached>): BoundLiveRead<Read, Topics>;
 export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
   Topics extends LiveTopics,

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -55,6 +54,7 @@ import {
   workspaceInboxItems,
 } from "../inbox/inbox-store.js";
 import { markInboxAndThreadsRead } from "../inbox/manager-threads.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";

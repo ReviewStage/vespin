@@ -1,6 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { ScopedDatabase } from "@repo/database/core/scoped-db";
-import { FORMER_SLUGS, listWorkspaces } from "@repo/database/models/workspace-store";
+import { FORMER_SLUGS } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { organization } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
@@ -11,6 +11,7 @@ import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { formerSlugsOf, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { eq } from "drizzle-orm";
 import { Array as Arr, Effect, Option, Result } from "effect";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import type { AdmittedMemberValues } from "./admission.js";
 
 export const MEMBER_WORKSPACE_REFUSAL = {

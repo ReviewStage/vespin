@@ -16,7 +16,7 @@ import { readRevision } from "@repo/database/models/description-revisions";
 import { githubConnection } from "@repo/database/models/github-connection-store";
 import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { readTask } from "@repo/database/models/task-store";
-import { listWorkspaces, personalWorkspaceOf } from "@repo/database/models/workspace-store";
+import { personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_MACHINE,
@@ -236,6 +236,7 @@ import {
 } from "../installed-skills/installed-skills.js";
 import type { IntegrationOwner } from "../integrations/integration-store.js";
 import { taskHistoryServed } from "../live/reads/task-history.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import type { OfferedModel } from "../providers/model-catalog.js";
 import {
