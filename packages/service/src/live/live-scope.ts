@@ -26,7 +26,7 @@ import {
   taskSync,
 } from "@repo/database/sync/tables";
 import type { Viewer } from "@repo/wire";
-import { and, eq, exists, not, notExists, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, not, notExists, or, type SQL, sql } from "drizzle-orm";
 import { Effect, type Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import type { SyncMoved } from "../sync/live-query.js";
@@ -71,6 +71,29 @@ const ONE = { one: sql`1` };
 
 const ONE_ROW = sql`(select 1) as "one"`;
 
+function agentReached(viewer: Viewer, id: string, also?: SQL): SQL {
+  const taskReached = exists(
+    queryBuilder
+      .select(ONE)
+      .from(task)
+      .where(and(eq(task.id, agentTable.taskId), taskScope(viewer))),
+  );
+
+  return exists(
+    queryBuilder
+      .select(ONE)
+      .from(agentTable)
+      .where(
+        and(
+          eq(agentTable.id, id),
+          also,
+          agentScope(viewer),
+          or(isNull(agentTable.taskId), taskReached),
+        ),
+      ),
+  );
+}
+
 export const LIVE_SCOPE = {
   WORKSPACE: {
     rows: [],
@@ -93,15 +116,14 @@ export const LIVE_SCOPE = {
   AGENT: {
     rows: [agentSync, taskSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) =>
-      exists(
-        queryBuilder
-          .select(ONE)
-          .from(agentTable)
-          .where(and(eq(agentTable.id, id), agentScope(viewer))),
-      ),
-    mayLose: (id, moved) =>
-      moved.keys(agentSync, agentTable.id).includes(id) || moved.keys(taskSync, task.id).length > 0,
+    reached: (viewer, id) => agentReached(viewer, id),
+    mayLose: () => true,
+  },
+  UNTASKED_AGENT: {
+    rows: [agentSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: (viewer, id) => agentReached(viewer, id, isNull(agentTable.taskId)),
+    mayLose: () => true,
   },
   ITEM: {
     rows: [inboxItemSync, agentSync, taskSync],
@@ -181,11 +203,11 @@ export function admitted(reached: SQL) {
   );
 }
 
-export function lostStatement(id: string, reached: SQL) {
+export function lostStatement(id: string, reached: SQL | undefined, also?: SQL) {
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`${id}::text` })
       .from(ONE_ROW)
-      .where(not(reached)),
+      .where(or(reached === undefined ? undefined : not(reached), also)),
   );
 }

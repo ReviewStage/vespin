@@ -285,6 +285,7 @@ interface ScopedDeltaBinding<Read extends AnyLiveRead, Reached>
 interface RowScopeBinding<Read extends AnyLiveRead, Reached = SQL> {
   readonly of: LiveRowScope<Reached>;
   readonly id: keyof Read["params"] & string;
+  alsoLost?(params: LiveReadParams<Read>, moved: SyncMoved): SQL | undefined;
 }
 
 interface ListScopeBinding<Read extends AnyLiveRead, Reached> {
@@ -443,8 +444,14 @@ function scopeDerived<Read extends AnyLiveRead, Reached>(
   return {
     reached,
     admit: (params) => admitted(reached(params)),
-    lost: (params, moved) =>
-      of.mayLose(params[id], moved) ? lostStatement(params[id], reached(params)) : undefined,
+    lost: (params, moved) => {
+      const own = of.mayLose(params[id], moved) ? reached(params) : undefined;
+      const also = scope.alsoLost?.(params, moved);
+
+      return own === undefined && also === undefined
+        ? undefined
+        : lostStatement(params[id], own, also);
+    },
   };
 }
 

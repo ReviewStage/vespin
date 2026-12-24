@@ -1,5 +1,6 @@
 import { assert, expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { teammateDevicesSeenSince } from "@repo/database/models/device-store";
 import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
@@ -16,6 +17,7 @@ import {
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { HOSTS_READ } from "@repo/features/host-live";
 import { LIVE_MODE, LIVE_PARAM } from "@repo/features/live-read";
 import {
   INBOX_RECENT,
@@ -23,7 +25,10 @@ import {
   LIVE_POLL,
   LIVE_USER_QUERY,
 } from "@repo/features/live-wire";
+import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
+import { MACHINE_COMMANDS_READ } from "@repo/features/machine-command-live";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
+import { MACHINES_READ } from "@repo/features/machine-live";
 import { THREAD_KEY } from "@repo/features/messages-live";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
 import { Clock, Context, Duration, Effect, Layer, Option, Result } from "effect";
@@ -354,6 +359,47 @@ it.layer(SEEDED)("a live read asked by a member of tenant one", (it) => {
             expect(opened.text).toContain(comment);
             expect(shut.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
             expect(shut.text).not.toContain(two.mark);
+          }
+        }
+      }),
+  );
+
+  it.effect(
+    "a device a teammate may run agents on is shown to them alone, and its live rows to its owner alone",
+    () =>
+      Effect.gen(function* () {
+        const { one, two, settledBeforeTwo } = yield* Tenants;
+
+        const lent = (readerId: string) =>
+          Effect.map(teammateDevicesSeenSince(readerId, new Date(0)), (devices) =>
+            devices.map(({ id }) => id),
+          );
+
+        expect(yield* lent(two.teammateId)).toEqual([two.deviceId]);
+        expect(yield* lent(one.userId)).toEqual([]);
+
+        const deviceReads = [HOSTS_READ, MACHINES_READ, MACHINE_ASKS_READ, MACHINE_COMMANDS_READ];
+        const names = new Set<string>(deviceReads.map(({ name }) => name));
+        const reads = READS.filter(({ name }) => names.has(name));
+
+        expect(reads).toHaveLength(names.size);
+
+        for (const read of reads) {
+          for (const poll of pollsOf(read, settledBeforeTwo)) {
+            const said = (userId: string) =>
+              Effect.map(
+                Effect.forEach(argumentsOf(read, [two]), (asked) =>
+                  ask(read, userId, { ...asked, ...poll }),
+                ),
+                (answers) => answers.some(({ text }) => text.includes(two.mark)),
+              );
+
+            expect([read.name, poll, yield* said(two.userId)]).toEqual([read.name, poll, true]);
+            expect([read.name, poll, yield* said(two.teammateId)]).toEqual([
+              read.name,
+              poll,
+              false,
+            ]);
           }
         }
       }),
