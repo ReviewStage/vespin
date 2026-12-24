@@ -223,10 +223,10 @@
   }
 
   .ui-menu-item-glyph {
-    display: grid;
-    grid-template-columns: 16px;
+    display: flex;
     flex: none;
-    place-items: center;
+    align-items: center;
+    justify-content: center;
     width: 16px;
     height: 16px;
     color: var(--ui-color-menu-icon);
@@ -284,10 +284,10 @@
   }
 
   .ui-menu-item-end {
-    display: grid;
-    grid-template-columns: 14px;
+    display: flex;
     flex: none;
-    place-items: center;
+    align-items: center;
+    justify-content: center;
     width: 14px;
     height: 14px;
     margin-left: auto;

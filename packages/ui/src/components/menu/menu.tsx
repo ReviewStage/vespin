@@ -1167,6 +1167,8 @@ function MenuLevel({
     opened !== undefined,
   );
 
+  const nested = onBack !== undefined;
+
   useEffect(() => {
     const level = list.current;
 
@@ -1178,8 +1180,8 @@ function MenuLevel({
 
     if (checked !== undefined) focusRow(checked);
     else if (focusFirst) focusRow(itemsOf(level)[0] ?? level);
-    else if (onBack === undefined) level.focus({ preventScroll: true });
-  }, [placement, openOnChecked, focusFirst, onBack === undefined]);
+    else if (!nested) level.focus({ preventScroll: true });
+  }, [placement, openOnChecked, focusFirst, nested]);
 
   useEffect(() => {
     setSub(openOn === undefined ? null : { label: openOn, focus: true });
