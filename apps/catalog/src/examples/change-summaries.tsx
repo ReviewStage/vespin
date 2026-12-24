@@ -3,7 +3,7 @@ import { TREND_DIRECTION } from "@repo/ui/admin-format";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const COMPARISON = "Against the 30 days before";
+const COMPARISON = "vs prior 30 days";
 
 const CHANGES: readonly MetricChange[] = [
   {
@@ -11,14 +11,14 @@ const CHANGES: readonly MetricChange[] = [
     label: "Tokens",
     prior: "67M",
     value: "80.3M",
-    delta: { words: "+20%", direction: TREND_DIRECTION.UP, tone: CHANGE_TONE.NEUTRAL },
+    delta: { amount: "20%", direction: TREND_DIRECTION.UP, tone: CHANGE_TONE.NEUTRAL },
   },
   {
     key: "merged",
     label: "Pull requests merged",
     prior: "17",
     value: "20",
-    delta: { words: "+18%", direction: TREND_DIRECTION.UP, tone: CHANGE_TONE.POSITIVE },
+    delta: { amount: "18%", direction: TREND_DIRECTION.UP, tone: CHANGE_TONE.POSITIVE },
   },
   {
     key: "cache",
@@ -26,14 +26,14 @@ const CHANGES: readonly MetricChange[] = [
     note: "62.9M of 78.7M input tokens",
     prior: "85%",
     value: "80%",
-    delta: { words: "−5 pts", direction: TREND_DIRECTION.DOWN, tone: CHANGE_TONE.NEGATIVE },
+    delta: { amount: "5 pts", direction: TREND_DIRECTION.DOWN, tone: CHANGE_TONE.NEGATIVE },
   },
   {
     key: "agents",
     label: "Coding agents started",
     prior: "36",
     value: "36",
-    delta: { words: "flat", direction: TREND_DIRECTION.FLAT, tone: CHANGE_TONE.NEUTRAL },
+    delta: { direction: TREND_DIRECTION.FLAT, tone: CHANGE_TONE.NEUTRAL },
   },
   {
     key: "hours",

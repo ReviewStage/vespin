@@ -9,6 +9,7 @@ import {
   AudioLines,
   Bell,
   Bold,
+  ChartNoAxesGantt,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -271,6 +272,8 @@ export const ForwardIcon = lucideGlyph(ChevronRight, "icon-button-glyph");
 export const ArrowLeftIcon = lucideGlyph(ArrowLeft, "icon-button-glyph");
 
 export const ArrowRightIcon = lucideGlyph(ArrowRight, "icon-button-glyph");
+
+export const ChangesIcon = lucideGlyph(ChartNoAxesGantt, "ui-glyph");
 
 export const ArrowUpIcon = lucideGlyph(ArrowUp, "icon-button-glyph");
 

@@ -1,105 +1,143 @@
 @layer components {
   .ui-change-summary {
     container: ui-change-summary / inline-size;
+    padding: var(--ui-space-6);
+    border-radius: calc(var(--ui-card-radius) + var(--ui-space-6));
+    background: color-mix(in srgb, var(--ui-color-text) 5%, var(--ui-color-ground));
   }
 
-  .ui-change-summary-comparison {
-    padding: var(--ui-space-8) var(--ui-settings-row-inline);
-    border-bottom: 1px solid var(--ui-color-border);
+  .ui-change-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-12);
+    padding: var(--ui-space-10) var(--ui-space-20);
+  }
+
+  .ui-change-title {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ui-space-8);
+  }
+
+  .ui-change-title > svg {
+    flex: none;
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
+  }
+
+  .ui-change-period {
+    min-width: 0;
     text-align: end;
   }
 
   .ui-change-rows {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(4, auto);
-    column-gap: var(--ui-space-8);
     margin: 0;
-    padding: 0 var(--ui-settings-row-inline);
   }
 
   .ui-change-row {
     display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
     align-items: center;
-    row-gap: var(--ui-space-4);
-    padding: var(--ui-settings-row-block) 0;
+    gap: var(--ui-space-16);
+    min-height: calc(var(--ui-space-48) + var(--ui-space-4));
+    padding: var(--ui-space-8) var(--ui-space-20);
+    transition: background-color var(--ui-duration-quick) var(--ui-motion-exit);
+    animation: ui-change-row-in var(--ui-duration-shape) var(--ui-motion-pane) backwards;
+    animation-delay: calc(
+      var(--ui-duration-quick) +
+      var(--ui-change-row-index) *
+      var(--ui-duration-hover)
+    );
   }
 
   .ui-change-row + .ui-change-row {
     border-top: 1px solid var(--ui-color-border);
   }
 
+  @media (hover: hover) {
+    .ui-change-row:hover {
+      background: var(--ui-color-fill-hover);
+    }
+  }
+
   .ui-change-label {
-    grid-column: 1;
     min-width: 0;
     margin: 0;
   }
 
   .ui-change-figures {
-    display: grid;
-    grid-column: 2 / 5;
-    grid-template-columns: subgrid;
+    display: flex;
     align-items: center;
-    text-align: end;
+    gap: var(--ui-space-8);
+    min-width: 0;
     margin: 0;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
   }
 
-  .ui-change-prior {
-    grid-column: 1;
-  }
-
-  .ui-change-arrow {
+  .ui-change-trend {
     display: inline-flex;
-    grid-column: 2;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--ui-icon-20);
+    height: var(--ui-icon-20);
+    border-radius: var(--ui-radius-6);
+    background: var(--ui-color-neutral-tint);
     color: var(--ui-color-text-muted);
   }
 
-  .ui-change-arrow > svg {
+  .ui-change-trend[data-tone="positive"] {
+    background: var(--ui-color-complete-tint);
+    color: var(--ui-color-complete);
+  }
+
+  .ui-change-trend[data-tone="negative"] {
+    background: var(--ui-color-danger-tint);
+    color: var(--ui-color-danger-text);
+  }
+
+  .ui-change-trend > svg {
     width: var(--ui-icon-12);
     height: var(--ui-icon-12);
   }
 
-  .ui-change-value {
-    grid-column: 3;
-  }
-
-  .ui-change-delta {
-    grid-column: 5;
-    justify-self: end;
-    margin: 0;
-    padding-inline-start: var(--ui-space-8);
-    white-space: nowrap;
+  .ui-change-words {
+    min-width: 0;
+    font-weight: var(--ui-weight-regular);
   }
 
   .ui-change-skeleton {
-    grid-column: 2 / -1;
-    width: calc(2 * var(--ui-space-96));
-    margin: 0;
+    flex: 1;
   }
 
-  @container ui-change-summary (width < 440px) {
-    .ui-change-rows {
-      grid-template-columns: repeat(3, auto) minmax(0, 1fr);
+  @container ui-change-summary (width <= 400px) {
+    .ui-change-head {
+      padding-inline: var(--ui-space-16);
     }
 
-    .ui-change-label {
-      grid-column: 1 / -1;
+    .ui-change-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--ui-space-4);
+      padding: var(--ui-space-10) var(--ui-space-16);
     }
 
     .ui-change-figures {
-      grid-column: 1 / 4;
-      text-align: start;
+      align-items: flex-start;
     }
+  }
 
-    .ui-change-delta {
-      grid-column: 4;
+  @media (prefers-reduced-motion: reduce) {
+    .ui-change-row {
+      animation: none;
     }
+  }
 
-    .ui-change-skeleton {
-      grid-column: 1 / -1;
+  @keyframes ui-change-row-in {
+    from {
+      opacity: 0;
+      transform: translateY(var(--ui-space-4));
     }
   }
 }

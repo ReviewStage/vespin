@@ -14,7 +14,7 @@ import {
 } from "@repo/features/day-range";
 import { modelLabel } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
+import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -36,12 +36,7 @@ import {
   SettingsBlock,
   SettingsSection,
 } from "@repo/ui";
-import {
-  formatTrendMove,
-  TREND_DIRECTION,
-  type TrendDirection,
-  trendDirection,
-} from "@repo/ui/admin-format";
+import { TREND_DIRECTION, type TrendDirection, trendDirection } from "@repo/ui/admin-format";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
@@ -103,7 +98,7 @@ const WORDS = {
   TOKENS_READ_FAILED: "Couldn't load usage.",
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
-  against: (days: number) => `Against the ${days} days before`,
+  against: (days: number) => `vs prior ${days} days`,
   cached: (cached: number, input: number) =>
     `${formatCompact(cached)} of ${formatCompact(input)} input tokens`,
 } as const;
@@ -193,22 +188,18 @@ interface OverviewMetric {
   readonly ofActivity: boolean;
   readonly pick: (figures: RangeFigures) => number | null | undefined;
   readonly format: (amount: number | null) => string;
-  readonly formatMove: (recent: number, prior: number) => string;
+  readonly formatMove: (recent: number, prior: number) => string | undefined;
   readonly note?: ((shown: RangeFigures) => string) | undefined;
 }
 
-function relativeMove(formatAmount: (amount: number) => string) {
-  return (recent: number, prior: number): string =>
-    prior === 0 && recent > 0 ? `+${formatAmount(recent)}` : formatTrendMove({ recent, prior });
+function relativeMove(recent: number, prior: number): string | undefined {
+  return prior === 0 ? undefined : formatPercent(Math.abs((recent - prior) / prior));
 }
 
 function pointsMove(recent: number, prior: number): string {
-  const points = recent - prior;
+  const points = Math.abs(recent - prior);
 
-  if (points === 0) return formatTrendMove({ recent, prior });
-  const size = Math.abs(points);
-
-  return `${points > 0 ? "+" : "−"}${size} ${size === 1 ? "pt" : "pts"}`;
+  return `${points} ${points === 1 ? "pt" : "pts"}`;
 }
 
 function cacheHitPercent({ cachedInputTokens, inputTokens }: RangeFigures): number | null {
@@ -228,7 +219,7 @@ const OVERVIEW_METRICS: readonly OverviewMetric[] = [
     ofActivity: false,
     pick: (figures) => figures.tokens,
     format: (amount) => (amount === null ? WORDS.UNKNOWN : formatCompact(amount)),
-    formatMove: relativeMove(formatCompact),
+    formatMove: relativeMove,
   },
   {
     key: "api-value",
@@ -239,7 +230,7 @@ const OVERVIEW_METRICS: readonly OverviewMetric[] = [
     ofActivity: false,
     pick: (figures) => figures.listPriceMicroUsd,
     format: formatEstimatedUsd,
-    formatMove: relativeMove((microUsd) => formatUsd(microUsd / MICRO_USD_PER_USD)),
+    formatMove: relativeMove,
   },
   {
     key: "cache",
@@ -263,7 +254,7 @@ const OVERVIEW_METRICS: readonly OverviewMetric[] = [
     ofActivity: true,
     pick: (figures) => figures.activity?.agentsStarted,
     format: shownCount,
-    formatMove: relativeMove(formatCount),
+    formatMove: relativeMove,
   },
   {
     key: "merged",
@@ -273,7 +264,7 @@ const OVERVIEW_METRICS: readonly OverviewMetric[] = [
     ofActivity: true,
     pick: (figures) => figures.activity?.pullRequestsMerged,
     format: shownCount,
-    formatMove: relativeMove(formatCount),
+    formatMove: relativeMove,
   },
   {
     key: "sandbox-hours",
@@ -284,7 +275,7 @@ const OVERVIEW_METRICS: readonly OverviewMetric[] = [
     ofActivity: false,
     pick: (figures) => figures.sandboxMinutes,
     format: (amount) => formatSandboxHours(amount ?? undefined),
-    formatMove: relativeMove(formatSandboxHours),
+    formatMove: relativeMove,
   },
 ];
 
@@ -300,7 +291,7 @@ function metricDelta(metric: OverviewMetric, recent: number, prior: number): Met
   const direction = trendDirection({ recent, prior });
 
   return {
-    words: metric.formatMove(recent, prior),
+    amount: metric.formatMove(recent, prior),
     direction,
     tone: deltaTone(metric.rise, direction),
   };

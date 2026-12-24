@@ -653,13 +653,13 @@ test("compares each figure with the days before, in its own unit from a zero bas
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("~$1.20");
-    expect(container.textContent).toContain("Against the 30 days before");
-    expect(container.textContent).toContain("~$0.00 to ~$1.20+$1.20");
-    expect(container.textContent).toContain("0 h to 5 h+5 h");
+    expect(container.textContent).toContain("vs prior 30 days");
+    expect(container.textContent).toContain("Up to ~$1.20 from ~$0.00");
+    expect(container.textContent).toContain("Up to 5 h from 0 h");
   });
 
-  const risen = [...container.querySelectorAll('[data-tone="complete"]')];
-  expect(risen.map((badge) => badge.textContent)).toEqual(["+40%"]);
+  const risen = [...container.querySelectorAll('[data-tone="positive"]')];
+  expect(risen.map((mark) => mark.parentElement?.textContent)).toEqual(["Up 40% to 7 from 5"]);
 
   expect(container.textContent).not.toContain("1,200,000");
   expect(container.textContent).not.toContain("+300");
