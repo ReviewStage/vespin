@@ -76,6 +76,7 @@ import { recordAgentSandboxOpen, runningAgentSandboxesOf } from "../agent-sandbo
 import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import {
   type Agent,
+  ARCHIVED_AGENTS,
   archiveAgent,
   createAgent,
   deleteAgent,
@@ -596,11 +597,20 @@ it.layer(getTestDB())(
               assert.deepEqual(
                 ids(
                   yield* listWorkspaceAgents(teammate, workspace, {
-                    includeArchived: true,
+                    archived: ARCHIVED_AGENTS.INCLUDE,
                     limit: 10,
                   }),
                 ),
                 [newest.agentId, archived.agentId, web.agentId, oldest.agentId],
+              );
+              assert.deepEqual(
+                ids(
+                  yield* listWorkspaceAgents(teammate, workspace, {
+                    archived: ARCHIVED_AGENTS.ONLY,
+                    limit: 10,
+                  }),
+                ),
+                [archived.agentId],
               );
               assert.deepEqual(ids(yield* listWorkspaceAgents(starter, workspace, { limit: 2 })), [
                 newest.agentId,
@@ -627,7 +637,7 @@ it.layer(getTestDB())(
                 ids(
                   yield* listWorkspaceAgents(starter, workspace, {
                     taskId: invitations.id,
-                    includeArchived: true,
+                    archived: ARCHIVED_AGENTS.INCLUDE,
                     limit: 10,
                   }),
                 ),
@@ -660,7 +670,7 @@ it.layer(getTestDB())(
               assert.equal((yield* taskNamesOf(outsider, [invitations.id])).size, 0);
               assert.deepEqual(
                 yield* listWorkspaceAgents(outsider, workspace, {
-                  includeArchived: true,
+                  archived: ARCHIVED_AGENTS.INCLUDE,
                   limit: 10,
                 }),
                 [],
