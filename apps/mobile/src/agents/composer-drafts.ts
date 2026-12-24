@@ -7,13 +7,7 @@ import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/comp
 import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { useEffect, useSyncExternalStore } from "react";
-import {
-  forgetKeptDraftFiles,
-  forgetKeptDraftWords,
-  type KeptDraftWords,
-  keepDraftFiles,
-  listedDraftsKept,
-} from "../kept-draft-files.js";
+import { draftStores, type KeptDraftWords, listedDraftsKept } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 
 export interface UnsentDraft {
@@ -359,7 +353,7 @@ export function clearSentAgentDraft(agentId: string, thread: string | undefined)
   const key = agentDraftKey(agentId, thread);
 
   if (keptPictures(agentId, thread).length > 0) {
-    keepDraftFiles(agentDraftPlace(agentId, thread), [], 0);
+    draftStores().files.write(key, undefined);
   }
 
   if (thread === undefined) {
@@ -455,10 +449,15 @@ export function keepPictures(
     pictures.every((picture, at) => picture.file === was[at]?.file);
 
   if (!same) {
-    keepDraftFiles(
-      agentDraftPlace(agentId, thread),
-      pictures.map((picture) => picture.file),
-      Date.now(),
+    draftStores().files.write(
+      key,
+      pictures.length === 0
+        ? undefined
+        : {
+            place: agentDraftPlace(agentId, thread),
+            files: pictures.map((picture) => picture.file),
+            updatedAt: Date.now(),
+          },
     );
   }
 
@@ -552,8 +551,9 @@ export function clearAgentDrafts(): void {
 
 export function followDraftsAccount(signedIn: boolean): void {
   if (wasSignedIn && !signedIn) {
-    forgetKeptDraftWords();
-    forgetKeptDraftFiles();
+    const { words, files } = draftStores();
+    words.forget();
+    files.forget();
     clearAgentDrafts();
   }
 

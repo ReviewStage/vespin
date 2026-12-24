@@ -1,8 +1,4 @@
-import {
-  COMPOSER_DRAFT_PLACE,
-  type ComposerDraftPlace,
-  composerDraftPlaceKey,
-} from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
@@ -20,26 +16,16 @@ import {
   restoreKeptInboxFiles,
 } from "./inbox/use-thread-answer.js";
 import {
-  type DraftFilesKeeper,
-  type DraftWordsKeeper,
-  forgetKeptDraftFiles,
-  forgetKeptDraftWords,
-  forgetKeptUndeliveredFiles,
+  type DraftStores,
+  draftStores,
   type KeptDraftFiles,
   type KeptDraftWords,
-  keepDraftFilesWith,
-  keepDraftWordsWith,
-  keepUndeliveredFilesWith,
+  type KeptStore,
+  keepDraftsIn,
   keptDraftFilesSchema,
   keptDraftWordsSchema,
   keptUndeliveredFilesSchema,
-  readKeptDraftFiles,
-  readKeptDraftWords,
-  readKeptUndeliveredFiles,
-  stopKeepingDraftFiles,
-  stopKeepingDraftWords,
-  stopKeepingUndeliveredFiles,
-  type UndeliveredFilesKeeper,
+  NO_DRAFT_STORES,
 } from "./kept-draft-files.js";
 import { heldPictureOf } from "./use-attached-pictures.js";
 
@@ -61,7 +47,11 @@ function inTurn(work: () => Promise<void> | void): void {
   queue = queue.then(work).catch((cause: unknown) => console.error(KEEP_FAILED, cause));
 }
 
-function deviceFolder<Kept>(name: Root, accountId: string, schema: Schema.Codec<Kept, unknown>) {
+function deviceFolder<Kept>(
+  name: Root,
+  accountId: string,
+  schema: Schema.Codec<Kept, unknown>,
+): KeptStore<Kept> {
   const root = new Directory(Paths.document, name);
   const folder = new Directory(root, encodeURIComponent(accountId));
   const text = Schema.fromJsonString(schema);
@@ -127,39 +117,11 @@ function deviceFolder<Kept>(name: Root, accountId: string, schema: Schema.Codec<
   };
 }
 
-function deviceDraftWords(accountId: string): DraftWordsKeeper {
-  const { write, read, forget } = deviceFolder(ROOT.WORDS, accountId, keptDraftWordsSchema);
-
+function deviceDraftStores(accountId: string): DraftStores {
   return {
-    keep: (kept) => write(composerDraftPlaceKey(kept.place), kept),
-    drop: (place: ComposerDraftPlace) => write(composerDraftPlaceKey(place), undefined),
-    read,
-    forget,
-  };
-}
-
-function deviceDraftFiles(accountId: string): DraftFilesKeeper {
-  const { write, read, forget } = deviceFolder(ROOT.FILES, accountId, keptDraftFilesSchema);
-
-  return {
-    keep: (kept) =>
-      write(composerDraftPlaceKey(kept.place), kept.files.length === 0 ? undefined : kept),
-    read,
-    forget,
-  };
-}
-
-function deviceUndeliveredFiles(accountId: string): UndeliveredFilesKeeper {
-  const { write, read, forget } = deviceFolder(
-    ROOT.UNDELIVERED,
-    accountId,
-    keptUndeliveredFilesSchema,
-  );
-
-  return {
-    keep: (kept) => write(kept.key, kept.files.length === 0 ? undefined : kept),
-    read,
-    forget,
+    words: deviceFolder(ROOT.WORDS, accountId, keptDraftWordsSchema),
+    files: deviceFolder(ROOT.FILES, accountId, keptDraftFilesSchema),
+    undelivered: deviceFolder(ROOT.UNDELIVERED, accountId, keptUndeliveredFilesSchema),
   };
 }
 
@@ -190,9 +152,10 @@ function keepDraftsOf(owner: string | undefined, signedIn: boolean): void {
   if (owner === keptFor) return;
 
   if (keptFor !== undefined && !signedIn) {
-    forgetKeptDraftWords();
-    forgetKeptDraftFiles();
-    forgetKeptUndeliveredFiles();
+    const { words, files, undelivered } = draftStores();
+    words.forget();
+    files.forget();
+    undelivered.forget();
   }
 
   if (keptFor !== undefined && owner !== undefined) {
@@ -203,22 +166,19 @@ function keepDraftsOf(owner: string | undefined, signedIn: boolean): void {
   keptFor = owner;
 
   if (owner === undefined) {
-    stopKeepingDraftWords();
-    stopKeepingDraftFiles();
-    stopKeepingUndeliveredFiles();
+    keepDraftsIn(NO_DRAFT_STORES);
 
     return;
   }
 
   moveCachedDraftFiles();
-  keepDraftWordsWith(deviceDraftWords(owner));
-  keepDraftFilesWith(deviceDraftFiles(owner));
-  keepUndeliveredFilesWith(deviceUndeliveredFiles(owner));
+  const stores = deviceDraftStores(owner);
+  keepDraftsIn(stores);
 
-  for (const kept of readKeptDraftWords()) restoreWords(kept);
+  for (const kept of stores.words.read()) restoreWords(kept);
 
-  for (const kept of readKeptDraftFiles()) restoreFiles(kept);
-  restoreUndeliveredFiles(owner, readKeptUndeliveredFiles());
+  for (const kept of stores.files.read()) restoreFiles(kept);
+  restoreUndeliveredFiles(owner, stores.undelivered.read());
 }
 
 export function useKeptDrafts(signedIn: boolean): void {

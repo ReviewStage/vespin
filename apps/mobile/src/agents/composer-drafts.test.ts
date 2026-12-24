@@ -1,21 +1,7 @@
-import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { expect, it, vi } from "vitest";
-import {
-  type DraftFilesKeeper,
-  type DraftWordsKeeper,
-  forgetKeptUndeliveredFiles,
-  type KeptDraftFiles,
-  type KeptDraftWords,
-  type KeptUndeliveredFiles,
-  keepDraftFilesWith,
-  keepDraftWordsWith,
-  keepUndeliveredFiles,
-  keepUndeliveredFilesWith,
-  readKeptUndeliveredFiles,
-  stopKeepingUndeliveredFiles,
-  type UndeliveredFilesKeeper,
-} from "../kept-draft-files.js";
+import { type DraftStores, type KeptStore, keepDraftsIn } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 import {
   clearSentAgentDraft,
@@ -183,53 +169,41 @@ it("keeps the drafted agents unchanged while typing, so a drafts count isn't red
   followDraftsAccount(false);
 });
 
-function deviceInMemory() {
-  const files = new Map<string, KeptDraftFiles>();
-  const words = new Map<string, KeptDraftWords>();
+function storeInMemory<Kept>(): KeptStore<Kept> {
+  const held = new Map<string, Kept>();
 
-  const filesKeeper: DraftFilesKeeper = {
-    keep: (entry) => {
-      const key = composerDraftPlaceKey(entry.place);
-
-      if (entry.files.length === 0) files.delete(key);
-      else files.set(key, entry);
+  return {
+    write: (key, kept) => {
+      if (kept === undefined) held.delete(key);
+      else held.set(key, kept);
     },
-    read: () => [...files.values()],
-    forget: () => files.clear(),
+    read: () => [...held.values()],
+    forget: () => held.clear(),
   };
-
-  const wordsKeeper: DraftWordsKeeper = {
-    keep: (entry) => words.set(composerDraftPlaceKey(entry.place), entry),
-    drop: (place) => words.delete(composerDraftPlaceKey(place)),
-    read: () => [...words.values()],
-    forget: () => words.clear(),
-  };
-
-  return { files, words, filesKeeper, wordsKeeper };
 }
 
-type Device = ReturnType<typeof deviceInMemory>;
+function deviceInMemory(): DraftStores {
+  return { words: storeInMemory(), files: storeInMemory(), undelivered: storeInMemory() };
+}
 
-function keepOn(device: Device): void {
-  keepDraftFilesWith(device.filesKeeper);
-  keepDraftWordsWith(device.wordsKeeper);
+function keepOn(device: DraftStores): void {
+  keepDraftsIn(device);
   followDraftsAccount(true);
 }
 
-async function relaunched(device: Device) {
+async function relaunched(device: DraftStores) {
   vi.resetModules();
   const kept = await import("../kept-draft-files.js");
   const drafts = await import("./composer-drafts.js");
-  kept.keepDraftFilesWith(device.filesKeeper);
-  kept.keepDraftWordsWith(device.wordsKeeper);
+  kept.keepDraftsIn(device);
   drafts.followDraftsAccount(true);
 
-  for (const entry of kept.readKeptDraftWords()) {
+  for (const entry of device.words.read()) {
     if (entry.place.kind === COMPOSER_DRAFT_PLACE.AGENT)
       drafts.restoreKeptDraft(entry.place, entry);
   }
 
-  for (const { place, files, updatedAt } of kept.readKeptDraftFiles()) {
+  for (const { place, files, updatedAt } of device.files.read()) {
     if (place.kind !== COMPOSER_DRAFT_PLACE.AGENT) continue;
     drafts.restoreKeptPictures(
       place.agentId,
@@ -286,43 +260,8 @@ it("forgets the drafts kept on the device when the account signs out", () => {
   keepPictures("agent-f", undefined, [
     { id: "picture-f", file: { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } },
   ]);
-  expect([device.words.size, device.files.size]).toEqual([1, 1]);
+  expect([device.words.read().length, device.files.read().length]).toEqual([1, 1]);
 
   followDraftsAccount(false);
-  expect([device.words.size, device.files.size]).toEqual([0, 0]);
-});
-
-it("keeps undelivered reply attachments through a relaunch and clears them on drop or sign-out", () => {
-  const kept = new Map<string, KeptUndeliveredFiles>();
-  let forgotten = 0;
-
-  const keeper: UndeliveredFilesKeeper = {
-    keep: (entry) => {
-      if (entry.files.length === 0) kept.delete(entry.key);
-      else kept.set(entry.key, entry);
-    },
-    read: () => [...kept.values()],
-    forget: () => {
-      kept.clear();
-      forgotten += 1;
-    },
-  };
-
-  keepUndeliveredFilesWith(keeper);
-  const photo = { name: "tunnel.jpg", mediaType: "image/jpeg", data: "dHVubmVs" } as const;
-
-  keepUndeliveredFiles("key-1", [photo], 1234);
-  expect(readKeptUndeliveredFiles()).toEqual([{ key: "key-1", files: [photo], at: 1234 }]);
-
-  keepUndeliveredFiles("key-1", [], 0);
-  expect(readKeptUndeliveredFiles()).toEqual([]);
-
-  keepUndeliveredFiles("key-2", [photo], 5678);
-  forgetKeptUndeliveredFiles();
-  expect(kept.size).toBe(0);
-  expect(forgotten).toBe(1);
-
-  stopKeepingUndeliveredFiles();
-  keepUndeliveredFiles("key-3", [photo], 9999);
-  expect(kept.size).toBe(0);
+  expect([device.words.read().length, device.files.read().length]).toEqual([0, 0]);
 });
