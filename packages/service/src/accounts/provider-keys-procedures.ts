@@ -11,7 +11,6 @@ import {
   removeProviderKey,
   reorderSubscriptions,
   saveProviderKey,
-  setProviderKeyFastAccess,
   setProviderKeyForAgents,
   setProviderKeyStatus,
   setSubscriptionLabel,
@@ -48,7 +47,6 @@ import {
 import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted, Result } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
-import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -59,7 +57,7 @@ import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
-  checkFastAccess,
+  checkAnthropicKey,
   providerKeyHint,
   spelledForOther,
 } from "../providers/provider-key-check.js";
@@ -433,10 +431,17 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const planRequired =
         provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
 
+      const checked =
+        provider === PROVIDER_KEY_PROVIDER.ANTHROPIC && baseUrl === null
+          ? yield* checkAnthropicKey(key)
+          : {};
+
+      const refused = planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused;
+
       const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
       const now = yield* DateTime.nowAsDate;
 
-      const savedId = yield* hostedStoreOrUnavailable(
+      yield* hostedStoreOrUnavailable(
         saveProviderKey(
           userId,
           workspaceId,
@@ -444,7 +449,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           kind,
           sealed,
           baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
-          null,
+          checked.fastAccess ?? null,
           now,
           null,
           {
@@ -456,39 +461,14 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         ),
       );
 
-      if (planRequired) {
+      if (refused !== undefined) {
         yield* hostedStoreOrUnavailable(
-          setProviderKeyStatus(
-            userId,
-            workspaceId,
-            provider,
-            sealed.sealedKey,
-            PROVIDER_KEY_STATUS.INELIGIBLE,
-            now,
-          ),
+          setProviderKeyStatus(userId, workspaceId, provider, sealed.sealedKey, refused, now),
         );
       }
 
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
       yield* settleProviderKeyAsks(userId, workspaceId, provider);
-
-      if (baseUrl === null && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC) {
-        yield* afterResponse(
-          "a saved Anthropic key's fast mode check",
-          Effect.gen(function* () {
-            const fastAccess = yield* checkFastAccess(key);
-
-            if (fastAccess === undefined) return;
-            yield* setProviderKeyFastAccess(userId, savedId, sealed.sealedKey, fastAccess);
-          }).pipe(
-            Effect.catch((failure) =>
-              Effect.logWarning("a saved Anthropic key's fast mode was not written", {
-                failure: failure._tag,
-              }),
-            ),
-          ),
-        );
-      }
 
       return yield* keysAnswer(reader);
     }),

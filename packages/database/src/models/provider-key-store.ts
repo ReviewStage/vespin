@@ -354,28 +354,6 @@ const resealRow = SqlSchema.findAll({
     ),
 });
 
-const updateFastAccess = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    id: Schema.String,
-    sealedKey: Schema.String,
-    fastAccess: FastAccessSchema,
-  }),
-  execute: (write) =>
-    Database.use((db) =>
-      db
-        .update(accountProviderKey)
-        .set({ fastAccess: write.fastAccess })
-        .where(
-          and(
-            eq(accountProviderKey.userId, write.userId),
-            eq(accountProviderKey.id, write.id),
-            eq(accountProviderKey.sealedKey, write.sealedKey),
-          ),
-        ),
-    ),
-});
-
 const deleteRow = SqlSchema.void({
   Request: TargetSchema,
   execute: (target) =>
@@ -841,15 +819,6 @@ export function reorderSubscriptions(
       }),
     ),
   );
-}
-
-export function setProviderKeyFastAccess(
-  userId: string,
-  subscriptionId: string,
-  sealedKey: string,
-  fastAccess: FastAccess,
-): TaskStoreEffect<void> {
-  return updateFastAccess({ userId, id: subscriptionId, sealedKey, fastAccess });
 }
 
 export function setProviderKeyStatus(

@@ -20,7 +20,8 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.SANDBOX]: "the sandbox or checkout failed",
   [AGENT_FAILURE.GITHUB]: "GitHub refused or could not be reached",
   [AGENT_FAILURE.ABANDONED]: "it ran out of time",
-  [AGENT_FAILURE.PROVIDER_KEY]: "your API key was refused or cannot be read",
+  [AGENT_FAILURE.PROVIDER_KEY]:
+    "your API key was refused or cannot be read; check its permissions and billing, or replace it in Settings",
   [AGENT_FAILURE.MACHINE_SIGN_IN]:
     "the machine isn't signed in to the agent's harness; sign in to Claude Code or Codex on that machine, or to Cursor with vespin-host cursor-login there, then send a message",
   [AGENT_FAILURE.NOT_STARTED]: "the agent never started",
@@ -134,7 +135,7 @@ export function agentFailureWords(
   }
 
   if (holder !== undefined && failure === AGENT_FAILURE.PROVIDER_KEY) {
-    return `${holder}'s API key was refused or cannot be read`;
+    return `${holder}'s API key was refused or cannot be read; ${holder} can check its permissions and billing, or replace it in Settings`;
   }
 
   if (holder !== undefined && failure === AGENT_FAILURE.FAST_ON_OWN_KEY) {

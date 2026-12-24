@@ -6,7 +6,6 @@ import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
   CHATGPT_DEVICE_LOGIN,
-  FAST_ACCESS,
   GEMINI_PLAN_LOGIN,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -128,7 +127,6 @@ import {
   saveProviderKey,
   setPlanStatus,
   setPlanUsageWindows,
-  setProviderKeyFastAccess,
   setProviderKeyForAgents,
   setSubscriptionLabel,
   setSubscriptionStopAt,
@@ -676,43 +674,6 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
           assert.deepEqual(gatewayOf(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY)), [
             ["key", UNVERIFIED, null],
-          ]);
-        }),
-    );
-
-    it.effect(
-      "a saved key's fast mode is written on its own account's row alone, and only while that row still holds the key it was checked with",
-      () =>
-        Effect.gen(function* () {
-          const { owner, other, ownerWorkspace } = yield* openKeyAccounts;
-          const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
-          const { API_KEY } = PROVIDER_KEY_KIND;
-
-          const fastOf = (rows: readonly { sealedKey: string; fastAccess: string | null }[]) =>
-            rows.map((row) => [row.sealedKey, row.fastAccess]);
-
-          const id = yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            ANTHROPIC,
-            API_KEY,
-            sealed("key"),
-            "…k",
-            null,
-            new Date(1),
-          );
-
-          yield* setProviderKeyFastAccess(other, id, "key", FAST_ACCESS.ENABLED);
-          yield* setProviderKeyFastAccess(owner, id, "replaced", FAST_ACCESS.ENABLED);
-
-          assert.deepEqual(fastOf(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY)), [
-            ["key", null],
-          ]);
-
-          yield* setProviderKeyFastAccess(owner, id, "key", FAST_ACCESS.NOT_ENABLED);
-
-          assert.deepEqual(fastOf(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY)), [
-            ["key", FAST_ACCESS.NOT_ENABLED],
           ]);
         }),
     );

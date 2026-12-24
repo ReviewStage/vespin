@@ -496,7 +496,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a key its provider would refuse with a 403 is still kept, unverified, for every provider, and the provider is never asked whether it accepts it",
+    "a key its provider answers with a bare 403 is still kept, unverified, for every provider",
     () =>
       Effect.gen(function* () {
         const googleKey = `${"AIza"}${"0".repeat(31)}rfsd`;
@@ -546,7 +546,61 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(
           checks.map((check) => check.url),
           [FAST_CHECK_URL, CURSOR_MODELS_URL],
-          "only fast mode and Cursor's plan are asked about",
+          "only Anthropic and Cursor are asked about the key",
+        );
+      }),
+  );
+
+  it.effect.each([
+    {
+      status: 401,
+      type: "authentication_error",
+      message: "invalid x-api-key",
+      stands: PROVIDER_KEY_STATUS.INVALID,
+    },
+    {
+      status: 403,
+      type: "permission_error",
+      message: "Your API key does not have permission to use the specified resource.",
+      stands: PROVIDER_KEY_STATUS.INVALID,
+    },
+    {
+      status: 402,
+      type: "billing_error",
+      message: "There is an issue with your billing.",
+      stands: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
+    },
+    {
+      status: 400,
+      type: "invalid_request_error",
+      message: "Your credit balance is too low to access the Anthropic API.",
+      stands: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
+    },
+    {
+      status: 529,
+      type: "overloaded_error",
+      message: "Overloaded",
+      stands: PROVIDER_KEY_STATUS.UNVERIFIED,
+    },
+  ])(
+    "an Anthropic key answered $status $type is kept, and the save itself answers it $stands",
+    ({ status, type, message, stands }) =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts({
+          ring: KEK.ONE,
+          fast: new Map([
+            [KEY.ANTHROPIC, jsonResponse({ type: "error", error: { type, message } }, status)],
+          ]),
+        });
+
+        const saved = keysOf(
+          yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
+        );
+
+        assert.equal(saved.rejected, undefined);
+        assert.deepEqual(
+          saved.keys.map((kept) => kept.status),
+          [stands],
         );
       }),
   );

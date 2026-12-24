@@ -174,6 +174,7 @@ export const CREDENTIAL_WORDS = {
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
+  ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
   BASE_URL: "Custom base URL",
   ENDPOINT_BASE_URL: "Base URL",
