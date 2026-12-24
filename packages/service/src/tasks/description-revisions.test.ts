@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_REVISION,
   type DescriptionWriter,
@@ -46,7 +47,10 @@ const openTask = Effect.gen(function* () {
 });
 
 const revisionsOf = (userId: string, taskId: string) =>
-  Effect.map(listRevisions(userId, taskId), (page) => page.revisions);
+  Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => listRevisions(db, taskId)),
+    (page) => page.revisions,
+  );
 
 it.layer(getTestDB())("a description's history", (it) => {
   it.effect("another account reads no history of a plan it does not own", () =>
@@ -72,7 +76,10 @@ it.layer(getTestDB())("a description's history", (it) => {
     );
 
   const contentOf = (userId: string, taskId: string) =>
-    Effect.map(readTask(userId, taskId), (stored) => Option.getOrThrow(stored).text);
+    Effect.map(
+      Effect.flatMap(memberDb(userId), (db) => readTask(db, taskId)),
+      (stored) => Option.getOrThrow(stored).text,
+    );
 
   it.effect("another account restores no revision of a plan it does not own", () =>
     Effect.gen(function* () {
@@ -84,7 +91,7 @@ it.layer(getTestDB())("a description's history", (it) => {
       ]);
       const before = yield* contentOf(userId, taskId);
 
-      assert.deepEqual(yield* restoreRevision({ userId: intruder.userId, taskId }, 1), {
+      assert.deepEqual(yield* restoreRevision(yield* memberDb(intruder.userId), taskId, 1), {
         status: DESCRIPTION_SAVE_STATUS.NOT_SAVED,
         reason: DESCRIPTION_SAVE_REFUSAL.NO_REVISION,
       });

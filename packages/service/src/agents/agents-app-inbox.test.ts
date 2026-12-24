@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   agentQueueNow,
   pauseAgentQueue,
@@ -36,7 +37,7 @@ import {
   recordSlackAgentThread,
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
-import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -51,6 +52,7 @@ import {
   madeChiefOfStaffInPlace,
   openWorkspace,
   startTask,
+  updateTask,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
@@ -371,7 +373,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           repository: RELAY_FULL_NAME,
         });
 
-        yield* saveDescriptionText(owner, second.id, SAVED);
+        yield* saveDescriptionText(yield* memberDb(owner), second.id, SAVED);
         const secondAgent = (yield* startedAgent(owner, second.id, ask)).agent;
 
         const onSecond = (value: ThreadPost) =>

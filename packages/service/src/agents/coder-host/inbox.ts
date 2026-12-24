@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
@@ -1085,7 +1086,7 @@ function keptOptionPage(
   never,
   DatabaseServices
 > {
-  return readPageById(agent.userId, pageId, version).pipe(
+  return Effect.flatMap(memberDb(agent.userId), (db) => readPageById(db, pageId, version)).pipe(
     Effect.map((found) => {
       if (Option.isNone(found)) return Result.fail(INBOX_REFUSAL.NO_PAGE);
       const { workspaceId, home, page } = found.value;

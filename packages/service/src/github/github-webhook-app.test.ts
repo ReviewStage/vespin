@@ -22,7 +22,6 @@ import {
   claimedRedPullRequestNotice,
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
-import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
@@ -38,6 +37,7 @@ import {
   openManagerAgent,
   openRunningTurn,
   startTask,
+  updateTask,
 } from "@repo/database/testing";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { BOOT_PHASE } from "@repo/features/agent-boot";

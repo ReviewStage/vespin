@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   hasRepository,
@@ -115,7 +116,7 @@ function agentTaskOf(
     if (Result.isFailure(named)) return named;
 
     const task = Option.filter(
-      yield* readTaskHeader(admitted.caller, named.success),
+      yield* readTaskHeader(yield* memberDb(admitted.caller), named.success),
       (header) => header.workspaceId === agent.organizationId,
     );
 

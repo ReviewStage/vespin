@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readPageById } from "@repo/database/models/task-pages";
 import { decodeMention, homeLinksIn, MENTION_KIND } from "@repo/features/mention-link";
 import { PAGE_FILE_EXTENSION, pageFileStem } from "@repo/features/page-wire";
@@ -45,7 +46,7 @@ function pageUploadOf(
   DatabaseServices
 > {
   return Effect.gen(function* () {
-    const found = yield* readPageById(userId, pageId, undefined);
+    const found = yield* readPageById(yield* memberDb(userId), pageId, undefined);
 
     if (Option.isNone(found) || found.value.workspaceId !== workspaceId) return Option.none();
     const { page, home } = found.value;

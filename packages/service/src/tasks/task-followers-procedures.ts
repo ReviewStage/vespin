@@ -18,30 +18,26 @@ export function taskFollowersProcedures(seams: TaskFollowersProcedureSeams) {
 
   return {
     follow: followers.follow.effect(function* ({ input, context }) {
-      return yield* followTaskAsked(context.userId, yield* pathUuid(input.id));
+      return yield* followTaskAsked(context.db, yield* pathUuid(input.id));
     }),
     unfollow: followers.unfollow.effect(function* ({ input, context }) {
-      return yield* unfollowTaskAsked(context.userId, yield* pathUuid(input.id));
+      return yield* unfollowTaskAsked(context.db, yield* pathUuid(input.id));
     }),
     setMachines: followers.setMachines.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.params.id);
 
-      return yield* setFollowerMachinesAsked(context.userId, taskId, input.body.machines);
+      return yield* setFollowerMachinesAsked(context.db, taskId, input.body.machines);
     }),
     add: followers.add.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.params.id);
 
-      return yield* addTaskFollowerAsked(context.userId, taskId, input.body.userId);
+      return yield* addTaskFollowerAsked(context.db, taskId, input.body.userId);
     }),
     machines: followers.machines.effect(function* ({ input, context }) {
       return yield* followerMachinesAsked(context.userId, yield* pathUuid(input.id));
     }),
     remove: followers.remove.effect(function* ({ input, context }) {
-      return yield* removeTaskFollowerAsked(
-        context.userId,
-        yield* pathUuid(input.id),
-        input.userId,
-      );
+      return yield* removeTaskFollowerAsked(context.db, yield* pathUuid(input.id), input.userId);
     }),
   };
 }

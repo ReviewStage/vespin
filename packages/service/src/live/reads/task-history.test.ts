@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { user } from "@repo/database/schemas/auth";
@@ -53,7 +54,7 @@ it.layer(getTestDB())("a task's history followed live", (it) => {
         const binding = { userId: owner, taskId: task.id };
 
         const agrees = Effect.gen(function* () {
-          const held = yield* listRevisions(owner, task.id);
+          const held = yield* listRevisions(yield* memberDb(owner), task.id);
           assert.deepEqual(yield* liveHistoryOf(owner, task.id), held);
 
           return held;
@@ -89,7 +90,7 @@ it.layer(getTestDB())("a task's history followed live", (it) => {
           actor: DESCRIPTION_ACTOR.DEVELOPER,
         });
         yield* later;
-        yield* restoreRevision(binding, 1);
+        yield* restoreRevision(yield* memberDb(owner), task.id, 1);
         const written = yield* agrees;
         assert.equal(written.revisions.length, 4);
         assert.ok(written.revisions.some((line) => line.restoredFrom !== undefined));

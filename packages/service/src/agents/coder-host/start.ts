@@ -4,6 +4,7 @@ import {
   READ_CONCURRENCY,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import {
   AGENT_PLACE,
@@ -568,7 +569,7 @@ const startWorkspaceOf = Effect.fnUntraced(function* (
   if (place.taskId === null) return place.workspaceId;
 
   if (landed !== undefined && landed.task.id === place.taskId) return landed.task.workspaceId;
-  const read = yield* hostedStoreOrUnavailable(readTask(userId, place.taskId));
+  const read = yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -588,7 +589,7 @@ const landingOf = Effect.fnUntraced(function* (
   const read =
     landed !== undefined && landed.task.id === place.taskId
       ? Option.some(landed)
-      : yield* hostedStoreOrUnavailable(readTask(userId, place.taskId));
+      : yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { task, ownerId } = read.value;
@@ -1322,7 +1323,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const { task } = landing;
 
   if (handed !== null && ask.byTool !== true && task !== undefined) {
-    const begun = yield* beginTaskWorkCommitted(userId, task.id).pipe(
+    const begun = yield* beginTaskWorkCommitted(yield* memberDb(userId), task.id).pipe(
       Effect.catch((failure) => Effect.as(logStoreFailure(failure), Option.none())),
     );
 
@@ -1330,7 +1331,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   }
 
   if (ask.automationOrigin === undefined && ask.byTool !== true && task !== undefined) {
-    const assigned = yield* assignUnassignedTaskCommitted(userId, task.id).pipe(
+    const assigned = yield* assignUnassignedTaskCommitted(yield* memberDb(userId), task.id).pipe(
       Effect.catch((failure) => Effect.as(logStoreFailure(failure), Option.none())),
     );
 

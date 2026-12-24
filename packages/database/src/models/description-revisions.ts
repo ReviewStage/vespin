@@ -19,14 +19,14 @@ import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { oauthClient, user } from "../schemas/auth.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
-import { task } from "../schemas/task.js";
-import { taskReachableBy } from "./workspace-store.js";
 
 export const DESCRIPTION_REVISION = {
   JOIN_WITHIN_MS: 10 * 60_000,
@@ -142,14 +142,14 @@ type LastEditRow = RowOf<typeof findLastEdit>;
 
 const findRevisionLines = findRows({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     taskId: Schema.String,
     before: Schema.NullOr(Schema.Number),
   }),
-  execute: ({ userId, taskId, before }) =>
-    Database.use((db) =>
-      db
-        .select({
+  execute: ({ db, taskId, before }) =>
+    db
+      .selectDescriptionRevisions(
+        {
           actor: descriptionRevision.actor,
           editorId: user.id,
           editorName: user.name,
@@ -164,53 +164,39 @@ const findRevisionLines = findRows({
           restoredAt: restored.at,
           viaClientId: descriptionRevision.viaClientId,
           viaName: oauthClient.name,
-        })
-        .from(descriptionRevision)
-        .innerJoin(task, eq(task.id, descriptionRevision.taskId))
-        .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
-        .leftJoin(user, eq(user.id, descriptionRevision.userId))
-        .leftJoin(oauthClient, eq(oauthClient.clientId, descriptionRevision.viaClientId))
-        .leftJoin(
-          restored,
-          and(
-            eq(restored.taskId, descriptionRevision.taskId),
-            eq(restored.seq, descriptionRevision.restoredFrom),
-          ),
-        )
-        .where(
-          and(
-            eq(descriptionRevision.taskId, taskId),
-            taskReachableBy(userId),
-            before === null ? undefined : lt(descriptionRevision.seq, before),
-          ),
-        )
-        .orderBy(desc(descriptionRevision.seq))
-        .limit(DESCRIPTION_HISTORY_BOUNDS.PAGE + 1),
-    ),
+        },
+        and(
+          eq(descriptionRevision.taskId, taskId),
+          before === null ? undefined : lt(descriptionRevision.seq, before),
+        ),
+      )
+      .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
+      .leftJoin(user, eq(user.id, descriptionRevision.userId))
+      .leftJoin(oauthClient, eq(oauthClient.clientId, descriptionRevision.viaClientId))
+      .leftJoin(
+        restored,
+        and(
+          eq(restored.taskId, descriptionRevision.taskId),
+          eq(restored.seq, descriptionRevision.restoredFrom),
+        ),
+      )
+      .orderBy(desc(descriptionRevision.seq))
+      .limit(DESCRIPTION_HISTORY_BOUNDS.PAGE + 1),
 });
 
 const findRevisionContents = findRows({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     taskId: Schema.String,
     seqs: Schema.Array(Schema.Number),
   }),
-  execute: ({ userId, taskId, seqs }) =>
-    Database.use((db) =>
-      db
-        .select({
-          seq: descriptionRevision.seq,
-          description: descriptionRevision.description,
-        })
-        .from(descriptionRevision)
-        .innerJoin(task, eq(task.id, descriptionRevision.taskId))
-        .where(
-          and(
-            eq(descriptionRevision.taskId, taskId),
-            taskReachableBy(userId),
-            inArray(descriptionRevision.seq, [...seqs]),
-          ),
-        ),
+  execute: ({ db, taskId, seqs }) =>
+    db.selectDescriptionRevisions(
+      {
+        seq: descriptionRevision.seq,
+        description: descriptionRevision.description,
+      },
+      and(eq(descriptionRevision.taskId, taskId), inArray(descriptionRevision.seq, [...seqs])),
     ),
 });
 
@@ -392,11 +378,11 @@ export function readSectionWriters(
 }
 
 export function listRevisions(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   before?: number,
 ): Effect.Effect<DescriptionRevisionsAnswer, StoreFailure, DatabaseServices> {
-  return Effect.map(findRevisionLines({ userId, taskId, before: before ?? null }), (rows) => {
+  return Effect.map(findRevisionLines({ db, taskId, before: before ?? null }), (rows) => {
     const page = rows.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE);
 
     const revisions = page.map(
@@ -421,17 +407,17 @@ export function listRevisions(
 }
 
 export function readRevisionContent(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   seq: number,
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
-  return Effect.map(findRevisionContents({ userId, taskId, seqs: [seq] }), (rows) =>
+  return Effect.map(findRevisionContents({ db, taskId, seqs: [seq] }), (rows) =>
     Option.map(Option.fromNullishOr(rows[0]), (row) => row.description),
   );
 }
 
 export function readRevision(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   seq: number,
 ): Effect.Effect<
@@ -439,7 +425,7 @@ export function readRevision(
   StoreFailure,
   DatabaseServices
 > {
-  return Effect.map(findRevisionContents({ userId, taskId, seqs: [seq - 1, seq] }), (rows) => {
+  return Effect.map(findRevisionContents({ db, taskId, seqs: [seq - 1, seq] }), (rows) => {
     const documentAt = (at: number): Description | null => {
       const row = rows.find((each) => each.seq === at);
 

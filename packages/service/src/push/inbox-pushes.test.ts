@@ -25,7 +25,6 @@ import {
   registerPushDevice,
   setPushDeviceNotify,
 } from "@repo/database/models/push-device-store";
-import { createTask } from "@repo/database/models/task-store";
 import { markThreadRead } from "@repo/database/models/thread-reads";
 import {
   type SettledAgentTurn,
@@ -38,6 +37,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   openInboxItem,
   openManagerAgent,

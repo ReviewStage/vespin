@@ -7,10 +7,10 @@ import {
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { createTask } from "@repo/database/models/task-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import {
+  createTask,
   joinWorkspace,
   openChiefOfStaff,
   openInboxItem,

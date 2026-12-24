@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   agentQueueNow,
@@ -27,7 +28,7 @@ import {
   linkSlackInstallation,
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
-import { createTask, readTask } from "@repo/database/models/task-store";
+import { readTask } from "@repo/database/models/task-store";
 import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -38,6 +39,7 @@ import { messages } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
@@ -873,7 +875,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [[], [], []],
           "the owner's Start is all the harness heard",
         );
-        assert.ok(Option.isSome(yield* readTask(owner, task.id)));
+        assert.ok(Option.isSome(yield* readTask(yield* memberDb(owner), task.id)));
       }),
   );
 
@@ -987,7 +989,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(deleted.body));
         assert.deepEqual(again, notFound);
         assert.deepEqual([agentSessions.canceled, agentSessions.reset], [[], [sessionId]]);
-        assert.ok(Option.isSome(yield* readTask(owner, task.id)));
+        assert.ok(Option.isSome(yield* readTask(yield* memberDb(owner), task.id)));
       }),
   );
 

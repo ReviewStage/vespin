@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { heardFromAnotherAccount } from "@repo/database/models/machine-command-store";
 import { sentLineStands } from "@repo/database/models/message-reads";
@@ -367,9 +368,9 @@ const slackTaskOf = Effect.fnUntraced(function* (
 
   const written = Effect.gen(function* () {
     const made =
-      Option.isNone(yield* readTask(userId, id)) &&
+      Option.isNone(yield* readTask(yield* memberDb(userId), id)) &&
       Option.isSome(
-        yield* createTaskOnce(userId, {
+        yield* createTaskOnce(yield* memberDb(userId), {
           id,
           organizationId,
           repository,

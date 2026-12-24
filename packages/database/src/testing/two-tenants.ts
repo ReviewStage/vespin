@@ -30,6 +30,7 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
+import { memberDb } from "../core/scoped-db.js";
 import { addSound } from "../models/account-sounds.js";
 import { writeAccountPreferences } from "../models/account-store.js";
 import { writeViewChoice } from "../models/account-view-choices.js";
@@ -62,7 +63,6 @@ import { linkSlackInstallation } from "../models/slack-installation-store.js";
 import { syncStanding } from "../models/sync-log.js";
 import { writePage } from "../models/task-pages.js";
 import { writeTaskSections } from "../models/task-section-store.js";
-import { createTask } from "../models/task-store.js";
 import {
   setInstallScript,
   setRepositorySetup,
@@ -86,6 +86,7 @@ import {
 } from "../storage-vocabulary.js";
 import { DEVICE_LAYOUT } from "./devices.js";
 import { openInboxItem, openManagerAgent } from "./task-agents.js";
+import { createTask } from "./tasks.js";
 import { openRunningTurn } from "./turns.js";
 import { joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "./workspaces.js";
 
@@ -293,15 +294,19 @@ const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =
       .where(eq(task.id, settled.id));
     yield* db.insert(taskBlock).values({ blockerTaskId: settled.id, blockedTaskId: taskId });
 
-    yield* setRepositoryPin(userId, repository, true);
+    yield* setRepositoryPin(yield* memberDb(userId), repository, true);
     const sectionId = randomUUID();
-    yield* writeTaskSections(userId, {
+    yield* writeTaskSections(yield* memberDb(userId), {
       kind: TASK_SECTION_WRITE.CREATE,
       id: sectionId,
       workspaceId,
       title: `${mark} section`,
     });
-    yield* writeTaskSections(userId, { kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId });
+    yield* writeTaskSections(yield* memberDb(userId), {
+      kind: TASK_SECTION_WRITE.PLACE,
+      taskId,
+      sectionId,
+    });
 
     const started = yield* createAgent(userId, {
       ...MODEL,

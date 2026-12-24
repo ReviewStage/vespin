@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   agentTaskId,
@@ -30,7 +31,7 @@ import {
   type TaskManagerRefused,
 } from "@repo/database/models/task-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
-import { ensurePersonalWorkspace, isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { ensurePersonalWorkspace, reachesWorkspace } from "@repo/database/models/workspace-store";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import {
   AGENT_ARCHIVER,
@@ -93,19 +94,19 @@ export interface TasksProcedureSeams extends SandboxDeleteReach {
 
 const startingWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: TasksProcedureSeams,
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string | undefined,
 ): Effect.fn.Return<string, HostedRefusal, DatabaseServices> {
   if (workspaceId !== undefined) {
-    const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, workspaceId));
+    const reached = yield* hostedStoreOrUnavailable(reachesWorkspace(db, workspaceId));
 
-    if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    if (!reached) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
     return workspaceId;
   }
 
   const first = yield* hostedStoreOrUnavailable(
-    ensurePersonalWorkspace(userId, seams.workspaces).pipe(
+    ensurePersonalWorkspace(db.userId, seams.workspaces).pipe(
       Effect.catchTag("UnknownError", () =>
         Effect.as(
           Effect.logWarning("First workspace not made: the plugin refused"),
@@ -121,23 +122,21 @@ const startingWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const startedBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   idempotencyKey: string,
   organizationId: string,
 ): Effect.fn.Return<Option.Option<TaskStartAnswer>, HostedRefusal, DatabaseServices> {
-  const made = yield* hostedStoreOrUnavailable(readAgentByKey(userId, idempotencyKey));
+  const made = yield* hostedStoreOrUnavailable(readAgentByKey(db.userId, idempotencyKey));
 
   if (Option.isNone(made)) return Option.none();
 
-  const task = yield* hostedStoreOrUnavailable(
-    readTaskDescription(userId, agentTaskId(made.value)),
-  );
+  const task = yield* hostedStoreOrUnavailable(readTaskDescription(db, agentTaskId(made.value)));
 
   if (Option.isNone(task) || task.value.workspaceId !== organizationId) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  return Option.some({ task: task.value, agent: yield* summaryOf(userId, made.value) });
+  return Option.some({ task: task.value, agent: yield* summaryOf(db.userId, made.value) });
 });
 
 const managerOfStart = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -175,14 +174,14 @@ const agentMadeOn = (userId: string, taskId: string, idempotencyKey: string) =>
     Effect.orElseSucceed(() => Option.none()),
   );
 
-const taskAfterStart = (userId: string, task: Task) =>
-  readTaskDescription(userId, task.id).pipe(
+const taskAfterStart = (db: MemberDatabase, task: Task) =>
+  readTaskDescription(db, task.id).pipe(
     Effect.map(Option.getOrElse(() => task)),
     Effect.catch((failure) => Effect.as(logStoreFailure(failure), task)),
   );
 
 const startedAgentOn = (
-  userId: string,
+  db: MemberDatabase,
   stored: StoredTask,
   agent: TaskAgentStart,
   reached: StartReach | undefined,
@@ -191,8 +190,8 @@ const startedAgentOn = (
   const { task } = stored;
 
   return startRequestedAgent(
-    routedSessions<TypedTurn>(userId),
-    userId,
+    routedSessions<TypedTurn>(db.userId),
+    db.userId,
     { taskId: task.id },
     agent,
     undefined,
@@ -203,7 +202,7 @@ const startedAgentOn = (
   ).pipe(
     Effect.flatMap((started) =>
       Effect.map(
-        taskAfterStart(userId, task),
+        taskAfterStart(db, task),
         (plan): TaskStartAnswer => ({
           task: plan,
           agent: started.agent,
@@ -213,10 +212,10 @@ const startedAgentOn = (
     ),
     Effect.catch((refusal) =>
       Effect.gen(function* () {
-        const made = yield* agentMadeOn(userId, task.id, agent.idempotencyKey);
+        const made = yield* agentMadeOn(db.userId, task.id, agent.idempotencyKey);
 
         if (Option.isSome(made)) {
-          const plan = yield* taskAfterStart(userId, task);
+          const plan = yield* taskAfterStart(db, task);
 
           return { task: plan, agent: made.value } satisfies TaskStartAnswer;
         }
@@ -323,7 +322,7 @@ function createRefused(
 }
 
 const blockWritten = (
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   change: TaskBlockRequest,
 ): Effect.Effect<Option.Option<TaskBlockWritten>, HostedRefusal, DatabaseServices> => {
@@ -335,9 +334,7 @@ const blockWritten = (
   const written: TaskBlockEffect<
     Option.Option<TaskBlockWritten>,
     TaskBlockSelf | TaskBlockAcrossWorkspaces | TaskBlockCycle
-  > = change.change === TASK_BLOCK_CHANGE.ADD
-    ? addTaskBlock(userId, pair)
-    : removeTaskBlock(userId, pair);
+  > = change.change === TASK_BLOCK_CHANGE.ADD ? addTaskBlock(db, pair) : removeTaskBlock(db, pair);
 
   return Effect.catch(written, relationRefused);
 };
@@ -351,23 +348,21 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       yield* refreshRepositoryReads(context.userId);
 
       const tasks = yield* hostedStoreOrUnavailable(
-        Effect.flatMap(listTasks(context.userId), (listed) =>
-          withTaskAgents(context.userId, listed),
-        ),
+        Effect.flatMap(listTasks(context.db), (listed) => withTaskAgents(context.userId, listed)),
       );
 
       return { tasks: tasks };
     }),
 
     create: tasks.create.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-      const { userId } = context;
+      const { db, userId } = context;
       const { agent } = input;
-      const organizationId = yield* startingWorkspace(seams, userId, input.workspaceId);
+      const organizationId = yield* startingWorkspace(seams, db, input.workspaceId);
 
       const before =
         agent === undefined
           ? Option.none()
-          : yield* startedBefore(userId, agent.idempotencyKey, organizationId);
+          : yield* startedBefore(db, agent.idempotencyKey, organizationId);
 
       if (Option.isSome(before)) return { status: TASK_START_STATUS.RETRIED, body: before.value };
 
@@ -384,7 +379,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
         made: _made,
         ...reached
       } = yield* createTaskAsked(
-        userId,
+        db,
         {
           ...(input.id === undefined ? undefined : { id: input.id }),
           organizationId,
@@ -411,7 +406,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
         agent === undefined
           ? { task: stored.task }
           : yield* startedAgentOn(
-              userId,
+              db,
               stored,
               runsOnOfAgent === undefined ? agent : { ...agent, runsOn: runsOnOfAgent },
               reached.repository === null
@@ -430,7 +425,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
 
     find: tasks.find.effect(function* ({ input, context }) {
       const found = yield* hostedStoreOrUnavailable(
-        taskIdOfNumber(context.userId, input.workspace, input.number),
+        taskIdOfNumber(context.db, input.workspace, input.number),
       );
 
       if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -440,7 +435,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
 
     open: tasks.open.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
-      const opened = yield* hostedStoreOrUnavailable(readTask(context.userId, taskId));
+      const opened = yield* hostedStoreOrUnavailable(readTask(context.db, taskId));
 
       if (Option.isNone(opened)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const { task, brief } = opened.value;
@@ -449,12 +444,12 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
     }),
 
     update: tasks.update.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-      const { userId } = context;
+      const { db, userId } = context;
       const taskId = yield* pathUuid(input.params.id);
       const { runsOn: _runsOn, ...asked } = input.body;
-      const confirmed = yield* taskChangeAsked(userId, taskId, asked);
+      const confirmed = yield* taskChangeAsked(db, taskId, asked);
 
-      const task = yield* taskChangeWritten(userId, taskId, confirmed, {
+      const task = yield* taskChangeWritten(db, taskId, confirmed, {
         by: AGENT_ARCHIVER.MEMBER,
         userId,
       });
@@ -467,12 +462,12 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
     }),
 
     block: tasks.block.effect(function* ({ input, context }) {
-      const { userId } = context;
+      const { db } = context;
       const taskId = yield* pathUuid(input.params.id);
-      const written = yield* blockWritten(userId, taskId, input.body);
+      const written = yield* blockWritten(db, taskId, input.body);
 
       if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      const opened = yield* hostedStoreOrUnavailable(readTaskDescription(userId, taskId));
+      const opened = yield* hostedStoreOrUnavailable(readTaskDescription(db, taskId));
 
       if (Option.isNone(opened)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const { txid } = written.value;
@@ -481,11 +476,11 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
     }),
 
     parent: tasks.parent.effect(function* ({ input, context }) {
-      const { userId } = context;
+      const { db } = context;
       const taskId = yield* pathUuid(input.params.id);
 
       const written = yield* Effect.catch(
-        setTaskParent(userId, taskId, input.body.parentTaskId),
+        setTaskParent(db, taskId, input.body.parentTaskId),
         relationRefused,
       );
 
@@ -496,16 +491,16 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
     }),
 
     relation: tasks.relation.effect(function* ({ input, context }) {
-      const { userId } = context;
+      const { db } = context;
       const taskId = yield* pathUuid(input.params.id);
 
       const written = yield* Effect.catch(
-        moveTaskRelation(userId, taskId, input.body),
+        moveTaskRelation(db, taskId, input.body),
         relationRefused,
       );
 
       if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      const opened = yield* hostedStoreOrUnavailable(readTaskDescription(userId, taskId));
+      const opened = yield* hostedStoreOrUnavailable(readTaskDescription(db, taskId));
 
       if (Option.isNone(opened)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const { txid } = written.value;
@@ -515,7 +510,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
 
     delete: tasks.delete.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
-      const { txid } = yield* deleteTaskStoppingAgents(writer, context.userId, taskId);
+      const { txid } = yield* deleteTaskStoppingAgents(writer, context.db, taskId);
 
       return { deleted: true as const, txid };
     }),
@@ -525,7 +520,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       context,
     }) {
       const taskId = yield* pathUuid(input.params.id);
-      const saved = yield* saveDeveloperEdit({ userId: context.userId, taskId }, input.body);
+      const saved = yield* saveDeveloperEdit(context.db, taskId, input.body);
 
       switch (saved.status) {
         case DESCRIPTION_SAVE_STATUS.SAVED:
@@ -552,15 +547,13 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
     descriptionRevisions: tasks.descriptionRevisions.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
 
-      return yield* hostedStoreOrUnavailable(listRevisions(context.userId, taskId, input.before));
+      return yield* hostedStoreOrUnavailable(listRevisions(context.db, taskId, input.before));
     }),
 
     descriptionRevision: tasks.descriptionRevision.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
 
-      const revision = yield* hostedStoreOrUnavailable(
-        readRevision(context.userId, taskId, input.seq),
-      );
+      const revision = yield* hostedStoreOrUnavailable(readRevision(context.db, taskId, input.seq));
 
       if (Option.isNone(revision)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -572,7 +565,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       context,
     }) {
       const taskId = yield* pathUuid(input.id);
-      const restored = yield* restoreRevision({ userId: context.userId, taskId }, input.seq);
+      const restored = yield* restoreRevision(context.db, taskId, input.seq);
 
       if (restored.status !== DESCRIPTION_SAVE_STATUS.SAVED) {
         return yield* Effect.fail(
