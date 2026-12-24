@@ -2,9 +2,14 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { pageReadableBy, reachableTask } from "@repo/database/models/workspace-store";
+import {
+  pageReadableBy,
+  reachableTask,
+  taskReachableBy,
+} from "@repo/database/models/workspace-store";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
+import { taskSync } from "@repo/database/sync/tables";
 import {
   getTestDB,
   openAccount,
@@ -16,13 +21,32 @@ import {
 import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { Viewer } from "@repo/wire";
 import { and, desc, eq, exists, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { Effect, Exit, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { instantParam } from "../sync/live-param.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { liveRowsStatement } from "./live-read-binding.js";
 import { admitted, LIVE_SCOPE, lostStatement } from "./live-scope.js";
 import { movedPages, taskPagesRead } from "./reads/pages.js";
-import { lostTask, TASK_ADMISSION_TABLES } from "./reads/task-reach.js";
+import { personPageRead } from "./reads/person-page.js";
+import { taskHistoryRead } from "./reads/task-history.js";
+import {
+  agentsStatement,
+  issuesStatement,
+  listedAgentOf,
+  liveTaskOf,
+  TASK_LIST_TABLES,
+  tasksStatement,
+} from "./reads/task-list-statements.js";
+import { taskPageRead } from "./reads/task-page.js";
+import { lostReach, lostTask, TASK_ADMISSION_TABLES } from "./reads/task-reach.js";
+import { taskRecordRead } from "./reads/task-record.js";
+import { taskRelationsRead, taskRowsRead } from "./reads/task-rows.js";
+import { taskSearchRead } from "./reads/task-search.js";
+import { tasksRead } from "./reads/tasks.js";
+
+const dialect = new PgDialect();
 
 const movedKeys = (ids: readonly string[]): SyncMoved => ({
   keys: () => ids,
@@ -97,6 +121,72 @@ it("a read scoped to its task is written as its hand-written form was", () => {
     "task_page_version",
     ...TASK_ADMISSION_TABLES.map(({ name }) => name),
   ]);
+});
+
+it.each([taskRecordRead, taskHistoryRead])(
+  "$name is lost and answered whole as its task's hand-written form was",
+  ({ delta, reads }) => {
+    const params = { userId: "user-1", id: randomUUID() };
+    const moved = movedKeys([params.id]);
+
+    expect(delta?.lost?.(params, moved)).toEqual(lostTask(params.userId, params.id, moved));
+    expect(delta?.lost?.(params, movedKeys([randomUUID()]))).toBeUndefined();
+    expect(delta?.whole).toEqual(TASK_ADMISSION_TABLES);
+    expect(reads).toEqual(expect.arrayContaining([taskSync, ...TASK_ADMISSION_TABLES]));
+  },
+);
+
+it("the task list is written as its hand-written form was", () => {
+  const userId = "user-1";
+  const liveSince = "1000";
+  const since = instantParam(liveSince);
+  const reached = taskReachableBy(userId);
+
+  expect(tasksRead.statements({ userId, liveSince })).toEqual(
+    Option.all({
+      tasks: tasksStatement(userId, reached, liveTaskOf(userId, since)),
+      agents: agentsStatement(userId, listedAgentOf(userId, reached, since)),
+      issues: issuesStatement(),
+    }),
+  );
+
+  const parents = tasksRead.delta?.page?.parents({ userId, liveSince }).where;
+
+  expect(parents && dialect.sqlToQuery(parents)).toEqual(
+    dialect.sqlToQuery(sql`${and(reached, liveTaskOf(userId, since))}`),
+  );
+});
+
+it("a read over every task a member reaches is lost by reach and asks no admission", () => {
+  const userId = "user-1";
+  const id = randomUUID();
+  const moved: SyncMoved = { ...movedKeys([id]), topics: () => [id] };
+  const listTables = new Set(TASK_LIST_TABLES);
+
+  const lost = [
+    tasksRead.delta?.lost?.({ userId, liveSince: "1000" }, moved),
+    taskRowsRead.delta?.lost?.({ userId, id }, moved),
+    taskRelationsRead.delta?.lost?.({ userId, id }, moved),
+    taskPageRead.delta?.lost?.({ userId, workspaceId: id, beforeAt: "", beforeId: "" }, moved),
+    personPageRead.delta?.lost?.({ userId, workspaceId: id, personId: userId }, moved),
+  ];
+
+  expect(lost).toEqual(lost.map(() => lostReach(userId, moved)));
+
+  for (const read of [tasksRead, taskRowsRead, taskRelationsRead, taskPageRead, personPageRead])
+    expect(read.delta?.whole).toEqual(TASK_ADMISSION_TABLES);
+
+  for (const read of [
+    tasksRead,
+    taskRowsRead,
+    taskRelationsRead,
+    taskPageRead,
+    personPageRead,
+    taskSearchRead,
+  ]) {
+    expect(read.admit).toBeUndefined();
+    expect(new Set(read.reads)).toEqual(listTables);
+  }
 });
 
 it.layer(getTestDB())("a live read's scope", (it) => {
