@@ -29,17 +29,7 @@ import {
   createLiveQueryCollection,
   localOnlyCollectionOptions,
 } from "@tanstack/db";
-import {
-  Clock,
-  Deferred,
-  Effect,
-  Fiber,
-  FiberSet,
-  Option,
-  Schema,
-  type Scope,
-  Semaphore,
-} from "effect";
+import { Clock, Deferred, Effect, FiberSet, Option, Schema, type Scope, Semaphore } from "effect";
 import { drawnRows } from "./drawn-rows.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
@@ -229,7 +219,6 @@ export function taskListCollections(
 ): Effect.Effect<TaskListCollections, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { pool } = dependencies;
-    const scope = yield* Effect.scope;
     let planKeys = new Set<string>();
     let agentKeys = new Set<string>();
     const mayAge = timeOrdered();
@@ -885,140 +874,140 @@ export function taskListCollections(
 
     return {
       answer: (answeredRows, standing, liveSince, kept) =>
-        Effect.suspend(() => {
-          const past = standing?.past !== undefined;
-          const carried = standing?.carried;
+        Effect.andThen(
+          Effect.andThen(plans.restored, agents.restored),
+          Effect.suspend(() => {
+            const past = standing?.past !== undefined;
+            const carried = standing?.carried;
 
-          const gone = new Set([
-            ...(past ? standing.gone : []),
-            ...(carried === undefined
-              ? []
-              : [...planKeys, ...agentKeys].filter((id) => !carried.has(id))),
-          ]);
+            const gone = new Set([
+              ...(past ? standing.gone : []),
+              ...(carried === undefined
+                ? []
+                : [...planKeys, ...agentKeys].filter((id) => !carried.has(id))),
+            ]);
 
-          const answeredPlans = new Map(answeredRows.tasks.map((row) => [row.id, row]));
-          const answeredAgents = new Map(answeredRows.agents.map((row) => [row.id, row]));
-          const planOf = (id: string) => answeredPlans.get(id) ?? plans.row(id);
-          const agentOf = (id: string) => answeredAgents.get(id) ?? agents.row(id);
+            const answeredPlans = new Map(answeredRows.tasks.map((row) => [row.id, row]));
+            const answeredAgents = new Map(answeredRows.agents.map((row) => [row.id, row]));
+            const planOf = (id: string) => answeredPlans.get(id) ?? plans.row(id);
+            const agentOf = (id: string) => answeredAgents.get(id) ?? agents.row(id);
 
-          const holdsAgent = (id: string) =>
-            !gone.has(id) && (answeredAgents.has(id) || (past && agentKeys.has(id)));
+            const holdsAgent = (id: string) =>
+              !gone.has(id) && (answeredAgents.has(id) || (past && agentKeys.has(id)));
 
-          const holdsPlan = (id: string) =>
-            !gone.has(id) && (answeredPlans.has(id) || (past && planKeys.has(id)));
+            const holdsPlan = (id: string) =>
+              !gone.has(id) && (answeredPlans.has(id) || (past && planKeys.has(id)));
 
-          const answeredOfTask = new Map<string, string[]>();
+            const answeredOfTask = new Map<string, string[]>();
 
-          for (const { id, taskId } of answeredRows.agents) {
-            if (taskId === null) continue;
-            const ofTask = answeredOfTask.get(taskId) ?? [];
-            ofTask.push(id);
-            answeredOfTask.set(taskId, ofTask);
-          }
+            for (const { id, taskId } of answeredRows.agents) {
+              if (taskId === null) continue;
+              const ofTask = answeredOfTask.get(taskId) ?? [];
+              ofTask.push(id);
+              answeredOfTask.set(taskId, ofTask);
+            }
 
-          const agentsOf = (taskId: string): readonly string[] => [
-            ...new Set(
-              [
-                ...(past ? (agentsOfTask.get(taskId) ?? []) : []),
-                ...(answeredOfTask.get(taskId) ?? []),
-              ].filter((id) => holdsAgent(id) && agentOf(id)?.taskId === taskId),
-            ),
-          ];
+            const agentsOf = (taskId: string): readonly string[] => [
+              ...new Set(
+                [
+                  ...(past ? (agentsOfTask.get(taskId) ?? []) : []),
+                  ...(answeredOfTask.get(taskId) ?? []),
+                ].filter((id) => holdsAgent(id) && agentOf(id)?.taskId === taskId),
+              ),
+            ];
 
-          const pinnedThroughAgent = (taskId: string) =>
-            agentsOf(taskId).some((id) => (agentOf(id)?.pinnedAt ?? null) !== null);
+            const pinnedThroughAgent = (taskId: string) =>
+              agentsOf(taskId).some((id) => (agentOf(id)?.pinnedAt ?? null) !== null);
 
-          const left =
-            liveSince === undefined
-              ? new Set<string>()
-              : agedOut(
-                  [...(past ? mayAge.before(liveSince) : []), ...answeredPlans.keys()].filter(
-                    holdsPlan,
-                  ),
-                  planOf,
-                  pinnedThroughAgent,
-                  liveSince,
-                );
+            const left =
+              liveSince === undefined
+                ? new Set<string>()
+                : agedOut(
+                    [...(past ? mayAge.before(liveSince) : []), ...answeredPlans.keys()].filter(
+                      holdsPlan,
+                    ),
+                    planOf,
+                    pinnedThroughAgent,
+                    liveSince,
+                  );
 
-          const leftAgents = new Set([...left].flatMap(agentsOf));
-          const ofStanding = (row: AgentRow) => row.taskId === null || !left.has(row.taskId);
+            const leftAgents = new Set([...left].flatMap(agentsOf));
+            const ofStanding = (row: AgentRow) => row.taskId === null || !left.has(row.taskId);
 
-          const rows = {
-            plans: answeredRows.tasks.filter((row) => !left.has(row.id)),
-            agents: answeredRows.agents.filter(ofStanding),
-          };
+            const rows = {
+              plans: answeredRows.tasks.filter((row) => !left.has(row.id)),
+              agents: answeredRows.agents.filter(ofStanding),
+            };
 
-          const plansGone = past
-            ? [...gone, ...left].filter((id) => planKeys.has(id))
-            : [...planKeys].filter((id) => !answeredPlans.has(id) || left.has(id));
+            const plansGone = past
+              ? [...gone, ...left].filter((id) => planKeys.has(id))
+              : [...planKeys].filter((id) => !answeredPlans.has(id) || left.has(id));
 
-          const agentsGone = past
-            ? [...gone, ...leftAgents].filter((id) => agentKeys.has(id))
-            : [...agentKeys].filter((id) => !answeredAgents.has(id) || leftAgents.has(id));
+            const agentsGone = past
+              ? [...gone, ...leftAgents].filter((id) => agentKeys.has(id))
+              : [...agentKeys].filter((id) => !answeredAgents.has(id) || leftAgents.has(id));
 
-          const letGoKeys = [...plansGone, ...agentsGone];
+            const letGoKeys = [...plansGone, ...agentsGone];
 
-          const still =
-            past &&
-            answers > 0 &&
-            rows.plans.length + rows.agents.length === 0 &&
-            letGoKeys.length === 0;
+            const still =
+              past &&
+              answers > 0 &&
+              rows.plans.length + rows.agents.length === 0 &&
+              letGoKeys.length === 0;
 
-          if (still) return Effect.as(answering(Effect.void), false);
-          answers += 1;
-          const first = answers === 1;
+            if (still) return Effect.as(answering(Effect.void), false);
+            answers += 1;
+            const first = answers === 1;
 
-          for (const id of letGoKeys) letGoAt.set(id, answers);
+            for (const id of letGoKeys) letGoAt.set(id, answers);
 
-          if (!past) {
-            planKeys = new Set();
-            agentKeys = new Set();
-          }
+            if (!past) {
+              planKeys = new Set();
+              agentKeys = new Set();
+            }
 
-          for (const id of plansGone) planKeys.delete(id);
+            for (const id of plansGone) planKeys.delete(id);
 
-          for (const id of agentsGone) agentKeys.delete(id);
+            for (const id of agentsGone) agentKeys.delete(id);
 
-          for (const row of rows.plans) if (!gone.has(row.id)) planKeys.add(row.id);
+            for (const row of rows.plans) if (!gone.has(row.id)) planKeys.add(row.id);
 
-          for (const row of rows.agents) if (!gone.has(row.id)) agentKeys.add(row.id);
+            for (const row of rows.agents) if (!gone.has(row.id)) agentKeys.add(row.id);
 
-          const at = syncIdOf(standing);
-          const sinceAt = { ...(at === undefined ? undefined : { at }), cursor: kept };
+            const at = syncIdOf(standing);
+            const sinceAt = { ...(at === undefined ? undefined : { at }), cursor: kept };
 
-          const answered = (held: ReadonlySet<string>, letGo: Iterable<string>): Answered =>
-            past ? { gone: [...new Set(letGo)], ...sinceAt } : { held: [...held], ...sinceAt };
+            const answered = (held: ReadonlySet<string>, letGo: Iterable<string>): Answered =>
+              past ? { gone: [...new Set(letGo)], ...sinceAt } : { held: [...held], ...sinceAt };
 
-          const plansAnswered = answered(planKeys, [...gone, ...left]);
-          const agentsAnswered = answered(agentKeys, [...gone, ...leftAgents]);
+            const plansAnswered = answered(planKeys, [...gone, ...left]);
+            const agentsAnswered = answered(agentKeys, [...gone, ...leftAgents]);
 
-          const taken = Effect.gen(function* () {
-            const [plansMoved, agentsMoved] = yield* answering(
-              Effect.gen(function* () {
-                const plansTaken = yield* plans.answer(rows.plans, plansAnswered);
-                yield* Effect.yieldNow;
-                const agentsTaken = yield* agents.answer(rows.agents, agentsAnswered);
+            const taken = Effect.gen(function* () {
+              const [plansMoved, agentsMoved] = yield* answering(
+                Effect.gen(function* () {
+                  const plansTaken = yield* plans.answer(rows.plans, plansAnswered);
+                  yield* Effect.yieldNow;
+                  const agentsTaken = yield* agents.answer(rows.agents, agentsAnswered);
 
-                yield* settleCold;
+                  yield* settleCold;
 
-                return [plansTaken, agentsTaken] as const;
-              }),
-            );
+                  return [plansTaken, agentsTaken] as const;
+                }),
+              );
 
-            yield* inChunks(plansMoved, plansDrawn);
-            yield* inChunks(agentsMoved, agentsDrawn);
+              yield* inChunks(plansMoved, plansDrawn);
+              yield* inChunks(agentsMoved, agentsDrawn);
 
-            if (plansMoved.length + agentsMoved.length > 0) yield* summarized;
-            yield* past && !first ? ticks.soon : ticks.drawn;
+              if (plansMoved.length + agentsMoved.length > DRAWN_CHUNK) yield* summarized;
+              yield* past && !first ? ticks.soon : ticks.drawn;
 
-            return plansMoved.length + agentsMoved.length > 0;
-          });
+              return plansMoved.length + agentsMoved.length > 0;
+            });
 
-          return Effect.flatMap(
-            Effect.forkIn(taken, scope, { startImmediately: true }),
-            Fiber.join,
-          );
-        }),
+            return Effect.uninterruptible(taken);
+          }),
+        ),
       keptDrawn: Deferred.await(keptDrawn),
       keptRestored: Deferred.await(keptRestored),
       unrestored: () => plans.unrestored() || agents.unrestored(),
