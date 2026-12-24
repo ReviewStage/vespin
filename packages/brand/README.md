@@ -2,7 +2,10 @@
 
 Everything the brand draws is generated from two tables:
 `scripts/generate-brand-assets.mjs` (the mark, the wordmark, the layouts) and
-`scripts/brand-palette.mjs` (the colors). Change those, never an SVG, then run:
+`scripts/brand-palette.mjs` (the colors).
+Space, radius, and type for the web and iOS come from
+`scripts/scale-tokens.mjs`. Change those, never an SVG or a generated file,
+then run:
 
 ```sh
 pnpm --filter @repo/brand generate          # the SVGs and generated modules
