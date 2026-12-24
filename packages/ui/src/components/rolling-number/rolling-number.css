@@ -1,40 +1,60 @@
-@property --ui-rolling-number-at {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-
 @layer components {
-  .ui-rolling-number-wheel {
-    --ui-rolling-number-at: var(--ui-rolling-number-turn);
+  .ui-rolling-number {
+    --ui-rolling-number-line: 1.15em;
 
-    transition: --ui-rolling-number-at var(--ui-duration-roll) var(--ui-motion-roll);
+    position: relative;
+    display: inline-flex;
+    line-height: var(--ui-rolling-number-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ui-rolling-number-said {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .ui-rolling-number-track {
+    display: inline-flex;
+    align-items: flex-start;
+    height: var(--ui-rolling-number-line);
+    line-height: var(--ui-rolling-number-line);
+  }
+
+  .ui-rolling-number-column {
+    display: inline-block;
+    overflow: hidden;
+    height: var(--ui-rolling-number-line);
     mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
   }
 
-  .ui-rolling-number[data-count-in] .ui-rolling-number-wheel {
-    animation: ui-rolling-number-count-in var(--ui-duration-roll) var(--ui-motion-roll) backwards;
+  .ui-rolling-number-column[data-enter] {
+    animation: ui-rolling-number-in var(--ui-duration-shape) var(--ui-motion-roll) both;
   }
 
-  .ui-rolling-number .ui-rolling-number-wheel[data-arrived] {
-    animation:
-      ui-rolling-number-count-in var(--ui-duration-roll) var(--ui-motion-roll) backwards,
-      ui-rolling-number-arrive var(--ui-duration-shape) var(--ui-motion-roll) backwards;
+  .ui-rolling-number-stack {
+    display: flex;
+    flex-direction: column;
+    will-change: transform;
   }
 
-  .ui-rolling-number-face {
-    transform: translateY(
-      calc((mod(var(--ui-rolling-number-face) - var(--ui-rolling-number-at) + 5, 10) - 5) * 100%)
-    );
+  .ui-rolling-number-cell,
+  .ui-rolling-number-static {
+    display: block;
+    height: var(--ui-rolling-number-line);
+    text-align: center;
   }
 
-  @keyframes ui-rolling-number-count-in {
-    from {
-      --ui-rolling-number-at: 0;
-    }
+  .ui-rolling-number-static {
+    white-space: pre;
   }
 
-  @keyframes ui-rolling-number-arrive {
+  @keyframes ui-rolling-number-in {
     from {
       opacity: 0;
       transform: translateY(-35%);

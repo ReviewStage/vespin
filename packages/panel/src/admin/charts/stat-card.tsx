@@ -1,5 +1,6 @@
 import {
   CARD_PADDING,
+  CARD_SHADOW,
   Card,
   GAP,
   Inline,
@@ -19,8 +20,7 @@ import { Fragment } from "react";
 const METRIC_CARD_GROUPED =
   "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset) py-(--ui-card-inset-compact) @min-[720px]/admin-section:flex-1 @min-[720px]/admin-section:basis-36";
 
-const METRIC_CARD_GRID =
-  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] p-(--ui-space-20)";
+const METRIC_CARD_GRID = "px-(--ui-space-20) pt-(--ui-space-20) pb-(--ui-space-16)";
 
 const METRIC_GRID_LINES = "flex flex-col gap-(--ui-space-10)";
 
@@ -43,8 +43,16 @@ function MetricFrame({
   title?: string | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
+  if (grid) {
+    return (
+      <Card padding={CARD_PADDING.NONE} shadow={CARD_SHADOW.SOFT} title={title}>
+        <div className={METRIC_CARD_GRID}>{children}</div>
+      </Card>
+    );
+  }
+
   return grouped ? (
-    <div className={grid ? METRIC_CARD_GRID : METRIC_CARD_GROUPED} title={title}>
+    <div className={METRIC_CARD_GROUPED} title={title}>
       {children}
     </div>
   ) : (
@@ -162,7 +170,7 @@ function StatCard({
       {amount === undefined || amount === null ? (
         value
       ) : (
-        <RollingNumber value={amount} text={value} countIn />
+        <RollingNumber value={amount} text={value} />
       )}
     </MetricFigure>
   );
@@ -227,15 +235,13 @@ function StatGroup({ children }: { children: React.ReactNode }): React.JSX.Eleme
   );
 }
 
-const STAT_GRID = "grid grid-cols-1 gap-px @min-[520px]/stat-grid:grid-cols-2";
+const STAT_GRID = "grid grid-cols-1 gap-(--ui-space-12) @min-[520px]/stat-grid:grid-cols-2";
 
 function StatGrid({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <Card padding={CARD_PADDING.FLUSH}>
-      <div className="@container/stat-grid">
-        <div className={STAT_GRID}>{children}</div>
-      </div>
-    </Card>
+    <div className="@container/stat-grid">
+      <div className={STAT_GRID}>{children}</div>
+    </div>
   );
 }
 

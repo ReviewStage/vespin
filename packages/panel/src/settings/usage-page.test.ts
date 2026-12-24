@@ -64,6 +64,15 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+function wordsRead(container: HTMLElement): string {
+  const copy = document.createElement("div");
+  copy.innerHTML = container.innerHTML;
+
+  for (const drawn of copy.querySelectorAll('[aria-hidden="true"]')) drawn.remove();
+
+  return copy.textContent;
+}
+
 function tokensAnswer(
   from: string,
   to: string,
@@ -650,13 +659,13 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("~$1.20");
-    expect(container.textContent).toContain("+$1.20 vs 30 days before");
+    expect(wordsRead(container)).toContain("+$1.20 vs 30 days before");
     expect(container.textContent).toContain("5 h");
-    expect(container.textContent).toContain("+5 h vs 30 days before");
+    expect(wordsRead(container)).toContain("+5 h vs 30 days before");
   });
 
   expect(container.textContent).not.toContain("1,200,000");
-  expect(container.textContent).not.toContain("+300 vs");
+  expect(wordsRead(container)).not.toContain("+300 vs");
 });
 
 test("switching between members holds the last figures, busy, and flashes no false empty state while loading", async () => {

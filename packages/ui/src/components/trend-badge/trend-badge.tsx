@@ -42,7 +42,7 @@ export function TrendBadge({
         )
       }
     >
-      <RollingNumber value={prior === 0 ? recent : recent / prior} text={text} countIn />
+      <RollingNumber value={prior === 0 ? recent : recent / prior} text={text} />
     </Badge>
   );
 }

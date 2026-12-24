@@ -77,7 +77,7 @@ const MOTION_EXIT = "cubic-bezier(0.4, 0, 0.6, 1)";
 
 const MOTION_PANE = "cubic-bezier(0.2, 0, 0, 1)";
 
-const MOTION_ROLL = "cubic-bezier(0.25, 1, 0.5, 1)";
+const MOTION_ROLL = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 const NATIVE_ROLES = [
   "ACCENT",
