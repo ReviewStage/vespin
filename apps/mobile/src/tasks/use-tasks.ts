@@ -55,7 +55,6 @@ import type {
   RepositoryPin,
   Task,
   TaskPriority,
-  TaskStatus,
   TaskSummary,
 } from "@repo/features/task-wire";
 import {
@@ -115,7 +114,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useWholeListRead } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -164,27 +163,7 @@ function workingAgentsIn(
     taskAgentsWorking(listed, tasks.find((task) => task.id === taskId) ?? { id: taskId });
 }
 
-type HeldStatuses = ReadonlyMap<string, TaskStatus>;
-
-const heldStatuses = heldValue<HeldStatuses>(new Map());
-
 const heldWrites = heldValue<HeldTaskWrites>(NO_HELD_TASK_WRITES);
-
-function withHeld(
-  tasks: readonly TaskSummary[],
-  held: HeldStatuses,
-  writes: HeldTaskWrites,
-): readonly TaskSummary[] {
-  const written = tasksWithWrites(tasks, writes);
-
-  if (held.size === 0) return written;
-
-  return written.map((task) => {
-    const status = held.get(task.id);
-
-    return status === undefined ? task : { ...task, status };
-  });
-}
 
 function sentHeld<Answer>(
   taskId: string,
@@ -198,59 +177,28 @@ function sentHeld<Answer>(
   );
 }
 
-type UseStatusWritesResult = {
-  readonly held: HeldStatuses;
-  readonly setStatus: SetStatus;
-};
-
-function useStatusWrites(): UseStatusWritesResult {
+export function useStatusWrites(): SetStatus {
   const acts = useHostActs();
   const write = useWrite();
-  const held = useHeldValue(heldStatuses);
-  const heldIds = useMemo(() => [...held.keys()], [held]);
-  const drawnRows = useTaskRowsOf(heldIds);
-  useEffect(() => {
-    const drawn = [...held].filter(([id, status]) =>
-      drawnRows.some((task) => task.id === id && task.status === status),
-    );
 
-    if (drawn.length === 0) return;
-    heldStatuses.set(
-      new Map([...heldStatuses.read()].filter(([id]) => !drawn.some(([at]) => at === id))),
-    );
-  }, [drawnRows, held]);
-
-  const setStatus: SetStatus = (taskId, status, stopAgents) => {
-    const letGo = () =>
-      heldStatuses.set(new Map([...heldStatuses.read()].filter(([id]) => id !== taskId)));
-
-    const stopping = stopAgents === undefined ? undefined : { stopAgents };
-    write(
-      () => {
-        heldStatuses.set(new Map(heldStatuses.read()).set(taskId, status));
-
-        return acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status, ...stopping }).then(
-          (landed) => {
-            if (!landed) letGo();
-
-            return landed;
-          },
-          (cause: unknown) => {
-            letGo();
-            throw cause;
-          },
-        );
-      },
-      {
-        refused: (landed) => (landed ? undefined : settleFailedNote(status, 1)),
-        retry: true,
-        subject: { kind: WRITE_SUBJECT.TASK_STATUS, id: taskId },
-        went: BUZZ.SUCCESS,
-      },
-    );
-  };
-
-  return { held, setStatus };
+  return useCallback(
+    (taskId, status, stopAgents) => {
+      const stopping = stopAgents === undefined ? undefined : { stopAgents };
+      write(
+        () =>
+          sentHeld(taskId, { kind: TASK_HELD.STATUS, status }, () =>
+            acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status, ...stopping }),
+          ),
+        {
+          refused: (landed) => (landed ? undefined : settleFailedNote(status, 1)),
+          retry: true,
+          subject: { kind: WRITE_SUBJECT.TASK_STATUS, id: taskId },
+          went: BUZZ.SUCCESS,
+        },
+      );
+    },
+    [acts, write],
+  );
 }
 
 interface Assignee {
@@ -798,7 +746,7 @@ export function useTasksListing(
       : undefined,
   );
 
-  const { held, setStatus } = useStatusWrites();
+  const setStatus = useStatusWrites();
   const { rename, setPriority, setAssignee } = useTaskWrites();
   const follow = useFollowWrite();
   const placing = useTaskPlacing(workspace?.id);
@@ -822,7 +770,7 @@ export function useTasksListing(
   const listRead = view?.listStatus === TASKS_READ.READY;
   const searching = useServiceTaskSearch(search, listRead);
   const writes = useHeldValue(heldWrites);
-  const tasks = useMemo(() => withHeld(listed, held, writes), [listed, held, writes]);
+  const tasks = useMemo(() => tasksWithWrites(listed, writes), [listed, writes]);
 
   useSubTaskReads(tasks, treeView.finishedSubTasks && listRead);
 
@@ -830,7 +778,7 @@ export function useTasksListing(
 
   const { found, drawn: foundDrawn } = useMemo((): SearchFoundTasks => {
     const input = {
-      tasks: withHeld(searched, held, writes),
+      tasks: tasksWithWrites(searched, writes),
       workspaceId: workspace?.id,
       workspaceName: workspace?.name,
     };
@@ -839,7 +787,7 @@ export function useTasksListing(
     const listed = searchedTasks({ ...input, tokens });
 
     return { found: listed, drawn: listed };
-  }, [searched, held, writes, workspace, tokens, search, ranksFound]);
+  }, [searched, writes, workspace, tokens, search, ranksFound]);
 
   const shownIds = useIdsOf(
     useMemo(() => uniqueTasks(tasks, foundDrawn, shown), [tasks, foundDrawn, shown]),
@@ -945,6 +893,7 @@ export function useTasksListing(
     setPriority,
     setAssignee,
     follow,
+    setStatus,
     markRead,
     pin,
     treeView,
@@ -1079,12 +1028,11 @@ export function useWorkspaceTasksRead(workspaceId: string | undefined): Workspac
   );
 
   const tasks = windowRows(read);
-  const held = useHeldValue(heldStatuses);
   const writes = useHeldValue(heldWrites);
 
   return useMemo(
-    () => ({ tasks: withHeld(tasks, held, writes), read: read.status === WINDOW_READ.ROWS }),
-    [tasks, held, writes, read.status],
+    () => ({ tasks: tasksWithWrites(tasks, writes), read: read.status === WINDOW_READ.ROWS }),
+    [tasks, writes, read.status],
   );
 }
 
@@ -1138,9 +1086,9 @@ export function useTaskOverview(
     taskId === undefined || !reading ? NO_TASK_IDS : [taskId],
   );
 
-  const { held: statuses, setStatus } = useStatusWrites();
+  const setStatus = useStatusWrites();
   const writes = useHeldValue(heldWrites);
-  const listed = useMemo(() => withHeld(tasks, statuses, writes), [tasks, statuses, writes]);
+  const listed = useMemo(() => tasksWithWrites(tasks, writes), [tasks, writes]);
   const listedTask = listedId === undefined ? undefined : listed.find(({ id }) => id === listedId);
 
   useEffect(() => {
@@ -1208,6 +1156,7 @@ export function useTaskOverview(
     held,
     taskWorkspace,
     listed,
+    setStatus,
     rename,
     setPriority,
     setAssignee,
