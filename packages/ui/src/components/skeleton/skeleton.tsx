@@ -1,7 +1,5 @@
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
-import type { AnimationEvent, ReactNode } from "react";
-import { cssCustomProperties } from "../../css.js";
-import { SkeletonBlock } from "../../shadcn/skeleton.js";
+import type { CSSProperties, ReactNode } from "react";
 import { usePlaceholderDrawn } from "../placeholder-scope/placeholder-scope.js";
 import { useSettled } from "../spinner/settle-wait.js";
 
@@ -14,13 +12,20 @@ export const SKELETON_KIND = {
 
 export type SkeletonKind = (typeof SKELETON_KIND)[keyof typeof SKELETON_KIND];
 
-const KIND_CLASS: Record<SkeletonKind, string> = {
-  [SKELETON_KIND.LINE]: "ui-skeleton w-full h-skeleton-line rounded-skeleton",
-  [SKELETON_KIND.CONTROL]:
-    "ui-skeleton w-[var(--ui-skeleton-width,100%)] h-control rounded-control",
-  [SKELETON_KIND.CIRCLE]:
-    "ui-skeleton w-[var(--ui-skeleton-width,var(--spacing-control))] aspect-square rounded-full",
-  [SKELETON_KIND.BLOCK]: "ui-skeleton size-full rounded-skeleton",
+const KIND_STYLE: Record<SkeletonKind, CSSProperties> = {
+  [SKELETON_KIND.LINE]: { width: "100%" },
+  [SKELETON_KIND.CONTROL]: {
+    width: "100%",
+    height: "var(--ui-control-height)",
+    borderRadius: "var(--ui-control-radius)",
+  },
+  [SKELETON_KIND.CIRCLE]: {
+    width: "var(--ui-control-height)",
+    aspectRatio: 1,
+    height: "auto",
+    borderRadius: "50%",
+  },
+  [SKELETON_KIND.BLOCK]: { width: "100%", height: "100%" },
 };
 
 interface SkeletonProps {
@@ -28,41 +33,26 @@ interface SkeletonProps {
   width?: string | undefined;
 }
 
-const SWEEP_TRAVEL_IN_WINDOWS = 1.5;
-const SWEEP_SLANT = Math.tan((10 * Math.PI) / 180);
-
-function alignSweepToWindow({ currentTarget }: AnimationEvent<HTMLElement>): void {
-  const { left, top } = currentTarget.getBoundingClientRect();
-  const reach = left + top * SWEEP_SLANT;
-  const turnsLate = reach / (window.innerWidth * SWEEP_TRAVEL_IN_WINDOWS) - 1;
-
-  for (const sweep of currentTarget.getAnimations({ subtree: true })) {
-    sweep.startTime = turnsLate * Number(sweep.effect?.getTiming().duration);
-  }
-}
-
 export function Skeleton({ kind = SKELETON_KIND.LINE, width }: SkeletonProps): React.JSX.Element {
   usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, true);
 
-  const sized =
-    width === undefined ? undefined : cssCustomProperties({ "--ui-skeleton-width": width });
+  const base = KIND_STYLE[kind];
 
-  const block = (
-    <SkeletonBlock
-      className={KIND_CLASS[kind]}
-      data-kind={kind}
-      style={kind === SKELETON_KIND.LINE ? undefined : sized}
-      onAnimationStart={alignSweepToWindow}
-      aria-hidden="true"
-    />
-  );
-
-  if (kind !== SKELETON_KIND.LINE) return block;
+  if (kind === SKELETON_KIND.LINE) {
+    return (
+      <span className="ui-skeleton-line" style={{ width: width ?? base.width }} aria-hidden="true">
+        <span className="ui-skeleton" data-kind={kind} />
+      </span>
+    );
+  }
 
   return (
-    <span className="ui-skeleton-line" style={sized} aria-hidden="true">
-      {block}
-    </span>
+    <span
+      className="ui-skeleton"
+      data-kind={kind}
+      style={{ ...base, width: width ?? base.width }}
+      aria-hidden="true"
+    />
   );
 }
 

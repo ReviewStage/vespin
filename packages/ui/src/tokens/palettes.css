@@ -203,8 +203,8 @@
 }
 
 [data-ui-profile] {
-  --ui-color-skeleton: var(--geist-gray-400);
-  --ui-color-skeleton-glow: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.08));
+  --ui-color-skeleton: light-dark(#efefef, #242428);
+  --ui-color-skeleton-sheen: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.05));
   --ui-color-shimmer-text: var(--ui-color-text-soft);
   --ui-color-shimmer-text-glow: light-dark(var(--ui-color-surface), var(--ui-color-text));
 }
