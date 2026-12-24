@@ -175,6 +175,23 @@ describe("product events", () => {
     ]);
   });
 
+  it("never files an event held under one member under the next", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+    const { capture, follow } = replayFollower(client, "1.2.3", () => {});
+
+    void follow("account-1");
+    capture(event(PRODUCT_EVENT.ACCOUNT_ACTION));
+    void follow(undefined);
+    capture(event(PRODUCT_EVENT.ACCOUNT_SIGN_IN));
+    const followed = follow("account-2");
+    load();
+    await followed;
+
+    expect(device.captured).toEqual([
+      { name: "account:sign_in", distinctId: "account-2", workspace: undefined },
+    ]);
+  });
+
   it("never sends an event held when usage data was turned off", async () => {
     const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
     const { capture, dropWaiting, follow } = replayFollower(client, "1.2.3", () => {});

@@ -86,6 +86,7 @@ export function replayFollower(
   let sentScreen: string | undefined;
   let workspace: string | undefined;
   let waiting: ProductEvent[] = [];
+  let waitingUnder: string | undefined;
 
   const after = (step: () => Promise<void>) => {
     following = following.then(step).catch(reportFailure);
@@ -124,6 +125,9 @@ export function replayFollower(
       const generation = latest;
       const isLatest = () => generation === latest;
 
+      if (waitingUnder !== undefined && waitingUnder !== accountId) waiting = [];
+
+      waitingUnder = accountId;
       optedIn = false;
       sentScreen = undefined;
 

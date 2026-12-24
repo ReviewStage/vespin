@@ -8,7 +8,7 @@ import { sessionReplay } from "./session-replay.js";
 
 const PROJECT_KEY = "phc_test";
 
-test("the web app continues the visit the marketing site began, and its opt-out leaves the site counting", async () => {
+test("the web app continues the visit the marketing site began, counts nothing from an earlier member, and its opt-out leaves the site counting", async () => {
   vi.stubGlobal("fetch", () => Promise.resolve(new Response("{}", { status: 200 })));
   site.init(PROJECT_KEY, {
     api_host: "/k7x2",
@@ -33,6 +33,9 @@ test("the web app continues the visit the marketing site began, and its opt-out 
   const sent: CaptureResult[] = [];
   app.on("eventCaptured", (event) => sent.push(event));
   const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
+  replay.apply({ ...signedIn, accountId: "user-0", permitted: true });
+  replay.capture({ name: PRODUCT_EVENT.ACCOUNT_ACTION, at: Date.now(), properties: {} });
+  replay.apply({ appVersion: "0.0.0", packaged: true, permitted: true });
   replay.capture({ name: PRODUCT_EVENT.ACCOUNT_SIGN_IN, at: Date.now(), properties: {} });
   replay.apply({ ...signedIn, permitted: true });
   await vi.waitFor(() => expect(app.sessionRecordingStarted()).toBe(true));
@@ -42,7 +45,13 @@ test("the web app continues the visit the marketing site began, and its opt-out 
   expect(identify?.properties.$anon_distinct_id).toBe(visitor);
   expect(counted?.properties).toMatchObject({ distinct_id: "user-1", $session_id: visit });
 
+  const unheard = vi.spyOn(window, "removeEventListener");
+  expect(sent.some((event) => event.event === PRODUCT_EVENT.ACCOUNT_ACTION)).toBe(false);
+
   replay.apply({ ...signedIn, permitted: false });
   expect(app.has_opted_out_capturing()).toBe(true);
   expect(site.has_opted_out_capturing()).toBe(false);
+  await vi.waitFor(() =>
+    expect(unheard).toHaveBeenCalledWith("beforeunload", expect.any(Function)),
+  );
 });

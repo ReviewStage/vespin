@@ -278,6 +278,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
   let grouped: string | undefined;
   let sharing = true;
   let waiting: ProductEvent[] = [];
+  let waitingUnder: string | undefined;
 
   const importClient =
     shell.importClient ??
@@ -429,7 +430,10 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
   const apply: ApplySessionReplay = (bootstrap, importRecorder = shell.importRecorder) => {
     sharing = bootstrap.permitted;
 
-    if (!sharing) waiting = [];
+    const leftAccount = waitingUnder !== undefined && waitingUnder !== bootstrap.accountId;
+    waitingUnder = bootstrap.accountId;
+
+    if (!sharing || leftAccount) waiting = [];
     const wanted = bootstrap.permitted ? signedIn(bootstrap) : undefined;
 
     if (wanted === undefined) {
