@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
-import { HTTP_STATUS } from "@repo/wire";
-import { Redacted } from "effect";
+import { HTTP_STATUS, Viewer } from "@repo/wire";
+import { Redacted, Result } from "effect";
 import { HOSTED_API_ERROR, type HostedApiError } from "../core.js";
 
 export { HOSTED_API_ERROR, type HostedApiError } from "../core.js";
@@ -45,25 +45,29 @@ function bearerMatchesSecret(request: Request, secret: Redacted.Redacted): boole
   );
 }
 
-export function cronCallRefusal(
+export function admittedCronCall(
   request: Request,
   method: string,
   cronSecret: Redacted.Redacted | undefined,
-): Response | undefined {
+  job: string,
+): Result.Result<Viewer, Response> {
   if (request.method !== method) {
-    return errorResponse(
-      HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,
-      HOSTED_API_ERROR.METHOD_NOT_ALLOWED,
+    return Result.fail(
+      errorResponse(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
     );
   }
 
   if (cronSecret === undefined) {
-    return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
+    return Result.fail(
+      errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
+    );
   }
 
   if (!bearerMatchesSecret(request, cronSecret)) {
-    return errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
+    return Result.fail(
+      errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
+    );
   }
 
-  return undefined;
+  return Result.succeed(Viewer.cases.System.make({ job }));
 }

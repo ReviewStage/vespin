@@ -1,7 +1,7 @@
 import type { oauthProviderResourceClient } from "@better-auth/oauth-provider/resource-client";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
-import { EXCESS_KEYS } from "@repo/wire";
+import { EXCESS_KEYS, type Viewer } from "@repo/wire";
 import { isAPIError } from "better-auth/api";
 import { Context, Effect, Option, Result, Schema } from "effect";
 import { HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
@@ -14,6 +14,7 @@ export interface AdmittedClaims {
 
 export interface AdmittedMemberValues extends AdmittedClaims {
   readonly baseURL: string;
+  readonly viewer: typeof Viewer.cases.Member.Type;
 }
 
 export class AdmittedMember extends Context.Service<AdmittedMember, AdmittedMemberValues>()(
