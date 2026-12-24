@@ -147,8 +147,7 @@ import {
   type WireRecord,
   wireUuidSchema,
 } from "../core.js";
-import { deploymentOrigin } from "../deployment-origin.js";
-import type { HostedEnvironment } from "../environment.js";
+import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { ownAgentWorkspace } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
@@ -3511,7 +3510,7 @@ export function runUpdateAgent(
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent } = written.value;
-      const origin = deploymentOrigin();
+      const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
       if (title !== undefined && agent.kind === AGENT_KIND.MANAGER && origin !== undefined) {
         const previousTitle = found.success.agent.title;

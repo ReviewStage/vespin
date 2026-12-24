@@ -18,6 +18,7 @@ import {
   type Option,
   type Redacted,
 } from "effect";
+import type { HostedEnvironment } from "../../environment.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { AgentImage, AgentImageMissing } from "../coder-host/agent-image.js";
 import type {
@@ -145,7 +146,7 @@ export interface RunnerHandle extends MachinePlace {
   readonly command: string;
 }
 
-type MachineServices = CheckoutServices | AgentImage;
+type MachineServices = CheckoutServices | AgentImage | HostedEnvironment;
 
 export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly reason: string;

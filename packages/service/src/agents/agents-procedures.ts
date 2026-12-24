@@ -154,7 +154,7 @@ export interface AgentsProcedureSeams extends SandboxDeleteReach {
   readonly sandbox: Layer.Layer<
     AgentSandbox,
     never,
-    HttpClient.HttpClient | DatabaseServices | SandboxRegistry
+    HttpClient.HttpClient | DatabaseServices | HostedEnvironment | SandboxRegistry
   >;
   summaryModel?: SummaryModelOf;
 }

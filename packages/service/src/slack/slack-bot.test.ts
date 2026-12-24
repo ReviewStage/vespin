@@ -28,8 +28,10 @@ import {
   Result,
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { afterEach, expect, vi } from "vitest";
+import { expect } from "vitest";
+import { HostedEnvironment } from "../environment.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SlackApp, slackAppService } from "./slack-app.js";
@@ -123,6 +125,10 @@ const recordingSlack = (bearers: (string | undefined)[], bodies: URLSearchParams
           ),
         ),
         integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+        Layer.succeed(HostedEnvironment, {
+          ...noHostedEnvironment,
+          deploymentOrigin: "https://app.test",
+        }),
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({ [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE }),
         ),
@@ -143,10 +149,6 @@ const saveWorkspaceBot = (organizationId: string, token: string, scopes: readonl
     isEnterpriseInstall: false,
   });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(getTestDB())("the Slack bot", (it) => {
   it.effect(
     "sends a Manager's message on its own app's token, under that app's name with the Manager's face",
@@ -159,7 +161,6 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         const workspace = yield* openConnectedWorkspace(owner);
         yield* joinWorkspace(workspace, owner);
         yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write", "chat:write.customize"]);
-        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", "https://app.test");
         const opened = yield* openManagerAgent(owner, workspace);
         const manager = { ...opened, face: { character: "cat", color: "blue" } as const };
         const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING_VARIABLE)));
@@ -228,6 +229,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           Layer.mergeAll(
             Layer.succeed(HttpClient.HttpClient, slack),
             integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+            Layer.succeed(HostedEnvironment, noHostedEnvironment),
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE,

@@ -39,6 +39,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { Brand, Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { expect, vi } from "vitest";
+import { HostedEnvironment } from "../../environment.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -54,6 +55,7 @@ import {
   NO_GITHUB,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { agentRepositoryRead } from "../coder-host/checkout.js";
 import {
@@ -65,6 +67,8 @@ import type { MachineName, MachinePlace, MachineRunning } from "./agent-machine.
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 const run = promisify(execFile);
+
+const NO_HOSTED = Layer.succeed(HostedEnvironment, noHostedEnvironment);
 
 const AGENT_HOME = "/home/agent";
 
@@ -541,18 +545,27 @@ it.effect("starts no runner for a launch whose readying failed", () =>
     expect(sandboxes.state.commands.filter((each) => each.ask.command === "node")).toEqual([]);
   }).pipe(
     Effect.provide(
-      Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      Layer.mergeAll(
+        getTestDB(),
+        NO_GITHUB,
+        NO_HOSTED,
+        Layer.succeed(AgentImage, fixtureAgentImage()),
+      ),
     ),
   ),
 );
 
 const BOX_DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "box-secret-fixture" } as const;
 
+const BOX_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
+  ...noHostedEnvironment,
+  deploymentOrigin: BOX_DEPLOYMENT.ORIGIN,
+});
+
 it.effect(
   "a ComputeSDK launch writes and runs nothing for GitHub, and its runner starts with git pushes sent through the service's proxy and reads asking the service for a read-only token, both under tokens naming its box",
   () =>
     Effect.gen(function* () {
-      vi.stubEnv("APP_DEPLOYMENT_ORIGIN", BOX_DEPLOYMENT.ORIGIN);
       vi.stubEnv("BETTER_AUTH_SECRET", BOX_DEPLOYMENT.SECRET);
 
       const { sandboxes, userId, agentId, session, standing, context } =
@@ -625,7 +638,12 @@ it.effect(
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          BOX_ENVIRONMENT,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -665,7 +683,12 @@ it.effect("a runner whose first lines die is killed rather than left running", (
     expect(runners.map((each) => each.exit === null)).toEqual([false]);
   }).pipe(
     Effect.provide(
-      Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      Layer.mergeAll(
+        getTestDB(),
+        NO_GITHUB,
+        NO_HOSTED,
+        Layer.succeed(AgentImage, fixtureAgentImage()),
+      ),
     ),
   ),
 );
@@ -839,7 +862,12 @@ it.effect(
       }).toEqual({ created: false, commands: ["node"] });
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -863,7 +891,7 @@ it.effect(
           .map((each) => new TextDecoder().decode(each.file.contents)),
         last: ran.at(-1)?.ask.command,
       }).toEqual({ listed: false, installed: true, uploaded: ["runner two"], last: "node" });
-    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+    }).pipe(Effect.provide(Layer.mergeAll(getTestDB(), NO_GITHUB, NO_HOSTED))),
 );
 
 const RUNNER_UPLOAD_PATH = `/tmp/agent-runner/${RUNNER_FILE}`;
@@ -941,7 +969,7 @@ it.effect.each([
       writes: calls.writes,
       listed: sandboxes.state.commands.filter((each) => each.ask.args.includes("sha256sum")).length,
     }).toEqual(expected);
-  }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+  }).pipe(Effect.provide(Layer.mergeAll(getTestDB(), NO_GITHUB, NO_HOSTED))),
 );
 
 const CHECKOUT_CONFIG = "/workspace/repository/.git/config";
@@ -1101,7 +1129,12 @@ it.effect(
       });
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -1285,7 +1318,7 @@ it.effect(
           "launch step ready script: 90 ms, done",
         ]),
       );
-    }).pipe(Effect.provide(getTestDB())),
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
 );
 
 it.effect.each([
@@ -1305,5 +1338,5 @@ it.effect.each([
       expect(Result.isFailure(opened) && opened.failure._tag).toBe(row.failure);
       expect(sandboxes.state.sandboxes.size).toBe(0);
       expect(sandboxes.state.commands.filter((each) => each.detached)).toEqual([]);
-    }).pipe(Effect.provide(getTestDB())),
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
 );

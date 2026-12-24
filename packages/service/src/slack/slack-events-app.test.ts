@@ -143,7 +143,7 @@ const messagedAt = (userId: string) =>
 const postedOnSlack = (turn: SettledAgentTurn) =>
   Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
     postTurnToSlack(turn, agent),
-  );
+  ).pipe(Effect.provideService(HostedEnvironment, ENVIRONMENT));
 
 const ORIGIN = "https://app.test";
 const EVENTS = "/api/slack/events";

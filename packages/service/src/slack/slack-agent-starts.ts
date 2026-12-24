@@ -19,6 +19,7 @@ import { readEither } from "@repo/wire/effect";
 import { Effect, Exit, Option, Predicate, Result } from "effect";
 import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
+import { HostedEnvironment } from "../environment.js";
 import {
   addressedOf,
   editedOf,
@@ -340,7 +341,7 @@ const openedInThread = (turn: SettledAgentTurn, thread: SlackThread) =>
 export function postTurnToSlack(
   turn: SettledAgentTurn,
   agent: Option.Option<Agent>,
-): Effect.Effect<void, never, DatabaseServices | SlackBot> {
+): Effect.Effect<void, never, DatabaseServices | HostedEnvironment | SlackBot> {
   return Effect.gen(function* () {
     const slack = yield* SlackBot;
 
@@ -355,7 +356,12 @@ export function postTurnToSlack(
     if (Option.isNone(thread)) return;
 
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
-    const sender = yield* slackSenderOf(agent.value).pipe(Effect.orElseSucceed(() => undefined));
+    const { deploymentOrigin } = yield* HostedEnvironment;
+
+    const sender = yield* slackSenderOf(agent.value, deploymentOrigin).pipe(
+      Effect.orElseSucceed(() => undefined),
+    );
+
     const from = sender === undefined ? undefined : { sender };
 
     const { channelId, threadTs } = thread.value;

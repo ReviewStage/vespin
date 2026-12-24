@@ -11,6 +11,7 @@ import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { Config, Effect, Layer, Option, type Redacted, Result } from "effect";
 import { HttpClient } from "effect/http";
+import { HostedEnvironment } from "../environment.js";
 import { IntegrationConnect } from "../integrations/integration-connect.js";
 import { SlackApp } from "./slack-app.js";
 import {
@@ -50,11 +51,12 @@ function voicedBy(bot: SlackWorkspaceBot, sender: SlackSender | undefined): Slac
 function sharedBotFor(
   forWorkspace: SlackBotService["forWorkspace"],
   agent: Agent,
+  origin: string | undefined,
 ): Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const bot = yield* forWorkspace(agent.organizationId);
 
-    return voicedBy(bot, yield* slackSenderOf(agent));
+    return voicedBy(bot, yield* slackSenderOf(agent, origin));
   });
 }
 
@@ -79,7 +81,7 @@ export function slackBotOver(
     memberVoice: memberVoiceOf(api === undefined ? undefined : members, api),
     voiceBorrowable: voiceBorrowableOf(api),
     forWorkspace,
-    forAgent: (agent) => sharedBotFor(forWorkspace, agent),
+    forAgent: (agent) => sharedBotFor(forWorkspace, agent, undefined),
   };
 }
 
@@ -102,7 +104,7 @@ const deploymentKeyRing = Effect.gen(function* () {
 export const slackBotFromEnvironment: Layer.Layer<
   SlackBot,
   Config.ConfigError,
-  HttpClient.HttpClient | IntegrationConnect
+  HostedEnvironment | HttpClient.HttpClient | IntegrationConnect
 > = Layer.effect(
   SlackBot,
   Effect.gen(function* () {
@@ -111,6 +113,7 @@ export const slackBotFromEnvironment: Layer.Layer<
     if (Option.isNone(ring)) return slackBotOver(undefined);
     const members = (yield* IntegrationConnect)[INTEGRATION_PROVIDER.SLACK];
     const client = yield* HttpClient.HttpClient;
+    const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
     const botOver = (
       organizationId: string,
@@ -159,12 +162,12 @@ export const slackBotFromEnvironment: Layer.Layer<
           ({ bot }) => bot,
         );
 
-        if (Option.isNone(installed)) return yield* sharedBotFor(forWorkspace, agent);
+        if (Option.isNone(installed)) return yield* sharedBotFor(forWorkspace, agent, origin);
 
         const token = installed.value.token;
 
         return {
-          ...botOver(agent.organizationId, token, false, managerFaceUrl(agent)),
+          ...botOver(agent.organizationId, token, false, managerFaceUrl(agent, origin)),
           managerApp: true,
         };
       });

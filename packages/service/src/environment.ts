@@ -10,6 +10,11 @@ import { text } from "./core.js";
 import { CRON_ENVIRONMENT } from "./maintenance/maintenance-bounds.js";
 import { POSTHOG_ENVIRONMENT } from "./providers/posthog.js";
 
+const DEPLOYMENT_ORIGIN_ENVIRONMENT = {
+  NAMED: "APP_DEPLOYMENT_ORIGIN",
+  PRODUCTION_HOST: "VERCEL_PROJECT_PRODUCTION_URL",
+} as const;
+
 const TITLE_MODEL_ENVIRONMENT = {
   ANTHROPIC_API_KEY: "TITLE_ANTHROPIC_API_KEY",
 } as const;
@@ -44,6 +49,8 @@ export interface HostedEnvironmentValues {
   readonly voiceOpenAiApiKey: Redacted.Redacted | undefined;
   readonly suggestionsOpenAiApiKey: Redacted.Redacted | undefined;
   readonly previewApiKeys: PreviewApiKeys;
+  readonly deployment: string | undefined;
+  readonly deploymentOrigin: string | undefined;
   readonly onPreview: boolean;
 }
 
@@ -82,6 +89,24 @@ function previewApiKeysOf(
   return keys;
 }
 
+interface DeploymentOriginVariables {
+  readonly deployment: string | undefined;
+  readonly named: string | undefined;
+  readonly productionHost: string | undefined;
+  readonly deploymentHost: string | undefined;
+}
+
+function deploymentOriginOf(read: DeploymentOriginVariables): string | undefined {
+  if (read.named !== undefined) return read.named;
+
+  const production =
+    read.deployment === DEPLOYMENT_ENVIRONMENT.PRODUCTION ? read.productionHost : undefined;
+
+  const host = production ?? read.deploymentHost;
+
+  return host === undefined ? undefined : `https://${host}`;
+}
+
 export const hostedEnvironment = Layer.effect(
   HostedEnvironment,
   Effect.flatMap(
@@ -104,6 +129,9 @@ export const hostedEnvironment = Layer.effect(
         Config.Redacted(SUGGESTIONS_ENVIRONMENT.OPENAI_API_KEY),
       ),
       deployment: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
+      namedOrigin: Config.option(Config.String(DEPLOYMENT_ORIGIN_ENVIRONMENT.NAMED)),
+      productionHost: Config.option(Config.String(DEPLOYMENT_ORIGIN_ENVIRONMENT.PRODUCTION_HOST)),
+      deploymentHost: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.DEPLOYMENT_HOST)),
       previewApiKeys: Config.all({
         [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Config.option(
           Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.ANTHROPIC]),
@@ -136,6 +164,13 @@ export const hostedEnvironment = Layer.effect(
         voiceOpenAiApiKey: presentSecret(read.voiceOpenAiApiKey),
         suggestionsOpenAiApiKey: presentSecret(read.suggestionsOpenAiApiKey),
         previewApiKeys: previewApiKeysOf(deployment, read.previewApiKeys),
+        deployment,
+        deploymentOrigin: deploymentOriginOf({
+          deployment,
+          named: present(read.namedOrigin),
+          productionHost: present(read.productionHost),
+          deploymentHost: present(read.deploymentHost),
+        }),
         onPreview: deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW,
       };
 
