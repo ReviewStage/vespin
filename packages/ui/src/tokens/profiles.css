@@ -438,6 +438,22 @@
   --ui-z-tooltip: 32;
 }
 
+[data-ui-profile] {
+  --ui-keycap-size: 18px;
+  --ui-keycap-inset: 5px;
+  --ui-keycap-radius: 5px;
+  --ui-keycap-text: 11px;
+  --ui-keycap-large-size: 22px;
+  --ui-keycap-large-inset: var(--ui-space-6);
+  --ui-keycap-large-radius: var(--ui-radius-6);
+  --ui-keycap-large-text: 12px;
+  --ui-keycap-tracking: 0.02em;
+  --ui-keycap-glyph: 1.1em;
+  --ui-keycap-gap: 1px;
+  --ui-keycap-words-gap: 3px;
+  --ui-keycap-lift: -0.5px;
+}
+
 @media not all and (pointer: coarse) {
   [data-ui-profile="web"][data-ui-density="compact"] {
     --ui-control-height: 32px;

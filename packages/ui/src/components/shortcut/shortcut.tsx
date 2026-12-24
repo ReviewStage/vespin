@@ -10,7 +10,11 @@ import { cn } from "../../cn.js";
 import { Kbd, KbdGroup } from "../../shadcn/kbd.js";
 
 const CHORD =
-  "ui-shortcut box-border h-shortcut-cap min-w-shortcut-cap flex-none justify-center gap-ui-2 rounded-shortcut-cap bg-shortcut-cap px-ui-4 pb-px shadow-shortcut-cap forced-colors:border [direction:ltr] [font-family:inherit] text-shortcut font-caption leading-none text-shortcut-ink tabular-nums whitespace-nowrap data-words:gap-ui-4 [.ui-shortcut+&]:ms-ui-2 data-value:px-ui-6 data-value:[--ui-shortcut-cap:var(--ui-type-label-leading)] data-value:[--ui-shortcut-ink:var(--ui-color-text-muted)] data-value:[--ui-shortcut-text:var(--ui-type-label-size)] finger:not-data-value:hidden";
+  "ui-shortcut box-border h-keycap min-w-keycap flex-none justify-center gap-keycap-gap rounded-keycap bg-keycap-fill px-keycap-inset shadow-keycap forced-colors:border [direction:ltr] [font-family:inherit] text-keycap font-ui-medium leading-none tracking-keycap text-shortcut-ink tabular-nums whitespace-nowrap select-none data-words:gap-keycap-words-gap [.ui-shortcut+&]:ms-ui-2 data-value:h-keycap-large data-value:min-w-keycap-large data-value:rounded-keycap-large data-value:px-keycap-large-inset data-value:text-keycap-large data-value:[--ui-shortcut-ink:var(--ui-color-text-muted)] finger:not-data-value:hidden";
+
+const KEY = "ui-shortcut-glyph translate-y-keycap-lift data-symbol:text-keycap-glyph";
+
+const KEY_SYMBOL = /^[\u2190-\u21ff\u2300-\u23ff]$/u;
 
 type ShortcutOf =
   | { chord: ShortcutChord; accelerator?: never }
@@ -36,7 +40,7 @@ export function Shortcut(
         : { "aria-hidden": "true" })}
     >
       {shortcutGlyphs(accelerator).map((glyph) => (
-        <Kbd key={glyph} className="ui-shortcut-glyph">
+        <Kbd key={glyph} className={KEY} data-symbol={KEY_SYMBOL.test(glyph) ? "" : undefined}>
           {glyph}
         </Kbd>
       ))}
