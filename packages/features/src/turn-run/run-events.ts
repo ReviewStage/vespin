@@ -113,6 +113,7 @@ export type RunEventBody =
       readonly callId: string;
       readonly name: string;
       readonly input: UnparsedWireValue;
+      readonly at: number;
     }
   | {
       readonly kind: typeof RUN_EVENT.TOOL_CALL_SETTLED;

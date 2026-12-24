@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { callStartMetadata } from "@repo/features/call-start-wire";
 import {
   RUN_EVENT,
   RUN_STATUS,
@@ -160,7 +161,7 @@ class Stream {
   }
 
   toolCall(callId: string, name: string, input: UnparsedWireValue): RunEvent {
-    return this.event({ kind: RUN_EVENT.TOOL_CALL_STARTED, callId, name, input });
+    return this.event({ kind: RUN_EVENT.TOOL_CALL_STARTED, callId, name, input, at: NOW });
   }
 
   toolAnswered(callId: string, name: string, output: UnparsedWireValue): RunEvent {
@@ -402,4 +403,30 @@ test("a deleted conversation is written by nothing, like one that never was", as
   assert.deepEqual(started, Result.fail({ refusal: STORE_WRITE_REFUSAL.NO_CONVERSATION }));
   const queued = await database.run(writer.enqueueTurn(target, { origin: TURN_ORIGIN.TYPED }));
   assert.deepEqual(queued, Result.fail({ refusal: STORE_WRITE_REFUSAL.NO_CONVERSATION }));
+});
+
+test("a call keeps when it started while it runs, and drops it once it settles", async () => {
+  const target = await conversation();
+  const stream = new Stream();
+  const partsNow = async () => (await storedMessages(target)).map((row) => row.parts);
+
+  await feed(target, [
+    stream.started(RUN_TURN_ORIGIN.TYPED, TURN_TRIGGER.ASK),
+    stream.toolCall("call_1", "read_transcript", TRANSCRIPT_INPUT),
+  ]);
+
+  expect(await partsNow()).toEqual([
+    [
+      {
+        type: toolPartType("read_transcript"),
+        toolCallId: "call_1",
+        state: TOOL_PART_STATE.INPUT_AVAILABLE,
+        input: TRANSCRIPT_INPUT,
+        callProviderMetadata: callStartMetadata(NOW),
+      },
+    ],
+  ]);
+
+  await feed(target, [stream.toolAnswered("call_1", "read_transcript", TRANSCRIPT_OUTPUT)]);
+  expect(await partsNow()).toEqual([[answeredCall("call_1")]]);
 });

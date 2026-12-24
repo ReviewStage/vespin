@@ -680,6 +680,7 @@ export function ToolCallView({
         agentCard={called?.card}
         made={made}
         errorText={part.errorText}
+        startedAt={part.startedAt}
         cut={cut}
         held={held}
         answered={
@@ -784,7 +785,7 @@ function DelegationRow({
         job={view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb)}
         pair={choice === undefined ? undefined : { choice, models: doors?.models ?? [] }}
         state={standing === undefined ? part.state : workerToolState(standing.status)}
-        startedAt={doors?.starts?.get(part.callId)}
+        startedAt={doors?.starts?.get(part.callId) ?? part.startedAt}
         errorText={part.errorText}
         onOpen={opens ? () => onOpen(part.callId, view.task, status) : undefined}
         card={
@@ -933,6 +934,7 @@ function OpeningCallView({
       subject={view.subject}
       agent={called?.agent}
       state={part.state}
+      startedAt={part.startedAt}
       hint={hint}
       card={card ?? called?.card}
       sent={sentWords(part.tool, part.input)}

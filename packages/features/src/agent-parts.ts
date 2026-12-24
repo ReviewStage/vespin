@@ -50,6 +50,7 @@ import {
   PART_CUT_FIELD,
   type PartCut,
 } from "./agent-wire.js";
+import { callStartOf } from "./call-start-wire.js";
 import { type KeptPicture, keptPicturesOf } from "./conversation-picture-wire.js";
 import { drawnCall } from "./native-tool-calls.js";
 import { formatBytes } from "./number-format.js";
@@ -149,6 +150,7 @@ export type AgentPart =
       readonly input: WireValue | undefined;
       readonly output: WireValue | undefined;
       readonly errorText: string | undefined;
+      readonly startedAt?: number;
       readonly outOfMemory?: OutOfMemory;
       readonly pictures?: readonly KeptPicture[];
       readonly cut?: AgentPartCut;
@@ -233,6 +235,7 @@ export function agentPart(part: WireValue): AgentPart {
       output: part.output,
     });
 
+    const startedAt = callStartOf(part.callProviderMetadata);
     const outOfMemory = outOfMemoryOf(part.resultProviderMetadata);
     const pictures = keptPicturesOf(part.resultProviderMetadata);
 
@@ -242,6 +245,7 @@ export function agentPart(part: WireValue): AgentPart {
       callId: isWireString(part.toolCallId) ? part.toolCallId : "",
       state: toolState(part.state, part.errorText),
       errorText: isWireString(part.errorText) ? part.errorText : undefined,
+      ...(startedAt === undefined ? undefined : { startedAt }),
       ...(outOfMemory === undefined ? undefined : { outOfMemory }),
       ...(pictures === undefined ? undefined : { pictures }),
     };

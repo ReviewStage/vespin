@@ -552,7 +552,7 @@ function turnEvents(
     if (step.call === undefined) continue;
     const callId = demoId(DEMO_ID_KIND.TOOL_CALL, turnIndex * 100 + number);
     const { name, input, output } = toolCallOf(step.call, seeded);
-    add({ kind: RUN_EVENT.TOOL_CALL_STARTED, callId, name, input });
+    add({ kind: RUN_EVENT.TOOL_CALL_STARTED, callId, name, input, at: startedAt });
     add({
       kind: RUN_EVENT.TOOL_CALL_SETTLED,
       callId,

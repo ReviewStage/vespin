@@ -1500,6 +1500,7 @@ export type TranscriptToolProps = Omit<ComponentProps<typeof Tool>, "children"> 
     agentCard?: ReactNode;
     made?: { readonly kind: MadeCallKind; readonly chip: ReactNode } | undefined;
     errorText: string | undefined;
+    startedAt?: number | undefined;
     cut?: CutBody | undefined;
     held?: HeldCall | undefined;
     answered?: ReactNode;
@@ -1512,15 +1513,25 @@ export interface HeldCall {
   readonly actions: ReactNode;
 }
 
-type UseHeldOpenResult = { open: boolean; onOpenChange: (open: boolean) => void };
+function isRunning(state: ToolPartState): boolean {
+  return state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
+}
 
-function useHeldOpen(waiting: boolean): UseHeldOpenResult {
-  const [open, setOpen] = useState(waiting);
-  const [was, setWas] = useState(waiting);
+function runningTime(state: ToolPartState, startedAt: number | undefined): ReactNode | undefined {
+  return isRunning(state) && startedAt !== undefined ? (
+    <WorkingTime startedAt={startedAt} className="" />
+  ) : undefined;
+}
 
-  if (was !== waiting) {
-    setWas(waiting);
-    setOpen(waiting);
+type UseOpenWhileResult = { open: boolean; onOpenChange: (open: boolean) => void };
+
+function useOpenWhile(shown: boolean): UseOpenWhileResult {
+  const [open, setOpen] = useState(shown);
+  const [was, setWas] = useState(shown);
+
+  if (was !== shown) {
+    setWas(shown);
+    setOpen(shown);
   }
 
   return { open, onOpenChange: setOpen };
@@ -1533,6 +1544,7 @@ export function TranscriptTool({
   agentCard,
   made,
   errorText,
+  startedAt,
   cut,
   held,
   answered,
@@ -1579,9 +1591,6 @@ export function TranscriptTool({
   const command = isCommandKind(kind);
   const route = useContext(RoutedMachineContext);
 
-  const unanswered =
-    state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
-
   const machineCall =
     view.kind === CALL_KIND.MACHINE_COMMAND || view.kind === CALL_KIND.COMPUTER ? view : undefined;
 
@@ -1590,7 +1599,7 @@ export function TranscriptTool({
   const notRun = machineCall?.notRun;
 
   const onMachine =
-    machine ?? (unanswered || namedMachine !== undefined ? route?.(namedMachine) : undefined);
+    machine ?? (isRunning(state) || namedMachine !== undefined ? route?.(namedMachine) : undefined);
 
   const namedBelow = machine !== undefined && notRunNamesMachine(notRun);
 
@@ -1599,7 +1608,9 @@ export function TranscriptTool({
       <OnMachine machine={onMachine} />
     ) : undefined;
 
-  const opened = useHeldOpen(held?.waiting === true);
+  const refused = "refused" in view && view.refused;
+  const failed = state === TOOL_PART_STATE.OUTPUT_ERROR || refused;
+  const opened = useOpenWhile(failed || held?.waiting === true);
   const provider = "provider" in view ? view.provider : undefined;
 
   const serverChip =
@@ -1614,7 +1625,7 @@ export function TranscriptTool({
     ) : undefined;
 
   const row = (
-    <Tool {...props} {...(held === undefined ? undefined : opened)}>
+    <Tool {...props} {...opened}>
       <ToolHeader
         state={state}
         icon={
@@ -1636,9 +1647,12 @@ export function TranscriptTool({
           (command && input.kind === TOOL_BLOCK.COMMAND) || (!search && blockSays(input, subject))
         }
         placeChip={onMachineChip ?? serverChip}
-        status={held?.status ?? (notRun === undefined ? undefined : machineNotRunLabel(notRun))}
+        status={
+          held?.status ??
+          (notRun === undefined ? runningTime(state, startedAt) : machineNotRunLabel(notRun))
+        }
         paused={held?.waiting}
-        refused={"refused" in view && view.refused}
+        refused={refused}
       />
       <ToolContent bare>
         {held?.about === undefined ? null : (
@@ -1704,6 +1718,7 @@ export function TranscriptOpeningCall({
   subject,
   agent,
   state,
+  startedAt,
   hint,
   card,
   sent,
@@ -1714,6 +1729,7 @@ export function TranscriptOpeningCall({
   subject: string | undefined;
   agent?: Actor | undefined;
   state: ToolPartState;
+  startedAt?: number | undefined;
   hint: string;
   card?: ReactNode;
   sent?: SentWords | undefined;
@@ -1729,6 +1745,7 @@ export function TranscriptOpeningCall({
         subject={subject}
         agent={agent}
         state={state}
+        startedAt={startedAt}
         sent={sent}
         opens={{ hint, card, onOpen }}
       />
@@ -1747,6 +1764,7 @@ export function TranscriptOpeningCall({
           subject={line.subject}
           chip={chip}
           subjectIsCode={line.code}
+          status={runningTime(state, startedAt)}
         />
       </LineButton>
     </Tooltip>
@@ -1770,6 +1788,7 @@ function SentCall({
   subject,
   agent,
   state,
+  startedAt,
   sent,
   opens,
 }: {
@@ -1778,6 +1797,7 @@ function SentCall({
   subject: string | undefined;
   agent: Actor | undefined;
   state: ToolPartState;
+  startedAt: number | undefined;
   sent: SentWords;
   opens: AgentOpening;
 }): ReactNode {
@@ -1794,6 +1814,7 @@ function SentCall({
         chip={chip}
         subjectIsCode={line.code}
         subjectInBody
+        status={runningTime(state, startedAt)}
       />
       <ToolContent name="tool-sent-words" bare>
         {sent.words === undefined ? null : (
@@ -1958,9 +1979,10 @@ export function TranscriptTodos({
   ...props
 }: TranscriptTodosProps): ReactNode {
   const words = CALL_WORDS[CALL_KIND.TODOS];
+  const opened = useOpenWhile(state === TOOL_PART_STATE.OUTPUT_ERROR);
 
   return (
-    <Tool data-todos="" {...props}>
+    <Tool data-todos="" {...props} {...opened}>
       <ToolHeader
         state={state}
         icon={<GLYPH.TODOS />}
@@ -2046,9 +2068,6 @@ export function TranscriptSubagent({
   card,
   body,
 }: TranscriptSubagentProps): ReactNode {
-  const running =
-    state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
-
   const line = (
     <>
       <GlyphSlot>
@@ -2062,7 +2081,7 @@ export function TranscriptSubagent({
           <ModelLabel choice={pair.choice} models={pair.models} />
         </span>
       )}
-      {running && startedAt !== undefined ? (
+      {isRunning(state) && startedAt !== undefined ? (
         <WorkingTime startedAt={startedAt} className="shrink-0" />
       ) : null}
       <ToolStateMark state={state} />

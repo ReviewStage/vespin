@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { type AutomationFiring, FIRING_HANDS_OUTSIDE_WORDS } from "@repo/features/automation-wire";
+import { callStartMetadata } from "@repo/features/call-start-wire";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import {
@@ -41,7 +42,6 @@ import {
   type TurnTerminalStatus,
   type TypedAskMetadata,
   UNKNOWN_ACTION_STATUS,
-  type UnparsedWireValue,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
@@ -976,12 +976,18 @@ const reviseJournal = SqlSchema.void({
   },
 });
 
-function pendingToolPart(name: string, callId: string, input: UnparsedWireValue): ToolPart {
+function pendingToolPart({
+  name,
+  callId,
+  input,
+  at,
+}: Extract<RunEvent, { kind: typeof RUN_EVENT.TOOL_CALL_STARTED }>): ToolPart {
   return {
     type: toolPartType(name),
     toolCallId: callId,
     state: TOOL_PART_STATE.INPUT_AVAILABLE,
     input,
+    callProviderMetadata: callStartMetadata(at),
   };
 }
 
@@ -1452,10 +1458,7 @@ const toolCallStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    pendingToolPart(event.name, event.callId, event.input),
-  ]);
+  return yield* amendJournal(context, event.turnId, row, [...row.parts, pendingToolPart(event)]);
 });
 
 const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (

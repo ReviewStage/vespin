@@ -57,13 +57,21 @@ function Placed({ children }: { children: ReactNode }): ReactNode {
   });
 }
 
-async function rowOf(call: Pick<ToolPart, "tool" | "input" | "output">): Promise<string> {
+async function rowOf(
+  call: Pick<ToolPart, "tool" | "input" | "output"> & Partial<ToolPart>,
+): Promise<string> {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
   handState({}, { workspaceTools: { [AGENT]: { rows: TOOLS } } });
   root = createRoot(document.body.appendChild(document.createElement("div")));
 
+  return drawn(call);
+}
+
+async function drawn(
+  call: Pick<ToolPart, "tool" | "input" | "output"> & Partial<ToolPart>,
+): Promise<string> {
   const part: ToolPart = {
     kind: AGENT_PART.TOOL,
     callId: "call",
@@ -120,4 +128,36 @@ test.each([
   for (const place of ["Mac", OWNERS_MAC.name, TEAMMATES_MAC.name]) {
     expect(row).not.toContain(place);
   }
+});
+
+test("a running call counts from its start, and a finished one shows no time", async () => {
+  const call = {
+    tool: AGENT_TOOL.BASH,
+    input: { command: "pnpm test" },
+    output: undefined,
+    startedAt: Date.now() - 65_000,
+  };
+
+  expect(await rowOf({ ...call, state: TOOL_PART_STATE.INPUT_AVAILABLE })).toMatch(/1m \ds/u);
+  act(() => root?.unmount());
+
+  expect(await rowOf({ ...call, output: { stdout: "ok" } })).not.toMatch(/1m/u);
+});
+
+test("a call that fails opens on its error, and stays closed once a person closes it", async () => {
+  const call = { tool: AGENT_TOOL.BASH, input: { command: "pnpm test" }, output: undefined };
+
+  expect(await rowOf({ ...call, state: TOOL_PART_STATE.INPUT_AVAILABLE })).not.toContain("ENOENT");
+
+  const failed = {
+    ...call,
+    state: TOOL_PART_STATE.OUTPUT_ERROR,
+    errorText: "ENOENT: no such file",
+  };
+
+  expect(await drawn(failed)).toContain("ENOENT");
+
+  act(() => document.querySelector("summary")?.click());
+
+  expect(await drawn(failed)).not.toContain("ENOENT");
 });

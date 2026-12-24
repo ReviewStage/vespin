@@ -70,6 +70,7 @@
     "./origin-trail-model": "./src/origin-trail-model.js",
     "./reply-button-wire": "./src/reply-button-wire.js",
     "./suggestion-model": "./src/suggestion-model.js",
+    "./call-start-wire": "./src/call-start-wire.js",
     "./out-of-memory-wire": "./src/out-of-memory-wire.js",
     "./sandbox-size": "./src/sandbox-size.js",
     "./sentry-account": "./src/sentry-account.js",

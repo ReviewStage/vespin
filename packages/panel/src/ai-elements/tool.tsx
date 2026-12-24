@@ -359,18 +359,31 @@ export interface ToolTerminalProps extends Omit<ToolOutputProps, "markdown"> {
 }
 
 export function ToolTerminal({ input, block, errorText }: ToolTerminalProps): ReactNode {
-  const printed = [block === undefined ? "" : readableBlock(block).text, errorText ?? ""].flatMap(
-    (text) => (text.trimEnd() === "" ? [] : [text.trimEnd()]),
-  );
+  const printed = block === undefined ? "" : readableBlock(block).text.trimEnd();
 
-  return (
+  const terminal = (
     <CodeCard
       title={BLOCK_TITLE.TERMINAL}
       titleIs={CODE_CARD_TITLE.WORDS}
-      code={[`${COMMAND_PROMPT}${input.text}`, ...printed].join("\n")}
+      code={[`${COMMAND_PROMPT}${input.text}`, ...(printed === "" ? [] : [printed])].join("\n")}
       copied={input.text === "" ? undefined : input.text}
       data={{ "data-tool-terminal": "" }}
       copy={copyThroughShell}
     />
+  );
+
+  if (errorText === undefined || errorText.trim() === "") return terminal;
+
+  return (
+    <>
+      {terminal}
+      <CodeCard
+        title={BLOCK_TITLE.OUTPUT}
+        titleIs={CODE_CARD_TITLE.WORDS}
+        code={errorText}
+        data={{ "data-tool-output": "" }}
+        copy={copyThroughShell}
+      />
+    </>
   );
 }

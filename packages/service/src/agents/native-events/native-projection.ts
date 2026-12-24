@@ -559,6 +559,7 @@ class Fold {
       callId: moment.callId,
       name,
       input,
+      at: this.#context.now,
     });
 
     const held = { ...told, calls: { ...told.calls, [moment.callId]: name } };
