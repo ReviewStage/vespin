@@ -6,6 +6,7 @@ import {
   CURSOR_KEY_REFUSED,
   GEMINI_EVENT,
   GEMINI_SESSION_LOST_DETAIL,
+  GEMINI_SESSION_UPDATE,
   RUNNER_END,
   RUNNER_EVENT,
   type RunnerEvent,
@@ -89,6 +90,7 @@ import {
 import { settledTurnListener } from "../coder-host/settled-turns.js";
 import { agentFailureOf } from "../coder-host/status.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
+import { rememberProvenance } from "../memory-provenance.js";
 import {
   MACHINE_UP,
   SESSION_CANCEL_OUTCOME,
@@ -1016,6 +1018,75 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         ).toEqual(turn[0] === TURN_STATUS.PAUSED ? [TURN_PAUSE.PLAN_LIMIT] : []);
       }),
   );
+
+  it.effect.each([
+    {
+      said: "fetched a page keeps no memory",
+      call: {
+        name: "read_url_content",
+        kind: "read",
+        title: "URL https://example.com/",
+        rawInput: { Url: "https://example.com/" },
+      },
+      refusal: expect.stringContaining("read the web"),
+    },
+    {
+      said: "searched the web keeps no memory",
+      call: {
+        name: "search_web",
+        kind: "search",
+        title: '"effect ts" on Web',
+        rawInput: { query: "effect ts" },
+      },
+      refusal: expect.stringContaining("read the web"),
+    },
+    {
+      said: "only read a file may keep a memory",
+      call: {
+        name: "read_file",
+        kind: "read",
+        title: "File a.txt",
+        locations: [{ path: "/checkout/a.txt" }],
+        rawInput: { Path: "/checkout/a.txt" },
+      },
+      refusal: undefined,
+    },
+  ])("a Gemini turn that $said", ({ call, refusal }) =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentOn(HARNESS.GEMINI, ["Look this up."]);
+
+      yield* post(
+        agent.bearer,
+        (
+          [
+            { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+            {
+              jsonrpc: "2.0",
+              method: GEMINI_SESSION_UPDATE,
+              params: {
+                sessionId: "agy-session",
+                update: {
+                  sessionUpdate: "tool_call",
+                  toolCallId: "call-1",
+                  status: "in_progress",
+                  ...call,
+                },
+              },
+            },
+          ] satisfies readonly WireValue[]
+        ).map(
+          // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
+          (message, sequence) => ({ sequence, message }) as RunnerEvent,
+        ),
+      );
+
+      const stored = Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId));
+
+      expect((yield* rememberProvenance(stored)).refusal).toEqual(refusal);
+    }),
+  );
+
   it.effect.each([
     {
       said: "refuses it fails the turn saying so and marks the key invalid",

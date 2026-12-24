@@ -248,3 +248,15 @@ export const GEMINI_TOOL = {
   PLAN: "geminiPlan",
   TOOL: "geminiTool",
 } as const;
+
+const GEMINI_WEB_TOOL = {
+  SEARCH: "search_web",
+  READ_URL: "read_url_content",
+  BROWSER: "browser_subagent",
+} as const;
+
+const GEMINI_WEB_TOOLS: ReadonlySet<string> = new Set(Object.values(GEMINI_WEB_TOOL));
+
+export function isGeminiWebTool(name: string): boolean {
+  return GEMINI_WEB_TOOLS.has(name);
+}
