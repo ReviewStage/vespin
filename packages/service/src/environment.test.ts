@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import {
+  KEY_RING_FAULT,
+  PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
+} from "@repo/database/models/provider-key-seal";
 import { ConfigProvider, Effect, Layer, Logger, Redacted } from "effect";
 import { test } from "vitest";
 import {
@@ -42,6 +46,31 @@ test("a blank secret, empty or spaces alone, reads as unset", async () => {
   for (const blank of ["", "   ", "\n\t "]) {
     const environment = await environmentOver({ [CRON_ENVIRONMENT.CRON_SECRET]: blank });
     assert.equal(environment.cronSecret, undefined, JSON.stringify(blank));
+  }
+});
+
+test("a malformed or duplicated key ring is logged by its fault, never its value, and an unset or readable one is not", async () => {
+  const key = Buffer.alloc(32, 7).toString("base64");
+
+  for (const [ring, fault] of [
+    [undefined, undefined],
+    [`1:${key}`, undefined],
+    ["1:not-a-32-byte-key", KEY_RING_FAULT.MALFORMED],
+    [`1:${key},1:${key}`, KEY_RING_FAULT.DUPLICATE],
+  ] as const) {
+    const logged: string[] = [];
+    await environmentOver({ [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: ring }, logged);
+
+    assert.deepEqual(
+      logged,
+      fault === undefined
+        ? []
+        : [
+            JSON.stringify([
+              `${PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS} cannot be read: ${fault}`,
+            ]),
+          ],
+    );
   }
 });
 

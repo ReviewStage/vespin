@@ -190,8 +190,9 @@ The key-encryption keys are `PROVIDER_KEY_ENCRYPTION_KEYS`, read through
 `HostedEnvironment`: comma-separated `<version>:<base64 of 32 random
 bytes>` entries, the version new saves wrap under first. Production and
 Preview each hold their own. A deployment without it, or with a value that
-is no list, answers every request on the path `unavailable` and logs which
-shape is wrong, never the value. To set one up:
+is no list, answers every request on the path `unavailable`. A malformed
+entry or a repeated version is logged once as the service starts, never the
+value. To set one up:
 
 ```
 openssl rand -base64 32          # one key; repeat for the other environment

@@ -1,7 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
-  type KeyRing,
   PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
@@ -90,15 +89,7 @@ const deploymentKeyRing = Effect.gen(function* () {
     Config.Redacted(PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS),
   );
 
-  if (Option.isNone(configured)) return Option.none<KeyRing>();
-  const ring = parseKeyRing(configured.value);
-
-  if (Result.isSuccess(ring)) return Option.some(ring.success);
-  yield* Effect.logError(
-    `The Slack bot cannot read the provider key encryption keys: ${ring.failure}`,
-  );
-
-  return Option.none<KeyRing>();
+  return Result.getSuccess(parseKeyRing(Option.getOrUndefined(configured)));
 });
 
 export const slackBotFromEnvironment: Layer.Layer<

@@ -79,7 +79,7 @@ type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
 
 const KEY_ENTRY = /^(\d{1,6}):([A-Za-z0-9+/]{43}=)$/u;
 
-const KEY_RING_FAULT = {
+export const KEY_RING_FAULT = {
   EMPTY: "it names no key",
   MALFORMED: "an entry is not <version>:<base64 of 32 bytes>",
   DUPLICATE: "a version is named twice",
@@ -358,7 +358,11 @@ function providerNames(owner: SealOwner): SealNames {
     : [owner.userId, owner.provider, owner.kind];
 }
 
-export function parseKeyRing(value: Redacted.Redacted): Result.Result<KeyRing, KeyRingFault> {
+export function parseKeyRing(
+  value: Redacted.Redacted | undefined,
+): Result.Result<KeyRing, KeyRingFault> {
+  if (value === undefined) return Result.fail(KEY_RING_FAULT.EMPTY);
+
   const entries = Redacted.value(value)
     .split(",")
     .map((entry) => entry.trim())

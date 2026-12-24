@@ -84,9 +84,9 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
 
   const environment = yield* HostedEnvironment;
   const keys = environment.providerKeyEncryptionKeys;
-  const ring = keys === undefined ? undefined : parseKeyRing(keys);
+  const ring = parseKeyRing(keys);
 
-  if (ring === undefined || Result.isFailure(ring)) {
+  if (Result.isFailure(ring)) {
     return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   }
 

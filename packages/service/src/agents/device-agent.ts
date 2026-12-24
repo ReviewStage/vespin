@@ -103,9 +103,9 @@ const openedSecrets = (userId: string, agentId: string, sealed: string) =>
   Effect.gen(function* () {
     const environment = yield* Effect.serviceOption(HostedEnvironment);
     const keys = Option.getOrUndefined(environment)?.providerKeyEncryptionKeys;
-    const ring = keys === undefined ? undefined : parseKeyRing(keys);
+    const ring = parseKeyRing(keys);
 
-    if (ring === undefined || Result.isFailure(ring)) {
+    if (Result.isFailure(ring)) {
       yield* Effect.logWarning("a local agent's launch secrets found no key ring to open them");
 
       return Option.none<DeviceAgentLaunchSecrets>();
