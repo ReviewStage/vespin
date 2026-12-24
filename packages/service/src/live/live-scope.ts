@@ -1,5 +1,10 @@
 import { type LiveStatement, liveStatementOf } from "@repo/database/core/live-statement";
-import { Database, queryBuilder } from "@repo/database/core/query";
+import {
+  Database,
+  type DatabaseServices,
+  queryBuilder,
+  type StoreFailure,
+} from "@repo/database/core/query";
 import {
   agentScope,
   attachmentScope,
@@ -25,9 +30,10 @@ import {
   taskPageVersionSync,
   taskSync,
 } from "@repo/database/sync/tables";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { Viewer } from "@repo/wire";
 import { and, eq, exists, isNull, not, notExists, or, type SQL, sql } from "drizzle-orm";
-import { Effect, type Option } from "effect";
+import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { lostReach, TASK_ADMISSION_TABLES } from "./reads/task-reach.js";
@@ -40,6 +46,18 @@ interface ScopeTables {
 export interface LiveRowScope<Reached = SQL> extends ScopeTables {
   reached(viewer: Viewer, id: string): Reached & SQL;
   mayLose(id: string, moved: SyncMoved): boolean;
+}
+
+export interface LiveHome {
+  readonly workspaceId: string;
+  readonly agentId: string;
+  readonly taskId: string | null;
+}
+
+type LiveHomeRead = Effect.Effect<Option.Option<LiveHome>, StoreFailure, DatabaseServices>;
+
+export interface LiveHomeScope extends LiveRowScope {
+  home(id: string, reached: SQL): LiveHomeRead;
 }
 
 export interface LiveListScope<Reached = SQL> extends ScopeTables {
@@ -94,6 +112,36 @@ function agentReached(viewer: Viewer, id: string, also?: SQL): SQL {
   );
 }
 
+function managerHome(id: string, reached: SQL): LiveHomeRead {
+  const home = Database.use((db) =>
+    db
+      .select({
+        workspaceId: agentTable.organizationId,
+        agentId: agentTable.id,
+        taskId: agentTable.taskId,
+      })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, id), reached)),
+  );
+
+  return Effect.map(home, ([row]) => Option.fromUndefinedOr(row));
+}
+
+function itemHome(id: string, reached: SQL): LiveHomeRead {
+  const home = Database.use((db) =>
+    db
+      .select({
+        workspaceId: inboxItem.organizationId,
+        agentId: inboxItem.agentId,
+        taskId: inboxItem.taskId,
+      })
+      .from(inboxItem)
+      .where(and(eq(inboxItem.id, id), reached)),
+  );
+
+  return Effect.map(home, ([row]) => Option.fromUndefinedOr(row));
+}
+
 export const LIVE_SCOPE = {
   WORKSPACE: {
     rows: [],
@@ -125,6 +173,13 @@ export const LIVE_SCOPE = {
     reached: (viewer, id) => agentReached(viewer, id, isNull(agentTable.taskId)),
     mayLose: () => true,
   },
+  MANAGER: {
+    rows: [agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: (viewer, id) => agentReached(viewer, id, eq(agentTable.kind, AGENT_KIND.MANAGER)),
+    mayLose: (id, moved) => moved.keys(agentSync, agentTable.id).includes(id),
+    home: managerHome,
+  },
   ITEM: {
     rows: [inboxItemSync, agentSync, taskSync],
     admission: TASK_ADMISSION_TABLES,
@@ -139,6 +194,7 @@ export const LIVE_SCOPE = {
       moved.keys(inboxItemSync, inboxItem.id).includes(id) ||
       moved.keys(agentSync, agentTable.id).length > 0 ||
       moved.keys(taskSync, task.id).length > 0,
+    home: itemHome,
   },
   PAGE: {
     rows: [taskPageVersionSync, agentSync, taskSync],
@@ -194,7 +250,9 @@ export const LIVE_SCOPE = {
     reached: (viewer: Viewer) => viewer,
     lost: () => undefined,
   },
-} as const satisfies Readonly<Record<string, LiveRowScope | LiveListScope | LiveListScope<Viewer>>>;
+} as const satisfies Readonly<
+  Record<string, LiveRowScope | LiveHomeScope | LiveListScope | LiveListScope<Viewer>>
+>;
 
 export function admitted(reached: SQL) {
   return Effect.flatMap(

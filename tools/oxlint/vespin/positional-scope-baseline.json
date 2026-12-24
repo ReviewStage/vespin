@@ -175,7 +175,6 @@
     "readNativeRunStanding",
     "readNewestAgentPlace",
     "readVisibleAgent",
-    "readVisibleAgentHome",
     "readVisibleAgentWorkspace",
     "recordAgentAuthor",
     "recordAgentCompaction",

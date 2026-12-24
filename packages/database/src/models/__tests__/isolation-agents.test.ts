@@ -96,7 +96,6 @@ import {
   readNativeHanded,
   readRunnerTokenConversation,
   readVisibleAgent,
-  readVisibleAgentHome,
   readVisibleAgentWorkspace,
   recordAgentNativeSession,
   recordAgentRunnerToken,
@@ -333,18 +332,10 @@ it.layer(getTestDB())(
               assert.deepEqual(
                 [
                   yield* readVisibleAgentWorkspace(teammate, first.agentId),
-                  yield* readVisibleAgentHome(teammate, first.agentId),
                   yield* readVisibleAgent(outsider, first.agentId),
                   yield* readVisibleAgentWorkspace(outsider, first.agentId),
-                  yield* readVisibleAgentHome(outsider, first.agentId),
                 ],
-                [
-                  Option.some(workspace),
-                  Option.some({ kind: AGENT_KIND.CODER, workspaceId: workspace }),
-                  Option.none(),
-                  Option.none(),
-                  Option.none(),
-                ],
+                [Option.some(workspace), Option.none(), Option.none()],
               );
             }),
         );
@@ -443,10 +434,6 @@ it.layer(getTestDB())(
                     found(yield* readVisibleAgent(dean, chief.id)),
                     found(yield* readAgent(dean, chief.id)),
                   ],
-                  kind: [
-                    yield* readVisibleAgentHome(ada, chief.id),
-                    yield* readVisibleAgentHome(dean, chief.id),
-                  ],
                   listed: [yield* listedBy(ada), yield* listedBy(dean)],
                   byPrefix: [
                     (yield* listVisibleAgentsByIdPrefix(ada, workspace, prefix, 5)).length,
@@ -460,10 +447,6 @@ it.layer(getTestDB())(
                 },
                 {
                   read: [Option.some(chief.id), Option.none(), Option.none()],
-                  kind: [
-                    Option.some({ kind: AGENT_KIND.MANAGER, workspaceId: workspace }),
-                    Option.none(),
-                  ],
                   listed: [[chief.id], []],
                   byPrefix: [1, 0],
                   messageable: [Option.some(chief.id), Option.none(), Option.none()],
