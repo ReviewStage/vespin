@@ -84,8 +84,8 @@
     font: inherit;
     font-weight: var(--ui-weight-medium);
     color: var(--ui-pgn-ink);
-    cursor: pointer;
-    transition: background-color var(--ui-duration-quick) ease;
+    cursor: var(--ui-cursor-press);
+    transition: background-color var(--ui-duration-quick);
   }
   .ui-pgn__select > select:hover:not(:disabled) {
     background: var(--ui-pgn-surface-hover);
@@ -130,12 +130,12 @@
     background: none;
     font: inherit;
     color: var(--ui-pgn-text);
-    cursor: pointer;
+    cursor: var(--ui-cursor-press);
     user-select: none;
     -webkit-tap-highlight-color: transparent;
     transition:
-      background-color var(--ui-duration-quick) ease,
-      color var(--ui-duration-quick) ease;
+      background-color var(--ui-duration-quick),
+      color var(--ui-duration-quick);
   }
   .ui-pgn__num {
     min-width: max(var(--ui-pgn-h), calc(var(--ui-pgn-digits, 1) * 1ch + var(--ui-space-16)));
@@ -186,8 +186,9 @@
     outline: none;
   }
   .ui-pgn__gap {
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     min-width: var(--ui-space-20);
     height: var(--ui-pgn-h);
     color: var(--ui-pgn-faint);
@@ -222,6 +223,10 @@
   a.ui-pgn__step {
     text-decoration: none;
   }
+  .ui-pgn__num[href]:not([aria-current="page"]),
+  .ui-pgn__step[href] {
+    cursor: var(--ui-cursor-link);
+  }
   .ui-pgn > .ui-pgn__step {
     display: inline-flex;
     align-items: center;
@@ -243,7 +248,7 @@
     .ui-pgn__num,
     .ui-pgn__step,
     .ui-pgn__select > select {
-      transition-duration: 1ms;
+      transition: none;
     }
   }
 }

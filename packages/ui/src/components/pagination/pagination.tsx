@@ -72,7 +72,7 @@ export function Pagination({
       tightAt.current = el.clientWidth;
       setTight(true);
     }
-  });
+  }, [tight, compact, sig, page]);
   useEffect(() => {
     const el = nav.current;
 
