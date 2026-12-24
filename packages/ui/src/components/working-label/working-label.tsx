@@ -124,7 +124,7 @@ export function WorkingLabel({
   return (
     <span
       ref={glide.label}
-      className={`ui-working-label inline-flex max-w-full min-w-0 items-center gap-icon-gap ${LOOK_CLASS[look]}`}
+      className={`ui-working-label inline-flex max-w-full min-w-0 items-center align-top gap-icon-gap ${LOOK_CLASS[look]}`}
       data-look={look}
       data-state={state}
     >
