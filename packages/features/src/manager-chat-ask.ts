@@ -61,7 +61,7 @@ import {
   type ManagerChatThreadSummary,
 } from "./manager-chat-live.js";
 
-export const CHAT_MESSAGE_ID = /^[0-9a-f]{8}$/u;
+export const CHAT_MESSAGE_ID = /^(?:[0-9a-f]{8}|[0-9a-f]{12})$/u;
 
 export const CHAT_ASK = {
   READER: "reader",

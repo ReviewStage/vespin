@@ -930,6 +930,49 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
+    "a thread reply heard by both the shared bot and the Manager's own app reaches the Manager once",
+    () =>
+      Effect.gen(function* () {
+        const shared = slackBotOver(fakeSlack([]));
+
+        const bot = Layer.succeed(SlackBot, {
+          ...shared,
+          forAgent: (agent) =>
+            Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
+        });
+
+        const { agentId, owner, conversationId } = yield* openManagerApp;
+        yield* connectAgentApiKeys(owner);
+        const writer = `U-${yield* ownerEmail(owner)}`;
+        const root = "1700000060.000100";
+
+        const heardBy = (botUserId: string, event: WireRecord) => ({
+          type: "event_callback",
+          team_id: "T0001",
+          event_id: `Ev${randomUUID()}`,
+          authorizations: [{ user_id: botUserId }],
+          event: { user: writer, channel: "C0001", ...event },
+        });
+
+        const reply = {
+          type: "message",
+          channel_type: "channel",
+          text: "one reply",
+          ts: "1700000060.000200",
+          thread_ts: root,
+        };
+
+        const tag = { type: "app_mention", text: "<@U0MANAGER> hi", ts: root };
+        yield* answerManager(bot, managerRequest(agentId, "events", heardBy("U0MANAGER", tag)));
+        yield* answerManager(bot, managerRequest(agentId, "events", heardBy("U0MANAGER", reply)));
+        yield* answer(bot, slackEvent(heardBy("UBOT", reply)));
+
+        const words = yield* conversationWords(conversationId);
+        expect(words.filter((said) => said.includes("one reply"))).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
     "a Manager's first tag in a thread hands it the thread's first message and the members' messages before the tag, leaving out bots', and a long first message never crowds out the replies nearest the tag",
     () =>
       Effect.gen(function* () {
