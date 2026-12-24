@@ -1,3 +1,4 @@
+import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   BUTTON_VARIANT,
@@ -5,10 +6,13 @@ import {
   LANDING_SCENE,
   LandingBackedBy,
   LandingFacts,
+  LandingMarks,
   LandingMore,
   LandingPage,
   LandingSection,
   LostPage,
+  MARK_PROVIDER,
+  ProviderMark,
   ScrollArea,
   SiteBarPages,
   SiteFootLinks,
@@ -65,6 +69,26 @@ function Landing(): React.JSX.Element {
       }}
       footer={<Foot />}
     >
+      <LandingMarks
+        label="Works with"
+        marks={[
+          MARK_PROVIDER.GITHUB,
+          MARK_PROVIDER.LINEAR,
+          MARK_PROVIDER.SLACK,
+          MARK_PROVIDER.NOTION,
+          MARK_PROVIDER.SENTRY,
+          MARK_PROVIDER.VERCEL,
+          MARK_PROVIDER.NEON,
+          MARK_PROVIDER.SUPABASE,
+          MARK_PROVIDER.GRANOLA,
+          MARK_PROVIDER.RESEND,
+          MARK_PROVIDER.MERCURY,
+        ].map((provider) => ({
+          id: provider,
+          mark: <ProviderMark provider={provider} />,
+          name: INTEGRATION_NAME[provider],
+        }))}
+      />
       <LandingSection
         title="Chief of Staff"
         lead="One chat for all your work."
