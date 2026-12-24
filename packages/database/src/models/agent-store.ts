@@ -84,6 +84,7 @@ import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation, Str
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import {
   agentDelegationTable,
@@ -446,6 +447,19 @@ type AgentOptionalColumn =
 export interface Agent
   extends Omit<AgentRow, AgentOptionalColumn>,
     Partial<Pick<AgentRow, AgentOptionalColumn>> {}
+
+const AGENT_TEXT_COLUMNS = ["prompt", "descriptionSnapshot", "instructions"] as const;
+
+export type AgentWithoutText = Omit<Agent, (typeof AGENT_TEXT_COLUMNS)[number]>;
+
+interface AgentWithBriefSize extends AgentWithoutText {
+  readonly briefJsonBytes: number;
+}
+
+const AGENT_BRIEF_SIZE_COLUMNS = {
+  ...Struct.omit(AGENT_COLUMNS, AGENT_TEXT_COLUMNS),
+  briefJsonBytes: sql<number>`octet_length(to_json(coalesce(${agentTable.prompt}, ${agentTable.descriptionSnapshot}, ''))::text)`,
+};
 
 const AGENT_LINE_ROW_DECODERS = Struct.omit(AGENT_ROW_DECODERS, ["automationOrigin"]);
 
@@ -2555,6 +2569,16 @@ const findAgentOfConversation = findRowOption({
     ),
 });
 
+const findAgentBriefSizeOfConversation = (db: ScopedDatabase) =>
+  findRowOption({
+    Request: Schema.String,
+    decode: AGENT_ROW_DECODERS,
+    execute: (conversationId) =>
+      db
+        .selectAgents(AGENT_BRIEF_SIZE_COLUMNS, eq(agentTable.conversationId, conversationId))
+        .limit(1),
+  });
+
 const deleteAgentRow = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ conversationId: Schema.String, txid: Schema.String }),
@@ -3928,6 +3952,13 @@ export function readAgentOfConversation(
   conversationId: string,
 ): AgentStoreEffect<Option.Option<Agent>> {
   return findAgentOfConversation({ userId, conversationId });
+}
+
+export function readAgentBriefSizeOfConversation(
+  db: ScopedDatabase,
+  conversationId: string,
+): AgentStoreEffect<Option.Option<AgentWithBriefSize>> {
+  return findAgentBriefSizeOfConversation(db)(conversationId);
 }
 
 export type AgentHeader = Pick<

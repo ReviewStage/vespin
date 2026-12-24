@@ -14,6 +14,8 @@ import {
 import { agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
+  type AgentWithoutText,
+  readAgentBriefSizeOfConversation,
   readAgentOfConversation,
   readAgentRouting,
   recordAgentCompaction,
@@ -207,8 +209,8 @@ function storable(batch: RunnerEventBatch): RunnerEventBatch {
   };
 }
 
-function estimatedTokens(json: string): number {
-  return Math.ceil(new TextEncoder().encode(json).byteLength / BYTES_PER_TOKEN);
+function estimatedTokens(jsonBytes: number): number {
+  return Math.ceil(jsonBytes / BYTES_PER_TOKEN);
 }
 
 type PostingHarness = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED>;
@@ -229,7 +231,7 @@ interface Posting {
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
-  readonly brief: string;
+  readonly briefJsonBytes: number;
   readonly machine: AgentMachineKind | undefined;
   readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
@@ -308,10 +310,10 @@ export interface RunnerEventsOptions<R = never> {
   ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
   readonly title?: (
     target: ConversationTarget,
-    agent: Agent,
+    agent: AgentWithoutText,
   ) => Effect.Effect<void, never, DatabaseServices | R>;
   readonly turnStarted?: (
-    agent: Agent,
+    agent: AgentWithoutText,
   ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry | HttpClient.HttpClient | R>;
 }
 
@@ -549,7 +551,7 @@ function landWrite(
         ...write.usage,
         systemPromptTokens: 0,
         toolDefinitionTokens: 0,
-        briefTokens: estimatedTokens(JSON.stringify(applying.brief)),
+        briefTokens: estimatedTokens(applying.briefJsonBytes),
         at: now,
       });
     case NATIVE_WRITE.FAILED:
@@ -1201,7 +1203,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   yield* Effect.annotateLogsScoped({ userId: target.userId });
 
   const agent = yield* hostedStoreOrUnavailable(
-    readAgentOfConversation(target.userId, target.conversationId),
+    readAgentBriefSizeOfConversation(db, target.conversationId),
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
@@ -1266,11 +1268,19 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
-    brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
+    briefJsonBytes: agent.value.briefJsonBytes,
     machine: agent.value.machine,
     sandboxProvider: agent.value.sandboxProvider,
     deviceId: agent.value.deviceId,
   };
+
+  const restored = runnerEventsOf(batch.value, null, RUNNER_EVENT.CONNECTION_RESTORED).length > 0;
+
+  const carrying = restored
+    ? yield* hostedStoreOrUnavailable(readAgentOfConversation(target.userId, target.conversationId))
+    : Option.none<Agent>();
+
+  if (restored && Option.isNone(carrying)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
   const landed = yield* hostedStoreOrUnavailable(
     landBatch(posting, storable(batch.value), runnerTokenDigest(bearer), runner.launch),
@@ -1344,23 +1354,25 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     );
   }
 
-  for (const { turnId, lostSequence } of applied.carriedOn) {
-    yield* afterResponse(
-      "a reconnected turn's carry-on",
-      carriedOn(
-        routedSessions,
-        agent.value,
-        turnId,
-        CARRY_ON_REASON.CONNECTION_LOST,
-        lostSequence,
-      ).pipe(
-        Effect.annotateLogs({
-          agentId: agent.value.id,
-          conversationId: target.conversationId,
+  if (Option.isSome(carrying)) {
+    for (const { turnId, lostSequence } of applied.carriedOn) {
+      yield* afterResponse(
+        "a reconnected turn's carry-on",
+        carriedOn(
+          routedSessions,
+          carrying.value,
           turnId,
-        }),
-      ),
-    );
+          CARRY_ON_REASON.CONNECTION_LOST,
+          lostSequence,
+        ).pipe(
+          Effect.annotateLogs({
+            agentId: agent.value.id,
+            conversationId: target.conversationId,
+            turnId,
+          }),
+        ),
+      );
+    }
   }
 
   if (title !== undefined && (applied.turns.started || applied.turns.ended)) {
