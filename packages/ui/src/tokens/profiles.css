@@ -439,19 +439,16 @@
 }
 
 [data-ui-profile] {
-  --ui-keycap-size: 18px;
-  --ui-keycap-inset: 5px;
-  --ui-keycap-radius: 5px;
-  --ui-keycap-text: 11px;
-  --ui-keycap-large-size: 22px;
-  --ui-keycap-large-inset: var(--ui-space-6);
-  --ui-keycap-large-radius: var(--ui-radius-6);
-  --ui-keycap-large-text: 12px;
-  --ui-keycap-tracking: 0.02em;
-  --ui-keycap-glyph: 1.1em;
-  --ui-keycap-gap: 1px;
-  --ui-keycap-words-gap: 3px;
-  --ui-keycap-lift: -0.5px;
+  --ui-kbd-height: 18px;
+  --ui-kbd-inset: 5px;
+  --ui-kbd-radius: 5px;
+  --ui-kbd-text: 11px;
+  --ui-kbd-md-height: 22px;
+  --ui-kbd-md-inset: 6px;
+  --ui-kbd-md-radius: 6px;
+  --ui-kbd-md-text: 12px;
+  --ui-kbd-words-gap: 3px;
+  --ui-kbd-glyph: 1.1em;
 }
 
 @media not all and (pointer: coarse) {

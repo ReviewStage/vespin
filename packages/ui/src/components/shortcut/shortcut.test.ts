@@ -1,29 +1,62 @@
-import { COMMAND_KEY, installCommandKey, SHORTCUT_KEY } from "@repo/settings/shortcuts";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+// @vitest-environment jsdom
+
+import {
+  COMMAND_KEY,
+  type CommandKey,
+  installCommandKey,
+  SHORTCUT_KEY,
+  type ShortcutChord,
+} from "@repo/settings/shortcuts";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import { Shortcut } from "./shortcut.js";
 
-const CHORD = { key: SHORTCUT_KEY.ENTER, option: true, shift: true } as const;
-
-function drawn(spoken: boolean): string {
-  return renderToStaticMarkup(createElement(Shortcut, { chord: CHORD, spoken }));
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
-test.each([
-  [COMMAND_KEY.META, "Option Shift Command Return"],
-  [COMMAND_KEY.CONTROL, "Control Alt Shift Enter"],
-])("a spoken chord under the %s key is named by its keys", (commandKey, name) => {
-  const restore = installCommandKey(commandKey);
+const undo: (() => void)[] = [];
 
-  try {
-    expect(drawn(true)).toContain(`role="img" aria-label="${name}"`);
-  } finally {
-    restore();
-  }
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 });
 
-test("a chord beside words that already say it is hidden from screen readers", () => {
-  expect(drawn(false)).toContain('aria-hidden="true"');
-  expect(drawn(false)).not.toContain("aria-label");
+afterEach(() => {
+  for (const each of undo.splice(0)) each();
+});
+
+function heard(commandKey: CommandKey, chord: ShortcutChord, spoken: boolean): string {
+  undo.push(installCommandKey(commandKey));
+
+  const container = document.createElement("div");
+  const root: Root = createRoot(container);
+  undo.push(() => act(() => root.unmount()));
+  act(() => root.render(createElement(Shortcut, { chord, spoken })));
+  const read = container.cloneNode(true);
+
+  if (!(read instanceof HTMLElement)) throw new Error("no chord drawn");
+
+  for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+
+  return read.textContent;
+}
+
+const ENTER = { key: SHORTCUT_KEY.ENTER, option: true, shift: true } as const;
+
+test.each([
+  [COMMAND_KEY.META, ENTER, "Option Shift Command Return"],
+  [COMMAND_KEY.CONTROL, ENTER, "Control Alt Shift Enter"],
+  [COMMAND_KEY.META, { key: SHORTCUT_KEY.TAB, control: true, switching: true }, "Control Tab"],
+  [COMMAND_KEY.META, { key: SHORTCUT_KEY.MINUS }, "Command Minus"],
+  [COMMAND_KEY.META, { key: SHORTCUT_KEY.UP, bare: true }, "Up arrow"],
+] as const)(
+  "a spoken chord under the %s key is read by its keys' names",
+  (commandKey, chord, name) => {
+    expect(heard(commandKey, chord, true)).toBe(name);
+  },
+);
+
+test("a chord beside words that already say it is not read", () => {
+  expect(heard(COMMAND_KEY.META, ENTER, false)).toBe("");
 });

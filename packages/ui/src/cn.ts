@@ -112,25 +112,12 @@ const FEEDBACK_DISPLAY = {
 } as const;
 
 const CONTENT_TEXT = {
-  text: ["toolbar-title", "keycap", "keycap-glyph", "keycap-large"],
+  text: ["toolbar-title"],
   "font-weight": ["toolbar-title"],
-  tracking: ["keycap"],
   leading: ["reading"],
-  spacing: [
-    "glyph",
-    "glyph-inset",
-    "working-mark",
-    "inline-ref-mark",
-    "keycap",
-    "keycap-gap",
-    "keycap-inset",
-    "keycap-large",
-    "keycap-large-inset",
-    "keycap-lift",
-    "keycap-words-gap",
-  ],
-  radius: ["text-link", "keycap", "keycap-large"],
-  shadow: ["inline-ref-wash", "keycap"],
+  spacing: ["glyph", "glyph-inset", "working-mark", "inline-ref-mark"],
+  radius: ["text-link"],
+  shadow: ["inline-ref-wash"],
 } as const;
 
 const PANEL_WINDOW = {
@@ -385,12 +372,7 @@ const merge = extendTailwindMerge({
         ...CONTENT_TEXT["font-weight"],
         ...PAGE_PATTERNS["font-weight"],
       ],
-      tracking: [
-        "title",
-        ...CONTENT_TEXT.tracking,
-        ...PANEL_SHELL.tracking,
-        ...TASK_SURFACES.tracking,
-      ],
+      tracking: ["title", ...PANEL_SHELL.tracking, ...TASK_SURFACES.tracking],
       leading: [
         "body",
         ...FEEDBACK_DISPLAY.leading,

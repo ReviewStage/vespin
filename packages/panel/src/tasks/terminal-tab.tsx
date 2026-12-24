@@ -153,7 +153,7 @@ function StateBar({
             {action.label}
             <Shortcut
               chord={{ key: SHORTCUT_KEY.ENTER, bare: true }}
-              className="ms-tight-gap [--ui-shortcut-ink:currentColor]"
+              className="ms-tight-gap [--ui-kbd-ink:currentColor]"
             />
           </TextButton>
         )}
