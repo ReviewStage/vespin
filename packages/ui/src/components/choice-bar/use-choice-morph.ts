@@ -16,7 +16,7 @@ function optionsOf(bar: HTMLElement): NodeListOf<HTMLElement> {
   return bar.querySelectorAll<HTMLElement>(OPTION);
 }
 
-function travelled(option: HTMLElement): number {
+function traveled(option: HTMLElement): number {
   return new DOMMatrix(getComputedStyle(option).transform).m41;
 }
 
@@ -42,7 +42,7 @@ export function useChoiceMorph(bar: RefObject<HTMLElement | null>, words: string
       if (before !== undefined && before !== text) count?.animate(COUNT_ENTRANCE, timing);
 
       if (from === undefined) continue;
-      const by = from + travelled(option) - option.offsetLeft;
+      const by = from + traveled(option) - option.offsetLeft;
       travels.current.get(option)?.cancel();
 
       if (Math.abs(by) < LEAST_TRAVEL) continue;
