@@ -43,6 +43,7 @@ import {
   THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
   THREAD_MENTIONS_UNREAD,
+  THREAD_PINNED,
   THREAD_PINNED_AT,
   THREAD_REPLY_COUNT,
   THREAD_ROOT,
@@ -87,13 +88,25 @@ function claimsFor(request: Request): string {
     return MANAGER_THREADS_CLAIMS.UNSERVED;
   }
 
+  if (client.apiVersion >= MANAGER_THREADS_CLAIMS.PINS_API_VERSION) {
+    return MANAGER_THREADS_CLAIMS.PINS;
+  }
+
   return client.apiVersion >= MANAGER_THREADS_CLAIMS.ASKS_API_VERSION
     ? MANAGER_THREADS_CLAIMS.ASKS
     : MANAGER_THREADS_CLAIMS.LOADED;
 }
 
+function pinsServed(claims: string): boolean {
+  return claims === MANAGER_THREADS_CLAIMS.PINS;
+}
+
+function asksServed(claims: string): boolean {
+  return claims === MANAGER_THREADS_CLAIMS.ASKS || pinsServed(claims);
+}
+
 function claimsServed(claims: string): boolean {
-  return claims === MANAGER_THREADS_CLAIMS.LOADED || claims === MANAGER_THREADS_CLAIMS.ASKS;
+  return claims === MANAGER_THREADS_CLAIMS.LOADED || asksServed(claims);
 }
 
 function claimsReader(userId: string, claims: string): SQL {
@@ -101,7 +114,8 @@ function claimsReader(userId: string, claims: string): SQL {
     or(
       THREAD_MENTIONS_UNREAD,
       sql`${threadReminderFor(userId).remindAt} is not null`,
-      claims === MANAGER_THREADS_CLAIMS.ASKS ? threadAsksReader(userId) : undefined,
+      asksServed(claims) ? threadAsksReader(userId) : undefined,
+      pinsServed(claims) ? THREAD_PINNED : undefined,
     ) ?? sql`false`
   );
 }
@@ -159,6 +173,7 @@ function threadColumns(userId: string) {
       unread: THREAD_UNREAD,
       mentionsUnread: THREAD_MENTIONS_UNREAD,
       asksReader: threadAsksReader(userId),
+      pinned: THREAD_PINNED,
       markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
       remindMessageId: threadReminderFor(userId).chatId,
       setAside: threadReminderFor(userId).setAside,

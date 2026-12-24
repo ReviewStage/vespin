@@ -35,7 +35,11 @@ import {
 } from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "./manager-chat-live.js";
-import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
+import {
+  type ManagerThreadMessage,
+  type ManagerThreadView,
+  threadPinned,
+} from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import { type NewLineMessage, wroteThroughOf } from "./new-line-model.js";
 import type { PlainLinkNames } from "./place-chip-model.js";
@@ -191,6 +195,7 @@ export interface FeedSources<Holder, Item extends InboxRow, Agent extends FeedAg
   readonly readerId: string | undefined;
   readonly now: number;
   readonly managerId?: string | undefined;
+  readonly quietPinned?: boolean;
 }
 
 interface ReminderStanding {
@@ -970,7 +975,10 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
   const { items, managers: every } = threadEntries(sources);
 
   const managers = every.filter(
-    ({ asks, thread }) => asks.length > 0 || !quietThread(thread, readerId),
+    ({ asks, thread }) =>
+      asks.length > 0 ||
+      !quietThread(thread, readerId) ||
+      (sources.quietPinned === true && threadPinned(thread)),
   );
 
   const failed = managerId === undefined ? feedFailedAgents(sources.agents, readerId) : [];

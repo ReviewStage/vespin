@@ -22,10 +22,11 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
-import { threadReadSync } from "@repo/database/sync/tables";
+import { managerChatPinSync, threadReadSync } from "@repo/database/sync/tables";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
@@ -530,6 +531,118 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
         assert.equal(handedBack.threads.length, 25);
         assert.ok(!handedBack.threads.some((thread) => thread.rootId === asked));
+      }),
+  );
+
+  it.effect(
+    "loads a thread pinned by a reply past the first page to a client that reads pin claims, wakes and answers its pin and unpin, and leaves it to an older client's scrolling",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const root = yield* say(reader, manager, "Keep this", 0);
+        const reply = yield* say(owner, manager, "The checklist", 0, root);
+
+        for (const step of [1, 2, 3, 4]) yield* say(owner, manager, `Later ${step}`, 0, root);
+
+        for (const minutes of Array.from({ length: 30 }, (_, index) => index + 1)) {
+          const newer = yield* say(reader, manager, `Thread ${minutes}`, minutes);
+          yield* say(owner, manager, "Reply", minutes, newer);
+        }
+
+        const watched = yield* topicsOf(reader);
+        const listening = yield* (yield* SyncListener).listen;
+
+        const pressed = (pinned: boolean) =>
+          pinManagerChat(owner, {
+            agentId: manager,
+            messageId: reply,
+            by: MANAGER_CHAT_AUTHOR.PERSON,
+            pinned,
+            now: at(40),
+          });
+
+        const replyRow = (yield* messageRowOf(manager, reply)) ?? "";
+
+        const pinMoved: SyncMoved = {
+          keys: (table, column) => {
+            if (table !== managerChatPinSync) return [];
+
+            return column === managerChatPin.messageId ? [reply] : [replyRow];
+          },
+          topics: () => [],
+          named: () => [],
+        };
+
+        const deltaRows = Effect.gen(function* () {
+          const { delta } = managerThreadRowsRead;
+          assert.ok(delta !== undefined, "the rows read answers deltas");
+
+          const moved = Option.getOrThrow(
+            delta.statements(
+              { userId: reader, before: "", claims: MANAGER_THREADS_CLAIMS.PINS },
+              pinMoved,
+            ),
+          );
+
+          return yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
+            threads: yield* runLive(moved.threads),
+            messages: yield* runLive(moved.messages),
+            files: [],
+          });
+        });
+
+        const wholeRoots = Effect.gen(function* () {
+          const whole = Option.getOrThrow(
+            managerThreadRowsRead.statements({
+              userId: reader,
+              before: "",
+              claims: MANAGER_THREADS_CLAIMS.PINS,
+            }),
+          );
+
+          const rows = yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
+            threads: yield* runLive(whole.threads),
+            messages: yield* runLive(whole.messages),
+            files: [],
+          });
+
+          return rows.threads.map((thread) => thread.rootId);
+        });
+
+        yield* pressed(true);
+        assert.ok(wakes(yield* changesSent(listening), watched), "the pin wakes the read");
+
+        const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.PINS);
+        const older = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.ASKS);
+
+        assert.equal(current.threads.length, 26);
+        assert.equal(current.threads.at(-1)?.root.id, root);
+        assert.equal(current.threads.at(-1)?.pinned, true);
+        assert.equal(current.before, current.threads.at(-2)?.latestSeq);
+        assert.ok(!older.threads.some((thread) => thread.rootId === root));
+        assert.deepEqual((yield* threadsAsked(outsider, MANAGER_THREADS_CLAIMS.PINS)).threads, []);
+        assert.ok((yield* wholeRoots).includes(root));
+
+        const laid = yield* deltaRows;
+        assert.deepEqual(
+          laid.threads.map((thread) => [thread.rootId, thread.pinned]),
+          [[root, true]],
+        );
+        assert.ok(laid.messages.some((message) => message.chatId === root));
+
+        yield* pressed(false);
+        assert.ok(wakes(yield* changesSent(listening), watched), "the unpin wakes the read");
+        assert.deepEqual(
+          (yield* deltaRows).threads.map((thread) => [thread.rootId, thread.pinned]),
+          [[root, false]],
+        );
+        assert.ok(!(yield* wholeRoots).includes(root));
+        assert.equal((yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.PINS)).threads.length, 25);
       }),
   );
 

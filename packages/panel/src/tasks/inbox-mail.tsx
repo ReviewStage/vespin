@@ -115,7 +115,6 @@ import type { AgentsControl } from "./use-agents.js";
 import {
   type InboxDeckCard,
   type InboxDeckHostProps,
-  recentFirst,
   useInboxDeckHost,
 } from "./use-inbox-deck-host.js";
 
@@ -491,7 +490,16 @@ function MailPanes({
   thread: routed,
 }: MailProps): React.JSX.Element {
   const { frame, now, pending, cards, hadCards, doors, deck, setDeck, finishCard, holds, keyed } =
-    useInboxDeckHost({ groups, tasks, agents, marks, shown, onViewThread, managerId });
+    useInboxDeckHost({
+      groups,
+      tasks,
+      agents,
+      marks,
+      shown,
+      onViewThread,
+      managerId,
+      quietPinned: true,
+    });
 
   const list = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
@@ -520,7 +528,7 @@ function MailPanes({
   if (view.deck !== deck) setDeck(view.deck);
 
   const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
-  const listed = mailListed(recentFirst(view.remaining), pick.key);
+  const listed = mailListed(cards, view, now);
   const [hold, setHold] = useState<MailHold | undefined>(undefined);
   const nextHold = mailHoldOf(hold, listed, cards, pick);
 
