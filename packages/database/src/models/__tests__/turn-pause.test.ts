@@ -275,6 +275,7 @@ it.layer(getTestDB())("a paused turn", (it) => {
         limited: yield* turnIn(target, RUNNING, { waitsUntil: RESET }),
         unstarted: yield* turnIn(target, QUEUED, { waitsUntil: RESET }),
         away: yield* turnIn(target, QUEUED, { waitsOnDevice: true, leaseUntil: lease }),
+        both: yield* turnIn(target, QUEUED, { waitsUntil: RESET, waitsOnDevice: true }),
         running: yield* turnIn(target, RUNNING),
         queued: yield* turnIn(target, QUEUED),
         settled: yield* turnIn(target, SETTLED, { waitsUntil: RESET }),
@@ -291,6 +292,7 @@ it.layer(getTestDB())("a paused turn", (it) => {
           limited: standingOf(ids.limited),
           unstarted: standingOf(ids.unstarted),
           away: standingOf(ids.away),
+          both: standingOf(ids.both),
           running: standingOf(ids.running),
           queued: standingOf(ids.queued),
           settled: standingOf(ids.settled),
@@ -299,10 +301,15 @@ it.layer(getTestDB())("a paused turn", (it) => {
         limited: paused(RESET),
         unstarted: paused(RESET),
         away: paused(lease, true),
+        both: paused(RESET),
         running: going(RUNNING),
         queued: going(QUEUED),
         settled: { ...going(SETTLED), waitsUntil: RESET },
       });
+
+      expect(yield* releaseWaitedTurn(ids.both, RESET, false)).toEqual(
+        Option.some({ ...target, turnId: ids.both, status: QUEUED }),
+      );
     }),
   );
 });
