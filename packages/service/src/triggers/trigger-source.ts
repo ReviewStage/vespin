@@ -10,20 +10,15 @@ import type {
 import { EXCESS_KEYS, type UnparsedWireValue, Viewer } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Duration, type Effect, type Option, Redacted, type Schema } from "effect";
+import type { HostedRefusal } from "../http/http-effect.js";
 
-export const TRIGGER_REFUSAL = {
-  INVALID: "invalid",
-  UNCONFIGURED: "unconfigured",
-} as const;
-
-type TriggerRefusal = (typeof TRIGGER_REFUSAL)[keyof typeof TRIGGER_REFUSAL];
-
-export interface TriggerRequest {
+export interface WebhookRequest {
   readonly headers: Readonly<Record<string, string | undefined>>;
 }
 
-export interface TriggerDelivery extends TriggerRequest {
-  readonly body: Uint8Array;
+export interface WebhookDelivery extends WebhookRequest {
+  readonly viewer: Viewer;
+  readonly id: string;
   readonly payload: UnparsedWireValue;
 }
 
@@ -49,17 +44,20 @@ export interface TriggerSource<R> {
   readonly provider: TriggerProvider;
   readonly path: `/api/${string}`;
   readonly acceptedStatus?: number;
-  readonly verify: (
-    request: TriggerRequest,
+  readonly signature: HmacSignature;
+  readonly secret: Effect.Effect<Option.Option<Redacted.Redacted>, never, R>;
+  readonly parse?: (
+    request: WebhookRequest,
     body: Uint8Array,
-  ) => Effect.Effect<Viewer | TriggerRefusal, never, R>;
+  ) => Effect.Effect<UnparsedWireValue, HostedRefusal>;
+  readonly deliveryId: (request: WebhookRequest) => string | undefined;
   readonly lifecycle?: (
-    delivery: TriggerDelivery,
+    delivery: WebhookDelivery,
   ) => Effect.Effect<boolean, TaskStoreFailure, DatabaseServices>;
   readonly workspaceOf: (
-    delivery: TriggerDelivery,
+    delivery: WebhookDelivery,
   ) => Effect.Effect<Option.Option<string>, TaskStoreFailure, DatabaseServices>;
-  readonly normalize: (delivery: TriggerDelivery) => readonly NormalizedEvent[];
+  readonly normalize: (delivery: WebhookDelivery) => readonly NormalizedEvent[];
 }
 
 const SUMMARY_MAX_BYTES = 4096;
@@ -67,7 +65,7 @@ const SUMMARY_MAX_BYTES = 4096;
 const SUMMARY_CUT = "\n…";
 
 interface HmacTimestamp {
-  readonly read: (request: TriggerRequest) => string | undefined;
+  readonly read: (request: WebhookRequest) => string | undefined;
   readonly instant: (spelled: string) => number | undefined;
   readonly signedAhead: (spelled: string) => string;
   readonly tolerance: Duration.Duration;
@@ -109,7 +107,7 @@ function decodedDigest(encoded: string, encoding: HmacSignature["encoding"]): Bu
 
 function signedAheadOf(
   timestamp: HmacTimestamp | undefined,
-  request: TriggerRequest,
+  request: WebhookRequest,
   nowMillis: number | undefined,
 ): string | undefined {
   if (timestamp === undefined) return "";
@@ -140,7 +138,7 @@ export function hmacVerifier(signature: HmacSignature) {
   const viewer = Viewer.cases.Webhook.make({ source: signature.source });
 
   return (
-    request: TriggerRequest,
+    request: WebhookRequest,
     body: Uint8Array,
     secret: Redacted.Redacted,
     nowMillis?: number,

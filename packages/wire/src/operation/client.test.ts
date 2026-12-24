@@ -8,6 +8,7 @@ import {
   OPERATION_PART,
   OPERATION_SCOPE,
   OperationMismatch,
+  type OperationSent,
   type OperationTransport,
   operationClient,
   query,
@@ -56,10 +57,11 @@ const moved = { id: "note-1", at: new Date(AT) };
 class Refused extends Data.TaggedError("Refused")<{ readonly status: number }> {}
 
 function clientAnswering(answer: Effect.Effect<unknown, Refused>) {
-  const sent: { readonly name: string; readonly input: unknown }[] = [];
+  const sent: { readonly name: string; readonly input: unknown; readonly sent: OperationSent }[] =
+    [];
 
-  const transport: OperationTransport<Refused, never> = ({ name }, input) => {
-    sent.push({ name, input });
+  const transport: OperationTransport<Refused, never> = ({ name }, input, options) => {
+    sent.push({ name, input, sent: options });
 
     return answer;
   };
@@ -75,11 +77,13 @@ describe("operationClient", () => {
 
     const note = { ...moved, color: COLOR.RED };
 
-    expect(await Effect.runPromise(client["notes.move"](moved))).toEqual(note);
+    expect(
+      await Effect.runPromise(client["notes.move"](moved, { idempotencyKey: "key-1" })),
+    ).toEqual(note);
     expect(await Effect.runPromise(client["notes.latest"]())).toEqual(note);
     expect(sent).toEqual([
-      { name: "notes.move", input: { id: "note-1", at: AT } },
-      { name: "notes.latest", input: undefined },
+      { name: "notes.move", input: { id: "note-1", at: AT }, sent: { idempotencyKey: "key-1" } },
+      { name: "notes.latest", input: undefined, sent: {} },
     ]);
     expectTypeOf(client["notes.move"]).returns.toEqualTypeOf<
       Effect.Effect<typeof noteSchema.Type, Refused | OperationMismatch>

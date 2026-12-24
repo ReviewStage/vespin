@@ -11,16 +11,15 @@ import {
 } from "@repo/features/trigger-catalog";
 import { Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { parseJsonBytes } from "../../http/http-effect.js";
+import { HOSTED_REFUSAL, parseJsonBytes } from "../../http/http-effect.js";
 import {
   boundedSummary,
-  hmacVerifier,
+  type HmacSignature,
   type NormalizedEvent,
   readDelivery,
-  TRIGGER_REFUSAL,
   type TriggerAttributes,
-  type TriggerDelivery,
   type TriggerSource,
+  type WebhookDelivery,
 } from "../trigger-source.js";
 import { LinearApp } from "./linear-app-config.js";
 
@@ -49,11 +48,11 @@ const SUMMARY_VALUE_CHARS = 512;
 
 const DESCRIPTION_CHARS = 1_500;
 
-const verifySignature = hmacVerifier({
+const LINEAR_SIGNATURE: HmacSignature = {
   source: TRIGGER_PROVIDER.LINEAR,
   header: LINEAR_HEADER.SIGNATURE,
   encoding: "hex",
-});
+};
 
 const OptionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 
@@ -166,13 +165,8 @@ function teamValues(team: Team | null | undefined): readonly string[] {
   return team === undefined || team === null ? [] : [team.key, team.name];
 }
 
-function dedupeKeyOf(delivery: TriggerDelivery, event: LinearTriggerEvent): string {
-  const deliveryId = present(delivery.headers[LINEAR_HEADER.DELIVERY]);
-  const hash = createHash("sha256").update(event).update("\n");
-
-  return (deliveryId === undefined ? hash.update(delivery.body) : hash.update(deliveryId)).digest(
-    "hex",
-  );
+function dedupeKeyOf(delivery: WebhookDelivery, event: LinearTriggerEvent): string {
+  return createHash("sha256").update(event).update("\n").update(delivery.id).digest("hex");
 }
 
 function issueEventsOf(action: string, read: IssueDelivery): readonly LinearTriggerEvent[] {
@@ -205,7 +199,7 @@ function addedLabels(read: IssueDelivery): readonly string[] {
 }
 
 function issueEvent(
-  delivery: TriggerDelivery,
+  delivery: WebhookDelivery,
   read: IssueDelivery,
   event: LinearTriggerEvent,
 ): NormalizedEvent {
@@ -256,7 +250,7 @@ function issueEvent(
 }
 
 function commentEvent(
-  delivery: TriggerDelivery,
+  delivery: WebhookDelivery,
   read: CommentDelivery,
 ): NormalizedEvent | undefined {
   const comment = read.data;
@@ -294,40 +288,35 @@ function commentEvent(
   };
 }
 
-function envelopeOf(delivery: TriggerDelivery) {
+function envelopeOf(delivery: WebhookDelivery) {
   const read = readDelivery(EnvelopeSchema, delivery.payload);
 
   return Result.isFailure(read) ? undefined : read.success;
 }
 
-const freshDelivery = Effect.fnUntraced(function* (body: Uint8Array) {
-  const parsed = yield* Effect.result(parseJsonBytes(body));
-
-  if (Result.isFailure(parsed)) return false;
-  const stamp = readDelivery(StampSchema, parsed.success);
-
-  if (Result.isFailure(stamp)) return false;
+const freshPayload = Effect.fnUntraced(function* (body: Uint8Array) {
+  const payload = yield* parseJsonBytes(body);
+  const stamp = readDelivery(StampSchema, payload);
   const now = yield* Clock.currentTimeMillis;
 
-  return Math.abs(now - stamp.success.webhookTimestamp) <= Duration.toMillis(REPLAY_WINDOW);
+  const fresh =
+    Result.isSuccess(stamp) &&
+    Math.abs(now - stamp.success.webhookTimestamp) <= Duration.toMillis(REPLAY_WINDOW);
+
+  return fresh ? payload : yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 });
 
 export const linearTriggerSource: TriggerSource<LinearApp> = {
   provider: TRIGGER_PROVIDER.LINEAR,
   path: LINEAR_TRIGGER_PATH,
   acceptedStatus: HOSTED_HTTP_STATUS.OK,
-  verify: (request, body) =>
-    Effect.gen(function* () {
-      const settings = yield* Effect.option((yield* LinearApp).settings);
-
-      if (Option.isNone(settings)) return TRIGGER_REFUSAL.UNCONFIGURED;
-
-      const viewer = verifySignature(request, body, settings.value.webhookSecret);
-
-      if (viewer === undefined) return TRIGGER_REFUSAL.INVALID;
-
-      return (yield* freshDelivery(body)) ? viewer : TRIGGER_REFUSAL.INVALID;
-    }),
+  signature: LINEAR_SIGNATURE,
+  secret: Effect.flatMap(LinearApp, ({ settings }) =>
+    Effect.option(Effect.map(settings, ({ webhookSecret }) => webhookSecret)),
+  ),
+  parse: (_request, body) =>
+    Effect.mapError(freshPayload(body), () => HOSTED_REFUSAL.INVALID_TOKEN),
+  deliveryId: (request) => present(request.headers[LINEAR_HEADER.DELIVERY]),
   lifecycle: (delivery) =>
     Effect.gen(function* () {
       const envelope = envelopeOf(delivery);
