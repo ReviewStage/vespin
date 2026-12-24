@@ -23,9 +23,6 @@ const CODE_BLOCK = "codeBlock";
 
 const CODE_COLORING = "codeColoring";
 
-const FRAME_CLASS = `description-code-block ${CODE_CARD_CLASS}`;
-const HEAD_CLASS = "description-code-head";
-
 const LANGUAGE_CLASS_PREFIX = "language-";
 
 function languageOf(node: PmNode): string {
@@ -42,9 +39,8 @@ type Frame = { dom: HTMLElement; head: HTMLElement; code: HTMLElement };
 
 function frameOf(node: PmNode): Frame {
   const dom = document.createElement("figure");
-  dom.className = FRAME_CLASS;
+  dom.className = CODE_CARD_CLASS;
   const head = document.createElement("div");
-  head.className = HEAD_CLASS;
   head.contentEditable = "false";
   const pre = document.createElement("pre");
   pre.className = CODE_LINES_CLASS;

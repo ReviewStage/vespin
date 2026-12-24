@@ -2,12 +2,18 @@ import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
 import type { CodeLines, CodeToken } from "@repo/features/tasks-view";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { cn } from "../../cn.js";
-import { CODE_BODY_CLASS, CODE_CARD_CLASS, CODE_LINES_CLASS } from "../../code-face.js";
+import {
+  CODE_BODY_CLASS,
+  CODE_CARD_CLASS,
+  CODE_FACE_CLASS,
+  CODE_LINES_CLASS,
+} from "../../code-face.js";
 import { cssCustomProperties } from "../../css.js";
 import { useClipped } from "../../use-clipped.js";
 import { useUntilFound } from "../../use-until-found.js";
-import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
+import { BUTTON_SIZE } from "../button/button.js";
 import { CopyButton } from "../copy-button/copy-button.js";
+import { EdgeClip } from "../edge-clip/edge-clip.js";
 import { TextButton } from "../text-button/text-button.js";
 import {
   BlockCardHeader,
@@ -35,15 +41,12 @@ const SCROLLED_LABEL = "Code";
 
 const ROW = "ui-code-card-row bg-(--ui-code-row-tint)";
 
-const MARKED_ROW =
-  "[--ui-code-row-tint:var(--color-muted)] shadow-[inset_2px_0_0_var(--color-muted-foreground)]";
+const MARKED_ROW = "[--ui-code-row-tint:var(--color-code-marked)] shadow-code-marked";
 
 const LINE_NUMBER =
-  "ui-code-card-line-number sticky left-0 box-content w-(--ui-code-card-gutter) flex-none bg-card-code bg-[linear-gradient(var(--ui-code-row-tint),var(--ui-code-row-tint))] px-list-inset text-right tabular-nums text-soft-foreground! select-none group-focus-visible/code:[clip-path:inset(0_0_0_var(--ui-focus-ring-width))]";
+  "ui-code-card-line-number sticky left-0 box-content w-(--ui-code-card-gutter) flex-none bg-card-code bg-[linear-gradient(var(--ui-code-row-tint),var(--ui-code-row-tint))] px-ui-16 text-right tabular-nums text-code-number! select-none group-focus-visible/code:[clip-path:inset(0_0_0_calc(var(--ui-focus-ring-width)_-_1px))]";
 
-const MARKED_NUMBER = "text-foreground! shadow-[inset_2px_0_0_var(--color-muted-foreground)]";
-
-const GUTTER_DIGITS = 2;
+const MARKED_NUMBER = "text-muted-foreground! shadow-code-marked";
 
 const ROW_CLASS = {
   [CODE_ROW.ADDED]: "[--ui-code-row-tint:var(--color-code-added)]",
@@ -102,7 +105,7 @@ function CodeRows({
         className={cn(
           ROW,
           ROW_CLASS[kind],
-          numbered ? "flex pr-list-inset" : "block px-list-inset",
+          numbered ? "flex pr-ui-16" : "block px-ui-16",
           isMarked && MARKED_ROW,
         )}
         data-row={kind}
@@ -166,7 +169,9 @@ export function CodeCardHeader({
       actions={
         <>
           {actions}
-          {copied === undefined ? null : <CopyButton text={copied} what={COPY_WHAT} copy={copy} />}
+          {copied === undefined ? null : (
+            <CopyButton text={copied} what={COPY_WHAT} size={BUTTON_SIZE.COMPACT} copy={copy} />
+          )}
         </>
       }
     />
@@ -242,15 +247,7 @@ export function CodeCard({
     );
 
   return (
-    <Card
-      as={CARD_ELEMENT.FIGURE}
-      look={CARD_LOOK.CODE}
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.FLUSH}
-      className={CODE_CARD_CLASS}
-      aria-label={label}
-      {...data}
-    >
+    <figure className={CODE_CARD_CLASS} aria-label={label} {...data}>
       <CodeCardHeader
         glyph={glyph}
         title={title}
@@ -260,7 +257,9 @@ export function CodeCard({
         copy={copy}
       />
       {code === undefined ? (
-        body
+        <div className={`${CODE_FACE_CLASS} flex flex-col`}>
+          <EdgeClip>{body}</EdgeClip>
+        </div>
       ) : (
         <pre
           ref={scroller}
@@ -269,7 +268,7 @@ export function CodeCard({
           style={
             lineNumbers
               ? cssCustomProperties({
-                  "--ui-code-card-gutter": `${Math.max(GUTTER_DIGITS, String(text.length).length)}ch`,
+                  "--ui-code-card-gutter": `${String(text.length).length}ch`,
                 })
               : undefined
           }
@@ -290,7 +289,7 @@ export function CodeCard({
         </pre>
       )}
       {cut ? (
-        <div className="ui-code-card-foot border-t border-border px-list-inset py-tight-gap text-caption text-muted-foreground">
+        <div className="ui-code-card-foot px-list-inset py-tight-gap text-caption text-muted-foreground">
           <TextButton
             aria-expanded={whole}
             aria-controls={bodyId}
@@ -301,10 +300,10 @@ export function CodeCard({
         </div>
       ) : null}
       {foot === undefined ? null : (
-        <div className="ui-code-card-foot flex min-w-0 items-center justify-between gap-control-gap border-t border-border px-list-inset py-tight-gap text-caption">
+        <div className="ui-code-card-foot flex min-w-0 items-center justify-between gap-control-gap pt-ui-2 pr-0 pl-list-inset text-caption">
           {foot}
         </div>
       )}
-    </Card>
+    </figure>
   );
 }

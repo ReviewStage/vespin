@@ -19,12 +19,7 @@ export interface CodeCardTitlePicker {
   menu: ReactNode;
 }
 
-const TITLE_CLASS = {
-  [CODE_CARD_TITLE.NAME]:
-    "ui-code-card-title flex min-w-0 items-center font-mono font-label text-foreground",
-  [CODE_CARD_TITLE.WORDS]:
-    "ui-code-card-title flex min-w-0 items-center font-label text-foreground",
-} as const satisfies Record<CodeCardTitle, string>;
+const TITLE_CLASS = "ui-code-card-title flex min-w-0 items-center font-label";
 
 const GLYPH = "ui-code-card-glyph mr-icon-gap inline-flex flex-none [&>svg]:size-icon-16";
 
@@ -57,8 +52,8 @@ export function BlockCardHeader({
   actions: ReactNode;
 }): React.JSX.Element {
   return (
-    <figcaption className="ui-code-card-header flex min-w-0 items-center justify-between gap-control-gap border-b border-border pl-list-inset text-caption text-muted-foreground">
-      <span className={TITLE_CLASS[titleIs]} data-title={titleIs}>
+    <figcaption className="ui-code-card-header flex min-h-control min-w-0 flex-none items-center justify-between gap-control-gap pr-ui-4 pl-list-inset text-caption text-muted-foreground">
+      <span className={TITLE_CLASS} data-title={titleIs}>
         {picker === undefined ? (
           <TitleWords glyph={glyph} title={title} />
         ) : (
@@ -81,7 +76,7 @@ export function BlockCardHeader({
           </span>
         )}
       </span>
-      <span className="ui-code-card-actions ml-auto flex flex-none">{actions}</span>
+      <span className="ui-code-card-actions ml-auto flex flex-none items-center">{actions}</span>
     </figcaption>
   );
 }

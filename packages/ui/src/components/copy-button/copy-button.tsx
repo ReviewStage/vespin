@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
-import { CheckIcon } from "../../icons/lucide-glyphs.js";
+import { MarkDoneIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
 import { useWait } from "../../wait.js";
 import { ANNOUNCE, type Announce, announce, type Retire } from "../announcer/announcer.js";
@@ -71,7 +71,7 @@ interface CopyShown {
 }
 
 const ANSWER_FACE = {
-  [COPY_STATE.COPIED]: { Glyph: CheckIcon, ink: "text-complete" },
+  [COPY_STATE.COPIED]: { Glyph: MarkDoneIcon, ink: "text-foreground" },
   [COPY_STATE.FAILED]: { Glyph: GLYPH.FAILED, ink: "text-danger" },
 } as const;
 

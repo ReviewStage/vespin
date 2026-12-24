@@ -11,9 +11,10 @@ import {
   readDraft,
 } from "@repo/features/draft-text";
 import { type ReactNode, useMemo } from "react";
+import { CODE_CARD_CLASS, CODE_FACE_CLASS } from "../../code-face.js";
 import { DraftIcon, MailIcon } from "../../icons/lucide-glyphs.js";
 import { MARK_PROVIDER, ProviderMark } from "../../marks/provider-mark.js";
-import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
+import { BUTTON_SIZE } from "../button/button.js";
 import { BlockCardHeader, CODE_CARD_TITLE } from "../code-card/block-card-header.js";
 import { CopyButton } from "../copy-button/copy-button.js";
 import { PROSE_CLASS } from "../prose/prose.js";
@@ -73,38 +74,45 @@ export function DraftCard({
   const Glyph = GLYPH[kind];
 
   return (
-    <Card
-      as={CARD_ELEMENT.FIGURE}
-      look={CARD_LOOK.SURFACE}
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.FLUSH}
-      className="ui-draft-card m-0"
-      data-draft={kind}
-    >
+    <figure className={`ui-draft-card ${CODE_CARD_CLASS}`} data-draft={kind}>
       <BlockCardHeader
         glyph={<Glyph />}
         title={TITLE[kind]}
         titleIs={CODE_CARD_TITLE.WORDS}
-        actions={<CopyButton text={rich.text} what={COPY_WHAT.BODY} copy={() => copy(rich)} />}
+        actions={
+          <CopyButton
+            text={rich.text}
+            what={COPY_WHAT.BODY}
+            size={BUTTON_SIZE.COMPACT}
+            copy={() => copy(rich)}
+          />
+        }
       />
-      {draft.subject === undefined ? null : (
-        <div className="ui-draft-card-subject flex min-w-0 items-center gap-control-gap border-b border-border pl-list-inset">
-          <span className="ui-draft-card-subject-label flex-none text-muted-foreground">
-            {SUBJECT_LABEL}
-          </span>
-          <span className="ui-draft-card-subject-words min-w-0 flex-1 font-label wrap-break-word">
-            {draft.subject}
-          </span>
-          <span className="flex flex-none">
-            <CopyButton text={draft.subject} what={COPY_WHAT.SUBJECT} copy={copyText} />
-          </span>
+      <div className={CODE_FACE_CLASS}>
+        {draft.subject === undefined ? null : (
+          <div className="ui-draft-card-subject flex min-h-control min-w-0 items-center gap-control-gap border-b border-border pr-ui-4 pl-ui-16">
+            <span className="ui-draft-card-subject-label flex-none text-muted-foreground">
+              {SUBJECT_LABEL}
+            </span>
+            <span className="ui-draft-card-subject-words min-w-0 flex-1 font-label wrap-break-word">
+              {draft.subject}
+            </span>
+            <span className="flex flex-none">
+              <CopyButton
+                text={draft.subject}
+                what={COPY_WHAT.SUBJECT}
+                size={BUTTON_SIZE.COMPACT}
+                copy={copyText}
+              />
+            </span>
+          </div>
+        )}
+        <div
+          className={`ui-draft-card-body ${PROSE_CLASS} px-ui-16 py-ui-12 text-foreground whitespace-pre-wrap wrap-break-word`}
+        >
+          <Runs runs={draft.runs} link={link} />
         </div>
-      )}
-      <div
-        className={`ui-draft-card-body ${PROSE_CLASS} px-list-inset py-row-inset text-foreground whitespace-pre-wrap wrap-break-word`}
-      >
-        <Runs runs={draft.runs} link={link} />
       </div>
-    </Card>
+    </figure>
   );
 }

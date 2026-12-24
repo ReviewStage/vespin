@@ -113,20 +113,6 @@
   margin-top: 0.25em;
 }
 
-.description-document-text .description-code-block {
-  border: 1px solid var(--ui-color-card-edge);
-  border-radius: var(--ui-control-radius);
-  background: var(--ui-color-code-ground);
-  box-shadow: var(--ui-shadow-card);
-}
-
-.description-document-text .description-code-head,
-.description-document-text .description-code-head > *,
-.description-document-text .description-code-head .ui-code-card-header {
-  border-start-start-radius: inherit;
-  border-start-end-radius: inherit;
-}
-
 .description-document-text hr {
   position: relative;
   overflow: visible;

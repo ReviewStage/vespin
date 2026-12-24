@@ -22,6 +22,8 @@ export const FILE_TEXT_FRAME = {
 
 export type FileTextFrame = (typeof FILE_TEXT_FRAME)[keyof typeof FILE_TEXT_FRAME];
 
+const CARD_BODY_CLASS = "ui-file-text py-ui-12 px-ui-16";
+
 const FILE_TEXT_CLASS = "ui-file-text py-row-inset px-list-inset";
 
 export function FileText({
@@ -40,7 +42,7 @@ export function FileText({
   if (frame === FILE_TEXT_FRAME.CARD_BODY) {
     return (
       <section
-        className={FILE_TEXT_CLASS}
+        className={CARD_BODY_CLASS}
         data-extent={extent}
         aria-label={label}
         tabIndex={scrolls ? 0 : undefined}
