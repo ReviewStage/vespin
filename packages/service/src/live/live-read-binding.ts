@@ -41,7 +41,7 @@ import type { HostedRefusal } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import type { LiveReadName, LiveTopics, SyncMoved } from "../sync/live-query.js";
 import type { LivePage, LivePageBinding } from "./live-pages.js";
-import { admitted, type LiveScope, lostStatement } from "./live-scope.js";
+import { admitted, type LiveListScope, type LiveRowScope, lostStatement } from "./live-scope.js";
 
 export const WithheldHealedAt = Context.Reference<number>("@repo/service/WithheldHealedAt", {
   defaultValue: () => 57_000_000,
@@ -213,7 +213,7 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
   ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
   lost?(params: LiveReadParams<Read>, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
   statements(params: LiveReadParams<Read>, moved: SyncMoved): PartStatements<Read>;
-  readonly page?: LivePageBinding<LiveReadParams<Read>, PartStatements<Read>>;
+  readonly page?: PageBinding<Read>;
 }
 
 export const WHOLE_ON_MOVE = { wholeOnMove: true } as const;
@@ -250,10 +250,31 @@ export interface LiveReadBinding<Read extends AnyLiveRead, Topics extends LiveTo
   readonly delta?: LiveDeltaBinding<Read> | typeof WHOLE_ON_MOVE;
 }
 
-interface ScopedDeltaBinding<Read extends AnyLiveRead>
-  extends Omit<LiveDeltaBinding<Read>, "whole" | "lost" | "statements" | "page"> {
-  statements(params: LiveReadParams<Read>, moved: SyncMoved, reached: SQL): PartStatements<Read>;
+type PageBinding<Read extends AnyLiveRead> = LivePageBinding<
+  LiveReadParams<Read>,
+  PartStatements<Read>
+>;
+
+interface ScopedPageBinding<Read extends AnyLiveRead>
+  extends Omit<PageBinding<Read>, "parents" | "statements"> {
+  parents(params: LiveReadParams<Read>, reached: SQL): ReturnType<PageBinding<Read>["parents"]>;
+  statements(params: LiveReadParams<Read>, page: LivePage, reached: SQL): PartStatements<Read>;
 }
+
+interface ScopedDeltaBinding<Read extends AnyLiveRead>
+  extends Omit<LiveDeltaBinding<Read>, "whole" | "lost" | "withheld" | "statements" | "page"> {
+  withheld?(
+    params: LiveReadParams<Read>,
+    moved: SyncMoved,
+    reached: SQL,
+  ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
+  statements(params: LiveReadParams<Read>, moved: SyncMoved, reached: SQL): PartStatements<Read>;
+  readonly page?: ScopedPageBinding<Read>;
+}
+
+type ScopeBinding<Read extends AnyLiveRead> =
+  | { readonly of: LiveRowScope; readonly id: keyof Read["params"] & string }
+  | { readonly of: LiveListScope };
 
 export interface ScopedLiveReadBinding<
   Read extends AnyLiveRead,
@@ -262,7 +283,7 @@ export interface ScopedLiveReadBinding<
     LiveReadBinding<Read, Topics>,
     "scope" | "admit" | "admitTopics" | "statements" | "delta"
   > {
-  readonly scope: { readonly of: LiveScope; readonly id: keyof Read["params"] & string };
+  readonly scope: ScopeBinding<Read>;
   statements(params: LiveReadParams<Read>, reached: SQL, past?: string): PartStatements<Read>;
   readonly delta?: ScopedDeltaBinding<Read> | typeof WHOLE_ON_MOVE;
 }
@@ -369,20 +390,51 @@ function viewerParam<Read extends AnyLiveRead>(read: Read): keyof Read["params"]
   return named;
 }
 
+type ScopeDerived<Read extends AnyLiveRead> = Pick<LiveReadBinding<Read>, "admit"> &
+  Required<Pick<LiveDeltaBinding<Read>, "lost">> & {
+    reached(params: LiveReadParams<Read>): SQL;
+  };
+
+function scopeDerived<Read extends AnyLiveRead>(
+  read: Read,
+  scope: ScopeBinding<Read>,
+): ScopeDerived<Read> {
+  const user = viewerParam(read);
+
+  const viewer = (params: LiveReadParams<Read>) =>
+    Viewer.cases.Member.make({ userId: params[user] });
+
+  if (!("id" in scope)) {
+    const { of } = scope;
+
+    return {
+      reached: (params) => of.reached(viewer(params)),
+      lost: (params, moved) => of.lost(params[user], moved),
+    };
+  }
+
+  const { of, id } = scope;
+  const reached = (params: LiveReadParams<Read>) => of.reached(viewer(params), params[id]);
+
+  return {
+    reached,
+    admit: (params) => admitted(reached(params)),
+    lost: (params, moved) =>
+      of.mayLose(params[id], moved) ? lostStatement(params[id], reached(params)) : undefined,
+  };
+}
+
 function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics>(
   read: Read,
   { scope, statements, delta, reads, ...binding }: ScopedLiveReadBinding<Read, Topics>,
 ): LiveReadBinding<Read, Topics> {
-  const { of, id } = scope;
-  const user = viewerParam(read);
-
-  const reached = (params: LiveReadParams<Read>) =>
-    of.reached(Viewer.cases.Member.make({ userId: params[user] }), params[id]);
+  const { of } = scope;
+  const { reached, lost, ...admission } = scopeDerived(read, scope);
 
   const derived: LiveReadBinding<Read, Topics> = {
     ...binding,
+    ...admission,
     reads: [...new Set([...of.rows, ...reads, ...of.admission])],
-    admit: (params) => admitted(reached(params)),
     statements: (params, past) => statements(params, reached(params), past),
   };
 
@@ -390,14 +442,27 @@ function scopedBinding<Read extends AnyLiveRead, Topics extends LiveTopics>(
 
   if ("wholeOnMove" in delta) return { ...derived, delta };
 
+  const { page, withheld, ...narrowed } = delta;
+
   return {
     ...derived,
     delta: {
-      ...delta,
+      ...narrowed,
       whole: of.admission,
-      lost: (params, moved) =>
-        of.mayLose(params[id], moved) ? lostStatement(params[id], reached(params)) : undefined,
+      lost,
+      ...(withheld === undefined
+        ? undefined
+        : { withheld: (params, moved) => withheld(params, moved, reached(params)) }),
       statements: (params, moved) => delta.statements(params, moved, reached(params)),
+      ...(page === undefined
+        ? undefined
+        : {
+            page: {
+              ...page,
+              parents: (params) => page.parents(params, reached(params)),
+              statements: (params, parents) => page.statements(params, parents, reached(params)),
+            },
+          }),
     },
   };
 }
