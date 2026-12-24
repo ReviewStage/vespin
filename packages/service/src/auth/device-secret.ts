@@ -32,6 +32,7 @@ export interface MintedSecret {
 export interface HostCaller {
   readonly userId: string;
   readonly deviceId: string;
+  readonly belowFloor: boolean;
 }
 
 export function hostSecretHash(secret: string): string {
@@ -102,7 +103,13 @@ export const hostCallerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* hostedStoreOrUnavailable(recordHostVersion(host.value.deviceId, version));
   }
 
-  yield* admittedHostVersion(version);
+  if (version === undefined || readHostVersion(version) === undefined) {
+    return yield* Effect.fail(hostUpgradeNeeded(HOST_VERSION.FLOOR));
+  }
 
-  return Option.some({ userId: host.value.userId, deviceId: host.value.deviceId });
+  return Option.some({
+    userId: host.value.userId,
+    deviceId: host.value.deviceId,
+    belowFloor: !hostVersionMeets(version, HOST_VERSION.FLOOR),
+  });
 });
