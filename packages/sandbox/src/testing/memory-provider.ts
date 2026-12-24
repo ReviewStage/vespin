@@ -386,6 +386,17 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     return kept;
   };
 
+  const earlierSessions = new Map<string, readonly string[]>();
+
+  const sessionsHeldBy = ({ from, running }: MemorySandboxRecord): ReadonlySet<string> => {
+    const restored =
+      "snapshotId" in from
+        ? state.snapshots.filter((each) => each.id === from.snapshotId).map((each) => each.running)
+        : [];
+
+    return new Set([running, ...(earlierSessions.get(running) ?? []), ...restored]);
+  };
+
   const boxFiles: MemoryFiles = {
     write: (handle, written) => {
       refused(MEMORY_CALL.WRITE, handle.name);
@@ -398,10 +409,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
     read: (handle, path, maxBytes) => {
       refused(MEMORY_CALL.READ_FILE, handle.name);
-      const record = upOf(handle);
+      const held = sessionsHeldBy(upOf(handle));
 
       return state.files
-        .findLast((each) => each.running === record.running && each.file.path === path)
+        .findLast((each) => held.has(each.running) && each.file.path === path)
         ?.file.contents.slice(0, maxBytes);
     },
   };
@@ -578,8 +589,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
       throw snapshotMissing();
     }
 
+    const before = record.running;
     record.status = SANDBOX_STATUS.RUNNING;
     record.running = memorySessionOpened(state);
+    earlierSessions.set(record.running, [before, ...(earlierSessions.get(before) ?? [])]);
     state.resumed.push({ name: record.name, running: record.running });
 
     return record;

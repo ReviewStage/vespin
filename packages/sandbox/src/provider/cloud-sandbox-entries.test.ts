@@ -6,7 +6,7 @@ import { ConfigProvider, Duration, Effect, Layer, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { SandboxRegistry, sandboxRegistry, sandboxRegistryLayer } from "../registry.js";
 import { PUT_AWAY, type PutAway } from "../vocabulary.js";
-import { cloudSandboxEntries } from "./sandbox-provider.js";
+import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
 
 const InstaboxCreateAsked = Schema.Struct({
   vault: Schema.optional(Schema.Boolean),
