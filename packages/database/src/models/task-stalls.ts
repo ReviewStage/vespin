@@ -27,7 +27,7 @@ import { agentTable } from "../schemas/agent.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { conversations, messages, turns } from "../schemas/storage.js";
+import { messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskStall } from "../schemas/task-stall.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
@@ -201,7 +201,7 @@ const NO_LINE_SINCE_NUDGE = sql`coalesce(${LATEST_OUTSIDE_LINE} <= ${taskStall.n
 
 const TASK_OWNER = sql<
   string | null
->`coalesce((select ${manager.id} from ${agentTable} ${sql.identifier("stall_manager")} where ${manager.id} = ${task.managerAgentId} and ${manager.archivedAt} is null), (select ${taskAgent.id} from ${agentTable} ${sql.identifier("task_agent")} inner join ${conversations} on ${conversations.id} = ${taskAgent.conversationId} where ${taskAgent.taskId} = ${task.id} and ${taskAgent.archivedAt} is null and ${taskAgent.kind} = ${AGENT_KIND.CODER} order by ${conversations.lastActivityAt} desc limit 1))`;
+>`coalesce((select ${manager.id} from ${agentTable} ${sql.identifier("stall_manager")} where ${manager.id} = ${task.managerAgentId} and ${manager.archivedAt} is null), (select ${taskAgent.id} from ${agentTable} ${sql.identifier("task_agent")} where ${taskAgent.taskId} = ${task.id} and ${taskAgent.archivedAt} is null and ${taskAgent.kind} = ${AGENT_KIND.CODER} order by (select max(${turns.settledAt}) from ${turns} where ${turns.conversationId} = ${taskAgent.conversationId}) desc nulls last limit 1))`;
 
 const QUIET_WINDOW_OF = (nudges: SQL) =>
   sql`(least(${sql.raw(String(QUIET_FOR_MS))} * power(${sql.raw(String(QUIET_TASK_WINDOW.BACKOFF))}, ${nudges}), ${sql.raw(String(QUIET_AT_MOST_MS))}) * interval '1 millisecond')`;
