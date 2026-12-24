@@ -57,7 +57,7 @@ function copiedShown(copyButton: HTMLButtonElement): boolean {
   return copyButton.querySelector(".ui-copy-glyph")?.getAttribute("data-state") === "copied";
 }
 
-test("a webhook made in the window shows its secret once, with Copy kept out of the app state, and gone once Done is pressed", async () => {
+test("a webhook made in the window shows its secret once in a dialog, with Copy kept out of the app state, and gone once Done is pressed", async () => {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
   await settle();
 
@@ -67,9 +67,16 @@ test("a webhook made in the window shows its secret once, with Copy kept out of 
   act(() => button("Create automation").click());
   await settle();
 
-  const field = copyFieldValue(page, "secret");
+  const field = copyFieldValue(document.body, "secret");
   assert.equal(field?.textContent, MADE_SECRET);
-  assert.match(page.textContent ?? "", /You won't be able to see this again/u);
+  expect(field?.closest('[role="dialog"]')?.textContent).toContain(
+    "You won't be able to see this again",
+  );
+  expect(field?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+  expect(page.textContent).not.toContain(MADE_SECRET);
+  expect(page.querySelector("[aria-label='Example request']")?.textContent).toContain(
+    "Authorization: Bearer <YOUR_SECRET>",
+  );
   assert.ok(
     !JSON.stringify(appStateIn(testQueryClientNow()) ?? {}).includes(MADE_SECRET),
     "no app state holds it",
@@ -80,7 +87,7 @@ test("a webhook made in the window shows its secret once, with Copy kept out of 
   assert.ok(copiedShown(button("Copy secret")));
 
   act(() => button("Done").click());
-  assert.equal(copyFieldValue(page, "secret"), undefined);
+  assert.equal(copyFieldValue(document.body, "secret"), undefined);
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(MADE_SECRET), "it is gone");
   assert.ok(button("New secret"), "a new secret is the only way to another");
 });
@@ -112,27 +119,8 @@ test("a proposal made into a webhook shows its secret, with nothing left to save
   expect(world.creates).toMatchObject([
     { proposal: "proposal-1", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
   ]);
-  expect(copyFieldValue(page, "secret")?.textContent).toBe(MADE_SECRET);
+  expect(copyFieldValue(document.body, "secret")?.textContent).toBe(MADE_SECRET);
   expect(page.textContent).not.toContain("Unsaved changes");
-});
-
-test("a shown secret is let go of once the automation is saved as anything but a webhook", async () => {
-  const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
-  await settle();
-  pick(page, "Type", "Webhook");
-  type(page.querySelector("input[aria-label='Automation name']"), "Fix Sentry alerts");
-  writePrompt(page, "Fix the error the alert names.");
-  act(() => button("Create automation").click());
-  await settle();
-  assert.equal(copyFieldValue(page, "secret")?.textContent, MADE_SECRET);
-
-  pick(page, "Type", "Schedule");
-  act(() => button("Save").click());
-  await settle();
-  pick(page, "Type", "Webhook");
-
-  assert.equal(copyFieldValue(page, "secret"), undefined);
-  assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(MADE_SECRET));
 });
 
 test("a new secret, asked for first, is shown once on the page that asked, and is gone once the page is left", async () => {
@@ -147,7 +135,7 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   await settle();
 
   assert.equal(copyFieldValue(page, "URL")?.textContent, hooked.webhookUrl);
-  assert.equal(copyFieldValue(page, "secret"), undefined, "no secret is shown unasked");
+  assert.equal(copyFieldValue(document.body, "secret"), undefined, "no secret is shown unasked");
   act(() => button("Copy URL").click());
   await settle();
   assert.deepEqual(world.copied, [hooked.webhookUrl]);
@@ -167,14 +155,15 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
 
   assert.deepEqual(world.copied, [hooked.webhookUrl]);
   assert.deepEqual(world.secretsAsked, [hooked.id]);
-  assert.equal(copyFieldValue(page, "secret")?.textContent, ROTATED_SECRET);
+  assert.equal(copyFieldValue(document.body, "secret")?.textContent, ROTATED_SECRET);
   assert.match(page.textContent ?? "", /keep secrets out of it/u);
 
+  act(() => button("Done").click());
   act(() => button("Automations").click());
   await settle();
   act(() => rowOf(page, "Fix Sentry alerts").querySelector<HTMLButtonElement>("button")?.click());
   await settle();
-  assert.equal(copyFieldValue(page, "secret"), undefined, "never shown again");
+  assert.equal(copyFieldValue(document.body, "secret"), undefined, "never shown again");
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 
@@ -315,28 +304,6 @@ test("Back from a run opened under Failed lands on the runs with Failed still ch
     left: true,
     back: { chosen: "Failed1", rows: [SWEEP.name] },
   });
-});
-
-test("webhook curl snippet includes live secret only during reveal wrapped in ReplayPrivate and falls back to placeholder", async () => {
-  const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
-  await settle();
-
-  pick(page, "Type", "Webhook");
-  type(page.querySelector("input[aria-label='Automation name']"), "Stripe disputes");
-  writePrompt(page, "Inspect the Stripe dispute payload.");
-  act(() => button("Create automation").click());
-  await settle();
-
-  const curlCard = page.querySelector("[aria-label='Example request']");
-  expect(curlCard).not.toBeNull();
-  expect(curlCard?.textContent).toContain(`Authorization: Bearer ${MADE_SECRET}`);
-  expect(curlCard?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
-
-  act(() => button("Done").click());
-  const curlAfterDone = page.querySelector("[aria-label='Example request']");
-  expect(curlAfterDone?.textContent).toContain("Authorization: Bearer <YOUR_SECRET>");
-  expect(curlAfterDone?.textContent).not.toContain(MADE_SECRET);
-  expect(page.ownerDocument.body.innerHTML).not.toContain(MADE_SECRET);
 });
 
 test("Send test payload popover sends custom payload and 1-click Replay last payload replays the latest webhook run", async () => {

@@ -9,7 +9,11 @@ import {
   AnchoredPopover,
   BUTTON_VARIANT,
   Button,
+  COPY_FIELD_WIDTH,
   CodeCard,
+  CopyField,
+  Dialog,
+  DialogActions,
   ErrorState,
   GAP,
   Inline,
@@ -45,12 +49,10 @@ const DEFAULT_TEST_BODY = '{\n  "event": "test"\n}';
 
 const UTF8_ENCODER = new TextEncoder();
 
-function webhookCurlSnippet(url: string, secret?: string): string {
-  const token = secret ?? WEBHOOK_WORDS.SECRET_PLACEHOLDER;
-
+function webhookCurlSnippet(url: string): string {
   return [
     `curl -X POST "${url}" \\`,
-    `  -H "Authorization: Bearer ${token}" \\`,
+    `  -H "Authorization: Bearer ${WEBHOOK_WORDS.SECRET_PLACEHOLDER}" \\`,
     '  -H "Content-Type: application/json" \\',
     `  -d '{"event":"test"}'`,
   ].join("\n");
@@ -88,33 +90,51 @@ function latestWebhookRun(runs: RunsRead):
   return undefined;
 }
 
-export function WebhookCurlRow({
-  url,
+export function WebhookSecretDialog({
   secret,
+  onDone,
 }: {
-  url: string;
-  secret: string | undefined;
+  secret: string;
+  onDone: () => void;
 }): React.JSX.Element {
-  const snippet = webhookCurlSnippet(url, secret);
-
-  const card = (
-    <CodeCard
-      glyph={<TerminalIcon />}
-      title="cURL"
-      code={snippet}
-      copied={snippet}
-      copy={copyThroughShell}
-      label={WEBHOOK_WORDS.CURL_LABEL}
-    />
+  return (
+    <Dialog
+      open
+      title={WEBHOOK_WORDS.SECRET_TITLE}
+      subtitle={WEBHOOK_WORDS.SECRET_ONCE}
+      onDismiss={onDone}
+      actions={<DialogActions onDone={onDone} />}
+    >
+      <ReplayPrivate>
+        <CopyField
+          label={WEBHOOK_WORDS.SECRET}
+          value={secret}
+          what="secret"
+          copy={copyThroughShell}
+          width={COPY_FIELD_WIDTH.FULL}
+        />
+      </ReplayPrivate>
+    </Dialog>
   );
+}
+
+export function WebhookCurlRow({ url }: { url: string }): React.JSX.Element {
+  const snippet = webhookCurlSnippet(url);
 
   return (
     <SettingsRow
       label={WEBHOOK_WORDS.CURL_LABEL}
-      description={
-        secret === undefined ? WEBHOOK_WORDS.CURL_DETAIL : WEBHOOK_WORDS.CURL_DETAIL_LIVE
-      }
-      below={() => (secret === undefined ? card : <ReplayPrivate>{card}</ReplayPrivate>)}
+      description={WEBHOOK_WORDS.CURL_DETAIL}
+      below={() => (
+        <CodeCard
+          glyph={<TerminalIcon />}
+          title="cURL"
+          code={snippet}
+          copied={snippet}
+          copy={copyThroughShell}
+          label={WEBHOOK_WORDS.CURL_LABEL}
+        />
+      )}
     />
   );
 }
