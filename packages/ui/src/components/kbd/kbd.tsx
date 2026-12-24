@@ -10,6 +10,7 @@ export type KbdProps = Omit<ComponentPropsWithRef<"kbd">, "children"> & {
 
 export function Kbd({ keys, size = "sm", platform, className, ...rest }: KbdProps) {
   const parts = keys.map((key) => describe(key, platform));
+  const hidden = rest["aria-hidden"] === true || rest["aria-hidden"] === "true";
 
   return (
     <kbd
@@ -25,7 +26,7 @@ export function Kbd({ keys, size = "sm", platform, className, ...rest }: KbdProp
           </span>
         ))}
       </span>
-      <span className="ui-kbd__sr">{parts.map((p) => p.spoken).join(" ")}</span>
+      {hidden ? null : <span className="ui-kbd__sr">{parts.map((p) => p.spoken).join(" ")}</span>}
     </kbd>
   );
 }
