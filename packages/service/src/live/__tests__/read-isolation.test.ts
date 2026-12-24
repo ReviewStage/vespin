@@ -1,9 +1,10 @@
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
 } from "@repo/database/models/github-pull-request-moves";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   fakeWorkspaceSeams,
   getTestDB,
@@ -14,6 +15,7 @@ import {
 } from "@repo/database/testing";
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
+import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { LIVE_MODE, LIVE_PARAM } from "@repo/features/live-read";
 import {
   INBOX_RECENT,
@@ -23,7 +25,8 @@ import {
 } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { THREAD_KEY } from "@repo/features/messages-live";
-import { Clock, Context, Duration, Effect, Layer, Option } from "effect";
+import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
+import { Clock, Context, Duration, Effect, Layer, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
@@ -45,6 +48,7 @@ import {
 } from "../../testing/integration-connect.js";
 import { LinearApp, linearAppService } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
+import { saveWorkspaceVariables } from "../../workspace-environment/workspace-environment.js";
 import { liveProcedures } from "../live-procedures.js";
 import type { BoundLiveRead } from "../live-read-binding.js";
 
@@ -66,11 +70,13 @@ const ANSWERED: ReadonlySet<number> = new Set([
 const idsOf = (tenant: TestTenant) => [
   tenant.taskId,
   tenant.settledTaskId,
+  tenant.closedTaskId,
   tenant.agentId,
   tenant.managerId,
   tenant.automationId,
   tenant.itemId,
   tenant.pictureId,
+  tenant.closedFileId,
   tenant.taskPageId,
   tenant.agentPageId,
 ];
@@ -84,7 +90,7 @@ const ARGUMENTS = new Map<string, (tenant: TestTenant) => readonly string[]>([
   ["root", (tenant) => [tenant.chatId]],
   ["device", (tenant) => [tenant.deviceId]],
   ["page", (tenant) => [tenant.taskPageId]],
-  ["media", (tenant) => [tenant.pictureId]],
+  ["media", (tenant) => [tenant.pictureId, tenant.closedFileId]],
   ["number", () => [String(TENANT_PULL_REQUEST)]],
   ["query", () => [TENANT_SEARCH_WORD]],
   ["kind", () => Object.values(THREAD_KEY)],
@@ -145,6 +151,44 @@ const installationOf = (tenant: TestTenant, id: number): InstallationFixture => 
   repositories: [{ owner: tenant.mark, name: "app" }],
 });
 
+const secretValueOf = (tenant: TestTenant) => `${tenant.mark}-secret-plaintext`;
+
+const configValueOf = (tenant: TestTenant) => `${tenant.mark}-config-plaintext`;
+
+const saveVariables = (tenant: TestTenant) =>
+  Effect.gen(function* () {
+    const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+    const { userId, workspaceId } = tenant;
+    yield* saveWorkspaceVariables(ring, userId, {
+      workspaceId,
+      variables: [{ name: "SAVED_SECRET", value: secretValueOf(tenant) }],
+      secret: true,
+    });
+    yield* saveWorkspaceVariables(ring, userId, {
+      workspaceId,
+      variables: [{ name: "SAVED_CONFIG", value: configValueOf(tenant) }],
+      secret: false,
+    });
+  });
+
+const storedSecrets = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const columns = yield* sql<{ readonly table: string; readonly column: string }>`
+    select table_name as "table", column_name as "column" from information_schema.columns
+    where table_schema = 'public' and (column_name like '%sealed%' or column_name like '%secret_hash')
+  `;
+
+  const held = yield* Effect.forEach(
+    columns,
+    ({ table, column }) => sql<{ readonly secret: string }>`
+      select ${sql(column)}::text as "secret" from ${sql(table)} where ${sql(column)} is not null
+    `,
+  );
+
+  return held.flat().map(({ secret }) => secret);
+});
+
 const openTenants = Effect.gen(function* () {
   const seeded = yield* openTwoTenants;
   const installations: InstallationFixture[] = [];
@@ -165,9 +209,12 @@ const openTenants = Effect.gen(function* () {
       tenant.now,
       PULL_REQUEST_MOVE.OVERVIEW,
     );
+    yield* saveVariables(tenant);
   }
 
-  return { ...seeded, installations };
+  const secrets = [secretValueOf(seeded.one), secretValueOf(seeded.two), ...(yield* storedSecrets)];
+
+  return { ...seeded, installations, secrets };
 });
 
 class Tenants extends Context.Service<Tenants, Effect.Success<typeof openTenants>>()(
@@ -228,40 +275,87 @@ it.effect("covers every live read the service registers", () =>
 
 it.layer(SEEDED)("a live read asked by a member of tenant one", (it) => {
   for (const read of READS) {
-    it.effect(`${read.name} answers no row of tenant two, and tenant two its own`, () =>
-      Effect.gen(function* () {
-        const { one, two, settledBeforeTwo, wordsOfTwo } = yield* Tenants;
-        const polls = pollsOf(read, settledBeforeTwo);
-        const leaks: unknown[] = [];
+    it.effect(
+      `${read.name} answers no secret and no row of tenant two, and tenant two its own`,
+      () =>
+        Effect.gen(function* () {
+          const { one, two, settledBeforeTwo, wordsOfTwo, secrets } = yield* Tenants;
+          const polls = pollsOf(read, settledBeforeTwo);
+          const leaks: unknown[] = [];
 
-        for (const asked of argumentsOf(read, [one, two])) {
+          for (const asked of argumentsOf(read, [one, two])) {
+            for (const poll of polls) {
+              const { status, text } = yield* ask(read, one.userId, { ...asked, ...poll });
+              const said = withoutZeroCounts(text, asked);
+              const words = [...wordsOfTwo, ...secrets].filter((word) => said.includes(word));
+
+              if (words.length > 0 || !ANSWERED.has(status))
+                leaks.push({ asked, poll, status, words });
+            }
+          }
+
+          expect(leaks).toEqual([]);
+          const unheld: Asked[] = [];
+          const shown: string[] = [];
+
           for (const poll of polls) {
-            const { status, text } = yield* ask(read, one.userId, { ...asked, ...poll });
-            const said = withoutZeroCounts(text, asked);
-            const words = wordsOfTwo.filter((word) => said.includes(word));
+            let held = false;
 
-            if (words.length > 0 || !ANSWERED.has(status))
-              leaks.push({ asked, poll, status, words });
-          }
-        }
+            for (const asked of argumentsOf(read, [two])) {
+              const { text } = yield* ask(read, two.userId, { ...asked, ...poll });
+              const said = withoutZeroCounts(text, asked);
+              held ||= wordsOfTwo.some((word) => said.includes(word));
+              shown.push(...secrets.filter((secret) => text.includes(secret)));
+            }
 
-        expect(leaks).toEqual([]);
-        const unheld: Asked[] = [];
-
-        for (const poll of polls) {
-          let held = false;
-
-          for (const asked of argumentsOf(read, [two])) {
-            const { text } = yield* ask(read, two.userId, { ...asked, ...poll });
-            const said = withoutZeroCounts(text, asked);
-            held ||= wordsOfTwo.some((word) => said.includes(word));
+            if (!held) unheld.push(poll);
           }
 
-          if (!held) unheld.push(poll);
-        }
-
-        expect(unheld, `the seed gives tenant two no row of ${read.name}`).toEqual([]);
-      }),
+          expect(shown).toEqual([]);
+          expect(unheld, `the seed gives tenant two no row of ${read.name}`).toEqual([]);
+        }),
     );
   }
+
+  it.effect("shows a member the workspace's plain config beside its secret's name alone", () =>
+    Effect.gen(function* () {
+      const { two } = yield* Tenants;
+      const read = READS.find(({ name }) => name === WORKSPACE_ENVIRONMENT_READ.name);
+
+      if (read === undefined) return yield* Effect.die("the environment read is not registered");
+
+      const { text } = yield* ask(read, two.userId, {
+        workspaceId: two.workspaceId,
+      });
+
+      expect(text).toContain(configValueOf(two));
+      expect(text).toContain("SAVED_SECRET");
+      expect(text).not.toContain(secretValueOf(two));
+    }),
+  );
+
+  it.effect(
+    "a comment on a task's file is read by whoever opens the task, and by no other member of its workspace",
+    () =>
+      Effect.gen(function* () {
+        const { two } = yield* Tenants;
+        const comment = `${two.mark} closed comment`;
+
+        for (const [name, asked] of [
+          [MEDIA_COMMENTS_READ.name, { id: two.closedFileId }],
+          [TASK_COMMENTS_READ.name, { id: two.closedTaskId, media: two.closedFileId }],
+        ] as const) {
+          const read = READS.find((each) => each.name === name) ?? assert.fail(name);
+
+          for (const poll of [{}, { [LIVE_POLL.SYNC]: "" }]) {
+            const opened = yield* ask(read, two.userId, { ...asked, ...poll });
+            const shut = yield* ask(read, two.teammateId, { ...asked, ...poll });
+
+            expect(opened.text).toContain(comment);
+            expect(shut.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+            expect(shut.text).not.toContain(two.mark);
+          }
+        }
+      }),
+  );
 });

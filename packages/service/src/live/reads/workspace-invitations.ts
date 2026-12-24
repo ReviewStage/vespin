@@ -2,13 +2,14 @@ import { queryBuilder } from "@repo/database/core/query";
 import { managingRole, workspaceOf } from "@repo/database/models/workspace-store";
 import { invitation, member } from "@repo/database/schemas/auth";
 import { TOPIC } from "@repo/database/sync/notification";
-import { invitationSync, memberSync } from "@repo/database/sync/tables";
+import { invitationSync } from "@repo/database/sync/tables";
 import { WORKSPACE_INVITATIONS_READ } from "@repo/features/workspace-live";
 import { managesAs } from "@repo/features/workspace-role";
 import { and, eq, exists } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 const INVITATION_PENDING = "pending";
 
@@ -24,7 +25,8 @@ function managedBy(readerId: string, workspaceId: string) {
 }
 
 export const workspaceInvitationsRead = bindLiveRead(WORKSPACE_INVITATIONS_READ, {
-  reads: [invitationSync, memberSync],
+  scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
+  reads: [invitationSync],
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE, workspaceId]],
   statements: ({ userId, workspaceId }) => ({
     invitations: liveRowsStatement(
@@ -51,9 +53,7 @@ export const workspaceInvitationsRead = bindLiveRead(WORKSPACE_INVITATIONS_READ,
     Effect.gen(function* () {
       const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, workspaceId));
 
-      if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      if (!managesAs(workspace.value.role)) {
+      if (!Option.exists(workspace, ({ role }) => managesAs(role))) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
       }
     }),

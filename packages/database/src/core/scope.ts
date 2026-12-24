@@ -2,35 +2,56 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Viewer } from "@repo/wire";
 import { and, eq, exists, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { attachmentReadableBy } from "../models/attachment-reach.js";
+import { automationReachedBy } from "../models/automation-store.js";
 import {
   agentReachableBy,
   itemVisibleTo,
+  pageReadableBy,
   taskReachableBy,
   workspaceReachableBy,
 } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
+import { automation } from "../schemas/automation.js";
+import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { task } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
 import { queryBuilder } from "./query.js";
 
 type AgentViewer = Extract<Viewer, { readonly _tag: "Agent" }>;
 
 type TokenScope = AgentViewer["scope"];
 
+type RunnerViewer = Extract<Viewer, { readonly _tag: "Runner" }>;
+
+type DeviceViewer = Extract<Viewer, { readonly _tag: "Device" }>;
+
+interface MachineReach {
+  readonly runner: (runner: RunnerViewer) => SQL | undefined;
+  readonly device: (device: DeviceViewer) => SQL | undefined;
+}
+
 const REACHES_NOTHING = sql`false`;
+
+const NO_MACHINE: MachineReach = {
+  runner: () => REACHES_NOTHING,
+  device: () => REACHES_NOTHING,
+};
 
 function scopeOf(
   viewer: Viewer,
   reachedBy: (userId: string) => SQL,
   narrowedTo: (agent: AgentViewer) => SQL | undefined,
+  machine: MachineReach = NO_MACHINE,
 ): SQL {
   const nothing = () => REACHES_NOTHING;
 
   return Viewer.match(viewer, {
     Member: ({ userId }) => reachedBy(userId),
     Agent: (agent) => and(reachedBy(agent.userId), narrowedTo(agent)) ?? REACHES_NOTHING,
-    Runner: nothing,
-    Device: nothing,
+    Runner: (runner) => machine.runner(runner) ?? REACHES_NOTHING,
+    Device: (device) => machine.device(device) ?? REACHES_NOTHING,
     Webhook: nothing,
     System: nothing,
   });
@@ -86,19 +107,41 @@ function agentAnswered({ agentId, scope }: AgentViewer): SQL | undefined {
 
 const tokenTask = alias(task, "token_task");
 
+function withinTaskWorkspace(
+  { taskId }: TokenScope,
+  organizationId: string | SQLWrapper,
+): SQL | undefined {
+  return taskId === null
+    ? undefined
+    : exists(
+        queryBuilder
+          .select({ one: tokenTask.id })
+          .from(tokenTask)
+          .where(and(eq(tokenTask.id, taskId), eq(tokenTask.organizationId, organizationId))),
+      );
+}
+
+export function selfScope(viewer: Viewer, userId: SQLWrapper): SQL {
+  return scopeOf(
+    viewer,
+    (viewerId) => eq(userId, viewerId),
+    () => REACHES_NOTHING,
+  );
+}
+
 export function workspaceScope(viewer: Viewer, organizationId: string | SQLWrapper): SQL {
   return scopeOf(
     viewer,
     (userId) => workspaceReachableBy(userId, organizationId),
-    ({ scope: { taskId } }) =>
-      taskId === null
-        ? undefined
-        : exists(
-            queryBuilder
-              .select({ one: tokenTask.id })
-              .from(tokenTask)
-              .where(and(eq(tokenTask.id, taskId), eq(tokenTask.organizationId, organizationId))),
-          ),
+    ({ scope }) => withinTaskWorkspace(scope, organizationId),
+  );
+}
+
+export function automationScope(viewer: Viewer): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => automationReachedBy(userId) ?? REACHES_NOTHING,
+    ({ scope }) => withinTaskWorkspace(scope, automation.organizationId),
   );
 }
 
@@ -113,7 +156,22 @@ export function agentScope(viewer: Viewer): SQL {
     viewer,
     (userId) => agentReachableBy(userId),
     (agent) => and(withinTask(agent.scope, agentTable.taskId), agentAnswered(agent)),
+    {
+      runner: ({ conversationId, userId }) =>
+        and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)),
+      device: ({ userId }) => and(eq(agentTable.userId, userId), agentReachableBy(userId)),
+    },
   );
+}
+
+export function deviceRequestScope(viewer: Viewer): SQL {
+  const nothing = () => REACHES_NOTHING;
+
+  return scopeOf(viewer, nothing, nothing, {
+    runner: nothing,
+    device: ({ deviceId, userId }) =>
+      and(eq(deviceAgentRequest.userId, userId), eq(deviceAgentRequest.deviceId, deviceId)),
+  });
 }
 
 export function itemScope(viewer: Viewer): SQL {
@@ -129,4 +187,24 @@ export function itemScope(viewer: Viewer): SQL {
       ),
     ),
   );
+}
+
+export function pageScope(viewer: Viewer): SQL {
+  const onReachedTask = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, taskPageVersion.taskId), taskScope(viewer))),
+  );
+
+  return scopeOf(
+    viewer,
+    (userId) =>
+      sql`(${pageReadableBy(userId)} and (${isNull(taskPageVersion.taskId)} or ${onReachedTask}))`,
+    () => REACHES_NOTHING,
+  );
+}
+
+export function attachmentScope(viewer: Viewer): SQL {
+  return scopeOf(viewer, attachmentReadableBy, () => REACHES_NOTHING);
 }

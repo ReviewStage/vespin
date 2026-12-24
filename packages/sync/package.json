@@ -10,7 +10,8 @@
     "./operations": "./src/operations.js",
     "./overlay": "./src/overlay.js",
     "./replay-age": "./src/replay-age.js",
-    "./testing": "./src/testing/index.js"
+    "./testing": "./src/testing/index.js",
+    "./testing/replica-storage-contract": "./src/testing/replica-storage-contract.js"
   },
   "types": "./src/index.ts",
   "scripts": {

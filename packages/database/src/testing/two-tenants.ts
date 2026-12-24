@@ -12,6 +12,7 @@ import {
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
@@ -244,8 +245,8 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
       organizationId: workspaceId,
       name: `${mark.toUpperCase()}_TOKEN`,
       keyVersion: 1,
-      sealedDataKey: mark,
-      sealedValue: mark,
+      sealedDataKey: `${mark} sealed key`,
+      sealedValue: `${mark} sealed value`,
       secret: true,
       createdBy: userId,
       updatedBy: userId,
@@ -346,6 +347,47 @@ const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =
     return { taskId, settledTaskId: settled.id, agentId: agent.id, taskPageId: page.id };
   });
 
+const seedClosedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const { id: closedTaskId } = yield* createTask(userId, {
+      organizationId: workspaceId,
+      name: `${mark} closed task`,
+      repository,
+    });
+
+    yield* db
+      .update(task)
+      .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+      .where(eq(task.id, closedTaskId));
+
+    const [file] = yield* db
+      .insert(attachment)
+      .values({
+        organizationId: workspaceId,
+        taskId: closedTaskId,
+        contentType: "image/png",
+        blobKey: `attachments/${mark}-closed`,
+        byteCount: 3,
+        createdAt: now,
+      })
+      .returning({ id: attachment.id });
+
+    if (file === undefined) return yield* Effect.die("the task's file was not written");
+
+    const started = yield* startMediaCommentThread(
+      { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
+      { clientKey: randomUUID(), media: { id: file.id }, words: `${mark} closed comment` },
+    );
+
+    if (started.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) {
+      return yield* Effect.die("the task file's comment was not written");
+    }
+
+    return { closedTaskId, closedFileId: file.id };
+  });
+
 const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -355,7 +397,8 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
       .set({ title: `${mark} manager` })
       .where(eq(agentTable.id, manager.id));
     yield* followAgent(userId, { agentId: manager.id, followerId: teammateId, machines: false });
-    const chatId = `${mark}-root`;
+    const chatId = randomUUID();
+    const replyId = randomUUID();
 
     const said = (id: string, inReplyTo: string | null) =>
       writeManagerChatMessage(userId, {
@@ -375,11 +418,11 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
       });
 
     yield* said(chatId, null);
-    yield* said(`${mark}-reply`, chatId);
+    yield* said(replyId, chatId);
     yield* db
       .update(inboxMessage)
       .set({ suggestion: `${mark} suggestion` })
-      .where(eq(inboxMessage.chatId, `${mark}-reply`));
+      .where(eq(inboxMessage.chatId, replyId));
     yield* pinManagerChat(userId, {
       agentId: manager.id,
       messageId: chatId,
@@ -533,6 +576,8 @@ export interface TestTenant {
   readonly deviceId: string;
   readonly taskId: string;
   readonly settledTaskId: string;
+  readonly closedTaskId: string;
+  readonly closedFileId: string;
   readonly agentId: string;
   readonly taskPageId: string;
   readonly managerId: string;
@@ -559,8 +604,9 @@ const openTenant = (mark: string) =>
     const chat = yield* seedManager(place);
     const automation = yield* seedAutomation(place);
     const inbox = yield* seedInbox(place, work);
+    const closed = yield* seedClosedTask(place);
 
-    return { ...place, ...account, ...work, ...chat, ...automation, ...inbox };
+    return { ...place, ...account, ...work, ...chat, ...automation, ...inbox, ...closed };
   });
 
 const NAMES_ONE = new RegExp(

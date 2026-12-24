@@ -1,10 +1,22 @@
-import type { ClipboardEvent, KeyboardEvent, Ref } from "react";
+import { FIELD_WORDS } from "@repo/features/words";
+import {
+  type ClipboardEvent,
+  isValidElement,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
-import { ShadcnInput } from "../../shadcn/input.js";
+import { joinRefs } from "../../join-refs.js";
 import { ShadcnTextarea } from "../../shadcn/textarea.js";
 import type { FieldControl } from "../form-field/form-field.js";
+import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export const TEXT_FIELD_TYPE = {
   TEXT: "text",
@@ -18,27 +30,13 @@ export const TEXT_FIELD_TYPE = {
 export type TextFieldType = (typeof TEXT_FIELD_TYPE)[keyof typeof TEXT_FIELD_TYPE];
 
 export const TEXT_FIELD_SIZE = {
-  CONTROL: "control",
+  CONTROL: "md",
+  COMPACT: "sm",
   TITLE: "title",
-  COMPACT: "compact",
   INLINE: "inline",
 } as const;
 
 export type TextFieldSize = (typeof TEXT_FIELD_SIZE)[keyof typeof TEXT_FIELD_SIZE];
-
-export const TEXT_FIELD_GROUND = {
-  INPUT: "input",
-  CARD: "card",
-} as const;
-
-export type TextFieldGround = (typeof TEXT_FIELD_GROUND)[keyof typeof TEXT_FIELD_GROUND];
-
-export const TEXT_FIELD_END = {
-  NONE: "none",
-  PRESS: "press",
-} as const;
-
-export type TextFieldEnd = (typeof TEXT_FIELD_END)[keyof typeof TEXT_FIELD_END];
 
 export const TEXT_FIELD_WIDTH = {
   FILL: "fill",
@@ -97,33 +95,10 @@ export type EnterKeyHint = (typeof ENTER_KEY_HINT)[keyof typeof ENTER_KEY_HINT];
 
 const TEXT_FIELD_SIZE_CLASS = {
   [TEXT_FIELD_SIZE.CONTROL]: undefined,
-  [TEXT_FIELD_SIZE.TITLE]:
-    "h-auto p-0 border-0 bg-transparent focus:bg-transparent text-title font-title tracking-title outline-none",
-  [TEXT_FIELD_SIZE.COMPACT]:
-    "h-control-compact rounded-control-compact border-border bg-well px-ui-6 text-caption leading-body text-ellipsis focus:border-muted-foreground focus:bg-well focus:outline-none pointer-coarse:text-caption-touch",
-  [TEXT_FIELD_SIZE.INLINE]:
-    "data-[size=inline]:block data-[size=inline]:h-auto data-[size=inline]:w-full data-[size=inline]:rounded-none data-[size=inline]:border-0 data-[size=inline]:bg-transparent data-[size=inline]:focus:bg-transparent data-[size=inline]:p-0 data-[size=inline]:text-inherit data-[size=inline]:outline-none data-[size=inline]:[font:inherit] pointer-coarse:data-[size=inline]:text-touch",
+  [TEXT_FIELD_SIZE.COMPACT]: undefined,
+  [TEXT_FIELD_SIZE.TITLE]: "text-title font-title tracking-title",
+  [TEXT_FIELD_SIZE.INLINE]: "[font:inherit] text-inherit pointer-coarse:text-touch",
 } as const satisfies Record<TextFieldSize, string | undefined>;
-
-const TEXT_FIELD_GROUND_CLASS = {
-  [TEXT_FIELD_GROUND.INPUT]: undefined,
-  [TEXT_FIELD_GROUND.CARD]: "bg-surface focus:bg-surface",
-} as const satisfies Record<TextFieldGround, string | undefined>;
-
-const TEXT_FIELD_END_CLASS = {
-  [TEXT_FIELD_END.NONE]: undefined,
-  [TEXT_FIELD_END.PRESS]: "pe-9",
-} as const satisfies Record<TextFieldEnd, string | undefined>;
-
-const SUFFIXED_FIELD = "pe-ui-32";
-
-const TEXT_FIELD_WIDTH_CLASS = {
-  [TEXT_FIELD_WIDTH.FILL]: undefined,
-  [TEXT_FIELD_WIDTH.NUMBER]: "w-ui-96",
-} as const satisfies Record<TextFieldWidth, string | undefined>;
-
-const FIELD_SUFFIX =
-  "pointer-events-none absolute inset-y-0 end-0 flex items-center pe-ui-12 text-muted-foreground";
 
 const TIME_FIELD =
   "appearance-none py-time-inset [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:min-h-time-value [&::-webkit-date-and-time-value]:text-start";
@@ -203,6 +178,8 @@ function entryAttributes(props: TextEntryProps) {
   };
 }
 
+const COPIED_HOLD_MS = 1600;
+
 function noop(): void {}
 
 function answerEscape(event: KeyboardEvent, onEscape: (() => void) | undefined): void {
@@ -222,23 +199,19 @@ function pastedInput(event: Event): boolean {
   return "inputType" in event && event.inputType === "insertFromPaste";
 }
 
-export function TextField({
-  autoComplete,
-  autoCorrect = true,
-  inputMode,
-  selectOnFocus = false,
-  onEnter,
-  onPasted,
-  preservePastedLines = false,
-  size = TEXT_FIELD_SIZE.CONTROL,
-  ground = TEXT_FIELD_GROUND.INPUT,
-  end = TEXT_FIELD_END.NONE,
-  suffix,
-  width = TEXT_FIELD_WIDTH.FILL,
-  ref,
-  ...props
-}: TextEntryProps &
-  TextFieldValue & {
+type TextFieldCounter =
+  | { counter?: false | undefined; maxLength?: number | undefined }
+  | { counter: true; maxLength: number };
+
+export type TextFieldProps = TextEntryProps &
+  TextFieldValue &
+  TextFieldCounter & {
+    prefix?: ReactNode;
+    suffix?: ReactNode;
+    size?: TextFieldSize | undefined;
+    width?: TextFieldWidth | undefined;
+    clearable?: boolean | undefined;
+    copy?: ((text: string) => Promise<void>) | undefined;
     autoComplete?: TextFieldAutoComplete | undefined;
     autoCorrect?: boolean | undefined;
     inputMode?: TextFieldInputMode | undefined;
@@ -246,86 +219,318 @@ export function TextField({
     onEnter?: (() => void) | undefined;
     onPasted?: ((value: string) => void) | undefined;
     preservePastedLines?: boolean | undefined;
-    size?: TextFieldSize | undefined;
-    ground?: TextFieldGround | undefined;
-    end?: TextFieldEnd | undefined;
-    suffix?: string | undefined;
-    width?: TextFieldWidth | undefined;
     ref?: Ref<HTMLInputElement> | undefined;
-  }): React.JSX.Element {
-  const input = (
-    <ShadcnInput
-      ref={ref}
-      className={cn(
-        TEXT_FIELD_SIZE_CLASS[size],
-        TEXT_FIELD_GROUND_CLASS[ground],
-        TEXT_FIELD_END_CLASS[end],
-        TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
-        props.type === TEXT_FIELD_TYPE.TIME && TIME_FIELD,
-        suffix !== undefined && SUFFIXED_FIELD,
-        suffix === undefined && TEXT_FIELD_WIDTH_CLASS[width],
-      )}
-      type={props.type ?? TEXT_FIELD_TYPE.TEXT}
-      autoComplete={autoComplete}
-      autoCorrect={autoCorrect ? undefined : "off"}
-      autoCapitalize={autoCorrect ? undefined : "off"}
-      inputMode={inputMode}
-      onFocus={selectOnFocus ? (event) => event.target.select() : undefined}
-      data-size={size}
-      {...entryAttributes(props)}
-      value={props.value ?? ""}
-      onPaste={
-        preservePastedLines &&
-        onPasted !== undefined &&
-        props.type !== TEXT_FIELD_TYPE.NUMBER &&
-        !props.readOnly &&
-        !props.disabled
-          ? (event) => {
-              const pasted = event.clipboardData.getData("text/plain");
+  };
 
-              if (pasted === "") return;
-              const input = event.currentTarget;
-              const start = input.selectionStart ?? input.value.length;
-              const end = input.selectionEnd ?? input.value.length;
-              const next = `${input.value.slice(0, start)}${pasted}${input.value.slice(end)}`;
-              event.preventDefault();
-              props.onChange(next.replace(/[\r\n]+/gu, " "));
-              onPasted(next);
-            }
-          : undefined
-      }
-      onChange={(event) => {
-        if (props.type !== TEXT_FIELD_TYPE.NUMBER) {
-          props.onChange(event.target.value);
+export function TextField({
+  prefix,
+  suffix,
+  size = TEXT_FIELD_SIZE.CONTROL,
+  width = TEXT_FIELD_WIDTH.FILL,
+  clearable = false,
+  copy: write,
+  counter = false,
+  autoComplete,
+  autoCorrect = true,
+  inputMode,
+  selectOnFocus = false,
+  onEnter,
+  onPasted,
+  preservePastedLines = false,
+  ref,
+  ...props
+}: TextFieldProps): React.JSX.Element {
+  const { disabled = false, readOnly = false, maxLength } = props;
+  const counterId = `${useId()}-count`;
+  const input = useRef<HTMLInputElement>(null);
+  const text = String(props.value ?? "");
 
-          if (onPasted !== undefined && pastedInput(event.nativeEvent))
-            onPasted(event.target.value);
+  const isPassword = props.type === TEXT_FIELD_TYPE.PASSWORD;
+  const [revealed, setRevealed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
-          return;
-        }
+  if (revealed && text === "") setRevealed(false);
 
-        const typed = event.target.valueAsNumber;
-        props.onChange(Number.isFinite(typed) ? typed : undefined);
-      }}
-      onKeyDown={(event) => {
-        answerEscape(event, props.onEscape);
+  const attributes = entryAttributes(props);
+  const invalid = attributes["aria-invalid"];
+  const showCount = counter && maxLength !== undefined;
+  const showClear = clearable && !disabled && !readOnly && text.length > 0;
+  const showReveal = isPassword && !disabled && text.length > 0;
 
-        if (event.key !== "Enter" || onEnter === undefined || isComposingKey(event)) return;
-        event.preventDefault();
-        onEnter();
-      }}
-    />
-  );
+  const clear = () => {
+    if (props.type === TEXT_FIELD_TYPE.NUMBER) props.onChange(undefined);
+    else props.onChange("");
+    input.current?.focus();
+  };
 
-  if (suffix === undefined) return input;
+  const copy = async () => {
+    try {
+      await write?.(text);
+    } catch {
+      input.current?.select();
+
+      return;
+    }
+
+    setCopied(true);
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(false), COPIED_HOLD_MS);
+  };
 
   return (
-    <span className={cn("ui-text-field-suffixed relative block", TEXT_FIELD_WIDTH_CLASS[width])}>
-      {input}
-      <span aria-hidden className={FIELD_SUFFIX}>
-        {suffix}
-      </span>
-    </span>
+    <div
+      className="ui-tf"
+      data-size={size}
+      data-width={width}
+      data-invalid={invalid}
+      data-disabled={disabled || undefined}
+      data-readonly={readOnly || undefined}
+    >
+      <div
+        className="ui-tf__box"
+        data-actions={showClear || showReveal || write !== undefined || undefined}
+        data-affixed={prefix !== undefined || suffix !== undefined || undefined}
+        onPointerDown={(event) => {
+          if (
+            event.target === input.current ||
+            (event.target instanceof Element && event.target.closest("button") !== null)
+          )
+            return;
+          event.preventDefault();
+          input.current?.focus();
+        }}
+      >
+        {prefix === undefined ? null : (
+          <span
+            className="ui-tf__affix"
+            data-side="start"
+            data-icon={isValidElement(prefix) || undefined}
+          >
+            {isValidElement(prefix) ? prefix : <span className="ui-tf__affix-text">{prefix}</span>}
+          </span>
+        )}
+        <input
+          {...attributes}
+          ref={joinRefs(input, ref)}
+          className={cn(
+            "ui-tf__input",
+            TEXT_FIELD_SIZE_CLASS[size],
+            TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
+            props.type === TEXT_FIELD_TYPE.TIME && TIME_FIELD,
+          )}
+          type={
+            isPassword && revealed ? TEXT_FIELD_TYPE.TEXT : (props.type ?? TEXT_FIELD_TYPE.TEXT)
+          }
+          value={text}
+          autoComplete={autoComplete}
+          autoCorrect={autoCorrect && !isPassword ? undefined : "off"}
+          autoCapitalize={autoCorrect && !isPassword ? undefined : "off"}
+          spellCheck={isPassword ? false : props.spellCheck}
+          inputMode={inputMode}
+          aria-describedby={
+            [attributes["aria-describedby"], showCount ? counterId : undefined]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+          dir="auto"
+          data-revealed={isPassword ? revealed : undefined}
+          onFocus={selectOnFocus ? (event) => event.target.select() : undefined}
+          onPaste={
+            preservePastedLines &&
+            onPasted !== undefined &&
+            props.type !== TEXT_FIELD_TYPE.NUMBER &&
+            !props.readOnly &&
+            !props.disabled
+              ? (event) => {
+                  const pasted = event.clipboardData.getData("text/plain");
+
+                  if (pasted === "") return;
+                  const input = event.currentTarget;
+                  const start = input.selectionStart ?? input.value.length;
+                  const end = input.selectionEnd ?? input.value.length;
+                  const next = `${input.value.slice(0, start)}${pasted}${input.value.slice(end)}`;
+                  event.preventDefault();
+                  props.onChange(next.replace(/[\r\n]+/gu, " "));
+                  onPasted(next);
+                }
+              : undefined
+          }
+          onChange={(event) => {
+            if (props.type !== TEXT_FIELD_TYPE.NUMBER) {
+              props.onChange(event.target.value);
+
+              if (onPasted !== undefined && pastedInput(event.nativeEvent))
+                onPasted(event.target.value);
+
+              return;
+            }
+
+            const typed = event.target.valueAsNumber;
+            props.onChange(Number.isFinite(typed) ? typed : undefined);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && showClear && !isComposingKey(event)) {
+              event.preventDefault();
+              clear();
+
+              return;
+            }
+
+            answerEscape(event, props.onEscape);
+
+            if (event.key !== "Enter" || onEnter === undefined || isComposingKey(event)) return;
+            event.preventDefault();
+            onEnter();
+          }}
+        />
+        {suffix === undefined ? null : (
+          <span
+            className="ui-tf__affix"
+            data-side="end"
+            data-icon={isValidElement(suffix) || undefined}
+          >
+            {suffix}
+          </span>
+        )}
+        {showClear ? (
+          <button
+            type="button"
+            className="ui-tf__action"
+            aria-label={FIELD_WORDS.CLEAR}
+            tabIndex={-1}
+            onClick={clear}
+          >
+            <ClearIcon />
+          </button>
+        ) : null}
+        {showReveal ? (
+          <button
+            type="button"
+            className="ui-tf__action"
+            aria-label={revealed ? FIELD_WORDS.HIDE : FIELD_WORDS.SHOW}
+            onClick={() => setRevealed((now) => !now)}
+          >
+            <span className="ui-tf__swap" key={revealed ? "hide" : "show"}>
+              {revealed ? <EyeOffIcon /> : <EyeIcon />}
+            </span>
+          </button>
+        ) : null}
+        {write === undefined ? null : (
+          <button
+            type="button"
+            className="ui-tf__action"
+            data-copied={copied || undefined}
+            aria-label={copied ? FIELD_WORDS.COPIED : FIELD_WORDS.COPY}
+            onClick={copy}
+            disabled={disabled || text === ""}
+          >
+            <span className="ui-tf__swap" key={copied ? "done" : "copy"}>
+              {copied ? <CheckIcon /> : <CopyIcon />}
+            </span>
+          </button>
+        )}
+        {write === undefined ? null : (
+          <VisuallyHidden role="status">{copied ? FIELD_WORDS.COPIED : ""}</VisuallyHidden>
+        )}
+      </div>
+      {showCount ? (
+        <div className="ui-tf__foot">
+          <span
+            className="ui-tf__count"
+            id={counterId}
+            data-full={text.length === maxLength || undefined}
+            data-over={text.length > maxLength || undefined}
+          >
+            {text.length}/{maxLength}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ClearIcon(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+      <path d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25Zm3.53 12.22a.75.75 0 1 1-1.06 1.06L12 13.06l-2.47 2.47a.75.75 0 0 1-1.06-1.06L10.94 12 8.47 9.53a.75.75 0 0 1 1.06-1.06L12 10.94l2.47-2.47a.75.75 0 1 1 1.06 1.06L13.06 12l2.47 2.47Z" />
+    </svg>
+  );
+}
+
+function EyeIcon(): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21.544 11.045C21.848 11.471 22 11.685 22 12c0 .316-.152.529-.456.955C20.178 14.871 16.689 19 12 19c-4.69 0-8.178-4.13-9.544-6.045C2.152 12.529 2 12.315 2 12c0-.316.152-.529.456-.955C3.822 9.129 7.311 5 12 5c4.69 0 8.178 4.13 9.544 6.045Z" />
+      <path d="M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z" />
+    </svg>
+  );
+}
+
+function EyeOffIcon(): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M19.439 15.439c.996-.91 1.719-1.82 2.105-2.36.304-.426.456-.64.456-.955 0-.316-.152-.529-.456-.955C20.178 9.253 16.689 5.124 12 5.124c-.908 0-1.77.155-2.582.418M6.74 6.869c-2.09 1.267-3.6 3.083-4.284 4.04-.304.426-.456.64-.456.955 0 .316.152.529.456.955C3.822 14.735 7.311 18.864 12 18.864c2.008 0 3.786-.757 5.26-1.746" />
+      <path d="M9.858 10a2.98 2.98 0 0 0-.858 2.124 3 3 0 0 0 5.124 2.12M3 3l18 18" />
+    </svg>
+  );
+}
+
+function CopyIcon(): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 15c0-2.828 0-4.243.879-5.121C10.757 9 12.172 9 15 9h1c2.828 0 4.243 0 5.121.879C22 10.757 22 12.172 22 15v1c0 2.828 0 4.243-.879 5.121C20.243 22 18.828 22 16 22h-1c-2.828 0-4.243 0-5.121-.879C9 20.243 9 18.828 9 16v-1Z" />
+      <path d="M17 9c-.003-2.957-.047-4.489-.908-5.538a4 4 0 0 0-.554-.554C14.43 2 12.788 2 9.5 2c-3.287 0-4.931 0-6.038.908a4 4 0 0 0-.554.554C2 4.57 2 6.212 2 9.5c0 3.287 0 4.931.908 6.038a4 4 0 0 0 .554.554c1.05.86 2.58.906 5.538.908" />
+    </svg>
+  );
+}
+
+function CheckIcon(): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path className="ui-tf__check" d="M5 12.5 9.5 17 19 7" pathLength={1} />
+    </svg>
   );
 }
 

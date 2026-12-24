@@ -2,7 +2,6 @@ import { queryBuilder } from "@repo/database/core/query";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_COLUMNS,
-  automationReachedBy,
   readAutomation,
   servedRunSettledAt,
   servedRunStatus,
@@ -18,12 +17,7 @@ import {
   agentBootSync,
   agentSync,
   automationRunSync,
-  automationSync,
   conversationsSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
-  memberSync,
   messagesSync,
   originLinkSync,
   taskSync,
@@ -34,8 +28,10 @@ import {
   AUTOMATION_RUNS_READ,
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
+  automationSummaryOf,
 } from "@repo/features/automation-live";
 import { AUTOMATION_BOUNDS, type AutomationRunStatus } from "@repo/features/automation-wire";
+import { hostedOperations } from "@repo/features/contract";
 import { MESSAGE_CHANNEL, TURN_UNFINISHED } from "@repo/wire";
 import { HOST_MINTED_ID_NAMESPACE, SENT_KIND } from "@repo/wire/host-ids";
 import {
@@ -58,6 +54,8 @@ import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { serve } from "../serve.js";
 
 export const AUTOMATION_RUNS_HELD = AUTOMATION_BOUNDS.RUNS_PAGE;
 
@@ -66,17 +64,12 @@ const AUTOMATION_WORKSPACE_RUNS_HELD = AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE;
 const LIVE_NO_TASK = sql<null>`null::text`;
 
 const AUTOMATION_READS = [
-  automationSync,
   automationRunSync,
   agentSync,
   agentBootSync,
   turnsSync,
   messagesSync,
   conversationsSync,
-  memberSync,
-  managerMemberSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
   taskSync,
   originLinkSync,
 ];
@@ -221,11 +214,9 @@ function runAgentColumns(userId: string, latest: ReturnType<typeof runTurnOf>) {
   };
 }
 
-export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
-  reads: AUTOMATION_READS,
-  look: QUIET_LOOK,
-  topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
-  statements: ({ userId, workspaceId }) => {
+export const automationsServed = serve(
+  hostedOperations["automations.list"],
+  (db, { userId, input: { workspaceId, taskId } }) => {
     const lastRun = queryBuilder
       .select({
         id: automationRun.id,
@@ -281,35 +272,52 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
 
     const agent = runAgentColumns(userId, latest);
 
-    return {
+    const listed = and(
+      workspaceId === undefined ? undefined : eq(automation.organizationId, workspaceId),
+      taskId === undefined ? undefined : sql`false`,
+    );
+
+    return (ordered) => ({
       automations: liveRowsStatement(
         AUTOMATIONS_READ.parts.automations,
         {
-          ordered: false,
+          ordered,
           columns: { ...own.columns, ...run.columns, ...agent.columns },
           instants: { ...own.instants, ...run.instants, ...agent.instants },
         },
         (selection) =>
-          queryBuilder
-            .select(inGroupOrder(selection, [own, run, agent]))
-            .from(automation)
+          db
+            .selectAutomations(inGroupOrder(selection, [own, run, agent]), listed)
             .leftJoinLateral(lastRun, sql`true`)
             .leftJoin(agentTable, and(eq(agentTable.id, lastRun.agentId), agentVisibleTo(userId)))
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
-            .leftJoinLateral(latest, sql`true`)
-            .where(and(automationReachedBy(userId), eq(automation.organizationId, workspaceId))),
+            .leftJoinLateral(latest, sql`true`),
       ),
-    };
+    });
   },
-  admit: ({ workspaceId }) =>
-    workspaceId === "" ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST) : Effect.void,
-});
+  {
+    read: AUTOMATIONS_READ,
+    scope: { of: LIVE_SCOPE.AUTOMATIONS },
+    reads: AUTOMATION_READS,
+    look: QUIET_LOOK,
+    topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
+    admit: ({ workspaceId }) =>
+      workspaceId === "" ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST) : Effect.void,
+    input: ({ workspaceId }) => ({ workspaceId }),
+    answer: ({ automations }, now) => ({
+      automations: automations.map((row) => automationSummaryOf(row, now)),
+    }),
+  },
+);
+
+export const automationsRead = automationsServed.live;
 
 export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUNS_READ, {
+  scope: { of: LIVE_SCOPE.AUTOMATIONS },
   reads: AUTOMATION_READS,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
-  statements: ({ userId, workspaceId }) => {
-    const readable = and(automationReachedBy(userId), eq(automation.organizationId, workspaceId));
+  statements: ({ userId, workspaceId }, reached) => {
+    const readable = and(reached, eq(automation.organizationId, workspaceId));
 
     const newest = queryBuilder
       .select({ id: automationRun.id })
@@ -363,9 +371,10 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
 });
 
 export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
+  scope: { of: LIVE_SCOPE.AUTOMATIONS },
   reads: AUTOMATION_READS,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
-  statements: ({ userId, id }) => {
+  statements: ({ userId, id }, reached) => {
     const newest = queryBuilder
       .select({ id: automationRun.id })
       .from(automationRun)
@@ -406,13 +415,7 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
             )
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
-            .where(
-              and(
-                eq(automation.id, id),
-                automationReachedBy(userId),
-                inArray(automationRun.id, newest),
-              ),
-            ),
+            .where(and(eq(automation.id, id), reached, inArray(automationRun.id, newest))),
       ),
     };
   },

@@ -15,7 +15,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { LocalDatabaseDriver, openLocalDatabase } from "@repo/host/local-database";
+import { sqliteBackend } from "@repo/host/local-sqlite";
+import { previousStoreLaid } from "@repo/host/testing/previous-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { replicaStorageContract } from "@repo/sync/testing/replica-storage-contract";
 import { Array as Arr, Effect, Layer, Predicate } from "effect";
 import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
 import { expect } from "vitest";
@@ -242,4 +245,16 @@ it.effect(
 
       expect({ whileAway, claimed }).toEqual({ whileAway: 0, claimed: "claimed" });
     }),
+);
+
+replicaStorageContract(
+  "iOS's SQLite through the Expo driver",
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+
+    return {
+      storage: yield* sqliteBackend(root),
+      leftByPreviousBuild: (accountId: string) => previousStoreLaid(root, accountId),
+    };
+  }).pipe(Effect.provide(device)),
 );

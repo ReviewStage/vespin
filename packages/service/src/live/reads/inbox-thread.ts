@@ -3,13 +3,10 @@ import { INBOX_THREAD_READ } from "@repo/features/inbox-live";
 import { isUuid } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import {
-  inboxThreadOlderPage,
-  inboxThreadStatements,
-  readInboxItem,
-} from "../../inbox/inbox-store.js";
+import { inboxThreadOlderPage, inboxThreadStatements } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
-import { SCOPE_INBOX_READS } from "./scope-inbox.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { INBOX_THREAD_TABLES } from "./scope-inbox.js";
 
 const OLDER = "1";
 
@@ -24,15 +21,11 @@ function keysOf(pageKeys: string): readonly string[] | undefined {
 }
 
 export const inboxThreadRead = bindLiveRead(INBOX_THREAD_READ, {
-  reads: SCOPE_INBOX_READS,
+  scope: { of: LIVE_SCOPE.ITEMS, within: { of: LIVE_SCOPE.ITEM, id: "id" } },
+  reads: INBOX_THREAD_TABLES,
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
-  statements: ({ userId, id, pageKeys }) => inboxThreadStatements({ userId }, id, keysOf(pageKeys)),
-  admit: ({ userId, id }) =>
-    isUuid(id)
-      ? Effect.flatMap(hostedStoreOrUnavailable(readInboxItem(userId, id)), (item) =>
-          Option.isNone(item) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
-        )
-      : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
+  statements: ({ userId, id, pageKeys }, reached) =>
+    inboxThreadStatements({ userId }, id, keysOf(pageKeys), reached),
   serve: ({ userId, id, before }) =>
     Effect.gen(function* () {
       if (before === "") return { pageKeys: "", pageOlder: "" };

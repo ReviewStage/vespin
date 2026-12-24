@@ -1,7 +1,9 @@
 import {
+  AUTOMATIONS_READ,
   type AutomationsLiveRows,
+  automationSummaryOf,
   automationsGraceEdge,
-  automationsOfLiveRows,
+  withWebhookUrl,
 } from "@repo/features/automation-live";
 import type {
   AutomationChangeParams,
@@ -15,6 +17,7 @@ import {
   type AutomationRunSummary,
   type AutomationSummary,
 } from "@repo/features/automation-wire";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import { KEPT_LIST } from "./kept-lists.js";
@@ -194,7 +197,11 @@ export function automationListCollections(
     const drawn: Effect.Effect<void> = yield* drawnAtEdges((at) => {
       if (!answered || !open) return undefined;
       const rows = { automations: automations.rows() };
-      dependencies.draw(automationsOfLiveRows(rows, at, dependencies.serviceBaseUrl));
+      dependencies.draw(
+        orderedLiveRows(AUTOMATIONS_READ.parts.automations, rows.automations).map((row) =>
+          withWebhookUrl(dependencies.serviceBaseUrl, automationSummaryOf(row, at)),
+        ),
+      );
 
       return automationsGraceEdge(rows, at);
     });

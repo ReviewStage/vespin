@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { selfScope } from "@repo/database/core/scope";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { SERVED_EXPERIMENT_ROWS } from "@repo/database/models/workspace-experiment-store";
 import {
@@ -27,8 +28,10 @@ import { WORKSPACES_READ } from "@repo/features/workspace-live";
 import { and, eq, sql } from "drizzle-orm";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
+  scope: { of: LIVE_SCOPE.SELF },
   reads: [
     memberSync,
     organizationSync,
@@ -42,7 +45,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
   ],
   look: QUIET_LOOK,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: ({ userId }) => ({
+  statements: ({ userId }, viewer) => ({
     workspaces: liveRowsStatement(
       WORKSPACES_READ.parts.workspaces,
       {
@@ -79,7 +82,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
             githubApprovalRequest,
             eq(githubApprovalRequest.organizationId, organization.id),
           )
-          .where(eq(member.userId, userId)),
+          .where(selfScope(viewer, member.userId)),
     ),
     installations: liveRowsStatement(
       WORKSPACES_READ.parts.installations,
@@ -101,7 +104,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           .select(selection)
           .from(githubInstallation)
           .innerJoin(member, eq(member.organizationId, githubInstallation.organizationId))
-          .where(eq(member.userId, userId)),
+          .where(selfScope(viewer, member.userId)),
     ),
     experiments: liveRowsStatement(
       WORKSPACES_READ.parts.experiments,
@@ -122,7 +125,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           .from(SERVED_EXPERIMENT_ROWS)
           .innerJoin(member, eq(member.organizationId, SERVED_EXPERIMENT_ROWS.organizationId))
           .leftJoin(user, eq(user.id, SERVED_EXPERIMENT_ROWS.changedBy))
-          .where(eq(member.userId, userId)),
+          .where(selfScope(viewer, member.userId)),
     ),
   }),
 });

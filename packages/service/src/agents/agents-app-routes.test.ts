@@ -21,7 +21,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { HOSTED_API_ERROR } from "@repo/features";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_BOUNDS,
@@ -45,6 +45,7 @@ import {
 import { INBOX_IMAGE_TYPE, inboxAnswerSchema } from "@repo/features/inbox-wire";
 import { transcriptNowAnswerSchema } from "@repo/features/live-wire";
 import { chiefOfStaffStarterInstructions } from "@repo/features/manager-templates";
+import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { taskStartAnswerSchema } from "@repo/features/task-wire";
 import { eq, sql } from "drizzle-orm";
@@ -60,6 +61,7 @@ import {
   AGENT_MESSAGES,
   AGENT_NEWEST,
   AGENT_PICTURE,
+  AGENT_STARTS,
   AGENT_TERMINALS,
   type Answer,
   fakeAgentSessions,
@@ -218,34 +220,74 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "a Start naming the device of someone who cannot see the task is refused on the route, naming the device and its owner, and no agent is made for the teammate",
+    "a start on another member's device, by a task's Start, a new Manager, or a start from an agent, names the device and its owner only to someone who shares a workspace with them; anyone else hears what a device never registered answers, and no agent is made",
     () =>
       Effect.gen(function* () {
-        const { other, task, agentSessions, ask } = yield* openTask();
+        const { owner, other, task, agentSessions, ask } = yield* openTask();
         yield* joinWorkspace(task.workspaceId, other);
+        const { agent: source } = yield* startedAgent(owner, task.id, ask);
+        const sessions = agentSessions.opened.length;
         const studio = randomUUID();
-        const outsider = yield* openGithubUser();
-        yield* registerDevice(outsider, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+        const deviceOwner = yield* openGithubUser();
+        const elsewhere = yield* openWorkspace(deviceOwner);
+        yield* registerDevice(deviceOwner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
 
-        const theirKey = randomUUID();
+        const refusedBy = (deviceId: string) =>
+          Effect.gen(function* () {
+            const runsOn = { machine: AGENT_MACHINE.DEVICE, deviceId };
+            const keys = [randomUUID(), randomUUID(), randomUUID()] as const;
 
-        const byTeammate = yield* ask(
-          startAs(other, task.id, {
-            idempotencyKey: theirKey,
-            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
-          }),
-        );
+            const answers = [
+              yield* ask(startAs(other, task.id, { idempotencyKey: keys[0], runsOn })),
+              yield* ask(
+                request(HOSTED_SERVICE_PATH.MANAGERS, other, {
+                  method: "POST",
+                  body: {
+                    idempotencyKey: keys[1],
+                    workspaceId: task.workspaceId,
+                    name: "Release",
+                    runsOn,
+                    model: AGENT_DEFAULT_CHOICE.model,
+                    effort: "high",
+                  },
+                }),
+              ),
+              yield* ask(
+                request(AGENT_STARTS, other, {
+                  method: "POST",
+                  id: source.id,
+                  body: { idempotencyKey: keys[2], from: { agentId: source.id }, runsOn },
+                }),
+              ),
+            ];
 
-        assert.deepEqual(byTeammate, {
+            for (const key of keys) assert.ok(Option.isNone(yield* readAgentByKey(other, key)));
+
+            return answers;
+          });
+
+        const away = {
+          status: HOSTED_HTTP_STATUS.CONFLICT,
+          body: {
+            error: HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
+            localAgentRefusal: LOCAL_AGENT_REFUSAL.MAC_AWAY,
+          },
+        };
+
+        const notOwner = {
           status: HOSTED_HTTP_STATUS.CONFLICT,
           body: {
             error: HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
             localAgentRefusal: LOCAL_AGENT_REFUSAL.NOT_OWNER,
             refusedDevice: { name: "Studio", owner: "Test User" },
           },
-        });
-        assert.ok(Option.isNone(yield* readAgentByKey(other, theirKey)));
-        assert.deepEqual(agentSessions.opened, []);
+        };
+
+        assert.deepEqual(yield* refusedBy(randomUUID()), [away, away, away]);
+        assert.deepEqual(yield* refusedBy(studio), [away, away, away]);
+        yield* joinWorkspace(elsewhere, other);
+        assert.deepEqual(yield* refusedBy(studio), [notOwner, notOwner, notOwner]);
+        assert.equal(agentSessions.opened.length, sessions);
       }),
   );
 
