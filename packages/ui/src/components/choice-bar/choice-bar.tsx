@@ -195,7 +195,7 @@ const THUMB_BOX =
 const THUMB_LOOK = {
   underline: UNDERLINE_BAR,
   segmented:
-    "rounded-choice-segment bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
+    "bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
 } as const satisfies Record<ChoiceBarLook, string>;
 
 const ICON =
