@@ -48,6 +48,7 @@ import {
   itemVisibleTo,
   TASK_IS_PRIVATE,
   TASK_PRIVATE_MANAGER_ID,
+  taskReachableBy,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
@@ -1688,7 +1689,8 @@ const OPEN_ASK = sql`(select ${qualified(inboxMessage, inboxMessage.ask)} from $
 
 const ITEM_PULL_REQUESTS = sql`(select coalesce(jsonb_agg(jsonb_build_object('repository', ${qualified(agentPullRequest, agentPullRequest.repository)}, 'number', ${qualified(agentPullRequest, agentPullRequest.number)}, 'state', ${qualified(agentPullRequest, agentPullRequest.state)}, 'title', ${qualified(agentPullRequest, agentPullRequest.pullRequest)} ->> 'title') order by ${qualified(agentPullRequest, agentPullRequest.number)}), '[]'::jsonb) from ${agentPullRequest} where ${qualified(agentPullRequest, agentPullRequest.agentId)} = ${qualified(inboxItem, inboxItem.agentId)})`;
 
-const ITEM_BLOCKS = sql`(select coalesce(jsonb_agg(jsonb_build_object('taskId', ${qualified(task, task.id)}, 'name', ${qualified(task, task.name)}) order by ${qualified(task, task.name)}), '[]'::jsonb) from ${taskBlock} inner join ${task} on ${qualified(task, task.id)} = ${qualified(taskBlock, taskBlock.blockedTaskId)} where ${qualified(taskBlock, taskBlock.blockerTaskId)} = ${qualified(inboxItem, inboxItem.taskId)} and ${qualified(task, task.status)} not in (${TASK_STATUS.DONE}, ${TASK_STATUS.CANCELED}))`;
+const itemBlocks = (userId: string) =>
+  sql`(select coalesce(jsonb_agg(jsonb_build_object('taskId', ${qualified(task, task.id)}, 'name', ${qualified(task, task.name)}) order by ${qualified(task, task.name)}), '[]'::jsonb) from ${taskBlock} inner join ${task} on ${qualified(task, task.id)} = ${qualified(taskBlock, taskBlock.blockedTaskId)} where ${qualified(taskBlock, taskBlock.blockerTaskId)} = ${qualified(inboxItem, inboxItem.taskId)} and ${qualified(task, task.status)} not in (${TASK_STATUS.DONE}, ${TASK_STATUS.CANCELED}) and ${taskReachableBy(userId)})`;
 
 const findMemberOpenAsks = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
@@ -1709,7 +1711,7 @@ const findMemberOpenAsks = SqlSchema.findAll({
           updatedAt: inboxItem.updatedAt,
           ask: OPEN_ASK,
           pullRequests: ITEM_PULL_REQUESTS,
-          blocks: ITEM_BLOCKS,
+          blocks: itemBlocks(userId),
         })
         .from(inboxItem)
         .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
