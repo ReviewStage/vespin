@@ -247,9 +247,10 @@ const PAINT_FRAMES = 3;
 
 const TURNS_A_FRAME = 10;
 
-async function asPainted(update: () => void): Promise<void> {
+async function asPainted(update: () => void, drawn = () => true): Promise<void> {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
   update();
+  await vi.waitFor(() => assert.ok(drawn(), "the update is drawn"), { timeout: 10_000 });
 
   for (let frame = 0; frame < PAINT_FRAMES; frame += 1) {
     await nextFrame();
@@ -396,12 +397,14 @@ async function openKept(
   watch.observe(container, { childList: true, characterData: true, subtree: true });
   watches.push(watch);
 
-  await asPainted(() =>
-    drawn.render(
-      withQueryClient(
-        createElement(RoutedExitsProvider, null, createElement(RouterProvider, { router })),
+  await asPainted(
+    () =>
+      drawn.render(
+        withQueryClient(
+          createElement(RoutedExitsProvider, null, createElement(RouterProvider, { router })),
+        ),
       ),
-    ),
+    () => (opened === undefined ? frames.length > 0 : container.childElementCount > 0),
   );
   await act(async () => {
     for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();

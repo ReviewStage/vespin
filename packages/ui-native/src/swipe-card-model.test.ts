@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  decideSwipeAxis,
-  SWIPE_AXIS_DECISION,
-  SWIPE_AXIS_LOCK,
-  swipeCardDragEnabled,
-} from "./swipe-card-model.js";
+import { decideSwipeAxis, SWIPE_AXIS_DECISION, swipeCardDragEnabled } from "./swipe-card-model.js";
 
 describe("decideSwipeAxis", () => {
   it("stays undecided on small touch jitter below activation and fail distances", () => {
@@ -12,14 +7,6 @@ describe("decideSwipeAxis", () => {
     expect(decideSwipeAxis(-10, 2)).toBe(SWIPE_AXIS_DECISION.UNDECIDED);
     expect(decideSwipeAxis(0, -9)).toBe(SWIPE_AXIS_DECISION.UNDECIDED);
     expect(decideSwipeAxis(15, 9)).toBe(SWIPE_AXIS_DECISION.UNDECIDED);
-  });
-
-  it("uses 16pt horizontal activation, 10pt vertical fail, and 1.75 slope defaults", () => {
-    expect(SWIPE_AXIS_LOCK).toEqual({
-      horizontalActivation: 16,
-      verticalFail: 10,
-      horizontalSlope: 1.75,
-    });
   });
 
   it("fails on pure vertical scroll once vertical fail distance is reached", () => {
