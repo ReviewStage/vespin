@@ -82,6 +82,19 @@ test.each([
   expect(document.activeElement).toBe(lands === "field" ? field : trigger);
 });
 
+test("one Escape closes the popover while a tooltip stands over its control", () => {
+  const hideTooltip = (event: KeyboardEvent) => event.preventDefault();
+  window.addEventListener("keydown", hideTooltip, true);
+  openFromTrigger();
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  window.removeEventListener("keydown", hideTooltip, true);
+  expect(card()).toBeNull();
+});
+
 test("moving the focus past the popover closes it", () => {
   const field = document.body.appendChild(document.createElement("input"));
   openFromTrigger();

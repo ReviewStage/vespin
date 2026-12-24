@@ -212,7 +212,7 @@ export function Popover({
       onKeyDown={(event) => {
         onKeyDown?.(event);
 
-        if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
+        if (event.key !== "Escape" || isComposingKey(event)) return;
         event.preventDefault();
         event.stopPropagation();
         const trigger = triggerOf(anchorEl(), panel.current);
