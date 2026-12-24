@@ -102,7 +102,7 @@ const insertCharges = SqlSchema.findAll({
       db
         .insert(usageChargeTable)
         .values([...charges])
-        .onConflictDoNothing({ target: [usageChargeTable.kind, usageChargeTable.sourceId] })
+        .onConflictDoNothing()
         .returning({ id: usageChargeTable.id }),
     ),
 });
