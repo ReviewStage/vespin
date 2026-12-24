@@ -213,7 +213,10 @@ body[data-capture="true"] {
   --ui-duration-showcase: 0s;
   --ui-duration-exit: 0s;
   --ui-duration-quick: 0s;
+  --ui-duration-tint: 0s;
+  --ui-duration-beside: 0s;
   --ui-duration-glide: 0s;
+  --ui-duration-open: 0s;
   --ui-duration-fast: 0s;
   --ui-duration-hover: 0s;
   --ui-duration-pane: 0s;

@@ -84,9 +84,7 @@ const LOOK_CLASS: Record<CardLook, string> = {
   [CARD_LOOK.WELL]: "bg-well",
 };
 
-function edgeClass(look: CardLook, corner: CardCorner): string {
-  if (corner === CARD_CORNER.MENU) return "border-menu-edge bg-clip-padding";
-
+function edgeClass(look: CardLook): string {
   return look === CARD_LOOK.WELL ? "border-transparent" : "border-card-edge";
 }
 
@@ -152,7 +150,7 @@ function frameClass(
   return [
     "ui-card",
     LOOK_CLASS[look],
-    edgeClass(look, corner),
+    edgeClass(look),
     cornerClass(look, corner),
     PADDING_CLASS[padding],
     overflowClass(look, padding),

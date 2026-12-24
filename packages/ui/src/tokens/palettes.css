@@ -27,7 +27,21 @@
   --ui-color-border-strong: light-dark(var(--geist-gray-alpha-500), var(--geist-gray-alpha-400));
   --ui-color-border-selected: var(--geist-gray-alpha-600);
   --ui-color-border-menu-open: var(--ui-color-border-selected);
-  --ui-color-menu-edge: var(--geist-gray-alpha-100);
+  --ui-color-menu: light-dark(#ffffff, #19191b);
+  --ui-color-menu-ink: light-dark(#171717, #ededed);
+  --ui-color-menu-text: light-dark(#262626, #e4e4e7);
+  --ui-color-menu-icon: light-dark(#8f8f8f, #8b8b92);
+  --ui-color-menu-faint: light-dark(#a3a3a3, #5c5c63);
+  --ui-color-menu-line: light-dark(#ececec, #2a2a2e);
+  --ui-color-menu-glow: light-dark(#f4f4f5, #26262a);
+  --ui-color-menu-danger: light-dark(#d92d20, #ff8a7a);
+  --ui-color-menu-danger-glow: light-dark(
+    color-mix(in srgb, #f04438 8%, transparent),
+    color-mix(in srgb, #ff6b5f 14%, transparent)
+  );
+  --ui-color-menu-edge: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06));
+  --ui-color-menu-shadow: light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.6));
+  --ui-color-menu-shadow-near: light-dark(rgba(0, 0, 0, 0.06), transparent);
   --ui-color-input: light-dark(#fff, rgba(0, 0, 0, 0.4));
   --ui-color-input-focus: light-dark(#fff, rgba(0, 0, 0, 0.55));
   --ui-color-match: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.16));
@@ -46,10 +60,6 @@
   --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
   --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
   --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
-  --ui-color-danger-wash: light-dark(
-    color-mix(in srgb, var(--ui-color-danger) 8%, transparent),
-    color-mix(in srgb, var(--ui-color-danger) 14%, transparent)
-  );
 
   --ui-color-switch-track: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.09));
   --ui-color-switch-thumb: light-dark(#fff, rgba(255, 255, 255, 0.95));
@@ -98,7 +108,18 @@
   --ui-color-border-strong: var(--geist-gray-alpha-500);
   --ui-color-border-selected: var(--geist-gray-1000);
   --ui-color-border-menu-open: var(--geist-gray-alpha-600);
-  --ui-color-menu-edge: var(--geist-gray-alpha-100);
+  --ui-color-menu: #ffffff;
+  --ui-color-menu-ink: #171717;
+  --ui-color-menu-text: #262626;
+  --ui-color-menu-icon: #8f8f8f;
+  --ui-color-menu-faint: #a3a3a3;
+  --ui-color-menu-line: #ececec;
+  --ui-color-menu-glow: #f4f4f5;
+  --ui-color-menu-danger: #d92d20;
+  --ui-color-menu-danger-glow: color-mix(in srgb, #f04438 8%, transparent);
+  --ui-color-menu-edge: rgba(0, 0, 0, 0.06);
+  --ui-color-menu-shadow: rgba(0, 0, 0, 0.18);
+  --ui-color-menu-shadow-near: rgba(0, 0, 0, 0.06);
   --ui-color-input: var(--geist-background-100);
   --ui-color-input-focus: var(--geist-background-100);
   --ui-color-match: rgba(0, 0, 0, 0.09);
@@ -114,7 +135,6 @@
   --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
   --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
   --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
-  --ui-color-danger-wash: color-mix(in srgb, var(--ui-color-danger) 8%, transparent);
 
   --ui-color-switch-track: rgba(0, 0, 0, 0.14);
   --ui-color-switch-thumb: #fff;
@@ -159,7 +179,18 @@
   --ui-color-border-strong: var(--geist-gray-alpha-400);
   --ui-color-border-selected: var(--geist-gray-1000);
   --ui-color-border-menu-open: var(--geist-gray-alpha-600);
-  --ui-color-menu-edge: var(--geist-gray-alpha-100);
+  --ui-color-menu: #19191b;
+  --ui-color-menu-ink: #ededed;
+  --ui-color-menu-text: #e4e4e7;
+  --ui-color-menu-icon: #8b8b92;
+  --ui-color-menu-faint: #5c5c63;
+  --ui-color-menu-line: #2a2a2e;
+  --ui-color-menu-glow: #26262a;
+  --ui-color-menu-danger: #ff8a7a;
+  --ui-color-menu-danger-glow: color-mix(in srgb, #ff6b5f 14%, transparent);
+  --ui-color-menu-edge: rgba(255, 255, 255, 0.06);
+  --ui-color-menu-shadow: rgba(0, 0, 0, 0.6);
+  --ui-color-menu-shadow-near: transparent;
   --ui-color-input: var(--ui-color-overlay);
   --ui-color-input-focus: var(--ui-color-overlay);
   --ui-color-match: rgba(255, 255, 255, 0.16);
@@ -175,7 +206,6 @@
   --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
   --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
   --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
-  --ui-color-danger-wash: color-mix(in srgb, var(--ui-color-danger) 14%, transparent);
 
   --ui-color-switch-track: rgba(255, 255, 255, 0.09);
   --ui-color-switch-thumb: rgba(255, 255, 255, 0.95);

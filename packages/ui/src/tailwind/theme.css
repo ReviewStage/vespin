@@ -218,7 +218,6 @@
   --color-popover: var(--ui-color-overlay);
   --color-popover-foreground: var(--ui-color-text);
   --color-border-strong: var(--ui-color-border-strong);
-  --color-menu-edge: var(--ui-color-menu-edge);
   --color-danger: var(--ui-color-danger-text);
   --color-tooltip: var(--ui-color-tooltip);
   --color-tooltip-foreground: var(--ui-color-tooltip-text);
@@ -261,8 +260,6 @@
   --spacing-dialog-reach: var(--ui-space-12);
   --spacing-dialog-page-sheet-top: calc(env(safe-area-inset-top, 0px) + var(--ui-space-12));
   --spacing-menu-inset: var(--ui-menu-inset);
-  --spacing-menu-row-inset: var(--ui-menu-row-inset);
-  --spacing-menu-row-gap: var(--ui-menu-row-gap);
   --spacing-block-gap: var(--ui-block-gap);
   --spacing-tight-gap: var(--ui-tight-gap);
   --spacing-row-inset: var(--ui-row-inset);
@@ -329,7 +326,6 @@
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ease-motion-exit: var(--ui-motion-exit);
   --ease-pane: var(--ui-motion-pane);
-  --ease-glide: var(--ui-motion-glide);
 
   --animate-dialog-scrim: ui-dialog-fade var(--ui-duration-quick) var(--ui-motion-exit);
   --animate-sheet-scrim: ui-dialog-fade var(--ui-duration-pane) var(--ui-motion-pane);
@@ -421,7 +417,6 @@
 
   --color-secondary: var(--ui-color-fill-strong);
   --color-destructive: var(--ui-color-danger);
-  --color-danger-wash: var(--ui-color-danger-wash);
   --color-input: var(--ui-color-input);
   --color-fill-selected: var(--ui-color-fill-selected);
   --color-fill-current: var(--ui-color-fill-current);
@@ -433,13 +428,6 @@
   --spacing-ui-12: var(--ui-space-12);
   --spacing-ui-16: var(--ui-space-16);
   --spacing-ui-40: var(--ui-space-40);
-  --spacing-menu-least: 180px;
-  --spacing-menu-most: 320px;
-  --spacing-menu-chevron: 14px;
-  --spacing-menu-max: min(
-    var(--available-height, var(--ui-stage-height)),
-    calc(var(--ui-stage-height) - 2 * var(--ui-space-8))
-  );
   --spacing-combobox-list: var(--ui-combobox-list-max, 280px);
   --spacing-combobox-lead: 9ch;
   --spacing-combobox-faces: calc(var(--spacing-avatar-stack) * 2 - var(--spacing-actor-overlap));
@@ -456,10 +444,6 @@
   --font-weight-emphasis: var(--ui-type-emphasis-weight);
   --font-weight-title: var(--ui-type-title-weight);
   --tracking-title: var(--ui-type-title-tracking);
-  --animate-menu-open: ui-menu-open var(--ui-duration-glide) var(--ui-motion-glide) both;
-  --animate-menu-open-up: ui-menu-open-up var(--ui-duration-glide) var(--ui-motion-glide) both;
-  --animate-menu-open-beside: ui-menu-open-beside var(--ui-duration-glide) var(--ui-motion-glide)
-    both;
   --animate-menu-leave: ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   --z-index-menu: var(--ui-z-menu);
   --z-index-menu-over-dialog: calc(var(--ui-z-dialog) + 1);

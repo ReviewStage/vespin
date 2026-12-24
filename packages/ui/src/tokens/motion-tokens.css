@@ -67,7 +67,10 @@
   --ui-duration-hover: 70ms;
   --ui-duration-exit: 90ms;
   --ui-duration-quick: 140ms;
+  --ui-duration-tint: 120ms;
+  --ui-duration-beside: 160ms;
   --ui-duration-glide: 180ms;
+  --ui-duration-open: 220ms;
   --ui-duration-pane: 240ms;
   --ui-duration-fast: 280ms;
   --ui-duration-shape: 460ms;

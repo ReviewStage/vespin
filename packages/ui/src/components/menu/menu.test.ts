@@ -274,81 +274,6 @@ test("typing the start of an item's name moves to it, as a system menu's typeahe
   expect(focused()).toBe("Archive");
 });
 
-test("one highlight follows the keyboard from row to row, and rests on a submenu's item while the keyboard is in that submenu", () => {
-  const rowTops = new Map([
-    ["Rename", 0],
-    ["Archive", 68],
-    ["Group by", 102],
-  ]);
-
-  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return rowTops.get(this.textContent) ?? 0;
-  });
-
-  const matches = Element.prototype.matches;
-  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector) {
-    return matches.call(this, selector.replace(":focus-visible", ":focus"));
-  });
-
-  const lit = (label?: string) =>
-    [...(openMenu(label)?.querySelectorAll<HTMLElement>(".ui-menu-highlight") ?? [])].map(
-      (each) => each.style.transform,
-    );
-
-  const [first = []] = taskGroups([]);
-  const [[groupBy] = []] = viewGroups([]);
-
-  if (groupBy === undefined) return expect.fail("the view menu opens on a submenu");
-  mount(createElement(Harness, { groups: [[...first, groupBy]] }));
-  press(button("More"));
-  key("ArrowDown");
-  expect(lit()).toEqual(["translate(0px, 68px)"]);
-  key("ArrowDown");
-  expect(lit()).toEqual(["translate(0px, 102px)"]);
-  key("ArrowRight");
-  expect(focused()).toBe("Repository");
-  expect(lit()).toEqual(["translate(0px, 102px)"]);
-  expect(lit("Group by")).toHaveLength(1);
-  key("ArrowLeft");
-  key("Home");
-  expect(lit()).toEqual(["translate(0px, 0px)"]);
-});
-
-test("in a sheet, typing the start of an item's name moves to it, and one letter pressed again goes on to the next item it starts", () => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
-  inPhoneLayout();
-
-  mount(
-    createElement(Harness, {
-      groups: [["Rename", "Archive", "Assign", "Add label"].map((label) => action(label, []))],
-    }),
-  );
-  press(button("More"));
-  key("a");
-  key("d");
-  expect(focused()).toBe("Add label");
-  key("Home");
-  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
-  key("a");
-  expect(focused()).toBe("Archive");
-  key("a");
-  expect(focused()).toBe("Assign");
-});
-
-test("in a sheet, a letter typed as soon as a submenu opens starts a new name there", () => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
-  inPhoneLayout();
-  mount(createElement(Harness, { groups: viewGroups([]) }));
-  press(button("More"));
-  key("g");
-  key("ArrowRight");
-  expect(focused()).toBe("Repository");
-  key("n");
-  expect(focused()).toBe("None");
-});
-
 test("Escape closes the menu with focus back on its button, and a second press on the button closes it too", () => {
   mount(createElement(Harness, { groups: taskGroups([]) }));
   const more = button("More");
@@ -543,7 +468,7 @@ test("a dimmed item is unavailable and takes no press", () => {
   expect(openMenu()).not.toBeNull();
 });
 
-test("a right-click opens the same menu, and Escape hands focus to what was clicked", () => {
+test("a right-click opens the same menu with no item picked until a key or the pointer picks one, and Escape hands focus to what was clicked", () => {
   mount(createElement(Harness, { groups: taskGroups([]) }));
   const row = document.querySelector("p") ?? expect.fail("the row is drawn");
   act(() => {
@@ -552,7 +477,13 @@ test("a right-click opens the same menu, and Escape hands focus to what was clic
     );
   });
   expect(openMenu()).not.toBeNull();
+  expect(document.activeElement).toBe(openMenu());
+  key("ArrowDown");
   expect(focused()).toBe("Rename");
+  act(() => {
+    button("Delete").dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+  });
+  expect(focused()).toBe("Delete");
   key("Escape");
   expect(openMenu()).toBeNull();
 });
@@ -1276,13 +1207,9 @@ function lift(target: HTMLElement, pointerType: string, x = 40, y = 20): boolean
 
 async function hungAt(label?: string): Promise<[string, string] | undefined> {
   await placed();
-  const menu = openMenu(label);
+  const at = openMenu(label)?.parentElement?.style;
 
-  const at = /translate\((-?[\d.]+px), (-?[\d.]+px)\)/u.exec(
-    menu?.parentElement?.style.transform ?? "",
-  );
-
-  return at === null ? undefined : [at[1] ?? "", at[2] ?? ""];
+  return at === undefined || at.top === "" ? undefined : [at.left, at.top];
 }
 
 async function placed(): Promise<void> {
@@ -1291,13 +1218,13 @@ async function placed(): Promise<void> {
   });
 }
 
-test("a touch held still opens the menu where it went down, on its first item, and its release presses nothing", async () => {
+test("a touch held still opens the menu where it went down, with no item picked, and its release presses nothing", async () => {
   const { row, opened } = heldRow();
   down(row, "touch", 120, 60);
   expect(openMenu()).toBeNull();
   wait(HELD_MS);
   expect(await hungAt()).toEqual(["120px", "60px"]);
-  expect(focused()).toBe("Rename");
+  expect(document.activeElement).toBe(openMenu());
   expect(lift(row, "touch", 120, 60)).toBe(false);
   expect(opened).toEqual([]);
   expect(openMenu()).not.toBeNull();
@@ -1385,7 +1312,7 @@ test("the contextmenu Android sends for a hold opens nothing more, whether it co
   });
   expect(after.defaultPrevented).toBe(true);
   expect(await hungAt()).toEqual(["120px", "60px"]);
-  expect(focused()).toBe("Archive");
+  expect(focused()).toBe("Rename");
   lift(row, "touch", 120, 60);
   key("Escape");
   expect(openMenu()).toBeNull();
@@ -1399,7 +1326,7 @@ test("the contextmenu Android sends for a hold opens nothing more, whether it co
   key("ArrowDown");
   wait(HELD_MS);
   expect(await hungAt()).toEqual(["200px", "20px"]);
-  expect(focused()).toBe("Archive");
+  expect(focused()).toBe("Rename");
   lift(row, "touch", 120, 60);
   expect(opened).toEqual([]);
 });
@@ -1602,18 +1529,6 @@ test("a menu with no room below the ⋯ it dropped from, and room above, stands 
   expect(Number.parseFloat(left) + 160).toBe(more.right);
 });
 
-test("a submenu's first row stands level with the item that opened it, past the submenu's inset and border", async () => {
-  desktopWindow();
-  const item = new DOMRect(100, 300, 150, 34);
-  menusMeasure(160, 120, (element) =>
-    element.getAttribute("data-menu-submenu") === "Group by" ? item : undefined,
-  );
-  mount(createElement(Harness, { groups: viewGroups([]) }));
-  press(button("More"));
-  key("ArrowRight");
-  expect((await hungAt("Group by"))?.[1]).toBe("294px");
-});
-
 test("a menu too tall for the room over a bar it keeps clear of stands above the bar", async () => {
   desktopWindow();
   menusMeasure(160, 300, (element) =>
@@ -1649,6 +1564,23 @@ class StandInResizeObserver {
 function sheet(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="dialog"]');
 }
+
+test("a submenu's first row stands level with the item that opened it, beside the menu on the side with room", async () => {
+  desktopWindow();
+  let item = new DOMRect(100, 300, 150, 34);
+  menusMeasure(160, 120, (element) =>
+    element.getAttribute("data-menu-submenu") === "Group by" ? item : undefined,
+  );
+  mount(createElement(Harness, { groups: viewGroups([]) }));
+  press(button("More"));
+  key("ArrowRight");
+  expect(await hungAt("Group by")).toEqual(["259px", "295px"]);
+  key("ArrowLeft");
+  item = new DOMRect(window.innerWidth - 160, 300, 150, 34);
+  key("ArrowRight");
+  const left = Number.parseFloat((await hungAt("Group by"))?.[0] ?? "");
+  expect(left + 160).toBeLessThanOrEqual(item.left);
+});
 
 test("in a phone's layout the menu rises as a sheet, a dialog named by the menu holding its rows; elsewhere it hangs as a floating menu", () => {
   mount(createElement(Harness, { groups: taskGroups([]) }));

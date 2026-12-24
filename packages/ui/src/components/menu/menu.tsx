@@ -1,4 +1,3 @@
-import type { BaseUIEvent } from "@base-ui/react/types";
 import {
   Fragment,
   useCallback,
@@ -13,24 +12,8 @@ import { createPortal } from "react-dom";
 import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
-import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayWords } from "../../session-replay-marks.js";
-import {
-  DROPDOWN_MENU_ITEM,
-  DROPDOWN_MENU_ITEM_LIT,
-  DROPDOWN_MENU_RULE,
-  DROPDOWN_MENU_TEXT,
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-} from "../../shadcn/dropdown-menu.js";
 import { useDisclosure } from "../../use-disclosure.js";
-import { visibleViewport } from "../../visible-viewport.js";
 import {
   askedStyleWidth,
   POPOVER_WIDTH,
@@ -45,19 +28,21 @@ import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
 import type { ContextMenuProps } from "./context-menu.js";
-import { HighlightedRows } from "./menu-highlight.js";
+import {
+  MENU_ALIGN,
+  MENU_MARGIN,
+  MENU_SIDE,
+  type MenuAlign,
+  place,
+  type SeenRect,
+  seenRect,
+} from "./menu-place.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
 import { MenuGlyph } from "./menu-surface.js";
 import { useSubmenuAim } from "./submenu-aim.js";
 import { useTouchHold } from "./touch-hold.js";
-import { useTypeAhead } from "./type-ahead.js";
 
-export const MENU_ALIGN = {
-  START: "start",
-  END: "end",
-} as const;
-
-type MenuAlign = (typeof MENU_ALIGN)[keyof typeof MENU_ALIGN];
+export { MENU_ALIGN };
 
 const MENU_GROW = {
   DOWN: "down",
@@ -66,13 +51,11 @@ const MENU_GROW = {
 
 type MenuGrow = (typeof MENU_GROW)[keyof typeof MENU_GROW];
 
-const MENU_MARGIN = 8;
-
 const MENU_INSET = 5;
 
 const MENU_EDGE = 1;
 
-const MENU_BESIDE = 1;
+const TYPING_REST_MS = 700;
 
 export const MENU_ITEM_MARK = {
   CHECK: "check",
@@ -101,10 +84,6 @@ export const MENU_DROP = 4;
 
 const MENU_ITEM =
   ':is([role="menuitem"], [role="menuitemcheckbox"]):not(:disabled, [aria-disabled="true"])';
-
-const BESIDE_OR_ACROSS = { side: "flip", align: "flip", fallbackAxisSide: "none" } as const;
-
-const HELD_INSIDE = { side: "shift", align: "shift", fallbackAxisSide: "none" } as const;
 
 export interface MenuPlacement {
   x: number;
@@ -401,71 +380,6 @@ export function useMenu(shown: boolean) {
   return { open: standing ? menu : undefined, drawn, show, close, trigger, contextMenu, keyMenu };
 }
 
-type PointAtResult = { getBoundingClientRect: () => DOMRect };
-
-function pointAt(x: number, y: number): PointAtResult {
-  const box = { x, y, left: x, top: y, right: x, bottom: y, width: 0, height: 0 };
-
-  return { getBoundingClientRect: () => ({ ...box, toJSON: () => box }) };
-}
-
-function roomOf(y: number, grow: MenuGrow | undefined, seen: SeenRect): number {
-  return grow === MENU_GROW.UP ? y - seen.y - MENU_MARGIN : seen.y + seen.height - MENU_MARGIN - y;
-}
-
-function settledOf(
-  placement: MenuPlacement,
-  size: { width: number; height: number },
-  seen: SeenRect,
-): MenuPlacement {
-  const { button } = placement;
-
-  if (size.height <= roomOf(placement.y, placement.grow, seen) || button === undefined) {
-    return placement;
-  }
-
-  const flipped =
-    placement.grow === MENU_GROW.UP
-      ? { y: button.bottom + MENU_DROP, grow: MENU_GROW.DOWN }
-      : { y: button.top - MENU_DROP, grow: MENU_GROW.UP };
-
-  if (size.height <= roomOf(flipped.y, flipped.grow, seen)) return { ...placement, ...flipped };
-
-  if (placement.align === MENU_ALIGN.END) {
-    const end = button.left - MENU_DROP;
-
-    return end - size.width >= seen.x + MENU_MARGIN ? { ...placement, x: end } : placement;
-  }
-
-  const start = button.right + MENU_DROP;
-
-  return start + size.width <= seen.x + seen.width - MENU_MARGIN
-    ? { ...placement, x: start }
-    : placement;
-}
-
-interface SeenRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-function seenRect(): SeenRect {
-  const seen = visibleViewport();
-  let bottom = seen.bottom;
-
-  for (const bar of document.querySelectorAll("[data-menu-keeps-clear]")) {
-    const box = bar.getBoundingClientRect();
-
-    if (box.height === 0 || bar.closest("[inert]") !== null) continue;
-
-    if (box.top > (seen.top + seen.bottom) / 2 && box.top < bottom) bottom = box.top;
-  }
-
-  return { x: seen.left, y: seen.top, width: seen.right - seen.left, height: bottom - seen.top };
-}
-
 function itemsOf(menu: HTMLElement): HTMLElement[] {
   return [...menu.querySelectorAll<HTMLElement>(MENU_ITEM)].filter(
     (item) => item.closest('[role="menu"]') === menu,
@@ -523,11 +437,35 @@ function onItemCard(target: Node | null, menus: readonly (HTMLElement | null)[])
   return false;
 }
 
-function endSlot(afterHint: boolean, setting: boolean): string {
-  return cn(
-    "ui-menu-item-end grid size-menu-chevron flex-none place-items-center text-soft-foreground [&>svg]:size-menu-chevron [&>svg]:flex-none [&>svg]:text-inherit",
-    !afterHint && "ml-auto",
-    setting && "text-foreground",
+function ChevronIcon(): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 6s6 4.42 6 6-6 6-6 6" />
+    </svg>
+  );
+}
+
+function CheckIcon(): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path className="ui-menu-item-tick" d="M5 14 8.5 17.5 19 6.5" pathLength={1} />
+    </svg>
   );
 }
 
@@ -565,7 +503,7 @@ function ItemEnd({ action }: { action: MenuAction }): React.JSX.Element | null {
     return (
       <>
         {hint}
-        <span className={endSlot(hint !== null, false)}>
+        <span className="ui-menu-item-end">
           <SpinnerRing size={SPINNER_SIZE.SMALL} />
         </span>
       </>
@@ -576,7 +514,7 @@ function ItemEnd({ action }: { action: MenuAction }): React.JSX.Element | null {
     return (
       <>
         {hint}
-        <span className={cn("ui-menu-item-switch flex flex-none", hint === null && "ml-auto")}>
+        <span className="ui-menu-item-switch">
           <SwitchMark checked={action.checked} />
         </span>
       </>
@@ -587,18 +525,18 @@ function ItemEnd({ action }: { action: MenuAction }): React.JSX.Element | null {
     return (
       <>
         {hint}
-        <span className={endSlot(hint !== null, false)}>
-          <ChevronRightIcon />
+        <span className="ui-menu-item-end">
+          <ChevronIcon />
         </span>
       </>
     );
   }
 
-  if (action.checked === true || (action.checked === false && hint !== null)) {
+  if (action.checked !== undefined) {
     return (
       <>
         {hint}
-        <span className={endSlot(hint !== null, true)}>
+        <span className="ui-menu-item-end" data-check="">
           {action.checked ? <CheckIcon /> : null}
         </span>
       </>
@@ -628,10 +566,6 @@ function heardOf(action: MenuAction): string | undefined {
 
 function secondLine(action: MenuAction): boolean {
   return action.detail !== undefined && action.detailPlace !== MENU_DETAIL.BESIDE;
-}
-
-function ticked(action: MenuAction): boolean {
-  return action.checked === true && action.mark !== MENU_ITEM_MARK.SWITCH;
 }
 
 function ItemWords({
@@ -783,18 +717,8 @@ function ActionRow({
 }): React.JSX.Element {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of a menu's items is ARIA's group within its menu, not a form's fieldset.
-    <div
-      role="group"
-      aria-label={row}
-      className={cn(
-        "ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-menu-row-inset",
-        DROPDOWN_MENU_TEXT,
-      )}
-    >
-      <span
-        className="ui-menu-row-name flex min-w-0 flex-1 items-center gap-menu-row-gap pe-ui-8"
-        aria-hidden="true"
-      >
+    <div role="group" aria-label={row} className="ui-menu-row">
+      <span className="ui-menu-row-name" aria-hidden="true">
         <MenuGlyph>{null}</MenuGlyph>
         <OneLine className="ui-menu-item-label min-w-0 flex-1" words={row}>
           <ItemWords>{row}</ItemWords>
@@ -815,17 +739,45 @@ function RowFace({ action }: { action: MenuAction }): React.JSX.Element {
   );
 }
 
-const ROW_ITEM = "ui-menu-row-item w-auto min-w-menu-row justify-center px-ui-8";
+function itemMarks(action: MenuAction) {
+  return {
+    "data-danger": action.danger === true ? "true" : undefined,
+    "data-rich": secondLine(action) ? "true" : undefined,
+    "data-current": action.current === true ? "true" : undefined,
+    "aria-current": action.current === true ? ("page" as const) : undefined,
+  };
+}
+
+function MenuRow({
+  label: _label,
+  ...rest
+}: React.ComponentPropsWithRef<"button"> & {
+  label: string;
+  [data: `data-${string}`]: string | number | undefined;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className="ui-menu-item"
+      {...rovingItem()}
+      {...rest}
+    />
+  );
+}
 
 export function MenuItem({
   action,
   onChoose,
   steered,
+  index,
   inRow = false,
 }: {
   action: MenuAction;
   onChoose: () => void;
   steered?: SteeredMenuItem | undefined;
+  index?: number | undefined;
   inRow?: boolean;
 }): React.JSX.Element {
   const heard = heardOf(action);
@@ -843,56 +795,33 @@ export function MenuItem({
   }
 
   const shared = {
-    nativeButton: true,
-    render: <button type="button" disabled={action.disabled} />,
-    ...rovingItem(),
     label: action.label,
-    "aria-label": heard,
-    className: "ui-menu-item",
+    ...itemMarks(action),
+    "data-index": index,
     "aria-disabled": action.disabled === true ? true : undefined,
-    "data-detail": secondLine(action) ? "true" : undefined,
-    "data-current": action.current === true ? "true" : undefined,
-    "data-ticked": ticked(action) ? "true" : undefined,
-    "aria-current": action.current === true ? ("page" as const) : undefined,
+    disabled: action.disabled,
     onPointerEnter: action.onPoint,
-    closeOnClick: false,
-    onClick: (event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
-      event.preventBaseUIHandler();
-      onChoose();
-    },
+    onClick: onChoose,
   } as const;
 
   if (inRow) {
     return (
-      <DropdownMenuItem
-        {...shared}
-        aria-label={heard ?? action.label}
-        className={cn("ui-menu-item", ROW_ITEM)}
-      >
+      <MenuRow {...shared} aria-label={heard ?? action.label} data-in-row="">
         <RowFace action={action} />
-      </DropdownMenuItem>
-    );
-  }
-
-  if (action.checked !== undefined) {
-    return (
-      <Carded action={action}>
-        <DropdownMenuCheckboxItem {...shared} checked={action.checked}>
-          <ItemBody action={action} />
-        </DropdownMenuCheckboxItem>
-      </Carded>
+      </MenuRow>
     );
   }
 
   return (
     <Carded action={action}>
-      <DropdownMenuItem
+      <MenuRow
         {...shared}
-        variant={action.danger ? "destructive" : "default"}
-        data-danger={action.danger ? "true" : undefined}
+        aria-label={heard}
+        role={action.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+        aria-checked={action.checked}
       >
         <ItemBody action={action} />
-      </DropdownMenuItem>
+      </MenuRow>
     </Carded>
   );
 }
@@ -919,15 +848,10 @@ function SteeredItem({
     "aria-label": heard,
     "aria-disabled": off ? "true" : undefined,
     tabIndex: -1,
-    className: cn("ui-menu-item", DROPDOWN_MENU_ITEM, "data-highlighted:bg-muted"),
+    className: "ui-menu-item",
     "data-steered": "true",
     "data-highlighted": steered.highlighted ? "true" : undefined,
-    "data-variant": action.danger ? "destructive" : undefined,
-    "data-danger": action.danger ? "true" : undefined,
-    "data-detail": secondLine(action) ? "true" : undefined,
-    "data-current": action.current === true ? "true" : undefined,
-    "data-ticked": ticked(action) ? "true" : undefined,
-    "aria-current": action.current === true ? ("page" as const) : undefined,
+    ...itemMarks(action),
     onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
     onMouseMove: off ? undefined : steered.onHover,
     onClick: off ? undefined : onChoose,
@@ -953,200 +877,6 @@ function SteeredItem({
         {body}
       </button>
     </Carded>
-  );
-}
-
-function hintBeforeEnd(entry: FloatingEntry): boolean {
-  if (!("onSelect" in entry)) return entry.hint !== undefined;
-
-  if (entry.hint === undefined && countOf(entry) === undefined) return false;
-
-  if (entry.busy !== undefined) return true;
-
-  if (entry.mark === MENU_ITEM_MARK.SWITCH && entry.checked !== undefined) return false;
-
-  return entry.opens === true || entry.checked !== undefined;
-}
-
-function MenuRows({
-  entries,
-  children,
-}: {
-  entries: readonly FloatingEntry[];
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <ScrollArea size={SCROLL_SIZE.CONTENT}>
-      <HighlightedRows hintBeforeEnd={entries.some(hintBeforeEnd)}>{children}</HighlightedRows>
-    </ScrollArea>
-  );
-}
-
-const OPENS = "origin-(--transform-origin) animate-menu-open data-[side=top]:animate-menu-open-up";
-
-const OPENS_BESIDE = "origin-(--transform-origin) animate-menu-open-beside";
-
-function besideMenu(item: HTMLElement | null, side: string): number {
-  const menu = item?.closest('[role="menu"]');
-
-  if (item === null || menu === null || menu === undefined) return MENU_BESIDE;
-  const inside = item.getBoundingClientRect();
-  const edge = menu.getBoundingClientRect();
-  const within = side === "left" ? inside.left - edge.left : edge.right - inside.right;
-
-  return within + MENU_BESIDE;
-}
-
-function Submenu({
-  entry,
-  open,
-  entering = false,
-  layer,
-  seen,
-  leaving,
-  surface,
-  onOpen,
-  onBack,
-  onChoose,
-}: {
-  entry: MenuSubmenu;
-  open: boolean;
-  entering?: boolean;
-  layer: MenuLayer;
-  seen: SeenRect;
-  leaving: boolean;
-  surface: React.RefObject<HTMLDivElement | null>;
-  onOpen: () => void;
-  onBack: () => void;
-  onChoose: (action: MenuAction) => void;
-}): React.JSX.Element {
-  const trigger = useRef<HTMLDivElement | null>(null);
-  const focusInto = useRef(entering);
-  const [popup, setPopup] = useState<HTMLDivElement | null>(null);
-
-  const drawn = useCallback(
-    (node: HTMLDivElement) => {
-      surface.current = node;
-      setPopup(node);
-
-      return () => {
-        if (surface.current === node) surface.current = null;
-        setPopup(null);
-      };
-    },
-    [surface],
-  );
-
-  useEffect(() => {
-    if (!open || popup === null || !focusInto.current) return;
-    focusInto.current = false;
-    itemsOf(popup)[0]?.focus();
-  }, [open, popup]);
-
-  const enter = () => {
-    if (open && popup !== null) {
-      itemsOf(popup)[0]?.focus();
-
-      return;
-    }
-
-    focusInto.current = true;
-    onOpen();
-  };
-
-  const roving = useRovingKeys<HTMLDivElement>({ stop: ROVING_STOP.NONE });
-
-  const keyDown = (event: BaseUIEvent<React.KeyboardEvent<HTMLDivElement>>) => {
-    if (event.key === "Escape" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      event.stopPropagation();
-      event.preventBaseUIHandler();
-      onBack();
-      trigger.current?.focus();
-
-      return;
-    }
-
-    if (!roving.onKeyDown(event)) return;
-    event.stopPropagation();
-    event.preventBaseUIHandler();
-  };
-
-  return (
-    <DropdownMenuSub open={open}>
-      <DropdownMenuSubTrigger
-        ref={trigger}
-        openOnHover={false}
-        nativeButton
-        render={<button type="button" />}
-        label={entry.label}
-        className="ui-menu-item"
-        {...rovingItem()}
-        data-open={open ? "true" : undefined}
-        {...{ [SUBMENU_ITEM_ATTRIBUTE]: entry.label }}
-        endClassName={endSlot(entry.hint !== undefined, false)}
-        onClick={(event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
-          event.preventBaseUIHandler();
-          enter();
-        }}
-        onKeyDown={(event: BaseUIEvent<React.KeyboardEvent<HTMLElement>>) => {
-          if (event.key !== "ArrowRight") return;
-          event.preventDefault();
-          event.stopPropagation();
-          event.preventBaseUIHandler();
-          enter();
-        }}
-      >
-        <MenuGlyph>{entry.icon}</MenuGlyph>
-        {entry.detail === undefined ? (
-          <OneLine className="ui-menu-item-label min-w-0 flex-1" words={entry.label}>
-            <ItemWords masked={entry.replayMasked}>{entry.label}</ItemWords>
-          </OneLine>
-        ) : (
-          <span
-            className="ui-menu-item-copy flex min-w-0 flex-1 flex-row items-baseline gap-ui-8"
-            data-place={MENU_DETAIL.BESIDE}
-          >
-            <OneLine className="ui-menu-item-label min-w-0 flex-initial" words={entry.label}>
-              <ItemWords masked={entry.replayMasked}>{entry.label}</ItemWords>
-            </OneLine>
-            <OneLine
-              className="ui-menu-item-detail min-w-0 flex-[0_1000_auto]"
-              words={entry.detail}
-            >
-              <ItemWords masked={entry.replayMasked === true || entry.detailMasked === true}>
-                {entry.detail}
-              </ItemWords>
-            </OneLine>
-          </span>
-        )}
-        {entry.hint === undefined ? null : <span className="ui-menu-item-hint">{entry.hint}</span>}
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent
-        ref={drawn}
-        className={cn("ui-menu", OPENS_BESIDE)}
-        aria-label={entry.label}
-        layer={layer}
-        side="right"
-        align="start"
-        sideOffset={({ side }) => besideMenu(trigger.current, side)}
-        alignOffset={-(MENU_INSET + MENU_EDGE)}
-        collisionAvoidance={BESIDE_OR_ACROSS}
-        collisionBoundary={seen}
-        collisionPadding={MENU_MARGIN}
-        data-leaving={leaving ? "true" : undefined}
-        inert={leaving}
-        finalFocus={false}
-        data-roving={roving["data-roving"]}
-        onKeyDown={keyDown}
-      >
-        <MenuRows entries={entry.items}>
-          {entry.items.map((action) => (
-            <MenuItem key={entryKey(action)} action={action} onChoose={() => onChoose(action)} />
-          ))}
-        </MenuRows>
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
   );
 }
 
@@ -1208,8 +938,8 @@ function panelPlace(
 ): PanelPlace {
   const right = seen.x + seen.width - MENU_MARGIN;
   const bottom = seen.y + seen.height - MENU_MARGIN;
-  const after = menu.right + MENU_BESIDE;
-  const before = menu.left - MENU_BESIDE - size.width;
+  const after = menu.right + MENU_DROP;
+  const before = menu.left - MENU_DROP - size.width;
   const x = after + size.width <= right || before < seen.x + MENU_MARGIN ? after : before;
   const inset = MENU_INSET + MENU_EDGE;
   const down = item.top - inset;
@@ -1223,47 +953,6 @@ function panelPlace(
 
 const PANEL_LAYER =
   "ui-menu-panel fixed isolate z-menu data-[layer=dialog]:z-menu-over-dialog data-[leaving=true]:pointer-events-none data-[leaving=true]:animate-menu-leave";
-
-function PanelItem({
-  entry,
-  open,
-  controls,
-  onEnter,
-}: {
-  entry: MenuPanel;
-  open: boolean;
-  controls: string;
-  onEnter: () => void;
-}): React.JSX.Element {
-  return (
-    <DropdownMenuItem
-      nativeButton
-      render={<button type="button" />}
-      {...rovingItem()}
-      label={entry.label}
-      className="ui-menu-item"
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      aria-controls={open ? controls : undefined}
-      data-popup-open={open ? "" : undefined}
-      {...{ [PANEL_ATTRIBUTE]: entry.label }}
-      closeOnClick={false}
-      onClick={(event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
-        event.preventBaseUIHandler();
-        onEnter();
-      }}
-      onKeyDown={(event: BaseUIEvent<React.KeyboardEvent<HTMLElement>>) => {
-        if (event.key !== "ArrowRight") return;
-        event.preventDefault();
-        event.stopPropagation();
-        event.preventBaseUIHandler();
-        onEnter();
-      }}
-    >
-      <ItemBody action={{ ...entry, opens: true, onSelect: () => undefined }} />
-    </DropdownMenuItem>
-  );
-}
 
 function windowChord(event: React.KeyboardEvent): boolean {
   return (event.metaKey || event.ctrlKey) && !event.defaultPrevented;
@@ -1398,12 +1087,6 @@ function MenuPanelLayer({
   );
 }
 
-const MENU_HEADING =
-  "ui-menu-heading flex flex-col gap-ui-2 px-menu-row-inset py-ui-4 text-caption leading-[inherit]";
-
-const MENU_FOOTER =
-  "ui-menu-footer flex flex-col gap-ui-2 px-menu-row-inset py-ui-4 text-caption leading-[inherit] text-muted-foreground";
-
 interface MenuProps {
   label: string;
   menu: DrawnMenu;
@@ -1414,6 +1097,442 @@ interface MenuProps {
   openOnChecked?: boolean;
   openOn?: string | undefined;
   onClose: (returnFocus: boolean) => void;
+}
+
+function focusRow(row: HTMLElement | null | undefined): void {
+  if (row === null || row === undefined) return;
+  row.focus({ preventScroll: true });
+
+  if ("scrollIntoView" in row) row.scrollIntoView({ block: "nearest" });
+}
+
+interface MenuSurfaces {
+  readonly root: React.RefObject<HTMLDivElement | null>;
+  readonly submenu: React.RefObject<HTMLDivElement | null>;
+  readonly panel: React.RefObject<HTMLDivElement | null>;
+}
+
+interface MenuGlow {
+  readonly top: number;
+  readonly height: number;
+  readonly danger: boolean;
+}
+
+interface OpenedEntry {
+  readonly label: string;
+  readonly focus: boolean;
+}
+
+interface LevelProps {
+  id: string;
+  label: string;
+  groups: readonly (readonly FloatingEntry[])[];
+  menu: DrawnMenu;
+  seen: SeenRect;
+  surfaces: MenuSurfaces;
+  openOnChecked?: boolean;
+  openOn?: string | undefined;
+  focusFirst: boolean;
+  onChoose: (action: MenuAction) => void;
+  onClose: (returnFocus: boolean) => void;
+  onBack?: (() => void) | undefined;
+}
+
+function MenuLevel({
+  id,
+  label,
+  groups,
+  menu,
+  seen,
+  surfaces,
+  openOnChecked = false,
+  openOn,
+  focusFirst,
+  onChoose,
+  onClose,
+  onBack,
+}: LevelProps): React.JSX.Element {
+  const { placement, opener } = menu;
+  const uid = useId();
+  const list = useRef<HTMLDivElement | null>(null);
+  const [glow, setGlow] = useState<MenuGlow | null>(null);
+  const [sub, setSub] = useState<OpenedEntry | null>(null);
+  const typed = useRef({ text: "", at: 0 });
+  const entries = groups.flat();
+  const opened = sub === null ? undefined : entries.find((entry) => entry.label === sub.label);
+  const panel = opened !== undefined && isPanel(opened) ? opened : undefined;
+
+  const aim = useSubmenuAim(
+    panel === undefined ? surfaces.submenu : surfaces.panel,
+    opened !== undefined,
+  );
+
+  useEffect(() => {
+    const level = list.current;
+
+    if (level === null) return;
+
+    const checked = openOnChecked
+      ? itemsOf(level).find((item) => item.getAttribute("aria-checked") === "true")
+      : undefined;
+
+    if (checked !== undefined) focusRow(checked);
+    else if (focusFirst) focusRow(itemsOf(level)[0] ?? level);
+    else if (onBack === undefined) level.focus({ preventScroll: true });
+  }, [placement, openOnChecked, focusFirst, onBack === undefined]);
+
+  useEffect(() => {
+    setSub(openOn === undefined ? null : { label: openOn, focus: true });
+  }, [placement, openOn]);
+
+  useEffect(() => {
+    if (list.current === null || !keysDropped(document.activeElement)) return;
+    (itemsOf(list.current)[0] ?? list.current).focus({ preventScroll: true });
+  });
+
+  const rowOf = (name: string) =>
+    namedItemOf(list.current, PANEL_ATTRIBUTE, name) ??
+    namedItemOf(list.current, SUBMENU_ITEM_ATTRIBUTE, name);
+
+  const openSub = (name: string) => {
+    setSub({ label: name, focus: true });
+
+    if (sub?.label !== name) return;
+
+    if (panel !== undefined && surfaces.panel.current !== null) focusInto(surfaces.panel.current);
+    else if (surfaces.submenu.current !== null) focusRow(itemsOf(surfaces.submenu.current)[0]);
+  };
+
+  const back = useCallback((name: string) => {
+    setSub(null);
+    focusRow(
+      namedItemOf(list.current, PANEL_ATTRIBUTE, name) ??
+        namedItemOf(list.current, SUBMENU_ITEM_ATTRIBUTE, name),
+    );
+  }, []);
+
+  const openedLabel = opened?.label;
+
+  const stepBack = useCallback(() => {
+    if (openedLabel !== undefined) back(openedLabel);
+  }, [back, openedLabel]);
+
+  const activate = (entry: FloatingEntry | undefined) => {
+    if (entry === undefined) return;
+
+    if (!("onSelect" in entry)) openSub(entry.label);
+    else if (entry.disabled !== true) onChoose(entry);
+  };
+
+  const typeahead = (key: string, rows: readonly HTMLElement[]) => {
+    const now = Date.now();
+    typed.current = {
+      text: now - typed.current.at > TYPING_REST_MS ? key : typed.current.text + key,
+      at: now,
+    };
+    const q = typed.current.text.toLowerCase();
+    const at = rows.findIndex((row) => row === document.activeElement);
+    const from = q.length === 1 ? at + 1 : Math.max(at, 0);
+
+    focusRow(
+      [...rows.slice(from), ...rows.slice(0, from)].find((row) =>
+        entries[Number(row.dataset.index)]?.label.toLowerCase().startsWith(q),
+      ),
+    );
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (list.current === null || isComposingKey(event)) return;
+
+    if (!(event.target instanceof Node) || !list.current.contains(event.target)) return;
+    const rows = itemsOf(list.current);
+    const at = rows.findIndex((row) => row === document.activeElement);
+    const entry = entries[Number(rows[at]?.dataset.index)];
+
+    const stop = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    const go = (i: number) => {
+      stop();
+      setSub(null);
+      focusRow(rows[(i + rows.length) % rows.length]);
+    };
+
+    if (event.key === "Escape") {
+      stop();
+
+      if (onBack === undefined) onClose(true);
+      else onBack();
+
+      return;
+    }
+
+    if (event.key === "Tab") {
+      event.stopPropagation();
+      onClose(true);
+
+      return;
+    }
+
+    const keyed = keyedEntryOf(groups, event, list.current);
+
+    if (keyed !== undefined) {
+      stop();
+      activate(keyed);
+
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+    switch (event.key) {
+      case "ArrowDown":
+        return go(at + 1);
+      case "ArrowUp":
+        return go(at < 0 ? -1 : at - 1);
+      case "Home":
+      case "PageUp":
+        return go(0);
+      case "End":
+      case "PageDown":
+        return go(-1);
+      case "ArrowRight":
+        if (entry === undefined || "onSelect" in entry) return;
+        stop();
+        openSub(entry.label);
+
+        return;
+      case "ArrowLeft":
+        if (onBack === undefined) return;
+        stop();
+        onBack();
+
+        return;
+      case "Enter":
+      case " ":
+        stop();
+
+        if (event.key === " " && Date.now() - typed.current.at < TYPING_REST_MS) {
+          return typeahead(" ", rows);
+        }
+
+        return activate(entry);
+      default:
+        if (event.key.length !== 1) return;
+        stop();
+        typeahead(event.key, rows);
+    }
+  };
+
+  const onFocus = (event: React.FocusEvent<HTMLDivElement>) => {
+    const row = event.target;
+
+    if (row.parentElement !== list.current) return setGlow(null);
+    setGlow({
+      top: row.offsetTop,
+      height: row.offsetHeight,
+      danger: row.hasAttribute("data-danger"),
+    });
+  };
+
+  const onBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    const to = event.relatedTarget;
+
+    if (!(to instanceof HTMLElement) || to.parentElement !== list.current) setGlow(null);
+  };
+
+  const rest = () => {
+    if (list.current?.contains(document.activeElement) && document.activeElement !== list.current) {
+      list.current.focus({ preventScroll: true });
+    }
+  };
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const row = event.target instanceof Element ? event.target.closest(".ui-menu-item") : null;
+
+    if (!(row instanceof HTMLElement) || !event.currentTarget.contains(row)) return;
+
+    if (!row.matches(MENU_ITEM)) return rest();
+
+    if (document.activeElement !== row) row.focus({ preventScroll: true });
+  };
+
+  const onPointerOver = (event: React.PointerEvent<HTMLDivElement>) => {
+    const row = event.target instanceof Element ? event.target.closest(MENU_ITEM) : null;
+
+    if (!(row instanceof HTMLElement) || row.closest('[role="menu"]') !== list.current) return;
+    const submenuOf = row.getAttribute(SUBMENU_ITEM_ATTRIBUTE);
+    const opens = row.getAttribute(PANEL_ATTRIBUTE) ?? submenuOf;
+
+    if (opens !== null && event.pointerType === "touch") return;
+    aim(
+      () => {
+        if (surfaces.panel.current?.contains(document.activeElement)) row.focus();
+
+        if (opens !== openedLabel) {
+          setSub(opens === null ? null : { label: opens, focus: false });
+        }
+      },
+      submenuOf === null ? undefined : row,
+    );
+  };
+
+  const line = (entry: FloatingEntry, inRow = false) => {
+    const isOpen = entry === opened;
+
+    if ("onSelect" in entry) {
+      return (
+        <MenuItem
+          key={entryKey(entry)}
+          action={entry}
+          index={entries.indexOf(entry)}
+          inRow={inRow}
+          onChoose={() => activate(entry)}
+        />
+      );
+    }
+
+    return (
+      <MenuRow
+        key={entry.label}
+        label={entry.label}
+        data-index={entries.indexOf(entry)}
+        data-open={isOpen ? "true" : undefined}
+        data-popup-open={isOpen ? "" : undefined}
+        aria-haspopup={isPanel(entry) ? "dialog" : "menu"}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? `${uid}-sub` : undefined}
+        {...{ [isPanel(entry) ? PANEL_ATTRIBUTE : SUBMENU_ITEM_ATTRIBUTE]: entry.label }}
+        onClick={() => activate(entry)}
+      >
+        <ItemBody
+          action={{
+            ...entry,
+            detailPlace: MENU_DETAIL.BESIDE,
+            opens: true,
+            onSelect: () => undefined,
+          }}
+        />
+      </MenuRow>
+    );
+  };
+
+  return (
+    <>
+      <div
+        ref={list}
+        id={id}
+        className="ui-menu-list"
+        role="menu"
+        aria-orientation="vertical"
+        aria-label={label}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onPointerMove={onPointerMove}
+        onPointerOver={onPointerOver}
+        onPointerLeave={rest}
+      >
+        {glow === null ? null : (
+          <span
+            className="ui-menu-glow"
+            aria-hidden="true"
+            data-danger={glow.danger ? "true" : undefined}
+            style={{ transform: `translateY(${glow.top}px)`, height: glow.height }}
+          />
+        )}
+        {groups.map((group, index) => (
+          <Fragment key={groupKey(group)}>
+            {index > 0 ? <hr className="ui-menu-rule" /> : null}
+            {groupLines(group).map((each) =>
+              "row" in each ? (
+                <ActionRow
+                  key={each.row}
+                  row={each.row}
+                  actions={each.actions}
+                  item={(action) => line(action, true)}
+                />
+              ) : (
+                line(each.entry)
+              ),
+            )}
+          </Fragment>
+        ))}
+      </div>
+      {sub === null || opened === undefined || !("items" in opened) ? null : (
+        <SubMenu
+          key={opened.label}
+          id={`${uid}-sub`}
+          label={opened.label}
+          groups={[opened.items]}
+          menu={menu}
+          seen={seen}
+          surfaces={surfaces}
+          row={() => rowOf(opened.label)}
+          focusFirst={sub.focus}
+          onBack={stepBack}
+          onChoose={onChoose}
+          onClose={onClose}
+        />
+      )}
+      {sub === null || panel === undefined ? null : (
+        <MenuPanelLayer
+          key={panel.label}
+          entry={panel}
+          id={`${uid}-sub`}
+          menu={surfaces.root.current}
+          opener={opener}
+          layer={layerOf(opener)}
+          seen={seen}
+          leaving={false}
+          surface={surfaces.panel}
+          entered={sub.focus}
+          onBack={stepBack}
+          onClose={onClose}
+        />
+      )}
+    </>
+  );
+}
+
+function SubMenu({
+  row,
+  ...level
+}: LevelProps & { row: () => HTMLElement | undefined }): React.ReactPortal {
+  const { seen, surfaces, menu } = level;
+  const { submenu } = surfaces;
+  const beside = useRef(row);
+  beside.current = row;
+
+  useLayoutEffect(() => {
+    const el = submenu.current;
+    const r = beside.current()?.getBoundingClientRect();
+
+    if (el === null || r === undefined) return;
+    place(
+      el,
+      new DOMRect(
+        r.left - MENU_INSET,
+        r.top - MENU_INSET,
+        r.width + 2 * MENU_INSET,
+        r.height + 2 * MENU_INSET,
+      ),
+      MENU_SIDE.RIGHT,
+      MENU_ALIGN.START,
+      MENU_DROP,
+      seen,
+    );
+  }, [submenu, seen]);
+
+  return createPortal(
+    <div ref={submenu} className="ui-menu" data-layer={layerOf(menu.opener)}>
+      <MenuLevel {...level} />
+    </div>,
+    document.body,
+  );
 }
 
 function FloatingMenu({
@@ -1428,93 +1547,61 @@ function FloatingMenu({
 }: Omit<MenuProps, "groups"> & {
   groups: readonly (readonly FloatingEntry[])[];
 }): React.JSX.Element {
-  const { id, placement, opener, leaving, ref: hold } = menu;
-  const element = useRef<HTMLDivElement | null>(null);
-  const [popup, setPopup] = useState<HTMLDivElement | null>(null);
+  const { id, placement, opener, ref: hold } = menu;
+  const root = useRef<HTMLDivElement | null>(null);
+  const submenu = useRef<HTMLDivElement | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
+  const surfaces = useMemo(() => ({ root, submenu, panel }), []);
+  const seen = useMemo(() => seenRect(), [placement]);
 
   const drawn = useCallback(
     (node: HTMLDivElement | null) => {
-      element.current = node;
-      setPopup(node);
+      root.current = node;
       hold(node);
     },
     [hold],
   );
 
-  const [submenu, setSubmenu] = useState<string | undefined>(openOn);
-  const roving = useRovingKeys<HTMLDivElement>({ stop: ROVING_STOP.NONE });
-  const submenuElement = useRef<HTMLDivElement | null>(null);
-  const panelElement = useRef<HTMLDivElement | null>(null);
-  const panelId = useId();
-  const [panelEntered, setPanelEntered] = useState(false);
-  const [wasLeaving, setWasLeaving] = useState(leaving);
-
-  if (wasLeaving !== leaving) {
-    setWasLeaving(leaving);
-
-    if (!leaving) setSubmenu(openOn);
-  }
-
-  const seen = useMemo(() => seenRect(), [placement]);
-
-  const [settled, setSettled] = useState<
-    { placement: MenuPlacement; hung: MenuPlacement } | undefined
-  >();
-
-  const hung = settled?.placement === placement ? settled.hung : placement;
-  const anchor = useMemo(() => pointAt(hung.x, hung.y), [hung]);
   useLayoutEffect(() => {
-    if (popup === null || settled?.placement === placement) return;
-    const size = { width: popup.offsetWidth, height: popup.offsetHeight };
-    setSettled({ placement, hung: settledOf(placement, size, seen) });
-  }, [popup, placement, settled, seen]);
-  const layer = layerOf(opener);
+    const el = root.current;
 
-  const panel = groups
-    .flat()
-    .find((entry): entry is MenuPanel => isPanel(entry) && entry.label === submenu);
+    if (el === null) return undefined;
+    const { x, y, button, align, grow } = placement;
+    const up = grow === MENU_GROW.UP;
 
-  const panelStands = useRef(false);
-  panelStands.current = panel !== undefined && !leaving;
+    const at =
+      button === undefined
+        ? new DOMRect(x, y, 0, 0)
+        : new DOMRect(
+            button.left,
+            button.top,
+            button.right - button.left,
+            button.bottom - button.top,
+          );
 
-  const aim = useSubmenuAim(
-    panel === undefined ? submenuElement : panelElement,
-    submenu !== undefined && !leaving,
-  );
+    const update = () =>
+      place(
+        el,
+        at,
+        up ? MENU_SIDE.TOP : MENU_SIDE.BOTTOM,
+        align,
+        button === undefined ? 0 : MENU_DROP,
+        seen,
+      );
 
-  useEffect(() => {
-    if (leaving || popup === null) return;
-    const items = itemsOf(popup);
+    update();
 
-    const checked = openOnChecked
-      ? items.find((item) => item.getAttribute("aria-checked") === "true")
-      : undefined;
+    if (!("ResizeObserver" in globalThis)) return undefined;
+    const resized = new ResizeObserver(update);
+    resized.observe(el);
 
-    (checked ?? items[0])?.focus();
-  }, [popup, leaving, openOnChecked]);
-
-  useEffect(() => {
-    const menu = element.current;
-    const now = document.activeElement;
-
-    if (menu === null || leaving || !keysDropped(now)) return;
-
-    if (
-      now instanceof HTMLElement &&
-      now.isConnected &&
-      now !== document.body &&
-      !menu.contains(now)
-    )
-      return;
-    (firstAvailable(menu) ?? menu).focus({ preventScroll: true });
-  });
+    return () => resized.disconnect();
+  }, [placement, seen]);
 
   useEffect(() => {
-    if (leaving) return;
-
     const pressed = (event: PointerEvent) => {
       const target = event.target instanceof Node ? event.target : null;
-      const own = [element.current, submenuElement.current, panelElement.current];
+      const own = [root.current, submenu.current, panel.current];
 
       if (own.some((surface) => surface?.contains(target) === true)) return;
 
@@ -1529,7 +1616,7 @@ function FloatingMenu({
     const leave = () => onClose(false);
 
     const away = () => {
-      if (!panelStands.current) onClose(false);
+      if (panel.current === null) onClose(false);
     };
 
     document.addEventListener("pointerdown", pressed, true);
@@ -1541,200 +1628,51 @@ function FloatingMenu({
       window.removeEventListener("blur", away);
       window.removeEventListener("resize", leave);
     };
-  }, [onClose, opener, leaving]);
-
-  const keyDown = (event: BaseUIEvent<React.KeyboardEvent<HTMLDivElement>>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose(true);
-
-      return;
-    }
-
-    if (event.key === "Tab") {
-      event.stopPropagation();
-      onClose(true);
-
-      return;
-    }
-
-    const keyed = keyedEntryOf(groups, event, element.current);
-
-    if (keyed !== undefined) {
-      event.preventDefault();
-      event.stopPropagation();
-      event.preventBaseUIHandler();
-
-      if (isPanel(keyed)) namedItemOf(element.current, PANEL_ATTRIBUTE, keyed.label)?.click();
-      else if ("items" in keyed)
-        namedItemOf(element.current, SUBMENU_ITEM_ATTRIBUTE, keyed.label)?.click();
-      else choose(keyed);
-
-      return;
-    }
-
-    if (!roving.onKeyDown(event)) return;
-    event.preventBaseUIHandler();
-    setSubmenu(undefined);
-  };
+  }, [onClose, opener]);
 
   const choose = (action: MenuAction) => {
     if (action.stays !== true) onClose(true);
     action.onSelect();
   };
 
-  const pointerOver = (event: React.PointerEvent<HTMLDivElement>) => {
-    const item = event.target instanceof Element ? event.target.closest(MENU_ITEM) : null;
-
-    if (item === null || item.closest('[role="menu"]') !== element.current) return;
-    const submenuOf = item.getAttribute(SUBMENU_ITEM_ATTRIBUTE) ?? undefined;
-    const opens = item.getAttribute(PANEL_ATTRIBUTE) ?? submenuOf;
-
-    if (opens !== undefined && event.pointerType === "touch") return;
-    aim(
-      () => {
-        const holds = panelElement.current?.contains(document.activeElement) === true;
-
-        if (opens !== submenu && holds && item instanceof HTMLElement) item.focus();
-
-        if (opens !== submenu) setPanelEntered(false);
-        setSubmenu(opens);
-      },
-      submenuOf === undefined ? undefined : item,
-    );
-  };
-
-  const enterPanel = (label: string) => {
-    if (submenu === label && panelElement.current !== null) {
-      focusInto(panelElement.current);
-
-      return;
-    }
-
-    setPanelEntered(true);
-    setSubmenu(label);
-  };
-
-  const backFromPanel = useCallback((label: string) => {
-    setSubmenu((standing) => (standing === label ? undefined : standing));
-    namedItemOf(element.current, PANEL_ATTRIBUTE, label)?.focus();
-  }, []);
-
-  const panelBack = useMemo(
-    () => (panel === undefined ? () => undefined : () => backFromPanel(panel.label)),
-    [panel, backFromPanel],
-  );
-
-  const entryLine = (entry: FloatingEntry) =>
-    isPanel(entry) ? (
-      <PanelItem
-        key={entry.label}
-        entry={entry}
-        open={submenu === entry.label && !leaving}
-        controls={panelId}
-        onEnter={() => enterPanel(entry.label)}
-      />
-    ) : "items" in entry ? (
-      <Submenu
-        key={entry.label}
-        entry={entry}
-        open={submenu === entry.label && !leaving}
-        entering={openOn === entry.label}
-        layer={layer}
-        seen={seen}
-        leaving={leaving}
-        surface={submenuElement}
-        onOpen={() => setSubmenu(entry.label)}
-        onBack={() => setSubmenu((standing) => (standing === entry.label ? undefined : standing))}
-        onChoose={choose}
-      />
-    ) : (
-      <MenuItem key={entryKey(entry)} action={entry} onChoose={() => choose(entry)} />
-    );
-
   return (
-    <DropdownMenu open={!leaving} modal={false}>
-      <DropdownMenuContent
-        ref={drawn}
+    // biome-ignore lint/a11y/noStaticElementInteractions: the panel only keeps the browser's own menu off this one; its rows hold the acts.
+    <div
+      ref={drawn}
+      className="ui-menu"
+      data-layer={layerOf(opener)}
+      data-still={openOn === undefined ? undefined : "true"}
+      onMouseDown={(event) => {
+        if (event.target instanceof Node && event.currentTarget.contains(event.target)) {
+          event.preventDefault();
+        }
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      {heading === undefined ? null : <div className="ui-menu-heading">{heading}</div>}
+      <MenuLevel
         id={id}
-        className={cn("ui-menu", openOn === undefined && OPENS)}
-        aria-label={label}
-        layer={layer}
-        anchor={anchor}
-        side={hung.grow === MENU_GROW.UP ? "top" : "bottom"}
-        align={placement.align === MENU_ALIGN.END ? "end" : "start"}
-        sideOffset={0}
-        collisionBoundary={seen}
-        collisionAvoidance={HELD_INSIDE}
-        collisionPadding={MENU_MARGIN}
-        data-leaving={leaving ? "true" : undefined}
-        inert={leaving}
-        finalFocus={false}
-        data-roving={roving["data-roving"]}
-        onKeyDown={keyDown}
-        onPointerOver={pointerOver}
-      >
-        <MenuRows entries={groups.flat()}>
-          {heading === undefined ? null : (
-            <>
-              <div className={MENU_HEADING} role="none">
-                {heading}
-              </div>
-              <DropdownMenuSeparator className="ui-menu-rule" />
-            </>
-          )}
-          {groups.map((group, index) => (
-            <Fragment key={groupKey(group)}>
-              {index > 0 ? <DropdownMenuSeparator className="ui-menu-rule" /> : null}
-              {groupLines(group).map((line) =>
-                "row" in line ? (
-                  <ActionRow
-                    key={line.row}
-                    row={line.row}
-                    actions={line.actions}
-                    item={(action) => (
-                      <MenuItem
-                        key={entryKey(action)}
-                        action={action}
-                        inRow
-                        onChoose={() => choose(action)}
-                      />
-                    )}
-                  />
-                ) : (
-                  entryLine(line.entry)
-                ),
-              )}
-            </Fragment>
-          ))}
-          {footer === undefined ? null : (
-            <>
-              <DropdownMenuSeparator className="ui-menu-rule" />
-              <div className={MENU_FOOTER} role="none">
-                {footer}
-              </div>
-            </>
-          )}
-        </MenuRows>
-      </DropdownMenuContent>
-      {panel === undefined ? null : (
-        <MenuPanelLayer
-          key={panel.label}
-          entry={panel}
-          id={panelId}
-          menu={popup}
-          opener={opener}
-          layer={layer}
-          seen={seen}
-          leaving={leaving}
-          surface={panelElement}
-          entered={panelEntered}
-          onBack={panelBack}
-          onClose={onClose}
-        />
+        label={label}
+        groups={groups}
+        menu={menu}
+        seen={seen}
+        surfaces={surfaces}
+        openOnChecked={openOnChecked}
+        openOn={openOn}
+        focusFirst={placement.button !== undefined}
+        onChoose={choose}
+        onClose={onClose}
+      />
+      {footer === undefined ? null : (
+        <>
+          <hr className="ui-menu-rule" />
+          <div className="ui-menu-footer">{footer}</div>
+        </>
       )}
-    </DropdownMenu>
+    </div>
   );
 }
 
@@ -1794,13 +1732,8 @@ function SheetItem({
     type: "button",
     "aria-label": heard,
     disabled: action.disabled,
-    className: cn("ui-menu-item", DROPDOWN_MENU_ITEM, DROPDOWN_MENU_ITEM_LIT),
-    "data-variant": action.danger ? "destructive" : undefined,
-    "data-danger": action.danger ? "true" : undefined,
-    "data-detail": secondLine(action) ? "true" : undefined,
-    "data-current": action.current === true ? "true" : undefined,
-    "data-ticked": ticked(action) ? "true" : undefined,
-    "aria-current": action.current === true ? ("page" as const) : undefined,
+    className: "ui-menu-item",
+    ...itemMarks(action),
     [SUBMENU_ATTRIBUTE]: submenu,
     ...rovingItem(),
     onClick: onChoose,
@@ -1813,12 +1746,7 @@ function SheetItem({
 
   if (inRow) {
     return (
-      <button
-        {...shared}
-        role="menuitem"
-        aria-label={heard ?? action.label}
-        className={cn(shared.className, ROW_ITEM)}
-      >
+      <button {...shared} role="menuitem" aria-label={heard ?? action.label} data-in-row="">
         <RowFace action={action} />
       </button>
     );
@@ -1862,7 +1790,7 @@ function SheetRows({
     <>
       {groups.map((group, index) => (
         <Fragment key={groupKey(group)}>
-          {index > 0 ? <hr className={cn("ui-menu-rule", DROPDOWN_MENU_RULE)} /> : null}
+          {index > 0 ? <hr className="ui-menu-rule" /> : null}
           {groupLines(group).map((line) => {
             if ("row" in line) {
               return (
@@ -2002,7 +1930,6 @@ function MenuSheet({
   }
 
   const roving = useRovingKeys<HTMLDivElement>({ stop: ROVING_STOP.NONE });
-  const typeAhead = useTypeAhead(itemsOf, page?.label);
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const start = useRef<HTMLElement | null>(null);
   const away = () => onClose(false);
@@ -2057,7 +1984,7 @@ function MenuSheet({
       return;
     }
 
-    if (!roving.onKeyDown(event)) typeAhead(event);
+    roving.onKeyDown(event);
   };
 
   const title = subject?.name ?? label;
@@ -2094,13 +2021,13 @@ function MenuSheet({
             {page === undefined ? (
               <>
                 {heading === undefined ? null : (
-                  <div className={MENU_HEADING} role="none">
+                  <div className="ui-menu-heading" role="none">
                     {heading}
                   </div>
                 )}
                 <SheetRows groups={groups} onChoose={choose} onOpen={open} />
                 {footer === undefined ? null : (
-                  <div className={MENU_FOOTER} role="none">
+                  <div className="ui-menu-footer" role="none">
                     {footer}
                   </div>
                 )}
@@ -2116,13 +2043,13 @@ function MenuSheet({
 }
 
 export function Menu(props: MenuProps): React.ReactPortal {
-  const { placement } = props.menu;
+  const { placement, leaving } = props.menu;
   const sheet = useMemo(() => inNarrowRoom(), [placement]);
 
   return createPortal(
     sheet ? (
       <MenuSheet {...props} />
-    ) : (
+    ) : leaving ? null : (
       <FloatingMenu {...props} groups={inlinePages(props.groups)} />
     ),
     document.body,

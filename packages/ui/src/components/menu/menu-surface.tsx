@@ -1,8 +1,10 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "../../cn.js";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
-import { DROPDOWN_MENU_SURFACE } from "../../shadcn/dropdown-menu.js";
 import { CARD_ELEMENT, MenuCardFrame } from "../card/card.js";
+
+const SURFACE =
+  "flex flex-col p-menu-inset text-foreground animate-menu-in data-[leaving=true]:pointer-events-none data-[leaving=true]:animate-menu-leave data-[leaving=true]:transition-none data-[placed=false]:invisible";
 
 export const MENU_SURFACE_INSET = {
   MENU: "menu",
@@ -50,7 +52,7 @@ export function MenuSurface({
       as={Element === MENU_SURFACE_ELEMENT.SPAN ? CARD_ELEMENT.SPAN : CARD_ELEMENT.DIV}
       className={cn(
         "ui-menu-surface",
-        DROPDOWN_MENU_SURFACE,
+        SURFACE,
         inset === MENU_SURFACE_INSET.NONE && "p-[0]",
         flow !== MENU_SURFACE_FLOW.COLUMN && "flex-row items-center gap-ui-2",
         flow === MENU_SURFACE_FLOW.TOOLBAR && "w-max rounded-menu-toolbar p-ui-2 whitespace-nowrap",
@@ -79,11 +81,8 @@ export function MenuGlyph({
 }): React.JSX.Element {
   return (
     <span
-      className={cn(
-        "ui-menu-item-glyph size-menu-glyph flex-none items-center justify-center text-(--ui-menu-glyph-ink,var(--ui-color-text-soft)) group-data-[variant=destructive]/menu-item:text-inherit [&_svg]:size-menu-glyph [&_svg]:flex-none [&>img]:size-menu-glyph [&>img]:flex-none",
-        onFirstLine && "h-lh self-start",
-        masked && REPLAY_PRIVATE,
-      )}
+      className={cn("ui-menu-item-glyph", masked && REPLAY_PRIVATE)}
+      data-first-line={onFirstLine ? "true" : undefined}
     >
       {children}
     </span>
