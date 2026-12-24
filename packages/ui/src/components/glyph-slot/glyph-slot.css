@@ -36,10 +36,6 @@
     :is(.ui-check-glyph, .ui-toast-glyph)[data-arrival="check"] {
       animation: ui-glyph-slot-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
     }
-
-    [data-arrival="check"] :is(.lucide-check, .lucide-circle-check) > path {
-      animation: none;
-    }
   }
 
   @keyframes ui-glyph-slot-fade {

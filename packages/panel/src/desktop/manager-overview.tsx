@@ -238,8 +238,7 @@ function StepLine({ step, last }: { step: ProgressStep; last: boolean }): React.
 function StepLines({ steps }: { steps: readonly ProgressStep[] }): React.JSX.Element {
   const [all, setAll] = useState(false);
   const earlier = steps.length - STEPS_SHOWN;
-  const from = all ? 0 : Math.max(earlier, 0);
-  const shown = steps.slice(from);
+  const shown = all ? steps : steps.slice(-STEPS_SHOWN);
 
   return (
     <>
@@ -253,7 +252,7 @@ function StepLines({ steps }: { steps: readonly ProgressStep[] }): React.JSX.Ele
         </TaskRowLine>
       )}
       {shown.map((step, index) => (
-        <StepLine key={from + index} step={step} last={index === shown.length - 1} />
+        <StepLine key={step.id} step={step} last={index === shown.length - 1} />
       ))}
     </>
   );

@@ -28,6 +28,7 @@ export type ProgressMark =
   | { readonly kind: typeof PROGRESS_MARK.REVIEW; readonly state: ReviewState };
 
 export interface ProgressStep {
+  readonly id: number;
   readonly mark?: ProgressMark | undefined;
   readonly title: string;
   readonly at: number;
@@ -74,6 +75,7 @@ export function agentProgress(
   milestones: readonly AgentMilestone[] | undefined = [],
 ): readonly ProgressStep[] {
   let steps: readonly ProgressStep[] = [];
+  let begun = 0;
   let turn: ProgressStep | undefined;
   let reviewed: number | undefined;
   const checks = new Map<number | undefined, ProgressStep>();
@@ -84,7 +86,7 @@ export function agentProgress(
     at: number,
     again: 0 | 1 = 0,
   ): ProgressStep => {
-    const step = { ...look, at, retries: (was?.retries ?? 0) + again };
+    const step = { id: was?.id ?? begun++, ...look, at, retries: (was?.retries ?? 0) + again };
     steps = [...steps.filter((each) => each !== was), step];
 
     return step;
@@ -139,7 +141,8 @@ export function agentProgress(
           mark?.kind === PROGRESS_MARK.CHECKS &&
           mark.state === CHECK_STATE.PENDING
         ) {
-          const rerun = { title: "Checks rerun", at: checked.at, retries: checked.retries };
+          const { id, at: ranAt, retries } = checked;
+          const rerun = { id, title: "Checks rerun", at: ranAt, retries };
           steps = steps.map((each) => (each === checked ? rerun : each));
           checks.set(number, rerun);
         }

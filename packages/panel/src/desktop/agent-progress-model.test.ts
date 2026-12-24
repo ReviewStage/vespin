@@ -26,6 +26,7 @@ describe("agentProgress", () => {
     ];
 
     const opened = {
+      id: 0,
       mark: { kind: PROGRESS_MARK.PULL_REQUEST, state: PULL_REQUEST_STATE.OPEN, number: 7 },
       title: "Opened #7",
       at: 1,
@@ -39,7 +40,7 @@ describe("agentProgress", () => {
 
     expect(agentProgress(failing)).toEqual([
       opened,
-      { mark: checks(CHECK_STATE.FAILED), title: "Checks failed: lint", at: 4, retries: 1 },
+      { id: 1, mark: checks(CHECK_STATE.FAILED), title: "Checks failed: lint", at: 4, retries: 1 },
     ]);
 
     expect(
@@ -50,7 +51,7 @@ describe("agentProgress", () => {
       ]),
     ).toEqual([
       opened,
-      { mark: checks(CHECK_STATE.PASSED), title: "Checks passed", at: 6, retries: 2 },
+      { id: 1, mark: checks(CHECK_STATE.PASSED), title: "Checks passed", at: 6, retries: 2 },
     ]);
   });
 
@@ -63,6 +64,20 @@ describe("agentProgress", () => {
         on(AGENT_MILESTONE.CHECKS_PASSED, 4),
       ]),
     ).toEqual(["Checks failed", "Checks passed"]);
+  });
+
+  it("keeps each step's id as an earlier step moves past it", () => {
+    const before = [
+      on(AGENT_MILESTONE.CHECKS_RERUN, 1),
+      on(AGENT_MILESTONE.CHECKS_FAILED, 2, 8),
+      on(AGENT_MILESTONE.CHECKS_PASSED, 3, 8),
+    ];
+
+    const ids = (milestones: readonly AgentMilestone[]) =>
+      agentProgress(milestones).map(({ id }) => id);
+
+    const [first, second] = ids(before);
+    expect(ids([...before, on(AGENT_MILESTONE.CHECKS_FAILED, 4)])).toEqual([second, first]);
   });
 
   it("leaves out the steps every agent takes", () => {
@@ -90,7 +105,7 @@ describe("agentProgress", () => {
       "Merged #7",
     ]);
 
-    expect(steps[0]).toEqual({ title: "Checks rerun", at: 1, retries: 1 });
+    expect(steps[0]).toEqual({ id: 0, title: "Checks rerun", at: 1, retries: 1 });
   });
 
   it("keeps the same review of two pull requests apart", () => {
@@ -114,12 +129,13 @@ describe("agentProgress", () => {
       ]),
     ).toEqual([
       {
+        id: 1,
         mark: { kind: PROGRESS_MARK.REVIEW, state: REVIEW_STATE.APPROVED },
         title: "Approved by Sam",
         at: 3,
         retries: 0,
       },
-      { title: "Continued", at: 4, retries: 1 },
+      { id: 0, title: "Continued", at: 4, retries: 1 },
     ]);
   });
 });
