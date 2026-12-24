@@ -163,6 +163,8 @@ const blobAppended = Effect.fnUntraced(function* (blob: Blob, file: string) {
       }),
       Stream.run(fileSystem.sink(file, { flag: "a" })),
     );
+
+    if ((yield* sizeOf(file)) < blob.size) return yield* Effect.fail(`${blob.digest} ended early`);
   }
 
   if ((yield* fileDigest(file)) !== blob.digest) {
@@ -197,23 +199,20 @@ const blobSaved = Effect.fnUntraced(function* (blob: Blob, folder: string) {
   yield* fileSystem.rename(partial, saved);
 });
 
-const olderArchivesRemoved = Effect.fnUntraced(function* (folder: string) {
+const olderImagesRemoved = Effect.fnUntraced(function* (folder: string) {
   const fileSystem = yield* FileSystem.FileSystem;
 
-  const archives = yield* Effect.forEach(
-    (yield* fileSystem.readDirectory(folder)).filter((name) => name.endsWith(ARCHIVE.EXTENSION)),
-    (name) => {
-      const file = path.join(folder, name);
+  const images = yield* Effect.forEach(yield* fileSystem.readDirectory(folder), (name) => {
+    const image = path.join(folder, name);
 
-      return Effect.map(fileSystem.stat(file), ({ mtime }) => ({
-        file,
-        at: Option.match(mtime, { onNone: () => 0, onSome: (date) => date.getTime() }),
-      }));
-    },
-  );
+    return Effect.map(fileSystem.stat(image), ({ mtime }) => ({
+      image,
+      at: Option.match(mtime, { onNone: () => 0, onSome: (date) => date.getTime() }),
+    }));
+  });
 
-  for (const { file } of archives.sort((a, b) => b.at - a.at).slice(ARCHIVE.KEPT)) {
-    yield* fileSystem.remove(file);
+  for (const { image } of images.sort((a, b) => b.at - a.at).slice(ARCHIVE.KEPT)) {
+    yield* fileSystem.remove(image, { recursive: true });
   }
 });
 
@@ -251,7 +250,7 @@ const imageSaved = Effect.fnUntraced(function* (
   yield* packedArchive(partial, blobs, [ARCHIVE.MANIFEST, ...members]);
   yield* fileSystem.rename(partial, archive);
   yield* fileSystem.remove(blobs, { recursive: true });
-  yield* olderArchivesRemoved(folder);
+  yield* olderImagesRemoved(folder);
 });
 
 export const agentImages = Effect.fnUntraced(function* (options: AgentImagesOptions) {

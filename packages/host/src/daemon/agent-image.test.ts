@@ -77,10 +77,13 @@ const settled = (http: ReturnType<typeof registry>) =>
     ),
   );
 
-it.effect("resumes a layer whose download was cut from the bytes it holds", () =>
+it.effect.each([
+  { name: "was cut", sent: cutAfter },
+  { name: "ended early", sent: (text: string) => text },
+])("resumes a layer whose download $name from the bytes it holds", ({ sent }) =>
   Effect.gen(function* () {
     const http = registry((held) =>
-      held === 0 ? cutAfter(LAYER.slice(0, CUT_AT)) : LAYER.slice(held),
+      held === 0 ? sent(LAYER.slice(0, CUT_AT)) : LAYER.slice(held),
     );
 
     const { folder, first, last } = yield* settled(http);
