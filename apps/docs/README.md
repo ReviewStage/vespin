@@ -37,8 +37,7 @@ changing its source, and never edit what it generates by hand.
 
 ## Style
 
-A page states only what a reader needs in order to act
-(`docs/DESIGN.md`, "Copy: delete what describes, keep what instructs").
+A page states only what a reader needs in order to act.
 Every claim comes from the code on `main`: a label, a key, a limit. If you
 can't find it in the code, leave it out.
 

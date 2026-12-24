@@ -21,12 +21,11 @@ These rules are easy to miss, and nothing in CI holds them:
   event, a trace, or a fixture (`AGENTS.md`, "Never").
 - Released clients: the service deploys on merge, but the desktop, host, CLI,
   and iOS builds stay installed for weeks. A change to what the service sends
-  or accepts that they cannot read must follow `AGENTS.md`, "Breaking the
-  hosted wire".
+  or accepts that they cannot read must follow the three steps in `AGENTS.md`.
 - Migrations: they run in the build, before the new deployment serves, so the
   live deployment meets the new schema. Dropping or renaming what it still
   reads breaks production: drop it in a later pull request, once no deployed
-  code reads it. They also run in one transaction
+  code reads it. They also run in a transaction
   (`packages/database/README.md`), so never suggest `CONCURRENTLY`.
 - Session replay: a person's words (a member's, Manager's, or device's name, a
   message) never stand under `ReplayUnmask` without a nearer `ReplayMask`
@@ -48,9 +47,8 @@ Post at most five findings, the most severe first.
 
 - Style, naming, or formatting.
 - Test style: call-count assertions, test structure, or a missing test.
-- The conventions in `AGENTS.md` and `docs/STYLE.md`, such as `as const`,
-  design tokens, and file order. Lint and CI hold what they
-  can, and the rest isn't worth a review round. The rules under Always check
+- Conventions such as `as const`, design tokens, and file order. Lint and CI
+  hold what they can, and the rest isn't worth a review round. The rules under Always check
   are not conventions.
 - A missing edge case, unless it is reachable in normal use.
 - Code the pull request did not change.

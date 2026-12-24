@@ -44,7 +44,6 @@ export const EXCLUDED_PATHS: readonly string[] = [
   "**/__fixtures__/**",
   "**/*.golden.json",
   "pnpm-lock.yaml",
-  "skills-lock.json",
   "**/Podfile.lock",
   "packages/agent-runner/src/codex-protocol/**",
   "packages/brand/src/generated/**",

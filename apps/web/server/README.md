@@ -3,20 +3,7 @@
 The server half of `apps/web`: the Vercel functions behind `/api/`, their
 runtime, and the build that deploys them. Application logic lives in
 [`@repo/service`](../../../packages/service/README.md) and tables and queries in
-`@repo/database`; this folder holds only the deployment shell.
-
-## Layout
-
-| Path | Purpose |
-| --- | --- |
-| `routes/` | Function entries, one per route group |
-| `runtime.ts` | The single `ManagedRuntime`; `runWeb(effect)` is the only place an Effect runs |
-| `route-effect.ts` | Turns a group's `HttpRouter` layer into a function's fetch handler |
-| `orpc-route.ts` | The hosted oRPC route that answers every `/api/` path no other rule takes |
-| `function-layout.ts`, `function-rewrites.ts`, `function-bundles.ts` | Function paths, the generated `/api/` rewrites, and bundling rules |
-| `build-output.ts` | Writes the Vercel Build Output tree |
-| `local-deployment.ts`, `local-sign-in.ts` | The local server and its development sign-in |
-| `demo-seed.ts`, `seed-clients.ts` | Demo data and the OAuth client seed |
+[`@repo/database`](../../../packages/database/README.md).
 
 ## Local development
 
@@ -40,49 +27,15 @@ The local server listens on 127.0.0.1 only and refuses to start when any
 It serves the live-reads WebSocket but not the tunnel or browser relays,
 and runs the scheduled jobs in process.
 
-## Database
+## Dropping a column
 
-Postgres is provisioned on Neon through the Vercel integration, which supplies
-`DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (for migrations). Each
-Preview deployment gets its own Neon branch.
-
-To change a table, edit its module in `packages/database/src/schemas/`, run
-`pnpm db:generate --name=<what_it_does>`, and commit the generated folder under
-`packages/database/migrations/` together with the code that needs it.
-Conventions:
-
-- Instants are `timestamp with time zone`.
-- Typed text columns use `$type<>()` rather than a `pgEnum`.
-- Prefer a surrogate key over a new composite one.
-- Write backfills and online indexes as idempotent SQL.
-
-Dropping a column takes two deployments, because a build migrates while the
-previous deployment still serves and Drizzle names every declared column in an
-insert:
+It takes two deployments, because a build migrates while the previous
+deployment still serves, and Drizzle names every declared column in an insert:
 
 1. Delete the declaration, run `pnpm db:generate`, and remove the
    `DROP COLUMN` from the generated `migration.sql`.
 2. Once that is live, run `pnpm db:generate --custom --name=<table>_drop_<column>`
    and write `DROP COLUMN IF EXISTS` into the new file.
-
-Every deployment build runs `pnpm db:migrate` and then `pnpm auth:seed` before
-Vite. Both are idempotent.
-
-## Deployment
-
-The project deploys to Vercel as a single `web` service declared in the root
-`vercel.json`. `pnpm build` bundles each route under `routes/` into a
-self-contained ESM function and writes a Build Output tree to
-`.vercel/output/`, which Vercel deploys as is. Nothing is committed under
-`api/`.
-
-After adding, moving, or removing a route, run
-`pnpm --filter @repo/web functions:rewrites` to regenerate
-`server/api-rewrites.json` and `vercel.json`. `scripts/repository-checks.sh`
-fails on drift and on any client `/api/` path that no route answers.
-
-The sandbox tunnel, browser view, and live reads are WebSocket
-functions, which need the Vercel team's WebSockets feature and Fluid compute.
 
 ## Environment variables
 
@@ -92,8 +45,8 @@ functions, which need the Vercel team's WebSockets feature and Fluid compute.
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Better Auth's signing secret and production base URL |
 | `BETTER_AUTH_PROXY_SECRET` | Shared secret for OAuth sign-in on Preview deployments |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in |
-| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App ([docs](../../../packages/service/docs/github-app.md)) |
-| `PROVIDER_KEY_ENCRYPTION_KEYS` | Key ring that seals accounts' provider keys |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | The GitHub App ([setup](../../../packages/service/docs/setup.md#github-app)) |
+| `PROVIDER_KEY_ENCRYPTION_KEYS` | Key ring that seals stored secrets ([setup](../../../packages/service/docs/setup.md#key-ring)) |
 | `TITLE_ANTHROPIC_API_KEY` | Generates task and agent titles |
 | `VOICE_OPENAI_API_KEY` | Opens every voice call and transcribes every dictation on Vespin's own OpenAI key; unset turns both off |
 | `SUGGESTIONS_OPENAI_API_KEY` | Suggests the next reply in a Manager's thread on Vespin's own OpenAI key; unset turns suggestions off |

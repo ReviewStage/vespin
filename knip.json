@@ -9,6 +9,7 @@
         "scripts/test-durations.mjs",
         "scripts/tsconfig-references.mjs",
         "scripts/maestro-launch-waits.mjs",
+        "scripts/agent-doc-checks.mjs",
         "scripts/claude-hooks/*.mjs"
       ],
       "project": ["scripts/**"]
