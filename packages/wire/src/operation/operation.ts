@@ -41,6 +41,14 @@ export type Operation =
       readonly kind: Exclude<OperationKind, typeof OPERATION_KIND.QUERY>;
     });
 
+export type AnsweredOnce = Operation & {
+  readonly kind: Exclude<Operation["kind"], typeof OPERATION_KIND.STREAM>;
+};
+
+export function isAnsweredOnce(operation: Operation): operation is AnsweredOnce {
+  return operation.kind !== OPERATION_KIND.STREAM;
+}
+
 export function query<const Declaration extends QueryDeclaration>(declaration: Declaration) {
   return { ...declaration, kind: OPERATION_KIND.QUERY };
 }

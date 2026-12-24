@@ -8,6 +8,7 @@ export {
 export { defineOperations, type OperationTable } from "./define-operations.js";
 
 export {
+  type AnsweredOnce,
   call,
   mutation,
   OPERATION_KIND,
@@ -16,3 +17,10 @@ export {
   query,
   stream,
 } from "./operation.js";
+
+export {
+  type OperationContract,
+  type OperationInput,
+  toContract,
+  toProcedure,
+} from "./to-contract.js";
