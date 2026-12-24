@@ -1,0 +1,86 @@
+{
+  "host-acts": {
+    "counts": "acts and follows the host contract declares",
+    "count": 361,
+    "direction": "fall",
+    "files": ["packages/host/src/contract/*.ts"],
+    "except": ["**/*.test.*"],
+    "pattern": "\\b(?:hostAct|liveFollow)\\("
+  },
+  "hosted-clients": {
+    "counts": "Hosted*Client classes",
+    "count": 15,
+    "direction": "fall",
+    "files": ["{apps,packages}/**/*.{ts,tsx}"],
+    "except": ["**/*.test.*"],
+    "pattern": "\\bclass Hosted[A-Za-z]*Client\\b"
+  },
+  "host-follow-files": {
+    "counts": "packages/host/src/*-follow.ts files",
+    "count": 29,
+    "direction": "fall",
+    "files": ["packages/host/src/*-follow.ts"]
+  },
+  "app-state-slices": {
+    "counts": "server-state slices, the rows of HOST_READ_SLICE",
+    "count": 72,
+    "direction": "fall",
+    "files": ["packages/host/src/app-state.ts"],
+    "pattern": "^ {2}\\[LIVE_READ\\.[A-Z_]+\\]: \\{(?: keys:|$)"
+  },
+  "after-response": {
+    "counts": "afterResponse( sites",
+    "count": 99,
+    "direction": "fall",
+    "files": ["{apps,packages}/**/*.{ts,tsx}"],
+    "except": ["**/*.test.*"],
+    "pattern": "\\bafterResponse\\("
+  },
+  "reach-helpers-outside-database": {
+    "counts": "references to a reach helper outside packages/database",
+    "count": 335,
+    "direction": "fall",
+    "files": ["{apps,packages}/**/*.{ts,tsx}"],
+    "except": ["packages/database/**", "**/*.test.*"],
+    "pattern": "\\b(?:workspaceReachableBy|taskReachableBy|agentReachableBy|itemVisibleTo|answeredWorkspace|managedWorkspace|isWorkspaceMember|readVisibleAgent)\\b"
+  },
+  "hosted-api-versions": {
+    "counts": "constants naming a hosted API version, HOSTED_API_VERSION and HOSTED_API_FLOOR among them",
+    "count": 10,
+    "direction": "fall",
+    "files": ["{apps,packages}/**/*.{ts,tsx}"],
+    "except": ["**/*.test.*"],
+    "pattern": "\\bconst [A-Z_]*API_(?:VERSION|FLOOR) = \\d+;"
+  },
+  "import-cycle-edges": {
+    "counts": "import edges import-cycle-baseline.json names",
+    "count": 51,
+    "direction": "fall",
+    "files": ["tools/oxlint/vespin/import-cycle-baseline.json"],
+    "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
+  },
+  "agent-machine-outside-machine": {
+    "counts": "AGENT_MACHINE references in packages/service/src outside agents/machine",
+    "count": 107,
+    "direction": "fall",
+    "files": ["packages/service/src/**/*.ts"],
+    "except": ["packages/service/src/agents/machine/**", "**/*.test.*"],
+    "pattern": "\\bAGENT_MACHINE\\b"
+  },
+  "editors": {
+    "counts": "new Editor( sites",
+    "count": 3,
+    "direction": "fall",
+    "files": ["{apps,packages}/**/*.{ts,tsx}"],
+    "except": ["**/*.test.*"],
+    "pattern": "\\bnew Editor\\("
+  },
+  "create-task-once": {
+    "counts": "createTaskOnce references outside the store that defines it",
+    "count": 8,
+    "direction": "fall",
+    "files": ["{apps,packages}/**/*.{ts,tsx}"],
+    "except": ["packages/database/**", "**/*.test.*"],
+    "pattern": "\\bcreateTaskOnce\\b"
+  }
+}
