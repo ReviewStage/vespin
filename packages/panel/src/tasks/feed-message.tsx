@@ -711,8 +711,8 @@ function useSentPictureDoor(sent: SentRow): AgentPictureDoor {
   );
 
   return useMemo(
-    () => (itemId === null ? agentDoor : { owner: itemId, read: readInbox }),
-    [agentDoor, itemId, readInbox],
+    () => (itemId === null ? agentDoor : { owner: itemId, read: readInbox, shownBy: sent.agentId }),
+    [agentDoor, itemId, readInbox, sent.agentId],
   );
 }
 

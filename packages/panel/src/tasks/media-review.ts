@@ -19,8 +19,6 @@ import {
   useHeldEdits,
 } from "./page-review.js";
 
-export const MEDIA_REVIEW_LEAD = "Sent as you to the agent that showed the picture.";
-
 interface HeldMediaComment extends PendingComment {
   readonly mediaId: string;
   readonly quote: string;

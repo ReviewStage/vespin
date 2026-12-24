@@ -204,6 +204,7 @@ import {
   useCommentFocus,
 } from "./comment-focus.js";
 import { CommentMenu, CommentTools } from "./comment-menu.js";
+import { CommentsTo, ReviewTo } from "./comment-recipients.js";
 import { REPLY_LOOK, REPLY_VARIANT, type ReplyVariant } from "./comment-variant.js";
 import {
   CommentFiles,
@@ -213,7 +214,7 @@ import {
 import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
-import { MEDIA_REVIEW_LEAD, useMediaReview } from "./media-review.js";
+import { useMediaReview } from "./media-review.js";
 import { listedSubject } from "./mentioned-agent-card.js";
 import { useMentionedPlace } from "./mentioned-place.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
@@ -1149,6 +1150,7 @@ function ReplyField({
   variant = REPLY_VARIANT.REPLY,
   review,
   files: opening,
+  toOf,
 }: {
   label: string;
   place: CommentPlace;
@@ -1163,6 +1165,7 @@ function ReplyField({
   variant?: ReplyVariant;
   review?: CommentReview | undefined;
   files?: readonly AgentAttachment[] | undefined;
+  toOf: (words: string) => ReactNode;
 }): React.JSX.Element {
   const { draft, update } = useDraft(place);
   const [held, setHeld] = useState<readonly AgentAttachment[]>(opening ?? NO_ATTACHMENTS);
@@ -1288,70 +1291,73 @@ function ReplyField({
   );
 
   return (
-    <MessageBox
-      box={box}
-      look={REPLY_LOOK[variant]}
-      className="comment-field"
-      data-variant={variant}
-      data-held={files.attachments.length > 0 || files.reading || box.dictating}
-      {...files.drop.target}
-      head={
-        unsent.length === 0 ? null : (
-          <div className="comment-unsent" data-unsent="">
-            {unsent.map((each) => (
-              <CommentBody
-                key={each.key}
-                chips={attachmentChips(each.attachments)}
-                words={each.words}
+    <div className="flex flex-col gap-tight-gap">
+      {toOf(words)}
+      <MessageBox
+        box={box}
+        look={REPLY_LOOK[variant]}
+        className="comment-field"
+        data-variant={variant}
+        data-held={files.attachments.length > 0 || files.reading || box.dictating}
+        {...files.drop.target}
+        head={
+          unsent.length === 0 ? null : (
+            <div className="comment-unsent" data-unsent="">
+              {unsent.map((each) => (
+                <CommentBody
+                  key={each.key}
+                  chips={attachmentChips(each.attachments)}
+                  words={each.words}
+                />
+              ))}
+              <ErrorState
+                onRetry={retry}
+                failure={failureShown({
+                  surface: FAILURE_SURFACE.DESCRIPTION_COMMENT_SEND,
+                  cause:
+                    failure === undefined ? FAILURE_CONDITION.NOT_KEPT : FAILURE_CONDITION.REFUSED,
+                })}
+                also={
+                  <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={discard.ask}>
+                    {COMMENT_WORDS.DISCARD}
+                  </TextButton>
+                }
+              >
+                {failure ??
+                  (unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY)}
+              </ErrorState>
+              <ConfirmDialog
+                open
+                confirm={discard}
+                question={unsent.length === 1 ? DISCARD_QUESTION : DISCARD_MANY_QUESTION}
               />
-            ))}
-            <ErrorState
-              onRetry={retry}
-              failure={failureShown({
-                surface: FAILURE_SURFACE.DESCRIPTION_COMMENT_SEND,
-                cause:
-                  failure === undefined ? FAILURE_CONDITION.NOT_KEPT : FAILURE_CONDITION.REFUSED,
-              })}
-              also={
-                <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={discard.ask}>
-                  {COMMENT_WORDS.DISCARD}
-                </TextButton>
+            </div>
+          )
+        }
+        actions={other}
+        send={{
+          label: holds
+            ? PAGE_REVIEW_WORDS.ADD
+            : label === COMMENT_WORDS.ADD
+              ? COMMENT_WORDS.COMMENT
+              : COMMENT_WORDS.REPLY,
+          empty: words.trim() === "",
+          held: files.reading || unsent.length > 0,
+        }}
+        notes={[
+          unsent.length === 0 && failure !== undefined
+            ? {
+                words: failure,
+                failure: failureShown({
+                  surface: FAILURE_SURFACE.DESCRIPTION_COMMENT_SEND,
+                  cause: FAILURE_CONDITION.REFUSED,
+                  refused: true,
+                }),
               }
-            >
-              {failure ??
-                (unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY)}
-            </ErrorState>
-            <ConfirmDialog
-              open
-              confirm={discard}
-              question={unsent.length === 1 ? DISCARD_QUESTION : DISCARD_MANY_QUESTION}
-            />
-          </div>
-        )
-      }
-      actions={other}
-      send={{
-        label: holds
-          ? PAGE_REVIEW_WORDS.ADD
-          : label === COMMENT_WORDS.ADD
-            ? COMMENT_WORDS.COMMENT
-            : COMMENT_WORDS.REPLY,
-        empty: words.trim() === "",
-        held: files.reading || unsent.length > 0,
-      }}
-      notes={[
-        unsent.length === 0 && failure !== undefined
-          ? {
-              words: failure,
-              failure: failureShown({
-                surface: FAILURE_SURFACE.DESCRIPTION_COMMENT_SEND,
-                cause: FAILURE_CONDITION.REFUSED,
-                refused: true,
-              }),
-            }
-          : undefined,
-      ]}
-    />
+            : undefined,
+        ]}
+      />
+    </div>
   );
 }
 
@@ -1705,6 +1711,9 @@ function ThreadCard({
             taskId: commentHome(doors.control),
             on: { threadId: thread.id },
           }}
+          toOf={(words) => (
+            <CommentsTo control={doors.control} comments={[{ thread, words }]} belowThread />
+          )}
           autoFocus={pressed}
           failure={note}
           review={
@@ -1745,6 +1754,7 @@ export function NewCommentCard({
   onCancel,
   review,
   files,
+  toOf,
 }: {
   draft: CommentPlace;
   place?: ThreadPlace;
@@ -1757,6 +1767,7 @@ export function NewCommentCard({
   onCancel: () => void;
   review?: CommentReview | undefined;
   files?: readonly AgentAttachment[] | undefined;
+  toOf: (words: string) => ReactNode;
 }): React.JSX.Element {
   return (
     <CommentCard place={place} open data-thread={PENDING_THREAD}>
@@ -1765,6 +1776,7 @@ export function NewCommentCard({
         label={COMMENT_WORDS.ADD}
         place={draft}
         files={files}
+        toOf={toOf}
         autoFocus
         onCancel={onCancel}
         variant={REPLY_VARIANT.FIRST}
@@ -1818,6 +1830,7 @@ function PendingCard({
       place={place}
       head={head}
       files={files}
+      toOf={(words) => <CommentsTo control={doors.control} comments={[{ words }]} />}
       onCancel={onCancel}
       review={review}
       onSend={(words, clientKey, attachments) => {
@@ -4411,7 +4424,7 @@ export function MediaReviewPress({
   return (
     <CommentReviewPress
       review={review}
-      lead={MEDIA_REVIEW_LEAD}
+      toOf={(summary) => <ReviewTo control={control} held={review.held} summary={summary} />}
       pendingOf={(held, busy) => <PendingPageComment comment={held} review={review} busy={busy} />}
     />
   );

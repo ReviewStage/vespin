@@ -6,6 +6,7 @@ import {
   type DescriptionCommentThread,
 } from "./description-comment-wire.js";
 import { markersAsNames } from "./file-marker.js";
+import { askedInWords } from "./mention-link.js";
 import { plainWords } from "./plain-words.js";
 import { READ_MARK, type ReadMark } from "./read-mark.js";
 import { IRREVERSIBLE_WORDS } from "./words.js";
@@ -70,6 +71,42 @@ export function threadComments(
   thread: DescriptionCommentThread,
 ): readonly DescriptionCommentEntry[] {
   return thread.entries.filter((entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT);
+}
+
+export function agentsInThread(
+  thread: Pick<DescriptionCommentThread, "entries">,
+): readonly string[] {
+  const agentIds = thread.entries.flatMap((entry) => {
+    const agentId =
+      entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED
+        ? entry.asked?.agentId
+        : entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT &&
+            entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.AGENT
+          ? entry.writer.agentId
+          : undefined;
+
+    return agentId === undefined ? [] : [agentId];
+  });
+
+  return [...new Set(agentIds)];
+}
+
+export interface AddressedComment {
+  readonly thread?: Pick<DescriptionCommentThread, "entries"> | undefined;
+  readonly words: string;
+}
+
+export function commentRecipients(
+  shownBy: string | undefined,
+  comments: readonly AddressedComment[],
+): readonly string[] {
+  return [
+    ...new Set([
+      ...(shownBy === undefined ? [] : [shownBy]),
+      ...comments.flatMap(({ thread }) => (thread === undefined ? [] : agentsInThread(thread))),
+      ...comments.flatMap(({ words }) => askedInWords(words)),
+    ]),
+  ];
 }
 
 function commentPreview(words: string): string {

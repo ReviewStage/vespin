@@ -142,6 +142,7 @@ export function DescriptionPictures({
           note={heading === undefined ? undefined : sectionNote?.(heading)}
           withComments={viewing.withComments}
           commentHolder={holder}
+          reviews
         />
       )}
     </DescriptionPicturesContext>

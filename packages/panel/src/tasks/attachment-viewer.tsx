@@ -112,6 +112,7 @@ import {
   type MediaCommentsContextValue,
   useMediaCommentsContext,
   usePictureCommentHolder,
+  usePictureShownBy,
 } from "./media-comments-context.js";
 import { settlePictureComment, useAnsweredAsk, usePictureCommentAsk } from "./page-section-ask.js";
 import { useDescriptionComments } from "./use-description-comments.js";
@@ -834,7 +835,15 @@ export function AttachmentViewer({
   );
 
   const heldBy = usePictureCommentHolder();
-  const commentsControl = useDescriptionComments(commentsSubject, true, commentHolder ?? heldBy);
+  const shownBy = usePictureShownBy();
+
+  const commentsControl = useDescriptionComments(
+    commentsSubject,
+    true,
+    commentHolder ?? heldBy,
+    commentHolder === undefined ? shownBy : undefined,
+  );
+
   const recountComments = useRecountMediaComments();
   const { readerId } = useMemberDirectory();
   const openComments = commentsControl?.threads.filter(openThread).length;

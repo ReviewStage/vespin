@@ -1940,6 +1940,7 @@ function TaskPagePane({
     useMemo(() => (taskId === undefined ? { pageId } : { taskId, pageId }), [taskId, pageId]),
     true,
     holder,
+    pane.page.shownBy?.agentId,
   );
 
   return (

@@ -25,6 +25,7 @@ import { readPageById } from "@repo/database/models/task-pages";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { TOPIC } from "@repo/database/sync/notification";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { agentsInThread } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -236,17 +237,10 @@ function agentsIn(
   thread: DescriptionCommentThread,
   writer: DescriptionCommentAsked | undefined,
 ): readonly DescriptionCommentAsked[] {
-  const joined = thread.entries.flatMap((entry) => {
-    const agentId =
-      entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED
-        ? entry.asked?.agentId
-        : entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT &&
-            entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.AGENT
-          ? entry.writer.agentId
-          : undefined;
-
-    return agentId === undefined ? [] : [{ actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId }];
-  });
+  const joined = agentsInThread(thread).map((agentId) => ({
+    actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
+    agentId,
+  }));
 
   return writer === undefined ? joined : [writer, ...joined];
 }

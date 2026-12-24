@@ -25,7 +25,6 @@ export interface ReviewWords {
   readonly open: string;
   readonly openWith: (count: number) => string;
   readonly title: string;
-  readonly lead: (count: number) => string;
   readonly body: string;
   readonly placeholder: string;
   readonly send: string;
@@ -66,7 +65,7 @@ function ReviewPanel({
   open,
   id,
   words,
-  count,
+  to,
   draft,
   sending,
   pending,
@@ -79,7 +78,7 @@ function ReviewPanel({
   open: boolean;
   id: string;
   words: ReviewWords;
-  count: number;
+  to: ReactNode;
   draft: ReviewDraft;
   sending: boolean;
   pending: readonly PendingItem[];
@@ -127,7 +126,7 @@ function ReviewPanel({
       onDismiss={onClose}
       onLeave={onLeave}
     >
-      <p className="m-0 -mt-ui-8 text-muted-foreground">{words.lead(count)}</p>
+      {to}
       {pending.length === 0 ? null : (
         <BlockList as={BLOCK_LIST_ELEMENT.OL} label={PENDING_WORDS.PENDING}>
           {pending.map((item) => (
@@ -174,6 +173,7 @@ function ReviewPanel({
 export function ReviewPress({
   className,
   words,
+  to,
   count,
   open,
   onOpen: setOpen,
@@ -187,6 +187,7 @@ export function ReviewPress({
 }: {
   className: string;
   words: ReviewWords;
+  to: ReactNode;
   count: number;
   open: boolean;
   onOpen: (open: boolean) => void;
@@ -242,7 +243,7 @@ export function ReviewPress({
           open={open}
           id={panelId}
           words={words}
-          count={count}
+          to={to}
           draft={{ ...draft, submit }}
           sending={sending}
           pending={pending}

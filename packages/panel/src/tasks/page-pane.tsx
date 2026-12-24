@@ -141,6 +141,7 @@ import {
   unreadLabel,
   withQuote,
 } from "./comment-focus.js";
+import { ReviewTo } from "./comment-recipients.js";
 import {
   COMMENTS_COLUMN,
   COMMENTS_WIDTH,
@@ -152,12 +153,7 @@ import { useSaveText } from "./file-menu.js";
 import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";
 import { PageOutline, usePageOutline } from "./page-outline.js";
-import {
-  CommentReviewPress,
-  PAGE_REVIEW_LEAD,
-  type PageReviewControl,
-  usePageReview,
-} from "./page-review.js";
+import { CommentReviewPress, type PageReviewControl, usePageReview } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
 import {
   settlePageComment,
@@ -1137,7 +1133,9 @@ function PagePaneBody({
           {review.held.length > 0 ? (
             <CommentReviewPress
               review={review}
-              lead={PAGE_REVIEW_LEAD}
+              toOf={(summary) => (
+                <ReviewTo control={comments.control} held={review.held} summary={summary} />
+              )}
               pendingOf={(held, busy) => (
                 <PENDING_PAGE_COMMENT
                   comment={held}

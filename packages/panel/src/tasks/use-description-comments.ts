@@ -214,6 +214,7 @@ export function useDescriptionComments(
   subject: CommentSubject | undefined,
   onScreen: boolean,
   holder?: CommentHolder,
+  shownBy?: string,
 ): DescriptionCommentsControl | undefined {
   const drawn = useDrawnComments(subject);
   useCommentsOpenSpan(
@@ -348,6 +349,7 @@ export function useDescriptionComments(
             ...(pageId === undefined ? undefined : { pageId }),
             ...(mediaId === undefined ? undefined : { mediaId }),
             ...(holder === undefined ? undefined : { holder }),
+            ...(shownBy === undefined ? undefined : { shownBy }),
             threads: rows ?? NO_THREADS,
             read: isSuccess,
             failed: isError,
@@ -363,6 +365,7 @@ export function useDescriptionComments(
       pageId,
       mediaId,
       holder,
+      shownBy,
       refused,
       rows,
       isSuccess,

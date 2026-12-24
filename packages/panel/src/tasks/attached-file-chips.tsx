@@ -132,6 +132,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
         onClose={() => setViewing(undefined)}
         action={action}
         withComments={commentsAsked}
+        reviews
       />
     );
 

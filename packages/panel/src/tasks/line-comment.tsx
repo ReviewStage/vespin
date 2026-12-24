@@ -8,6 +8,7 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { useState } from "react";
 import { type CommentLines, commentLinesLabel } from "./changes-model.js";
 import { CommentEditor, overCommentBound } from "./comment-editor.js";
+import { ToGitHub } from "./comment-recipients.js";
 import { REPLY_VARIANT } from "./comment-variant.js";
 import {
   PullRequestWriteNote,
@@ -95,6 +96,7 @@ export function LineComment({
       <p className="line-comment-head m-0 text-caption-inline font-ui-semibold text-muted-foreground">
         {LINE_WORDS.on(commentLinesLabel(lines))}
       </p>
+      <ToGitHub />
       <CommentEditor
         variant={REPLY_VARIANT.FIRST}
         label={LINE_WORDS.FIELD}
