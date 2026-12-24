@@ -641,8 +641,10 @@ function useTreeRows(reading: boolean, workspaceId: string | undefined): readonl
         byParent.set(parentTaskId, [...(byParent.get(parentTaskId) ?? []), id]);
     }
 
+    const openIdSet = new Set(openIds);
+
     const descendants = reached(openIds, (id) => byParent.get(id) ?? []).filter(
-      (id) => !openIds.includes(id),
+      (id) => !openIdSet.has(id),
     );
 
     setBelow((was) => (sameIds(was, descendants) ? was : descendants));
@@ -792,23 +794,41 @@ export function useTasksListing(
 
   const taskPullRequests = useTaskPullRequestsOf(shownIds);
 
+  const workspaceId = workspace?.id;
+  const shared = (workspace?.memberCount ?? 1) > 1;
+
+  const tasksHead = drawsTree
+    ? tasksHeadOf(treeView.assignedTo, shared, readerId, (userId) => nameOf(userId, members, tasks))
+    : "";
+
+  const tree = useMemo(
+    () =>
+      !drawsTree
+        ? NO_TREE
+        : keepTree(
+            taskTree({
+              view: { tasks, taskSections, repositoryPins },
+              workspaceId,
+              readerId,
+              noRepository: NO_REPOSITORY,
+              tasksHead,
+              treeView,
+            }),
+          ),
+    [
+      drawsTree,
+      keepTree,
+      tasks,
+      taskSections,
+      repositoryPins,
+      workspaceId,
+      readerId,
+      tasksHead,
+      treeView,
+    ],
+  );
+
   const rest = useMemo(() => {
-    const shared = (workspace?.memberCount ?? 1) > 1;
-    const personName = (userId: string) => nameOf(userId, members, tasks);
-
-    const tree = !drawsTree
-      ? NO_TREE
-      : keepTree(
-          taskTree({
-            view: { tasks, taskSections, repositoryPins },
-            workspaceId: workspace?.id,
-            readerId,
-            noRepository: NO_REPOSITORY,
-            tasksHead: tasksHeadOf(treeView.assignedTo, shared, readerId, personName),
-            treeView,
-          }),
-        );
-
     const lookOf = (task: TaskSummary) =>
       taskRowLook(task, waiting.byTask.get(task.id) ?? 0, taskPullRequests);
 
@@ -864,8 +884,8 @@ export function useTasksListing(
       relations,
     };
   }, [
-    keepTree,
-    drawsTree,
+    tree,
+    shared,
     acts,
     write,
     tasks,
@@ -875,7 +895,6 @@ export function useTasksListing(
     taskPullRequests,
     view,
     taskSections,
-    repositoryPins,
     workspace,
     readerId,
     waiting,
