@@ -11,7 +11,12 @@ const runnerGroupSchema = Schema.Struct({
   startedAt: Schema.Number,
 });
 
-export type RunnerGroup = typeof runnerGroupSchema.Type;
+type RunnerGroup = typeof runnerGroupSchema.Type;
+
+interface KeptRunnerGroups {
+  readonly groups: readonly RunnerGroup[];
+  readonly unread: number;
+}
 
 const runnerGroupJson = Schema.fromJsonString(runnerGroupSchema);
 const decodeRunnerGroup = Schema.decodeUnknownOption(runnerGroupJson);
@@ -53,7 +58,7 @@ export const keepRunnerGroup = (stateRoot: string, agentId: string, group: numbe
     yield* fileSystem.makeDirectory(folder, { recursive: true, mode: 0o700 });
     const text = yield* encodeRunnerGroup({ group, startedAt });
     yield* fileSystem.writeFileString(path.join(folder, agentId), text);
-  }).pipe(Effect.ignore);
+  });
 
 export const forgetRunnerGroup = (stateRoot: string, agentId: string) =>
   Effect.gen(function* () {
@@ -70,17 +75,19 @@ export const keptRunnerGroups = (stateRoot: string) =>
     const path = yield* Path.Path;
     const folder = path.join(stateRoot, RUNNER_GROUPS_FOLDER);
     const agents = yield* fileSystem.readDirectory(folder);
-    const kept: RunnerGroup[] = [];
+    const groups: RunnerGroup[] = [];
+    let unread = 0;
 
     for (const agentId of agents) {
       const text = yield* Effect.option(fileSystem.readFileString(path.join(folder, agentId)));
       const read = Option.flatMap(text, decodeRunnerGroup);
 
-      if (Option.isSome(read)) kept.push(read.value);
+      if (Option.isSome(read)) groups.push(read.value);
+      else unread += 1;
     }
 
-    return kept;
-  }).pipe(Effect.orElseSucceed((): readonly RunnerGroup[] => []));
+    return { groups, unread };
+  }).pipe(Effect.orElseSucceed((): KeptRunnerGroups => ({ groups: [], unread: 0 })));
 
 export const forgetRunnerGroups = (stateRoot: string) =>
   Effect.gen(function* () {
