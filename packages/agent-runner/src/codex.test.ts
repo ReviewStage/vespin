@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { type Cause, Effect, Fiber, Layer, Logger, Match, Queue, Stream } from "effect";
+import { type Cause, Deferred, Effect, Fiber, Layer, Logger, Match, Queue, Stream } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -21,6 +21,7 @@ import {
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
   RUNNER_PLACE,
+  RUNNER_TRANSCRIPTS,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
 import {
@@ -316,6 +317,102 @@ it.effect(
       assert.equal(existsSync(join(home, escaping)), false, "a rollout written outside the home");
       vi.restoreAllMocks();
       rmSync(home, { recursive: true, force: true });
+    }),
+);
+
+it.effect(
+  "ends the launch failed where the service never takes the finished turn's rollout, so a turn the next sandbox cannot resume is never said kept",
+  () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), "codex-home-"));
+      const path = join(home, "rollout.jsonl");
+      const refused = Deferred.makeUnsafe<void>();
+
+      const fetching = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        const { call } = JSON.parse(String(init?.body));
+
+        if (call !== RUNNER_TRANSCRIPTS.CALL.APPEND) return Response.json({ subkeys: [] });
+        Deferred.doneUnsafe(refused, Effect.void);
+
+        return new Response(null, { status: 503 });
+      });
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          fetching.mockRestore();
+          rmSync(home, { recursive: true, force: true });
+        }),
+      );
+
+      const resumed: Exchange = {
+        ...exchange(RESUMED, 2),
+        reply: [{ id: 0, result: { thread: { id: THREAD, path } } }],
+      };
+
+      const turn: Exchange = {
+        ...RESUMED_TURN,
+        beforeReply: () =>
+          Effect.sync(() => appendFileSync(path, `${JSON.stringify({ type: "response_item" })}\n`)),
+      };
+
+      const service = fakeService();
+
+      const { write, run, logged } = yield* launch(
+        [{ exchanges: [exchange(RESUMED, 0), exchange(RESUMED, 1), resumed, turn] }],
+        service,
+        { ...ENV, CODEX_HOME: home },
+      );
+
+      yield* write({
+        ...CONFIG,
+        threadId: THREAD,
+        transcriptsUrl: "https://app.test/api/agents/runner-transcripts",
+      });
+      yield* write(message("What exact line did you first write to PROBE.md?", LINE.FIRST));
+      yield* Deferred.await(refused);
+
+      while (run.pollUnsafe() === undefined) {
+        yield* TestClock.adjust("1 second");
+        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+      }
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+      expect(service.applied.at(-1)?.message).toEqual({
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: "the thread's rollout could not be kept at the service",
+      });
+      expect(logged.join("\n")).toContain("The transcript store answered 503");
+    }),
+);
+
+it.effect(
+  "ends the launch failed before any turn where Codex refuses the rewind, so the agent never goes on with the removed message in its context",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const refusing: Exchange = {
+        method: "thread/turns/list",
+        reply: [{ id: 0, error: { code: -32600, message: "the turns are unavailable" } }],
+      };
+
+      const { spawned, write, run } = yield* launch(
+        [{ exchanges: [...RESUME, refusing, RESUMED_TURN] }],
+        service,
+      );
+
+      yield* write({ ...CONFIG, threadId: THREAD, rewindBefore: LINE.STEERED });
+      yield* write(message("What exact line did you first write to PROBE.md?", LINE.FIRST));
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+      expect(received(spawned[0], "turn/start")).toEqual([]);
+      expect(spawned[0]?.ended).toBe(true);
+      expect(service.applied.at(-1)?.message).toEqual({
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: "thread/turns/list: the turns are unavailable",
+      });
     }),
 );
 

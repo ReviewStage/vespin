@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import { Effect } from "effect";
+import { type Cause, Effect, Predicate } from "effect";
 import { RUNNER_TRANSCRIPTS, rolloutSubpathContained } from "./protocol.js";
-import type { transcriptStore } from "./transcripts.js";
+import { TranscriptRefused, type transcriptStore } from "./transcripts.js";
 
 const CODEX_PROJECT = RUNNER_TRANSCRIPTS.CODEX_PROJECT;
 
@@ -16,6 +16,14 @@ export interface RolloutMirror {
   readonly path: string;
   readonly subpath: string;
   sent: number;
+}
+
+export function rolloutFailureKind({ cause }: Cause.UnknownError): string {
+  if (cause instanceof TranscriptRefused) return cause.message;
+
+  if (Predicate.hasProperty(cause, "code") && Predicate.isString(cause.code)) return cause.code;
+
+  return cause instanceof Error ? cause.name : "unknown";
 }
 
 export const restoreRollouts = Effect.fn("agent-runner/codex/restoreRollouts")(function* (
