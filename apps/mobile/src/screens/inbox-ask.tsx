@@ -107,9 +107,11 @@ import type { AnswerEditing } from "../agents/use-agent-composer.js";
 import { attachActions } from "../attach-menu.js";
 import { messageFiles } from "../inbox/message-files.js";
 import { SetupAskCard } from "../inbox/setup-cards.js";
+import { useDraftNote } from "../inbox/use-draft-note.js";
 import type { InboxThreadHeld, ThreadFiles } from "../inbox/use-inbox.js";
 import {
   type ThreadAnswer,
+  useStoredThreadDraft,
   useThreadAnswer,
   useThreadDraft,
   useUndeliveredShown,
@@ -760,7 +762,9 @@ export function ThreadComposer({
     | undefined;
 }) {
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
-  const { draft, answerReady, nods } = useThreadDraft(answer);
+  const draft = useStoredThreadDraft(answer.item);
+  const { note, onNote, flush } = useDraftNote(item.id, draft.note, publishNote);
+  const { answerReady, nods } = answer.shownWith({ ...draft, note });
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
   const box = useAgentBox(item.agentId, useAgentRow(item.agentId));
   const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
@@ -802,8 +806,12 @@ export function ThreadComposer({
   };
 
   const pictures = useMemo(() => attachedFiles(draft.attachments), [draft.attachments]);
-  const onNote = (note: string) => onDraft((now) => ({ ...now, note }));
-  const dictated = useDictation(draft.note, onNote);
+
+  function publishNote(note: string) {
+    onDraft((now) => ({ ...now, note }));
+  }
+
+  const dictated = useDictation(note, onNote);
   const dictating = dictated.dictation.phase !== DICTATION_PHASE.IDLE;
 
   useEffect(() => {
@@ -814,7 +822,7 @@ export function ThreadComposer({
 
   const pills = useComposerPills(
     {
-      words: draft.note,
+      words: note,
       onWords: onNote,
       pictures: { attached: pictures, pending: attaching.pending, detach },
     },
@@ -844,30 +852,33 @@ export function ThreadComposer({
       ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER
       : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
 
-  const composerPills =
-    onFocusChange === undefined
-      ? pills
-      : {
-          ...pills,
-          onFocusChange: (focused: boolean) => {
-            pills.onFocusChange?.(focused);
-            onFocusChange(focused);
-          },
-        };
+  const composerPills = {
+    ...pills,
+    onFocusChange: (focused: boolean) => {
+      if (!focused) flush();
+      pills.onFocusChange?.(focused);
+      onFocusChange?.(focused);
+    },
+  };
 
   const sendWith = afterSent(startsNew || onSend === undefined ? sendTyped : onSend, onSent);
 
   const props = {
     placeholder,
-    words: draft.note,
+    words: note,
     onWords: onNote,
     pills: composerPills,
     sendable: !startsNew && (sendable ?? (answerReady || nods)) && !attaching.reading,
-    onSend: (typed: string) =>
-      !attaching.reading &&
-      (onUnarchive === undefined || nods
-        ? sendWith(typed)
-        : onUnarchive().then((took) => took && sendWith(typed))),
+    onSend: (typed: string) => {
+      flush(typed);
+
+      return (
+        !attaching.reading &&
+        (onUnarchive === undefined || nods
+          ? sendWith(typed)
+          : onUnarchive().then((took) => took && sendWith(typed)))
+      );
+    },
     sendAs: nods ? GOT_IT_SEND : undefined,
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     head,

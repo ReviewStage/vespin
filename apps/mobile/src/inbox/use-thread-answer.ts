@@ -1048,10 +1048,14 @@ export function useStartsAsNew(itemId: string | undefined): boolean {
   );
 }
 
-export function useThreadDraft(answer: ThreadAnswer): ThreadDraftShown {
-  const { item } = answer;
+export function useStoredThreadDraft(item: InboxItem): InboxDraft {
   const holding = useMemo(() => heldOf(item), [item]);
-  const draft = useHeldValue(holding, (held) => held.draft);
+
+  return useHeldValue(holding, (held) => held.draft);
+}
+
+export function useThreadDraft(answer: ThreadAnswer): ThreadDraftShown {
+  const draft = useStoredThreadDraft(answer.item);
 
   return { draft, ...answer.shownWith(draft) };
 }

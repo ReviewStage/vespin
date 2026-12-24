@@ -5,7 +5,6 @@ import { HOME_TILE, type HomeTile, homeTiles } from "@repo/features/home-groups-
 import { IOS_CATCH_UP_ROUTE, iosRouteOnTab } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LIST_READ } from "@repo/features/list-read-model";
-import { UNSENT_SEND_KIND } from "@repo/features/unsent-sends";
 import { openTaskCount } from "@repo/host/open-task-count";
 import { GLYPH, type HomeTileShown } from "@repo/ui-native";
 import { useRouter } from "expo-router";
@@ -14,6 +13,7 @@ import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
 import {
+  unsentInboxIdsOf,
   useDraftsSentInboxItems,
   useWorkspaceDraftsCount,
   useWorkspaceUnsentSends,
@@ -92,12 +92,10 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const drafts = useWorkspaceDraftsCount(workspaceId);
 
-  const unsentInbox = useUnsentSends().all.some(
-    (send) => send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE,
-  );
+  const sends = useUnsentSends();
 
-  const inboxItems = useDraftsSentInboxItems(unsentInbox);
-  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
+  const inboxItems = useDraftsSentInboxItems(unsentInboxIdsOf(sends.all));
+  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems, sends);
   const tasksRead = useListRead();
 
   const openCount = useOpenTaskCount(workspaceId);
