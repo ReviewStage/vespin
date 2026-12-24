@@ -33,15 +33,14 @@ const TYPED: AwaitingLineMetadata = { channel: MESSAGE_CHANNEL.TYPED };
 
 const CHAT_ID_BYTES = 4;
 
+const KEYED_CHAT_ID_CHARS = 12;
+
 function mintedChatId(): string {
   return randomBytes(CHAT_ID_BYTES).toString("hex");
 }
 
 function keyedChatId(key: string): string {
-  return createHash("sha256")
-    .update(key)
-    .digest("hex")
-    .slice(0, CHAT_ID_BYTES * 2);
+  return createHash("sha256").update(key).digest("hex").slice(0, KEYED_CHAT_ID_CHARS);
 }
 
 const threadRootOf = /* @__PURE__ */ Effect.fnUntraced(function* (
