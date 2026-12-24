@@ -5,10 +5,14 @@ import { MinusIcon, PlusIcon } from "../../icons/lucide-glyphs.js";
 import type { FieldControl } from "../form-field/form-field.js";
 
 const SHELL =
-  "ui-number-field box-border inline-flex h-control max-w-full items-stretch overflow-hidden rounded-control border border-border-strong bg-field font-body text-body font-text text-foreground transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain focus-within:bg-field-focus has-aria-invalid:animate-field-shake has-aria-invalid:border-destructive data-disabled:opacity-disabled";
+  "ui-number-field box-border inline-flex h-control max-w-full items-stretch rounded-control border border-border-strong bg-field font-body text-body font-text text-foreground transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain focus-within:bg-field-focus data-refused:animate-field-shake data-refused:border-destructive data-disabled:opacity-disabled";
 
 const STEPPER =
   "m-0 flex w-control flex-none items-center justify-center border-0 bg-transparent p-0 text-muted-foreground cursor-press transition-[color,background-color,opacity] duration-(--ui-duration-hover) ease-motion-exit hover:not-data-disabled:bg-fill-strong hover:not-data-disabled:text-foreground active:not-data-disabled:bg-fill-pressed data-disabled:cursor-default data-disabled:opacity-disabled [&>svg]:size-control-icon";
+
+const STEPPER_START = `${STEPPER} rounded-s-control`;
+
+const STEPPER_END = `${STEPPER} rounded-e-control`;
 
 const VALUE = "flex min-w-ui-48 items-center justify-center gap-ui-2 px-ui-2 tabular-nums";
 
@@ -72,8 +76,9 @@ export function NumberField({
       largeStep={largeStep}
       format={WHOLE_NUMBER}
       disabled={disabled}
+      data-refused={field["aria-invalid"]}
     >
-      <NumberFieldPrimitive.Decrement className={STEPPER}>
+      <NumberFieldPrimitive.Decrement className={STEPPER_START}>
         <MinusIcon />
       </NumberFieldPrimitive.Decrement>
       <span className={VALUE}>
@@ -108,7 +113,7 @@ export function NumberField({
           </span>
         )}
       </span>
-      <NumberFieldPrimitive.Increment className={STEPPER}>
+      <NumberFieldPrimitive.Increment className={STEPPER_END}>
         <PlusIcon />
       </NumberFieldPrimitive.Increment>
     </NumberFieldPrimitive.Root>

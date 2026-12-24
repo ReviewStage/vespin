@@ -152,3 +152,7 @@ test("holding Increase keeps stepping and stops at the most", () => {
   expect(input().value).toBe("100");
   expect(increase.getAttribute("aria-disabled")).toBe("true");
 });
+
+test("the label is the input's own", () => {
+  expect(found<HTMLLabelElement>("label").control).toBe(input());
+});
