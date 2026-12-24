@@ -1514,15 +1514,26 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         const { agent } = started.value;
         const { agent: peer } = peerStarted.value;
 
-        yield* reactAgentMessage({
-          senderAgentId: peer.id,
-          lineId: "line-1",
-          reactorAgentId: agent.id,
-          kind: "thumbsup",
-          emoji: "👍",
-          reacted: true,
-          now: new Date("2026-12-09T12:00:00Z"),
-        });
+        const react = (lineId: string, reacted: boolean) =>
+          reactAgentMessage({
+            senderAgentId: peer.id,
+            lineId,
+            reactorAgentId: agent.id,
+            kind: "thumbsup",
+            emoji: "👍",
+            reacted,
+            now: new Date("2026-12-09T12:00:00Z"),
+          });
+
+        const reactionsOf = (agentId: string) =>
+          Effect.map(
+            askTranscript({ bearer: owner, agentId }),
+            ({ body }) =>
+              Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).queries.reactions?.rows,
+          );
+
+        assert.deepEqual(yield* reactionsOf(agent.id), []);
+        yield* react("line-1", true);
 
         const own = yield* askTranscript({ bearer: owner, agentId: agent.id });
         assert.equal(own.status, HOSTED_HTTP_STATUS.OK);
@@ -1542,15 +1553,21 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           "windowParts",
           "workers",
         ]);
-        assert.deepEqual(answer.queries.reactions?.rows, [
-          { lineId: "line-1", reactorAgentId: agent.id, kind: "thumbsup" },
-        ]);
 
-        const sender = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(
-          (yield* askTranscript({ bearer: owner, agentId: peer.id })).body,
-        );
+        const one = answer.queries.reactions?.rows;
+        assert.equal(one?.length, 1);
+        assert.deepEqual(yield* reactionsOf(peer.id), one);
 
-        assert.deepEqual(sender.queries.reactions?.rows, answer.queries.reactions?.rows);
+        yield* react("line-2", true);
+        const two = yield* reactionsOf(agent.id);
+        assert.equal(two?.length, 1);
+        assert.notDeepEqual(two, one);
+
+        yield* react("line-1", false);
+        const removed = yield* reactionsOf(agent.id);
+        assert.equal(removed?.length, 1);
+        assert.notDeepEqual(removed, two);
+        assert.notDeepEqual(removed, one);
 
         const idsOf = (rows: readonly unknown[] | undefined) =>
           Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })))(rows).map(
