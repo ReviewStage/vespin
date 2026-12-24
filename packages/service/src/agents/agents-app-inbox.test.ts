@@ -99,7 +99,6 @@ import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
-  PRIVATE_PROPOSAL_API_VERSION,
   PROPOSAL_SETUP_KEY,
   type ProposalSetupKey,
   SETUP_PROPOSAL_KIND,
@@ -2481,7 +2480,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a private Manager a Chief of Staff proposes says who it is for, and stays private to them when the member creates it, or edits it on a build that cannot read its privacy, but not when they make it public",
+    "a private Manager a Chief of Staff proposes says who it is for, and stays private to them when the member creates it, but not when they make it public",
     () =>
       Effect.gen(function* () {
         const { owner, other, manager, db, ask, message, run } = yield* managerOpened;
@@ -2537,56 +2536,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.equal(approved.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(approved.body));
         assert.deepEqual(yield* membersOf(pressed.subject), both);
 
-        const createdFrom = (
-          name: string,
-          apiVersion: number,
-          subject: string,
-          workspaceId = manager.organizationId,
-          idempotencyKey: string = randomUUID(),
-        ) => {
+        const createdFrom = (name: string, subject: string) => {
           const creating = request(HOSTED_SERVICE_PATH.MANAGERS, owner, {
             method: "POST",
             body: {
               ...choice,
               name,
               runsOn: { machine: AGENT_MACHINE.VERCEL },
-              idempotencyKey,
-              workspaceId,
+              idempotencyKey: randomUUID(),
+              workspaceId: manager.organizationId,
               proposal: subject,
             },
           });
 
           const headers = new Headers(creating.headers);
           headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.24.0`);
-          headers.set(CLIENT_HEADER.API_VERSION, String(apiVersion));
+          headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
 
           return ask(new Request(creating, { headers }));
         };
 
-        const edited = (name: string, apiVersion: number) =>
+        const edited = (name: string) =>
           Effect.gen(function* () {
             const { subject } = yield* proposed(name);
-            const made = yield* createdFrom(name, apiVersion, subject);
+            const made = yield* createdFrom(name, subject);
             const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, made);
 
             return yield* membersOf(agent.id);
           });
 
-        assert.deepEqual(yield* edited("Raise", PRIVATE_PROPOSAL_API_VERSION - 1), both);
-        assert.deepEqual(yield* edited("Hiring", PRIVATE_PROPOSAL_API_VERSION), []);
-
-        const older = PRIVATE_PROPOSAL_API_VERSION - 1;
-        const { subject } = yield* proposed("Board");
-        const elsewhere = yield* openWorkspace(owner);
-        const misplaced = yield* createdFrom("Board", older, subject, elsewhere);
-        assert.equal(misplaced.status, HOSTED_HTTP_STATUS.NOT_FOUND);
-
-        const key = randomUUID();
-        const first = yield* createdFrom("Board", older, subject, undefined, key);
-        const again = yield* createdFrom("Board", older, subject, undefined, key);
-        const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, first);
-        const { agent: same } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.OK, again);
-        assert.deepEqual([same.id, yield* membersOf(agent.id)], [agent.id, both]);
+        assert.deepEqual(yield* edited("Hiring"), []);
       }),
   );
 

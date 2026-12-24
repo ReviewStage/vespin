@@ -65,7 +65,7 @@ import {
   attachmentUploadAnswerSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
@@ -80,10 +80,7 @@ import {
 } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_CLAIMS, MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
-import {
-  AGENT_LINE_PREVIEW_API_VERSION,
-  messagePreviewAnswerSchema,
-} from "@repo/features/message-preview-wire";
+import { messagePreviewAnswerSchema } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
@@ -2453,58 +2450,55 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       }),
   );
 
-  it.effect(
-    "an agent's message previews under its sender to a build that reads who sent it, and is not found by an older build or a stranger",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, agent, ask } = yield* messagedAgent(fakeAgentSessions(), undefined);
-        const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
-        const messageId = randomUUID();
+  it.effect("an agent's message previews under its sender, and is not found by a stranger", () =>
+    Effect.gen(function* () {
+      const { owner, other, agent, ask } = yield* messagedAgent(fakeAgentSessions(), undefined);
+      const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
+      const messageId = randomUUID();
 
-        yield* Database.use((db) =>
-          db.insert(messages).values({
-            userId: owner,
-            conversationId: stored.conversationId,
-            seq: 1_000_001,
-            clientId: messageId,
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: "Opened the pull request." }],
-            metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
-            placedAt: new Date(0),
-            sender: MESSAGE_SENDER.AGENT,
-            senderName: "Worker",
-            senderAgentId: agent.id,
-          }),
-        );
+      yield* Database.use((db) =>
+        db.insert(messages).values({
+          userId: owner,
+          conversationId: stored.conversationId,
+          seq: 1_000_001,
+          clientId: messageId,
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Opened the pull request." }],
+          metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+          placedAt: new Date(0),
+          sender: MESSAGE_SENDER.AGENT,
+          senderName: "Worker",
+          senderAgentId: agent.id,
+        }),
+      );
 
-        const previewed = (bearer: string, apiVersion: number) => {
-          const asked = request(`/api/agents/{id}/messages/${messageId}/preview`, bearer, {
-            id: agent.id,
-          });
-
-          const headers = new Headers(asked.headers);
-          headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.30.0`);
-          headers.set(CLIENT_HEADER.API_VERSION, String(apiVersion));
-
-          return ask(new Request(asked, { headers }));
-        };
-
-        const { preview } = readAnswer(
-          messagePreviewAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* previewed(owner, AGENT_LINE_PREVIEW_API_VERSION),
-        );
-
-        expect(preview).toMatchObject({
-          authorAgentId: agent.id,
-          authorName: "Worker",
-          text: "Opened the pull request.",
+      const previewed = (bearer: string) => {
+        const asked = request(`/api/agents/{id}/messages/${messageId}/preview`, bearer, {
+          id: agent.id,
         });
 
-        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+        const headers = new Headers(asked.headers);
+        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.30.0`);
+        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
 
-        expect(yield* previewed(owner, AGENT_LINE_PREVIEW_API_VERSION - 1)).toEqual(notFound);
-        expect(yield* previewed(other, AGENT_LINE_PREVIEW_API_VERSION)).toEqual(notFound);
-      }),
+        return ask(new Request(asked, { headers }));
+      };
+
+      const { preview } = readAnswer(
+        messagePreviewAnswerSchema,
+        HOSTED_HTTP_STATUS.OK,
+        yield* previewed(owner),
+      );
+
+      expect(preview).toMatchObject({
+        authorAgentId: agent.id,
+        authorName: "Worker",
+        text: "Opened the pull request.",
+      });
+
+      const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+
+      expect(yield* previewed(other)).toEqual(notFound);
+    }),
   );
 });

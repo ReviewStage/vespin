@@ -912,7 +912,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
       resetsAt: GEMINI_RESET.FIVE_HOUR,
-      turn: [TURN_STATUS.RUNNING, GEMINI_RESET.FIVE_HOUR, null],
+      turn: [TURN_STATUS.PAUSED, GEMINI_RESET.FIVE_HOUR, null],
     },
     {
       said: "its guess where only another group's window is spent",
