@@ -118,24 +118,6 @@ function plusGroups(chosen: Chosen): readonly (readonly MenuEntry[])[] {
   ];
 }
 
-interface Mouse {
-  hovered: Element | null;
-}
-
-function browserKeepsFocusAndHover(): Mouse {
-  const mouse: Mouse = { hovered: null };
-  const matches = Element.prototype.matches;
-  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector) {
-    if (selector === ":focus-visible") return this === document.activeElement;
-
-    if (selector === ":hover") return this.contains(mouse.hovered);
-
-    return matches.call(this, selector);
-  });
-
-  return mouse;
-}
-
 function serversPanel(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="dialog"][aria-label="Servers"]');
 }
@@ -283,8 +265,7 @@ test("the button names the menu it opened while it stands, and none once it is c
   expect(more.getAttribute("aria-controls")).toBeNull();
 });
 
-test("one highlight glides to the item under the keyboard or the mouse, whichever moved last, holds across a rule, leaves for a dimmed item, and stays on a submenu's item while its submenu stands", () => {
-  const mouse = browserKeepsFocusAndHover();
+test("one highlight glides to the item under the keyboard or the mouse, whichever moved last, holds across a rule, leaves for a dimmed item, and hands over to the submenu it opens", () => {
   vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -297,49 +278,35 @@ test("one highlight glides to the item under the keyboard or the mouse, whicheve
   const menu = openMenu() ?? expect.fail("the menu is open");
 
   const lit = () =>
-    [...menu.querySelectorAll<HTMLElement>(".ui-menu-highlight")].map((each) => [
-      each.style.translate,
+    [...menu.querySelectorAll<HTMLElement>(".ui-menu-glow")].map((each) => [
+      each.style.transform,
       each.dataset["danger"],
     ]);
 
   const point = (to: Element) => {
-    mouse.hovered = to;
-    act(() => menu.focus());
     act(() => {
       to.dispatchEvent(new MouseEvent("pointermove", { bubbles: true }));
     });
   };
 
   key("ArrowDown");
-  expect(lit()).toEqual([["0px 68px", undefined]]);
-  const drawn = menu.querySelector(".ui-menu-highlight");
+  expect(lit()).toEqual([["translate(0px, 68px)", undefined]]);
+  const drawn = menu.querySelector(".ui-menu-glow");
   point(menu.querySelector("hr") ?? expect.fail("a rule parts the groups"));
-  expect(lit()).toEqual([["0px 68px", undefined]]);
+  expect(lit()).toEqual([["translate(0px, 68px)", undefined]]);
   point(button("Delete"));
-  expect(lit()).toEqual([["0px 102px", "true"]]);
-  expect(menu.querySelector(".ui-menu-highlight")).toBe(drawn);
+  expect(lit()).toEqual([["translate(0px, 102px)", "true"]]);
+  expect(menu.querySelector(".ui-menu-glow")).toBe(drawn);
   point(button("Move"));
   expect(lit()).toEqual([]);
   act(() => button("Delete").focus());
   key("ArrowUp");
-  expect(lit()).toEqual([["0px 68px", undefined]]);
+  expect(lit()).toEqual([["translate(0px, 68px)", undefined]]);
   key("End");
   key("ArrowUp");
   key("ArrowRight");
   expect(focused()).toBe("Repository");
-  expect(lit()).toEqual([["0px 136px", undefined]]);
-});
-
-test("a menu grows from its button's corner and a submenu from its item, neither under the entrance a plain surface plays", () => {
-  mount(createElement(Harness, { groups: viewGroups([]) }));
-  press(button("More"));
-  key("ArrowRight");
-
-  const entrances = [...document.querySelectorAll(".ui-menu")].map((menu) =>
-    [...menu.classList].filter((name) => name.startsWith("animate-")),
-  );
-
-  expect(entrances).toEqual([["animate-menu-grow"], ["animate-submenu-grow"]]);
+  expect(lit()).toEqual([]);
 });
 
 test("typing the start of an item's name moves to it, as a system menu's typeahead does", () => {
@@ -553,7 +520,8 @@ test("a right-click opens the same menu, and Escape hands focus to what was clic
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 10 }),
     );
   });
-  expect(openMenu()).not.toBeNull();
+  expect(document.activeElement).toBe(openMenu());
+  key("ArrowDown");
   expect(focused()).toBe("Rename");
   key("Escape");
   expect(openMenu()).toBeNull();
@@ -811,7 +779,6 @@ test("an item that opens a panel opens it beside the standing menu with its fiel
   key("ArrowRight");
   expect(serversPanel()).not.toBeNull();
   expect(openMenu()).not.toBeNull();
-  expect(item.hasAttribute("data-popup-open")).toBe(true);
   expect(item.getAttribute("aria-expanded")).toBe("true");
   expect(searching()).toBe(true);
 
@@ -1280,11 +1247,9 @@ async function hungAt(): Promise<[string, string] | undefined> {
   await placed();
   const menu = openMenu();
 
-  const at = /translate\((-?[\d.]+px), (-?[\d.]+px)\)/u.exec(
-    menu?.parentElement?.style.transform ?? "",
-  );
+  const panel = menu?.parentElement;
 
-  return at === null ? undefined : [at[1] ?? "", at[2] ?? ""];
+  return panel ? [panel.style.left, panel.style.top] : undefined;
 }
 
 async function placed(): Promise<void> {
@@ -1293,13 +1258,13 @@ async function placed(): Promise<void> {
   });
 }
 
-test("a touch held still opens the menu where it went down, on its first item, and its release presses nothing", async () => {
+test("a touch held still opens the menu where it went down, with no item lit, and its release presses nothing", async () => {
   const { row, opened } = heldRow();
   down(row, "touch", 120, 60);
   expect(openMenu()).toBeNull();
   wait(HELD_MS);
   expect(await hungAt()).toEqual(["120px", "60px"]);
-  expect(focused()).toBe("Rename");
+  expect(document.activeElement).toBe(openMenu());
   expect(lift(row, "touch", 120, 60)).toBe(false);
   expect(opened).toEqual([]);
   expect(openMenu()).not.toBeNull();
@@ -1387,7 +1352,7 @@ test("the contextmenu Android sends for a hold opens nothing more, whether it co
   });
   expect(after.defaultPrevented).toBe(true);
   expect(await hungAt()).toEqual(["120px", "60px"]);
-  expect(focused()).toBe("Archive");
+  expect(focused()).toBe("Rename");
   lift(row, "touch", 120, 60);
   key("Escape");
   expect(openMenu()).toBeNull();
@@ -1401,7 +1366,7 @@ test("the contextmenu Android sends for a hold opens nothing more, whether it co
   key("ArrowDown");
   wait(HELD_MS);
   expect(await hungAt()).toEqual(["200px", "20px"]);
-  expect(focused()).toBe("Archive");
+  expect(focused()).toBe("Rename");
   lift(row, "touch", 120, 60);
   expect(opened).toEqual([]);
 });

@@ -8,6 +8,8 @@
     --ui-duration-exit: 1ms;
     --ui-duration-quick: 1ms;
     --ui-duration-glide: 1ms;
+    --ui-duration-submenu: 1ms;
+    --ui-duration-menu: 1ms;
     --ui-duration-pane: 1ms;
     --ui-duration-fast: 1ms;
     --ui-duration-shape: 1ms;

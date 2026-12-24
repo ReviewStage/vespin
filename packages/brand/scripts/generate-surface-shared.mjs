@@ -50,6 +50,8 @@ const MOTION_DURATION_MS = {
   EXIT: 90,
   QUICK: 140,
   GLIDE: 180,
+  SUBMENU: 160,
+  MENU: 220,
   HOVER: 70,
   PANE: 240,
   SHOWCASE: 1000,
@@ -429,6 +431,8 @@ function uiMotionTokensCss() {
   --ui-duration-exit: ${ms(MOTION_DURATION_MS.EXIT)};
   --ui-duration-quick: ${ms(MOTION_DURATION_MS.QUICK)};
   --ui-duration-glide: ${ms(MOTION_DURATION_MS.GLIDE)};
+  --ui-duration-submenu: ${ms(MOTION_DURATION_MS.SUBMENU)};
+  --ui-duration-menu: ${ms(MOTION_DURATION_MS.MENU)};
   --ui-duration-pane: ${ms(MOTION_DURATION_MS.PANE)};
   --ui-duration-fast: ${ms(MOTION_DURATION_MS.FAST)};
   --ui-duration-shape: ${ms(MOTION_DURATION_MS.SPRING)};

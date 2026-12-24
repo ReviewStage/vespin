@@ -11,6 +11,8 @@ export const MOTION_DURATION_MS = {
   EXIT: 90,
   QUICK: 140,
   GLIDE: 180,
+  SUBMENU: 160,
+  MENU: 220,
   HOVER: 70,
   PANE: 240,
   SHOWCASE: 1000,

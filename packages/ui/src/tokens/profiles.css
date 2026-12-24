@@ -198,6 +198,13 @@
   --ui-menu-row-tall-block: 7px;
   --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset) + 1px);
   --ui-menu-glyph: 16px;
+  --ui-menu-card-radius: 14px;
+  --ui-menu-text-size: 13.5px;
+  --ui-menu-text-leading: 20px;
+  --ui-menu-detail-size: 12.5px;
+  --ui-menu-detail-leading: 17px;
+  --ui-menu-title-size: 12px;
+  --ui-menu-title-leading: 16px;
   --ui-menu-shadow:
     0 18px 40px -12px var(--ui-color-shadow-deep), 0 4px 12px -4px var(--ui-color-shadow-soft);
   --ui-float-shadow:
@@ -420,6 +427,13 @@
   --ui-menu-row-tall-block: 7px;
   --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset) + 1px);
   --ui-menu-glyph: 16px;
+  --ui-menu-card-radius: 14px;
+  --ui-menu-text-size: 13.5px;
+  --ui-menu-text-leading: 20px;
+  --ui-menu-detail-size: 12.5px;
+  --ui-menu-detail-leading: 17px;
+  --ui-menu-title-size: 12px;
+  --ui-menu-title-leading: 16px;
   --ui-menu-shadow:
     0 18px 40px -12px var(--ui-color-shadow-deep), 0 4px 12px -4px var(--ui-color-shadow-soft);
   --ui-float-shadow:

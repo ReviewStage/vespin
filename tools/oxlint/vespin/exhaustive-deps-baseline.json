@@ -58,7 +58,7 @@
   "packages/ui/src/components/app-window-stack/app-window-stack.tsx": 1,
   "packages/ui/src/components/breadcrumbs/crumb-fold.ts": 1,
   "packages/ui/src/components/drawer-swipe/use-drawer-swipe.ts": 2,
-  "packages/ui/src/components/menu/menu.tsx": 3,
+  "packages/ui/src/components/menu/menu.tsx": 2,
   "packages/ui/src/components/page-header/heading-away.ts": 1,
   "packages/ui/src/components/row-menu/row-menu.tsx": 1,
   "packages/ui/src/components/tooltip/hint.tsx": 2

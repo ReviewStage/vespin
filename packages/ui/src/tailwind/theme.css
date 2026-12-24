@@ -260,10 +260,6 @@
   --spacing-dialog-reach: var(--ui-space-12);
   --spacing-dialog-page-sheet-top: calc(env(safe-area-inset-top, 0px) + var(--ui-space-12));
   --spacing-menu-inset: var(--ui-menu-inset);
-  --spacing-menu-row-inset: var(--ui-menu-row-inset);
-  --spacing-menu-row-gap: var(--ui-menu-row-gap);
-  --spacing-menu-row-tall: var(--ui-menu-row-tall-height);
-  --spacing-menu-row-tall-block: var(--ui-menu-row-tall-block);
   --spacing-block-gap: var(--ui-block-gap);
   --spacing-tight-gap: var(--ui-tight-gap);
   --spacing-row-inset: var(--ui-row-inset);
@@ -350,12 +346,6 @@
   --animate-menu-in:
     ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-menu-drop var(--ui-duration-fast) var(--ui-spring-fast) both;
-  --animate-menu-grow:
-    ui-menu-arrive var(--ui-duration-pane) var(--ui-motion-glide) both,
-    ui-menu-grow var(--ui-duration-pane) var(--ui-motion-glide) both;
-  --animate-submenu-grow:
-    ui-menu-arrive var(--ui-duration-glide) var(--ui-motion-glide) both,
-    ui-submenu-grow var(--ui-duration-glide) var(--ui-motion-glide) both;
   --animate-tooltip-in:
     ui-tooltip-fade var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-tooltip-grow var(--ui-duration-fast) var(--ui-spring-fast) both;
@@ -607,7 +597,6 @@
   --color-card-drop: var(--ui-color-focus-ring);
   --color-card-edge: var(--ui-color-card-edge);
   --color-menu-edge: var(--ui-color-menu-edge);
-  --color-danger-wash: var(--ui-color-danger-wash);
   --spacing-card: var(--ui-card-inset);
   --spacing-card-snug: var(--ui-card-inset-snug);
   --spacing-card-compact: var(--ui-card-inset-compact);

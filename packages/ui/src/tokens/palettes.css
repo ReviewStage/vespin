@@ -204,10 +204,19 @@
 }
 
 [data-ui-profile] {
-  --ui-color-danger-wash: light-dark(
-    color-mix(in srgb, var(--ui-color-danger) 8%, transparent),
-    color-mix(in srgb, var(--ui-color-danger) 14%, transparent)
-  );
+  --ui-color-menu: light-dark(#ffffff, #19191b);
+  --ui-color-menu-ink: light-dark(#171717, #ededed);
+  --ui-color-menu-text: light-dark(#262626, #e4e4e7);
+  --ui-color-menu-icon: light-dark(#8f8f8f, #8b8b92);
+  --ui-color-menu-faint: light-dark(#a3a3a3, #5c5c63);
+  --ui-color-menu-line: light-dark(#ececec, #2a2a2e);
+  --ui-color-menu-glow: light-dark(#f4f4f5, #26262a);
+  --ui-color-menu-danger: light-dark(#d92d20, #ff8a7a);
+  --ui-color-menu-danger-glow: light-dark(rgba(240, 68, 56, 0.08), rgba(255, 107, 95, 0.14));
+  --ui-menu-card-shadow:
+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06)),
+    0 18px 40px -12px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.6)),
+    0 4px 12px -4px light-dark(rgba(0, 0, 0, 0.06), transparent);
 }
 
 [data-ui-profile] {
