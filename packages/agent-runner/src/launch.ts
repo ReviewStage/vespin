@@ -4,7 +4,7 @@ import type { Cause, Effect, Queue, Redacted } from "effect";
 import { Data, Option, Schema } from "effect";
 import type { EventSink } from "./events.js";
 import { ensureGhWrapperPath } from "./gh-wrapper.js";
-import { SANDBOX_TOOL_ENV } from "./pins.js";
+import { SANDBOX_DATA_TEMP, SANDBOX_TOOL_ENV } from "./pins.js";
 import {
   GATEWAY_ENV,
   type Harness,
@@ -94,15 +94,23 @@ export function withUserGateway(env: Readonly<Record<string, string | undefined>
   return { ...env, ...Object.fromEntries(gateway) };
 }
 
-export function toolEnvOf(env: Readonly<Record<string, string | undefined>>) {
+export function toolEnvOf(
+  env: Readonly<Record<string, string | undefined>>,
+  dataTemp: string = SANDBOX_DATA_TEMP,
+) {
   if (runsOnHost(env)) return {};
+
+  const tools =
+    !env.TMPDIR && existsSync(dataTemp)
+      ? { ...SANDBOX_TOOL_ENV, TMPDIR: dataTemp }
+      : SANDBOX_TOOL_ENV;
 
   const nodePath = [env.NODE_PATH, SANDBOX_TOOL_ENV.NODE_PATH].filter(Boolean).join(":");
   const ghPath = ensureGhWrapperPath(env);
 
   return ghPath === undefined
-    ? { ...SANDBOX_TOOL_ENV, NODE_PATH: nodePath }
-    : { ...SANDBOX_TOOL_ENV, NODE_PATH: nodePath, PATH: ghPath };
+    ? { ...tools, NODE_PATH: nodePath }
+    : { ...tools, NODE_PATH: nodePath, PATH: ghPath };
 }
 
 export class RunnerFailed extends Data.TaggedError("RunnerFailed")<{ readonly detail: string }> {}

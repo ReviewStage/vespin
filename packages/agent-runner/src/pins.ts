@@ -21,6 +21,9 @@ export const SANDBOX_TOOL_ENV = {
   NODE_PATH: `${PLAYWRIGHT_PIN.PREFIX}/lib/node_modules`,
 } as const;
 
+/** A provider that holds `/tmp` in memory makes this one on its data disk. */
+export const SANDBOX_DATA_TEMP = "/data/tmp";
+
 export const SANDBOX_TOOLS_DIRECTORY = "/opt/agent";
 
 export const SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME = "/opt/luke";

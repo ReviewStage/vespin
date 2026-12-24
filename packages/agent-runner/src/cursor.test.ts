@@ -277,7 +277,11 @@ it.effect(
   "takes the bearer and every key out of the environment the agent's shell inherits, and hands it the image's tools",
   () =>
     Effect.gen(function* () {
-      const env = { ...ENV, [RUNNER_ENV.OPENAI_API_KEY]: "openai-key-for-tests" };
+      const env = {
+        ...ENV,
+        TMPDIR: "/own",
+        [RUNNER_ENV.OPENAI_API_KEY]: "openai-key-for-tests",
+      };
 
       const { cursor, write, run } = yield* launch(
         [{ messages: RECORDED_TURN }],
@@ -291,6 +295,7 @@ it.effect(
       assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
       assert.deepEqual(cursor.environment, {
         PATH: "/usr/bin",
+        TMPDIR: "/own",
         NODE_PATH: "/usr/local/lib/node_modules",
       });
     }),
