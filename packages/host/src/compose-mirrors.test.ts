@@ -1,12 +1,21 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { fixedBearer } from "@repo/features";
 import { PRODUCT_EVENT } from "@repo/features/analytics";
+import {
+  MIRROR_FRAME,
+  type MirrorFrame,
+  mirrorFrameSchema,
+} from "@repo/features/sandbox-mirror-wire";
+import { TUNNEL_CLOSE, TUNNEL_FRAME } from "@repo/features/sandbox-tunnel-wire";
 import { GATEWAY_CLIENT_ROLE, GATEWAY_METHOD } from "@repo/gateway";
-import { Duration, Effect, FileSystem, Path, Stream } from "effect";
+import type { WireBoundaryInput } from "@repo/wire";
+import { Duration, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { composeMirrors } from "./compose-mirrors.js";
+import { mirrorMatchInProcess } from "./mirror-match-remote.js";
+import { serveMirrorMatch } from "./mirror-match-worker.js";
 
 const SCRIPT_FAILS = () => "exit 1";
 
@@ -81,5 +90,112 @@ it.effect("a listed agent's refused mirror is counted", () =>
     yield* refused;
 
     expect(counted).toEqual([PRODUCT_EVENT.MIRROR_FAIL]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const frameText = (frame: MirrorFrame) =>
+  JSON.stringify({
+    type: TUNNEL_FRAME.DATA,
+    channel: 0,
+    data: Buffer.from(JSON.stringify(Schema.encodeSync(mirrorFrameSchema)(frame))).toString(
+      "base64",
+    ),
+  });
+
+it.effect("a closed mirror's hashes are dropped, and its root matches again from the disk", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fileSystem.makeTempDirectoryScoped();
+    const agentId = randomUUID();
+    const worktree = path.join(folder, agentId, "repository");
+    const hash = createHash("sha256").update("first").digest("hex");
+    yield* TestClock.setTime(Duration.toMillis(Duration.minutes(1)));
+
+    const written = (text: string) =>
+      Effect.gen(function* () {
+        const file = path.join(worktree, "file.txt");
+        yield* fileSystem.makeDirectory(path.join(worktree, ".git"), { recursive: true });
+        yield* fileSystem.writeFileString(file, text);
+        yield* fileSystem.utimes(file, 1, 1);
+      });
+
+    let toWorker = (_message: WireBoundaryInput): void => undefined;
+    let toHost = (_message: WireBoundaryInput): void => undefined;
+    yield* Effect.forkScoped(
+      serveMirrorMatch({
+        onMessage: (listener) => {
+          toWorker = listener;
+        },
+        postMessage: (message) => toHost(message),
+      }),
+    );
+
+    const matcher = yield* mirrorMatchInProcess((listeners) => {
+      toHost = listeners.onMessage;
+
+      return { send: (message) => toWorker(message), kill: () => undefined };
+    });
+
+    const matches: (readonly string[])[] = [];
+
+    const mirrors = yield* composeMirrors({
+      kernel: {
+        hostedServiceBaseUrl: "https://app.test",
+        emit: () => undefined,
+        runMode: { sendsNetwork: true },
+      },
+      account: { credential: fixedBearer("token-fixture") },
+      openSocket: () =>
+        Effect.succeed({
+          socket: {
+            arrivals: Stream.make(
+              { text: frameText({ type: MIRROR_FRAME.HEADER, base: "a".repeat(40) }) },
+              {
+                text: frameText({
+                  type: MIRROR_FRAME.MANIFEST,
+                  files: [{ path: "file.txt", size: 5, hash }],
+                }),
+              },
+              { close: TUNNEL_CLOSE.GONE },
+            ),
+            send: () => Effect.void,
+          },
+        }),
+      platform: {
+        folder,
+        prefetchScript: SCRIPT_FAILS,
+        worktreeScript: SCRIPT_FAILS,
+        listScript: () => "printf 'file.txt\\0'",
+        removeScript: SCRIPT_FAILS,
+        matcher: {
+          ...matcher,
+          match: (root, listed, files) =>
+            Effect.tap(matcher.match(root, listed, files), (asked) =>
+              Effect.sync(() => matches.push(asked)),
+            ),
+        },
+      },
+      agentListed: () => ({ repository: null }),
+      listDrawn: () => true,
+      listings: Effect.succeed(Stream.never),
+      recordProductEvent: () => undefined,
+    });
+
+    const openedAndClosed = Effect.gen(function* () {
+      yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE](
+        { agentId },
+        { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
+      );
+
+      while (yield* fileSystem.exists(path.join(folder, agentId))) yield* Effect.yieldNow;
+    });
+
+    yield* written("first");
+    yield* openedAndClosed;
+    yield* written("other");
+    yield* openedAndClosed;
+
+    expect(matches).toEqual([[], ["file.txt"]]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );

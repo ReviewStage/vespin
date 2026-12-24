@@ -92,10 +92,10 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     Layer.succeed(LoopbackListener, listenOnLoopbackOverNet),
     Layer.effect(
       MirrorPlatform,
-      Effect.map(matchMirrorsInUtilityProcess(config.resourceDirectory), (match) => ({
+      Effect.map(matchMirrorsInUtilityProcess(config.resourceDirectory), (matcher) => ({
         ...mirrorPlatform(os.homedir()),
         tracer: mainSentryTracer,
-        match,
+        matcher,
       })),
     ),
     thisMacHostLayer({

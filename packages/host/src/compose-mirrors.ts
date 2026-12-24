@@ -59,7 +59,7 @@ import type { MirrorPlatformSeam } from "./effect/seams.js";
 import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-concerns.js";
 import type { HostKernel } from "./host-kernel.js";
 import { type KnownHashes, mirrorDeleted, mirrorMatched, mirrorWritten } from "./mirror-disk.js";
-import { type MatchMirror, MirrorMatchFailed } from "./mirror-match-remote.js";
+import { type MatchMirror, type MirrorMatcher, MirrorMatchFailed } from "./mirror-match-remote.js";
 import type { RunMode } from "./run-mode.js";
 
 const SCRIPT_WITHIN = {
@@ -336,7 +336,10 @@ export function composeMirrors(
       );
     };
 
-    const matchMirror = platform.match ?? matchHere;
+    const matcher: MirrorMatcher = platform.matcher ?? {
+      match: matchHere,
+      forget: (root) => Effect.sync(() => knownByWorktree.delete(root)),
+    };
 
     const folderOf = (agentId: string) => path.join(platform.folder, agentId);
     const worktreeOf = (agentId: string) => path.join(folderOf(agentId), WORKTREE_FOLDER);
@@ -451,7 +454,7 @@ export function composeMirrors(
             MIRROR_STEP.MATCH,
             Effect.gen(function* () {
               const asked = yield* Effect.mapError(
-                matchMirror(worktree, listed, files),
+                matcher.match(worktree, listed, files),
                 (failed) =>
                   new MirrorDropped({
                     step: MIRROR_STEP.MATCH,
@@ -628,6 +631,7 @@ export function composeMirrors(
 
         if (mirror !== undefined) yield* Deferred.fail(mirror.made, new MirrorGone());
         yield* told;
+        yield* matcher.forget(worktreeOf(agentId));
         yield* ran(platform.removeScript(worktreeOf(agentId)), SCRIPT_WITHIN.LIST);
         yield* Effect.ignore(
           fileSystem.remove(folderOf(agentId), { recursive: true, force: true }),

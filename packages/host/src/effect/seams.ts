@@ -37,7 +37,7 @@ import type { HostVmsCommand } from "../daemon/app-host-command.js";
 import type { LaunchdJob } from "../daemon/launchd-job.js";
 import type { FreshFileFailed } from "../fresh-file-failed.js";
 import type { OpenExternal } from "../host-kernel.js";
-import type { MatchMirror } from "../mirror-match-remote.js";
+import type { MirrorMatcher } from "../mirror-match-remote.js";
 import type { RunMode as RunModeFacts } from "../run-mode.js";
 import type { SecretCipher as SecretCipherSeam, TokenVault } from "../settings-store.js";
 
@@ -142,7 +142,7 @@ export interface MirrorPlatformSeam {
   readonly listScript: (worktree: string) => string;
   readonly removeScript: (worktree: string) => string;
   readonly tracer?: Tracer.Tracer | undefined;
-  readonly match?: MatchMirror | undefined;
+  readonly matcher?: MirrorMatcher | undefined;
 }
 
 export class MirrorPlatform extends Context.Service<MirrorPlatform, MirrorPlatformSeam>()(
