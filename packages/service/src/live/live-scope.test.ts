@@ -12,7 +12,7 @@ import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
-import { memberSync, taskSync } from "@repo/database/sync/tables";
+import { inboxItemSync, managerMemberSync, memberSync, taskSync } from "@repo/database/sync/tables";
 import {
   getTestDB,
   openAccount,
@@ -34,6 +34,7 @@ import { admitted, LIVE_SCOPE, lostStatement } from "./live-scope.js";
 import { composerDraftsRead } from "./reads/composer-drafts.js";
 import { movedPages, taskPagesRead } from "./reads/pages.js";
 import { personPageRead } from "./reads/person-page.js";
+import { taskInboxRead } from "./reads/scope-inbox.js";
 import { sidebarRead } from "./reads/sidebar.js";
 import { taskHistoryRead } from "./reads/task-history.js";
 import {
@@ -231,6 +232,19 @@ it("only a member's own viewer reaches the rows of an account", () => {
   expect(written(Member.make({ userId }))).toEqual(own);
   expect(written(System.make({ job: "sweep" })).sql).toBe("false");
   expect(written(Agent.make({ userId, agentId: randomUUID(), scope })).sql).toContain("false");
+});
+
+it("a task's inbox is lost when an item moves, not when its task does, and whole on a Manager's members alone", () => {
+  const params = { userId: "user-1", id: randomUUID() };
+
+  const movedIn = (moved: typeof taskSync | typeof inboxItemSync): SyncMoved => ({
+    ...movedKeys([]),
+    keys: (table) => (table === moved ? [params.id] : []),
+  });
+
+  expect(taskInboxRead.delta?.lost?.(params, movedIn(taskSync))).toBeUndefined();
+  expect(taskInboxRead.delta?.lost?.(params, movedIn(inboxItemSync))).toBeDefined();
+  expect(taskInboxRead.delta?.whole).toEqual([managerMemberSync]);
 });
 
 it.layer(getTestDB())("a live read's scope", (it) => {
