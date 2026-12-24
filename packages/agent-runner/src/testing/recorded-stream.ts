@@ -87,7 +87,7 @@ export interface StopReport {
   readonly session_crons: SessionCronSummary[];
 }
 
-const NOTHING_IN_FLIGHT: StopReport = { background_tasks: [], session_crons: [] };
+export const NOTHING_IN_FLIGHT: StopReport = { background_tasks: [], session_crons: [] };
 
 export interface PermissionAsk {
   readonly toolName: string;
@@ -95,6 +95,7 @@ export interface PermissionAsk {
   readonly toolUseID: string;
   readonly requestId: string;
   readonly title?: string;
+  readonly description?: string;
   readonly suggestions?: PermissionUpdate[];
 }
 

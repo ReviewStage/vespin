@@ -30,6 +30,12 @@ import {
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
+import {
+  RECORDED_LAUNCH,
+  recordedLine,
+  recordedMessages,
+  recordedSteps,
+} from "./testing/claude-code-recording.js";
 import { fakeAppServer } from "./testing/fake-app-server.js";
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
@@ -161,6 +167,40 @@ function settled<A, E>(fiber: Fiber.Fiber<A, E>) {
 }
 
 const ASK_CONFIG: RunnerConfig = { ...CONFIG, permissionMode: PERMISSION_MODE.ASK };
+
+it.effect.each([RECORDED_LAUNCH.FRESH, RECORDED_LAUNCH.RESUMED])(
+  "posts a recorded Claude Code session's events as they were recorded: %s",
+  (recorded) =>
+    Effect.gen(function* () {
+      const messages = recordedMessages(recorded);
+      const service = fakeService();
+      const { cli, write, run } = yield* launch(recordedSteps(messages), service);
+      const { resume, agentId: _unsnapshotted, ...fresh } = CONFIG;
+
+      yield* write({
+        ...fresh,
+        permissionMode: PERMISSION_MODE.ASK,
+        warm: true,
+        ...(recorded === RECORDED_LAUNCH.RESUMED ? { resume } : undefined),
+      });
+
+      for (const [index, message] of messages.entries()) {
+        const line = recordedLine(message);
+
+        if (line === undefined) continue;
+
+        while (service.applied.length < index) yield* Effect.yieldNow;
+        yield* write(line);
+      }
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(
+        service.applied,
+        messages.map((message, index) => ({ sequence: FIRST_SEQUENCE + index, message })),
+      );
+      assert.equal(cli.options?.resume, recorded === RECORDED_LAUNCH.RESUMED ? resume : undefined);
+    }),
+);
 
 function asks(events: readonly RunnerEvent[]) {
   return events.flatMap(({ message }) =>
