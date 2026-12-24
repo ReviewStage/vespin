@@ -28,6 +28,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
@@ -37,7 +38,16 @@ import { SqlClient } from "effect/sql";
 import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { memberOpenAsks, WAITS_ON } from "../inbox/inbox-store.js";
-import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
+import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
+import {
+  CONNECTOR_ASKED_NOTHING,
+  firstIntegrationAccount,
+  integrationConnectOf,
+} from "../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
   addManagerMemberAsked,
@@ -45,6 +55,8 @@ import {
   managerHandedOverAsked,
   managerMadePrivateAsked,
   managerMadePublicAsked,
+  managerServersAllowed,
+  managerServersAsked,
   removeManagerMemberAsked,
 } from "./manager-members.js";
 
@@ -54,6 +66,7 @@ const services = Layer.mergeAll(
   memorySandbox().layer,
   LOCAL_AGENT_ENVIRONMENT,
   integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+  overNoGitHub(fixtureGitHubApp(undefined)),
 );
 
 const openTeam = Effect.gen(function* () {
@@ -375,5 +388,49 @@ it.layer(services)("a private Manager's members", (it) => {
         yield* workspaceMemberRemove(owner, workspace, starter);
         expect(yield* closed(manager.id, kept.id)).toEqual({ archived: true, enabled: false });
       }),
+  );
+});
+
+it.layer(services)("a public Manager's connections", (it) => {
+  it.effect("are all of its owner's until its owner, and nobody else, chooses", () =>
+    Effect.gen(function* () {
+      const { owner, starter, teammate, workspace } = yield* openTeam;
+      const manager = yield* openManagerAgent(starter, workspace);
+
+      const connect = (
+        userId: string,
+        provider: (typeof INTEGRATION_PROVIDER)[keyof typeof INTEGRATION_PROVIDER],
+      ) =>
+        Effect.gen(function* () {
+          const holder = { organizationId: workspace, userId };
+          const state = `${provider}-${userId}`;
+          yield* beginIntegrationSignIn(holder, firstIntegrationAccount(userId, provider), state);
+          yield* completeIntegrationSignIn(holder, provider, state);
+        });
+
+      const read = (userId: string) =>
+        Effect.map(managerServersAsked(userId, manager.id), ({ allowedServers }) =>
+          allowedServers.toSorted(),
+        );
+
+      yield* connect(teammate, INTEGRATION_PROVIDER.SENTRY);
+      yield* connect(starter, INTEGRATION_PROVIDER.LINEAR);
+      expect(yield* read(teammate)).toEqual(["linear"]);
+      yield* connect(starter, INTEGRATION_PROVIDER.NOTION);
+      expect(yield* read(teammate)).toEqual(["linear", "notion"]);
+
+      for (const userId of [owner, teammate]) {
+        expect(yield* Effect.flip(managerServersAllowed(userId, manager.id, []))).toEqual(
+          HOSTED_REFUSAL.NOT_PERMITTED,
+        );
+      }
+
+      yield* managerServersAllowed(starter, manager.id, ["notion"]);
+      yield* connect(starter, INTEGRATION_PROVIDER.SENTRY);
+      expect(yield* read(teammate)).toEqual(["notion"]);
+
+      yield* managerServersAllowed(starter, manager.id, []);
+      expect(yield* read(starter)).toEqual([]);
+    }),
   );
 });

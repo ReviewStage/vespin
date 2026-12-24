@@ -6284,14 +6284,20 @@ function membersMoved(
   return { agentId, members };
 }
 
-let privateServers: readonly string[] = [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR];
+const serversOfManager = new Map<string, readonly string[]>([
+  [
+    AGENT.MANAGER,
+    [INTEGRATION_PROVIDER.GITHUB, ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection)],
+  ],
+  [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
+]);
 
 function serversAllowed(
   agentId: string,
-  allowedServers: readonly string[] = privateServers,
+  allowedServers = serversOfManager.get(agentId),
 ): ManagerServersAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
-  privateServers = allowedServers;
+  if (allowedServers === undefined) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  serversOfManager.set(agentId, allowedServers);
 
   return { allowedServers };
 }

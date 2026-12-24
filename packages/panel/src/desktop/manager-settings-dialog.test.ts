@@ -388,15 +388,17 @@ async function type(selector: string, next: string): Promise<void> {
   });
 }
 
-test("a Chief of Staff's settings offer no Sharing, while another Manager's do", async () => {
+test("a public Manager's settings offer Sharing and Connections, a Chief of Staff's neither", async () => {
   const answer = answersFor(false, () => ({ variables: [] }));
   await openSettings(answer);
   expect(buttonNamed("Sharing")).toBeDefined();
+  expect(buttonNamed("Connections")).toBeDefined();
   act(() => root?.unmount());
 
   await openSettings(answer, [TEAM], {}, { ...MANAGER, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
   expect(buttonNamed("Automations")).toBeDefined();
   expect(buttonNamed("Sharing")).toBeUndefined();
+  expect(buttonNamed("Connections")).toBeUndefined();
   expect(buttonNamed("Cloud environment")).toBeUndefined();
 });
 
@@ -437,21 +439,6 @@ test("a private Manager's variables are listed while its workspace is missing fr
   await press("Cloud environment");
 
   await vi.waitFor(() => expect(document.body.textContent).toContain(TOKEN.name));
-});
-
-test("a public Manager offers Connections only where its owner chose them", async () => {
-  const unchosen = answersFor(false, () => ({ variables: [] }));
-  await openSettings(unchosen);
-  await vi.waitFor(() => expect(buttonNamed("Cloud environment")).toBeDefined());
-  expect(buttonNamed("Connections")).toBeUndefined();
-  act(() => root?.unmount());
-
-  await openSettings((request) =>
-    request.kind === ACT_KIND.AGENTS_ALLOWED_SERVERS
-      ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: { allowedServers: [] } })
-      : unchosen(request),
-  );
-  await vi.waitFor(() => expect(buttonNamed("Connections")).toBeDefined());
 });
 
 const READER: WorkspaceMember = {

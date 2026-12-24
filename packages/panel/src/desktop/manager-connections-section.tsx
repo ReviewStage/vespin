@@ -59,12 +59,6 @@ function allowedServersQuery(agentId: string) {
   });
 }
 
-export function useChoosesConnections(agentId: string, isPrivate: boolean | undefined): boolean {
-  const { data } = useQuery({ ...allowedServersQuery(agentId), enabled: isPrivate === false });
-
-  return isPrivate === true || allowedOf(data) !== undefined;
-}
-
 function useAllowServers(agentId: string) {
   const client = useQueryClient();
   const query = allowedServersQuery(agentId);

@@ -728,16 +728,18 @@ export function ManagerSettingsScreen() {
               {agent.workspaceId === undefined || isChiefOfStaff(agent) ? null : (
                 <ManagerSlackAppSection workspaceId={agent.workspaceId} agentId={agent.id} />
               )}
-              {agent.isPrivate === true ? (
+              {isChiefOfStaff(agent) ? null : (
                 <ListSection>
-                  <PushRow
-                    label={MANAGER_MEMBERS_WORDS.HEAD}
-                    symbol={GLYPH.PEOPLE}
-                    goes={PUSH_ROW_GOES.PAGE}
-                    onPress={() =>
-                      router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
-                    }
-                  />
+                  {agent.isPrivate === true ? (
+                    <PushRow
+                      label={MANAGER_MEMBERS_WORDS.HEAD}
+                      symbol={GLYPH.PEOPLE}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() =>
+                        router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
+                      }
+                    />
+                  ) : null}
                   <PushRow
                     label={MANAGER_CONNECTIONS_WORDS.HEAD}
                     symbol={GLYPH.PLUG}
@@ -746,16 +748,18 @@ export function ManagerSettingsScreen() {
                       router.push({ pathname: CONNECTIONS_ROUTE, params: { agent: agentId } })
                     }
                   />
-                  <PushRow
-                    label={CLOUD_ENVIRONMENT_HEAD.PAGE}
-                    symbol={GLYPH.ENVIRONMENT}
-                    goes={PUSH_ROW_GOES.PAGE}
-                    onPress={() =>
-                      router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
-                    }
-                  />
+                  {agent.isPrivate === true ? (
+                    <PushRow
+                      label={CLOUD_ENVIRONMENT_HEAD.PAGE}
+                      symbol={GLYPH.ENVIRONMENT}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() =>
+                        router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
+                      }
+                    />
+                  ) : null}
                 </ListSection>
-              ) : null}
+              )}
             </>
           )}
         </SettingsForm>
