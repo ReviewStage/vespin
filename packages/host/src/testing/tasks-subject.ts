@@ -528,7 +528,7 @@ function listBySyncId<
 
     const gone = [...was.keys()].filter((id) => !ids.has(id));
 
-    return { ...query, rows, sync, gone };
+    return { ...query, rows, sync, ...(gone.length !== 0 && { gone }) };
   };
 
   return {
@@ -1786,8 +1786,9 @@ export function fakeService(tasks: Task[]): FakeService {
         const beside = () =>
           service.liveSince === undefined ? undefined : { liveSince: service.liveSince };
 
-        if (sync === "") {
-          service.liveListReads += 1;
+        if (sync === "") service.liveListReads += 1;
+
+        if (sync === "" || !listAt.has(sync)) {
           const whole = live.list.first();
 
           return Effect.succeed(
@@ -2332,7 +2333,7 @@ function planRow(id: string, name: string) {
   };
 }
 
-function rowOfTask(each: Task) {
+export function rowOfTask(each: Task) {
   return {
     ...planRow(each.id, each.name),
     workspaceId: each.workspaceId,

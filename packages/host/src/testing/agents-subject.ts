@@ -1584,7 +1584,7 @@ function bySyncId(
     ...query,
     ...(query.rows === undefined ? undefined : { rows }),
     sync: { ...(past === undefined ? undefined : { past }), next, ...(heldBack && { heldBack }) },
-    ...(past === undefined ? undefined : { gone }),
+    ...(gone.length !== 0 && { gone }),
   });
 
   const { queries } = answer;
