@@ -17,6 +17,10 @@ public final class KeyboardDockModule: Module {
       Prop("follows") { (view: KeyboardDockScrollView, follows: Bool) in
         view.follows = follows
       }
+
+      Prop("arrivals") { (view: KeyboardDockScrollView, arrivals: Int) in
+        view.arrivals = arrivals
+      }
     }
 
     View(KeyboardDeckView.self) {
@@ -55,6 +59,9 @@ private let edgeLookPause: TimeInterval = 0.5
 private let scrollViewDepth = 8
 
 private let endReach: CGFloat = 48
+
+private let glideDuration: TimeInterval = 0.35
+private let glideBounce: CGFloat = 0.1
 
 final class KeyboardDockView: ExpoView {
   let onOverlap = EventDispatcher()
@@ -168,8 +175,15 @@ final class KeyboardDockView: ExpoView {
     let wasEnd = old.height - scroller.bounds.height + scroller.contentInset.bottom
     guard wasEnd > -scroller.adjustedContentInset.top, scroller.contentOffset.y >= wasEnd - endReach else { return }
     let end = endOffset(of: scroller)
-    if end - scroller.contentOffset.y >= overlapStep {
-      scroller.contentOffset = CGPoint(x: scroller.contentOffset.x, y: end)
+    let distance = end - scroller.contentOffset.y
+    guard distance >= overlapStep else { return }
+    let place = { scroller.contentOffset = CGPoint(x: scroller.contentOffset.x, y: end) }
+    if roomer?.isArriving == true, distance <= scroller.bounds.height {
+      UIView.animate(
+        springDuration: glideDuration, bounce: glideBounce, options: [.allowUserInteraction, .beginFromCurrentState],
+        animations: place)
+    } else {
+      place()
     }
   }
 
@@ -340,6 +354,18 @@ private func endOffset(of scroller: UIScrollView) -> CGFloat {
 
 final class KeyboardDockScrollView: ExpoView {
   var follows = true
+
+  var arrivals = 0 {
+    didSet {
+      if arrivals > oldValue { arrivedAt = CACurrentMediaTime() }
+    }
+  }
+
+  private var arrivedAt: CFTimeInterval?
+
+  var isArriving: Bool {
+    arrivedAt.map { CACurrentMediaTime() - $0 < glideDuration } ?? false
+  }
 
   private weak var dock: KeyboardDockView?
 

@@ -444,6 +444,7 @@ export interface ChatThreadMark {
   readonly root: string;
   readonly said: readonly string[];
   readonly replies: number;
+  readonly repliedAt: number | undefined;
   readonly repliers: readonly ChatSender[];
   readonly words: string;
   readonly unread: boolean;
@@ -2809,6 +2810,7 @@ function threadMarkOf(
     root,
     said: [...ids],
     replies: replies.count,
+    repliedAt: replies.lastAt,
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
     unread: replies.count > 0 && readerThreadOf(threads.reader, root)?.unread === true,
