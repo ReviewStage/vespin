@@ -13,8 +13,7 @@ import {
   ConfirmDialog,
   CopyIcon,
   HeldMessageAction,
-  ICON_BUTTON_SIZE,
-  MoreButton,
+  MoreMessageActionsButton,
   moreLabel,
   useConfirmDialog,
   useMenu,
@@ -51,7 +50,7 @@ const ACTION_WORDS = {
 
 function BarItem({ item }: { item: MenuAction }): ReactNode {
   return (
-    <MessageAction label={item.label} tooltip onClick={item.onSelect}>
+    <MessageAction label={item.label} onClick={item.onSelect}>
       {item.icon}
     </MessageAction>
   );
@@ -268,11 +267,7 @@ export function useMessageActions({
       ))}
       {moreOffered ? (
         <HeldMessageAction>
-          <MoreButton
-            thing={ACTION_WORDS.THING}
-            size={ICON_BUTTON_SIZE.MESSAGE}
-            {...more.trigger()}
-          />
+          <MoreMessageActionsButton thing={ACTION_WORDS.THING} {...more.trigger()} />
         </HeldMessageAction>
       ) : null}
     </>

@@ -1,31 +1,8 @@
 @layer components {
-  .ui-copy-glyph-face {
-    transition:
-      opacity var(--ui-duration-quick) var(--ui-motion-exit),
-      filter var(--ui-duration-quick) var(--ui-motion-exit),
-      transform var(--ui-duration-fast) var(--ui-motion-pane);
-  }
-
-  .ui-copy-glyph-face[data-shown="false"] {
-    opacity: 0;
-    filter: blur(2px);
-    transform: scale(0.6);
-  }
-
-  .ui-copy-glyph-answer[data-shown="true"] {
+  .ui-copy-glyph[data-turned] {
     animation:
-      ui-copy-glyph-clear var(--ui-duration-quick) var(--ui-motion-exit) backwards,
-      ui-copy-glyph-grow var(--ui-duration-fast) var(--ui-motion-pane) backwards;
-  }
-
-  .ui-copy-glyph[data-state="copied"] .credential-check path {
-    stroke-dasharray: 24;
-    animation: ui-copy-glyph-draw var(--ui-duration-fast) var(--ui-motion-pane)
-      var(--ui-duration-hover) backwards;
-  }
-
-  .ui-copy-glyph[data-state="failed"] {
-    color: var(--ui-color-danger-text);
+      ui-copy-glyph-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards,
+      ui-copy-glyph-pop var(--ui-duration-fast) var(--ui-spring-fast) backwards;
   }
 
   .ui-copy-lead > .ui-copy-glyph {
@@ -52,22 +29,15 @@
     }
   }
 
-  @keyframes ui-copy-glyph-clear {
+  @keyframes ui-copy-glyph-fade {
     from {
       opacity: 0;
-      filter: blur(2px);
     }
   }
 
-  @keyframes ui-copy-glyph-grow {
+  @keyframes ui-copy-glyph-pop {
     from {
       transform: scale(0.6);
-    }
-  }
-
-  @keyframes ui-copy-glyph-draw {
-    from {
-      stroke-dashoffset: 24;
     }
   }
 }

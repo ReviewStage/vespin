@@ -207,11 +207,6 @@
   }
 }
 
-.ui-message-actions svg {
-  width: var(--ui-control-icon);
-  height: var(--ui-control-icon);
-}
-
 .file-crumb-tree:focus {
   outline: none;
 }

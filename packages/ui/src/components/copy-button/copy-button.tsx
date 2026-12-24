@@ -5,7 +5,7 @@ import { CheckIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
 import { useWait } from "../../wait.js";
 import { ANNOUNCE, type Announce, announce, type Retire } from "../announcer/announcer.js";
-import { IconButton, type IconButtonSize } from "../button/button.js";
+import { type ButtonSize, IconButton } from "../button/button.js";
 import {
   CHIP_CUT,
   CHIP_LOOK,
@@ -73,35 +73,24 @@ function copyLabel(what: string): string {
   return `Copy ${what}`;
 }
 
-type CopyAnswer = keyof typeof COPY_ANSWER;
+const GLYPH_INK = {
+  [COPY_STATE.IDLE]: "",
+  [COPY_STATE.COPIED]: " text-complete",
+  [COPY_STATE.FAILED]: " text-danger",
+} as const satisfies Record<CopyState, string>;
 
-interface CopyShown {
-  readonly state: CopyState;
-  readonly answered: CopyAnswer | undefined;
-}
-
-function CopyGlyph({ state, answered }: CopyShown): React.JSX.Element {
-  const Idle = COPY_GLYPH[COPY_STATE.IDLE];
-  const Answer = answered === undefined ? undefined : COPY_GLYPH[answered];
+function CopyGlyph({ state, turns }: { state: CopyState; turns: number }): React.JSX.Element {
+  const Drawn = COPY_GLYPH[state];
 
   return (
     <span
-      className="ui-copy-glyph inline-grid flex-none place-items-center *:inline-grid *:[grid-area:1/1]"
+      key={turns}
+      className={`ui-copy-glyph inline-grid flex-none place-items-center${GLYPH_INK[state]}`}
       data-state={state}
+      data-turned={turns > 0 || undefined}
       aria-hidden="true"
     >
-      <span className="ui-copy-glyph-face" data-shown={state === COPY_STATE.IDLE}>
-        <Idle />
-      </span>
-      {Answer === undefined ? null : (
-        <span
-          key={answered}
-          className="ui-copy-glyph-face ui-copy-glyph-answer"
-          data-shown={state === answered}
-        >
-          <Answer />
-        </span>
-      )}
+      <Drawn />
     </span>
   );
 }
@@ -117,7 +106,7 @@ export type CopyButtonProps = CopyButtonBase &
   (
     | {
         look?: typeof COPY_LOOK.ICON | undefined;
-        size?: IconButtonSize | undefined;
+        size?: ButtonSize | undefined;
       }
     | {
         look: typeof COPY_LOOK.CHIP;
@@ -131,10 +120,12 @@ function ChipLead({
   Lead,
   size,
   state,
-  answered,
-}: CopyShown & {
+  turns,
+}: {
   Lead: () => React.JSX.Element;
   size: string;
+  state: CopyState;
+  turns: number;
 }): React.JSX.Element {
   return (
     <span
@@ -144,7 +135,7 @@ function ChipLead({
       <span className="ui-copy-lead-mark" aria-hidden="true">
         <Lead />
       </span>
-      <CopyGlyph state={state} answered={answered} />
+      <CopyGlyph state={state} turns={turns} />
     </span>
   );
 }
@@ -154,9 +145,9 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
   const label = copyLabel(what);
   const hold = useWait();
 
-  const [shown, setShown] = useState<CopyShown>({
+  const [shown, setShown] = useState<{ readonly state: CopyState; readonly turns: number }>({
     state: COPY_STATE.IDLE,
-    answered: undefined,
+    turns: 0,
   });
 
   const latest = useRef(0);
@@ -169,21 +160,22 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
     },
     [hold],
   );
+  const turn = (state: CopyState) => setShown((was) => ({ state, turns: was.turns + 1 }));
 
   const press = () => {
     latest.current += 1;
     const pressed = latest.current;
 
-    const answer = (state: CopyAnswer) => {
+    const answer = (state: keyof typeof COPY_ANSWER) => {
       if (pressed !== latest.current) return;
-      setShown({ state, answered: state });
+      turn(state);
       said.current();
       said.current = announce(COPY_SAID[state], COPY_ANSWER[state]);
       hold.start(
         Effect.andThen(
           Effect.sleep(TOAST_HOLD),
           Effect.sync(() => {
-            setShown({ state: COPY_STATE.IDLE, answered: state });
+            turn(COPY_STATE.IDLE);
             said.current();
           }),
         ),
@@ -204,7 +196,7 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
     );
   };
 
-  const { state, answered } = shown;
+  const { state, turns } = shown;
   const hint = state === COPY_STATE.IDLE ? label : COPY_ANSWER[state];
 
   if (props.look === COPY_LOOK.CHIP) {
@@ -219,7 +211,7 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
           disabled={disabled}
           onClick={press}
         >
-          <ChipLead Lead={props.lead} size={face.lead} state={state} answered={answered} />
+          <ChipLead Lead={props.lead} size={face.lead} state={state} turns={turns} />
           <ReplayPrivate>
             <ChipName mono cut={CHIP_CUT.MIDDLE}>
               {text}
@@ -239,7 +231,7 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
   return (
     <Tooltip label={hint}>
       <IconButton
-        icon={<CopyGlyph state={state} answered={answered} />}
+        icon={<CopyGlyph state={state} turns={turns} />}
         label={label}
         {...(props.size === undefined ? {} : { size: props.size })}
         disabled={disabled}

@@ -4,24 +4,22 @@ import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   AVATAR_SIZE,
   Avatar,
-  BUTTON_SIZE,
   CHAT_RUN,
   CHAT_SIDE,
   ChannelMessage,
   ChatAside,
   ChatBubble,
-  CopyIcon,
+  CopyMessageButton,
   chatRunOf,
   HarnessMark,
   HeldMessageAction,
-  ICON_BUTTON_SIZE,
-  IconButton,
   INLINE_REF_LOOK,
   InlineRef,
   LATER_MARK,
   LaterMarkShown,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
+  MessageActionButton,
   MessageActions,
   MessageFailedMark,
   MessageFrame,
@@ -30,6 +28,7 @@ import {
   MessageNotSent,
   MetaReason,
   MetaReasonWords,
+  MoreMessageActionsButton,
   NewMessagesRule,
   REMINDER_MARK_TONE,
   ReminderDue,
@@ -48,6 +47,7 @@ import {
   TextButton,
   ThreadReplies,
   ThreadRule,
+  ThumbGlyph,
   TIME_LOOK,
   Time,
   ViaMark,
@@ -91,12 +91,20 @@ const RUN = ["Merged this morning.", "It's behind the Invites flag.", "Turning i
 const COPY = (
   <MessageActions>
     <HeldMessageAction>
-      <IconButton
-        icon={<CopyIcon />}
-        label="Copy"
-        size={ICON_BUTTON_SIZE.MESSAGE}
-        onClick={() => {}}
-      />
+      <CopyMessageButton text="Rerunning the spec on WebKit." copy={() => Promise.resolve()} />
+    </HeldMessageAction>
+    <HeldMessageAction>
+      <MessageActionButton label="Thumbs up" pressed onClick={() => {}}>
+        <ThumbGlyph />
+      </MessageActionButton>
+    </HeldMessageAction>
+    <HeldMessageAction>
+      <MessageActionButton label="Thumbs down" onClick={() => {}}>
+        <ThumbGlyph down />
+      </MessageActionButton>
+    </HeldMessageAction>
+    <HeldMessageAction>
+      <MoreMessageActionsButton thing="Message" onClick={() => {}} />
     </HeldMessageAction>
   </MessageActions>
 );
@@ -282,11 +290,9 @@ function Messages(): React.JSX.Element {
             name="Iris"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             actions={
-              <IconButton
-                icon={<CopyIcon />}
-                label="Copy"
-                size={BUTTON_SIZE.COMPACT}
-                onClick={() => {}}
+              <CopyMessageButton
+                text="Rerunning the spec on WebKit."
+                copy={() => Promise.resolve()}
               />
             }
             under={

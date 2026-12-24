@@ -16,7 +16,6 @@ const buttonVariants = cva(
         "icon-prominent":
           "inline-flex size-button-prominent p-0 rounded-ui-8 text-label font-label",
         "icon-compact": "inline-flex size-6 p-0 rounded-ui-6 text-label font-label",
-        "icon-message": "inline-flex size-message-action p-0 rounded-ui-8 text-label font-label",
         "icon-large": "inline-flex size-control-large p-0 rounded-control text-label font-label",
         "icon-picker":
           "inline-flex w-full aspect-square p-0 rounded-control text-icon-picker font-label",

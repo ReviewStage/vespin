@@ -298,6 +298,8 @@ export {
 
 export * from "./components/message/message.js";
 
+export * from "./components/message/message-actions.js";
+
 export * from "./components/message/message-failed-mark.js";
 
 export * from "./components/message/message-head.js";

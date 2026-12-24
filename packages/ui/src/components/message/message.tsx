@@ -16,24 +16,6 @@ const NO_HOVER = "(hover: none)";
 
 const FRAME = "ui-message group/message";
 
-export const MESSAGE_ACTIONS_LOOK = {
-  INLINE: "inline",
-  FLOATING: "floating",
-} as const;
-
-export type MessageActionsLook = (typeof MESSAGE_ACTIONS_LOOK)[keyof typeof MESSAGE_ACTIONS_LOOK];
-
-const ACTIONS =
-  "ui-message-actions flex flex-none items-center gap-ui-2 transition-opacity duration-(--ui-duration-pane) ease-motion-exit [&:is(:where(:root[data-keyboard=true])_:focus-within)]:opacity-100 data-[held]:opacity-100 group-hover/message:opacity-100";
-
-const ACTIONS_LOOK = {
-  [MESSAGE_ACTIONS_LOOK.INLINE]: "opacity-quiet no-hover:opacity-100",
-  [MESSAGE_ACTIONS_LOOK.FLOATING]:
-    "pointer-events-none rounded-ui-10 border border-border bg-popover p-ui-2 opacity-0 shadow-card-soft [&:is(:where(:root[data-keyboard=true])_:focus-within)]:pointer-events-auto data-[held]:pointer-events-auto group-hover/message:pointer-events-auto no-hover:group-data-[actions-shown=true]/message:pointer-events-auto no-hover:group-data-[actions-shown=true]/message:opacity-100",
-} as const satisfies Record<MessageActionsLook, string>;
-
-const HELD_ACTION = "ui-message-action-held inline-flex size-message-action flex-none";
-
 const ActionsDrawnContext = createContext(true);
 
 interface ActionsDrawn {
@@ -85,6 +67,7 @@ export function MessageFrame({
     <div
       {...props}
       className={className === undefined ? FRAME : `${FRAME} ${className}`}
+      data-ui-message=""
       data-actions-shown={actionsShown ? "true" : undefined}
       onClick={revealActionsOnTap ? tap : undefined}
       onFocus={(event) => {
@@ -102,21 +85,5 @@ export function MessageFrame({
 }
 
 export function HeldMessageAction({ children }: { children: ReactNode }): ReactNode {
-  return useContext(ActionsDrawnContext) ? children : <span className={HELD_ACTION} aria-hidden />;
-}
-
-export function MessageActions({
-  held = false,
-  look = MESSAGE_ACTIONS_LOOK.INLINE,
-  children,
-}: {
-  look?: MessageActionsLook | undefined;
-  held?: boolean | undefined;
-  children?: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className={`${ACTIONS} ${ACTIONS_LOOK[look]}`} data-held={held ? "" : undefined}>
-      {children}
-    </div>
-  );
+  return useContext(ActionsDrawnContext) ? children : <span className="ui-ma__held" aria-hidden />;
 }
