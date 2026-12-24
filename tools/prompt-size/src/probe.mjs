@@ -19,9 +19,11 @@ const checkout = await load("./agents/coder-host/checkout.js");
 const protocol = await load("@repo/agent-runner/protocol");
 const { Option } = await load("effect");
 
-const CODEX_ONLY_GATE = "wakeup";
+const NEVER_OPEN_GATES = ["wakeup", "private-manager"];
 const NO_TASK_THROW = "works on no task";
-const allGates = Object.values(gates.TOOL_GATE ?? {}).filter((gate) => gate !== CODEX_ONLY_GATE);
+const allGates = Object.values(gates.TOOL_GATE ?? {}).filter(
+  (gate) => !NEVER_OPEN_GATES.includes(gate),
+);
 const except = (...closed) => allGates.filter((gate) => !closed.includes(gate));
 
 const experiments = new Proxy(
