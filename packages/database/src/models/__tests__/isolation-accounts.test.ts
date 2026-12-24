@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
@@ -119,12 +119,15 @@ import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
 import { revokeOAuthClient } from "../oauth-grants.js";
 import { readLastActive, stampPresence } from "../presence-store.js";
 import {
+  claimPlanUsageAsk,
   listAccountProviderKeyRows,
   listProviderKeyRows,
   removeProviderKey,
+  reorderSubscriptions,
   resealProviderKey,
   saveProviderKey,
   setPlanStatus,
+  setPlanUsageWindows,
   setProviderKeyFastAccess,
   setProviderKeyForAgents,
   setSubscriptionLabel,
@@ -714,6 +717,41 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         }),
     );
 
+    it.effect("a plan's usage is claimed and written on its own account's row alone", () =>
+      Effect.gen(function* () {
+        const { owner, other, ownerWorkspace } = yield* openKeyAccounts;
+        const { CHATGPT_OAUTH } = PROVIDER_KEY_KIND;
+        const windows = [{ usedPercent: 40 }];
+        const at = new Date(2_000);
+
+        const id = yield* saveProviderKey(
+          owner,
+          ownerWorkspace,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+          CHATGPT_OAUTH,
+          sealed("plan"),
+          "ChatGPT",
+          null,
+          new Date(1),
+        );
+
+        const usageOf = Effect.map(
+          listProviderKeyRows(owner, ownerWorkspace, CHATGPT_OAUTH),
+          (rows) => rows.map((row) => [row.usageWindows, row.usageAskedAt]),
+        );
+
+        const before = yield* usageOf;
+
+        expect(yield* claimPlanUsageAsk(other, id, at, new Date(1_000))).toBe(false);
+        yield* setPlanUsageWindows(other, id, windows, at);
+        expect(yield* usageOf).toEqual(before);
+
+        expect(yield* claimPlanUsageAsk(owner, id, at, new Date(1_000))).toBe(true);
+        yield* setPlanUsageWindows(owner, id, windows, at);
+        expect(yield* usageOf).toEqual([[windows, at]]);
+      }),
+    );
+
     it.effect(
       "a ChatGPT sign-in is kept as its own kind with its expiry, resealed in place under its lock only from the seal it was read with, and no other account reads or reseals it",
       () =>
@@ -873,6 +911,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             false,
           );
           yield* removeProviderKey(other, otherWorkspace, ANTHROPIC, CLAUDE_SETUP_TOKEN, second);
+          yield* reorderSubscriptions(other, ownerWorkspace, ANTHROPIC, [second, first]);
 
           const othersLock = yield* withProviderKeyLocked(
             other,
