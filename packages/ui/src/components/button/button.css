@@ -27,7 +27,6 @@
     padding-inline-start: calc(var(--ui-control-inset) - var(--ui-space-2));
   }
 
-  /* A popover measures its opener as it opens, and a row runs edge to edge: neither gives. */
   .ui-button:is([data-variant="row"], [aria-haspopup]) {
     --ui-button-press: 1;
   }
@@ -36,7 +35,6 @@
     scale: var(--ui-button-press);
   }
 
-  /* Covers the edge the press pulls in, so a release there still clicks. */
   .ui-button:active:not(:disabled, [aria-disabled="true"])::after {
     position: absolute;
     inset: calc(-2% - 1px);
