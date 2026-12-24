@@ -54,7 +54,8 @@ one Metronome customer, its ingest alias the workspace's id, with one
 contract on our rate card from the 1st of the month of its earliest unsent
 charge, billed on the 1st with a recurring credit of the included usage. Both
 are made the first time a workspace has usage to send and kept in
-`workspace_billing`. Each charge is one event whose transaction id is the
+`workspace_billing`; where Metronome answers 409 because it already holds one,
+its id is looked up and kept instead. Each charge is one event whose transaction id is the
 charge's id, so Metronome counts one sent twice once, and a charge is stamped
 `sent_at` once Metronome took it. A 429, a 5xx, or no answer in time fails
 the delivery and the queue delivers it again; Metronome's other refusals are
