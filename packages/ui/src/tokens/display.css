@@ -31,7 +31,6 @@
   --ui-display-landing-screen-glow:
     0 0 0 1px color-mix(in srgb, var(--ui-color-text-muted) 6%, transparent),
     0 0 96px -24px color-mix(in srgb, var(--ui-color-text-muted) 12%, transparent);
-  --ui-display-landing-send: var(--geist-blue-700);
   --ui-display-landing-bar: color-mix(in srgb, var(--ui-color-ground) 76%, transparent);
 
   --ui-display-window-radius: 0.875rem;
@@ -43,4 +42,39 @@
   --ui-display-wordmark-size: 1rem;
   --ui-display-wordmark-weight: 700;
   --ui-display-wordmark-tracking: -0.01em;
+
+  --ui-atm-surface: light-dark(#ffffff, #232326);
+  --ui-atm-ring: light-dark(rgba(10, 10, 10, 0.06), rgba(255, 255, 255, 0.08));
+  --ui-atm-text: light-dark(#171717, #ededed);
+  --ui-atm-accent: #2f6bff;
+  --ui-atm-caret: light-dark(#171717, #ededed);
+  --ui-atm-halo-from: light-dark(rgba(221, 6, 116, 0.18), rgba(244, 114, 182, 0.16));
+  --ui-atm-halo-to: light-dark(rgba(94, 62, 224, 0.18), rgba(167, 139, 250, 0.16));
+  --ui-atm-dash: light-dark(#e4e7ec, rgba(255, 255, 255, 0.14));
+  --ui-atm-face: light-dark(#eef0f4, #2e2e33);
+  --ui-atm-online: light-dark(#34c46a, #3fd17a);
+  --ui-atm-dot-ring: light-dark(#e2f6e9, #24392c);
+  --ui-atm-dot-edge: light-dark(rgba(52, 196, 106, 0.1), rgba(63, 209, 122, 0.12));
+  --ui-atm-tool-ring: light-dark(#e5e5e5, rgba(255, 255, 255, 0.12));
+  --ui-atm-shadow-far: light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.4));
+  --ui-atm-shadow-near: light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.3));
+  --ui-atm-tool: light-dark(#ffffff, #f4f4f5);
+  --ui-atm-tool-ink: #171717;
+  --ui-atm-tool-shadow: rgba(0, 0, 0, 0.08);
+  --ui-atm-on-accent: #ffffff;
+  --ui-atm-ease: cubic-bezier(0.7, 0, 0.25, 1);
+  --ui-atm-pop: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ui-atm-duration-120: 120ms;
+  --ui-atm-duration-160: 160ms;
+  --ui-atm-duration-200: 200ms;
+  --ui-atm-duration-360: 360ms;
+  --ui-atm-duration-380: 380ms;
+  --ui-atm-duration-400: 400ms;
+  --ui-atm-duration-420: 420ms;
+  --ui-atm-duration-500: 500ms;
+  --ui-atm-duration-520: 520ms;
+  --ui-atm-duration-700: 700ms;
+  --ui-atm-duration-900: 900ms;
+  --ui-atm-blink: 1s steps(1);
+  --ui-atm-weight: 500;
 }

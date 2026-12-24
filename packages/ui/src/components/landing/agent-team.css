@@ -1,0 +1,306 @@
+@layer components {
+  .ui-atm {
+    --u: calc(100cqw / 600);
+    --ui-atm-shadow:
+      0 calc(10 * var(--u)) calc(24 * var(--u)) var(--ui-atm-shadow-far),
+      0 calc(2 * var(--u)) calc(5 * var(--u)) var(--ui-atm-shadow-near);
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    overflow: hidden;
+    container-type: inline-size;
+    font-family: var(--ui-font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .ui-atm *,
+  .ui-atm *::before,
+  .ui-atm *::after {
+    box-sizing: border-box;
+  }
+
+  .ui-atm-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .ui-atm-line {
+    fill: none;
+    stroke: var(--ui-atm-dash);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-dasharray: 6 7.23;
+  }
+  .ui-atm-reveal {
+    fill: none;
+    stroke: var(--ui-atm-on-accent);
+    stroke-width: 8;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset var(--ui-atm-duration-700) var(--ui-atm-ease);
+  }
+  .ui-atm:is([data-phase="sent"], [data-phase="team"]) .ui-atm-reveal {
+    stroke-dashoffset: 0;
+  }
+  .ui-atm[data-phase="reset"] .ui-atm-lines {
+    opacity: 0;
+    transition: opacity var(--ui-atm-duration-500);
+  }
+
+  .ui-atm-halo {
+    position: absolute;
+    left: 50%;
+    top: calc(52 * var(--u));
+    width: calc(400 * var(--u));
+    height: calc(68 * var(--u));
+    transform: translateX(-50%) scale(0.9);
+    border-radius: var(--ui-radius-full);
+    background: linear-gradient(90deg, var(--ui-atm-halo-from), var(--ui-atm-halo-to));
+    filter: blur(calc(22 * var(--u)));
+    opacity: 0;
+    transition:
+      opacity var(--ui-atm-duration-700),
+      transform var(--ui-atm-duration-900) var(--ui-atm-ease);
+  }
+  .ui-atm:is([data-phase="sent"], [data-phase="team"]) .ui-atm-halo {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+
+  .ui-atm-prompt {
+    position: absolute;
+    left: 50%;
+    top: calc(60 * var(--u));
+    display: flex;
+    align-items: center;
+    gap: calc(12 * var(--u));
+    width: calc(380 * var(--u));
+    height: calc(52 * var(--u));
+    padding: 0 calc(8 * var(--u)) 0 calc(20 * var(--u));
+    transform: translateX(-50%);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-atm-surface);
+    box-shadow:
+      0 0 0 calc(1 * var(--u)) var(--ui-atm-ring),
+      var(--ui-atm-shadow);
+  }
+  .ui-atm-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    direction: rtl;
+    text-align: left;
+    font-size: calc(15 * var(--u));
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    color: var(--ui-atm-text);
+  }
+  .ui-atm-typed {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  .ui-atm-caret {
+    display: inline-block;
+    width: calc(1.6 * var(--u));
+    height: calc(17 * var(--u));
+    margin-left: calc(2 * var(--u));
+    vertical-align: calc(-3 * var(--u));
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-atm-caret);
+    animation: ui-atm-blink var(--ui-atm-blink) infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+  .ui-atm-send {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    width: calc(36 * var(--u));
+    height: calc(36 * var(--u));
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-atm-accent);
+    transition:
+      transform var(--ui-atm-duration-200) var(--ui-atm-pop),
+      filter var(--ui-atm-duration-200);
+  }
+  .ui-atm-send svg {
+    width: calc(18 * var(--u));
+    height: calc(18 * var(--u));
+    fill: none;
+    stroke: var(--ui-atm-on-accent);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .ui-atm[data-phase="sent"] .ui-atm-send {
+    animation: ui-atm-press var(--ui-atm-duration-380) var(--ui-atm-ease);
+  }
+  .ui-atm[data-phase="reset"] .ui-atm-text {
+    opacity: 0;
+    transition: opacity var(--ui-atm-duration-400);
+  }
+
+  .ui-atm-agent {
+    position: absolute;
+    top: calc(196 * var(--u));
+    left: calc((102 + var(--i) * 198) * var(--u));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: calc(14 * var(--u));
+    transform: translateX(-50%);
+  }
+  .ui-atm-node,
+  .ui-atm-role {
+    opacity: 0;
+    transform: translateY(calc(10 * var(--u))) scale(0.92);
+    transition:
+      opacity var(--ui-atm-duration-360),
+      transform var(--ui-atm-duration-520) var(--ui-atm-pop);
+  }
+  .ui-atm[data-phase="team"] .ui-atm-node {
+    opacity: 1;
+    transform: none;
+    transition-delay: calc(var(--i) * var(--ui-atm-duration-160));
+  }
+  .ui-atm[data-phase="team"] .ui-atm-role {
+    opacity: 1;
+    transform: none;
+    transition-delay: calc(var(--i) * var(--ui-atm-duration-160) + var(--ui-atm-duration-120));
+  }
+  .ui-atm[data-phase="reset"] .ui-atm-node,
+  .ui-atm[data-phase="reset"] .ui-atm-role {
+    transform: none;
+    transition: opacity var(--ui-atm-duration-500);
+  }
+
+  .ui-atm-node {
+    position: relative;
+    width: calc(84 * var(--u));
+    height: calc(84 * var(--u));
+    padding: calc(5 * var(--u));
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-atm-surface);
+    box-shadow:
+      inset 0 0 0 calc(1 * var(--u)) var(--ui-atm-ring),
+      var(--ui-atm-shadow);
+  }
+  .ui-atm-face {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-atm-face);
+  }
+  .ui-atm-face > * {
+    display: block;
+    width: 100%;
+    height: 100%;
+    user-select: none;
+  }
+  .ui-atm-dot {
+    position: absolute;
+    right: calc(1 * var(--u));
+    bottom: calc(3 * var(--u));
+    width: calc(24 * var(--u));
+    height: calc(24 * var(--u));
+    border: calc(7 * var(--u)) solid var(--ui-atm-dot-ring);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-atm-online);
+    box-shadow: 0 0 0 calc(2 * var(--u)) var(--ui-atm-dot-edge);
+    transform: scale(0);
+    transition: transform var(--ui-atm-duration-420) var(--ui-atm-pop);
+  }
+  .ui-atm[data-phase="team"] .ui-atm-dot {
+    transform: scale(1);
+    transition-delay: calc(var(--i) * var(--ui-atm-duration-160) + var(--ui-atm-duration-360));
+  }
+
+  .ui-atm-role {
+    display: flex;
+    align-items: center;
+    gap: calc(10 * var(--u));
+    height: calc(42 * var(--u));
+    padding: 0 calc(15 * var(--u)) 0 calc(7 * var(--u));
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-atm-surface);
+    box-shadow:
+      0 0 0 calc(1 * var(--u)) var(--ui-atm-ring),
+      var(--ui-atm-shadow);
+    font-size: calc(12.5 * var(--u));
+    font-weight: var(--ui-atm-weight);
+    letter-spacing: -0.01em;
+    max-width: calc(190 * var(--u));
+    white-space: nowrap;
+    color: var(--ui-atm-text);
+  }
+  .ui-atm-role[data-bare] {
+    padding-left: calc(15 * var(--u));
+  }
+
+  .ui-atm-role > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .ui-atm-tools {
+    display: flex;
+  }
+  .ui-atm-tool {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    width: calc(26 * var(--u));
+    height: calc(26 * var(--u));
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-atm-tool);
+    color: var(--ui-atm-tool-ink);
+    box-shadow:
+      0 0 0 calc(1 * var(--u)) var(--ui-atm-tool-ring),
+      0 calc(1.5 * var(--u)) calc(3 * var(--u)) var(--ui-atm-tool-shadow);
+  }
+
+  .ui-atm-tool + .ui-atm-tool {
+    margin-left: calc(-8 * var(--u));
+  }
+  .ui-atm-tool svg {
+    width: calc(14 * var(--u));
+    height: calc(14 * var(--u));
+  }
+
+  .ui-atm-agent[data-place="0"] {
+    --i: 0;
+  }
+  .ui-atm-agent[data-place="1"] {
+    --i: 1;
+  }
+  .ui-atm-agent[data-place="2"] {
+    --i: 2;
+  }
+
+  @keyframes ui-atm-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+  @keyframes ui-atm-press {
+    0% {
+      transform: scale(1);
+    }
+    40% {
+      transform: scale(0.86);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-atm[data-phase][role="img"] * {
+      transition: none;
+      animation: none;
+    }
+  }
+}
