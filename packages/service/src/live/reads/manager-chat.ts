@@ -35,7 +35,7 @@ import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   managerChatThreadColumns,
-  noteHidden,
+  messageShown,
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
@@ -55,19 +55,15 @@ interface PageSpan {
   readonly summarized: boolean;
 }
 
-function shown(): SQL {
-  return sql`not ${noteHidden(inboxMessage)}`;
-}
-
 function chatSpan(before: string, paging: string): PageSpan {
   return paging === MANAGER_CHAT_PAGING.TOP
     ? {
-        from: and(isNull(chatColumns.threadRoot), beforeOf(before)),
+        from: and(isNull(chatColumns.threadRoot), beforeOf(before), messageShown(inboxMessage)),
         limit: MANAGER_CHAT_TOP_PAGE + 1,
         summarized: true,
       }
     : {
-        from: and(beforeOf(before), shown()),
+        from: and(beforeOf(before), messageShown(inboxMessage)),
         limit: MANAGER_CHAT_PAGE + 1,
         summarized: false,
       };
@@ -83,7 +79,7 @@ function threadSpans(agentId: string, message: string, before: string) {
 
   return {
     replies: {
-      from: and(eq(chatColumns.threadRoot, root), beforeOf(before), shown()),
+      from: and(eq(chatColumns.threadRoot, root), beforeOf(before), messageShown(inboxMessage)),
       limit: MANAGER_CHAT_THREAD_PAGE + 1,
       summarized: false,
     } satisfies PageSpan,
