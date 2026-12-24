@@ -35,7 +35,7 @@ export const POPOVER_BOUNDS = {
 export type PopoverBounds = (typeof POPOVER_BOUNDS)[keyof typeof POPOVER_BOUNDS];
 
 const LAYER =
-  "ui-anchored-popover absolute z-menu data-[side=above]:bottom-[calc(100%+--spacing(1))] data-[side=below]:top-[calc(100%+--spacing(1))]";
+  "ui-anchored-popover absolute z-menu data-[side=above]:bottom-[calc(100%+var(--spacing-popover-gap))] data-[side=below]:top-[calc(100%+var(--spacing-popover-gap))]";
 
 const DEFAULT_WIDTH = 340;
 

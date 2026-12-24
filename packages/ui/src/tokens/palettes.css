@@ -66,6 +66,10 @@
   --ui-color-shadow-deep: light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.6));
   --ui-shadow-card:
     light-dark(#0000000a, #00000052) 0 2px 2px, light-dark(#0000000a, #00000029) 0 8px 8px -8px;
+  --ui-shadow-popover:
+    0 0 0 1px var(--geist-gray-alpha-100),
+    0 18px 40px -12px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.6)),
+    0 4px 12px -4px light-dark(rgba(0, 0, 0, 0.06), transparent);
   --ui-color-float-solid: light-dark(var(--ui-color-sidebar), var(--ui-color-overlay));
   --ui-color-float: color-mix(in srgb, var(--ui-color-float-solid) 80%, transparent);
   --ui-shadow-switch-thumb:
@@ -128,6 +132,9 @@
   --ui-color-shadow: rgba(0, 0, 0, 0.12);
   --ui-color-shadow-deep: rgba(0, 0, 0, 0.2);
   --ui-shadow-card: 0 2px 2px #0000000a, 0 8px 8px -8px #0000000a;
+  --ui-shadow-popover:
+    0 0 0 1px var(--geist-gray-alpha-100), 0 18px 40px -12px rgba(0, 0, 0, 0.18),
+    0 4px 12px -4px rgba(0, 0, 0, 0.06);
   --ui-color-float-solid: var(--ui-color-sidebar);
   --ui-color-float: color-mix(in srgb, var(--ui-color-float-solid) 80%, transparent);
   --ui-shadow-switch-thumb: 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
@@ -187,6 +194,7 @@
   --ui-color-shadow: rgba(0, 0, 0, 0.5);
   --ui-color-shadow-deep: rgba(0, 0, 0, 0.6);
   --ui-shadow-card: 0 2px 2px #00000052, 0 8px 8px -8px #00000029;
+  --ui-shadow-popover: 0 0 0 1px var(--geist-gray-alpha-100), 0 18px 40px -12px rgba(0, 0, 0, 0.6);
   --ui-color-float-solid: var(--ui-color-overlay);
   --ui-color-float: color-mix(in srgb, var(--ui-color-float-solid) 80%, transparent);
   --ui-shadow-switch-thumb: none;

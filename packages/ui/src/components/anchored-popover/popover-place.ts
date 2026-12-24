@@ -21,7 +21,7 @@ export const POPOVER_WIDTH = {
 
 export type PopoverWidth = (typeof POPOVER_WIDTH)[keyof typeof POPOVER_WIDTH];
 
-const POPOVER_GAP = 4;
+const POPOVER_GAP = 6;
 
 const POPOVER_MARGIN = 8;
 

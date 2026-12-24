@@ -224,10 +224,12 @@
   --color-tooltip-edge: var(--ui-color-tooltip-edge);
   --radius-dialog: var(--ui-dialog-radius);
   --radius-menu: var(--ui-menu-radius);
+  --radius-popover: var(--ui-popover-radius);
   --radius-tooltip: var(--ui-tooltip-radius);
   --shadow-dialog: var(--ui-dialog-shadow);
   --shadow-dialog-drop: var(--ui-dialog-drop-shadow);
   --shadow-menu: var(--ui-menu-shadow);
+  --shadow-popover: var(--ui-shadow-popover);
   --shadow-tooltip: var(--ui-tooltip-shadow);
   --z-index-dialog: var(--ui-z-dialog);
   --z-index-tooltip: var(--ui-z-tooltip);
@@ -292,6 +294,8 @@
   --spacing-viewport-top: var(--ui-viewport-top);
   --spacing-keyboard-inset: var(--ui-keyboard-inset);
   --spacing-tooltip-card-inline: calc(var(--ui-menu-inset) + var(--ui-space-8));
+  --spacing-popover-gap: var(--ui-popover-gap);
+  --spacing-popover-inset: var(--ui-popover-inset);
   --spacing-popover-room: var(--ui-popover-room, none);
   --spacing-hover-card-glyph: var(--ui-hover-card-glyph);
   --spacing-hover-card-list: var(--ui-hover-card-list-height);
@@ -346,6 +350,9 @@
   --animate-menu-in:
     ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-menu-drop var(--ui-duration-fast) var(--ui-spring-fast) both;
+  --animate-popover-in:
+    ui-menu-arrive var(--ui-duration-pane) var(--ui-motion-glide) both,
+    ui-menu-drop var(--ui-duration-pane) var(--ui-motion-glide) both;
   --animate-tooltip-in:
     ui-tooltip-fade var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-tooltip-grow var(--ui-duration-fast) var(--ui-spring-fast) both;

@@ -53,7 +53,7 @@ export interface ResourceHeadings {
 }
 
 const CARD =
-  "ui-resources-card flex min-h-0 w-popover-wide flex-col focus-visible:outline-none gap-block-gap overflow-y-auto overscroll-contain p-card-inset-snug text-caption";
+  "ui-resources-card flex min-h-0 w-popover-wide flex-col focus-visible:outline-none gap-block-gap overflow-y-auto overscroll-contain p-popover-inset text-caption";
 
 const CELL = "px-control-gap py-tight-gap first:ps-0 last:pe-0";
 

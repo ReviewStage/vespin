@@ -18,13 +18,13 @@ import { IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const PANEL = [
-  "ui-popover-panel flex flex-col rounded-menu border border-border-strong bg-popover text-popover-foreground shadow-menu animate-menu-in focus-visible:outline-none *:shrink-0 data-ending-style:pointer-events-none data-ending-style:animate-menu-leave",
-  "data-[look=card]:max-h-popover-room data-[look=card]:gap-block-gap data-[look=card]:overflow-x-hidden data-[look=card]:overflow-y-auto data-[look=card]:overscroll-contain data-[look=card]:p-card-inset-snug data-[look=card]:text-caption",
+  "ui-popover-panel flex flex-col bg-popover text-popover-foreground shadow-popover animate-popover-in focus-visible:outline-none *:shrink-0 data-ending-style:pointer-events-none data-ending-style:animate-menu-leave",
+  "data-[look=menu]:rounded-menu data-[look=card]:rounded-popover data-[look=card]:max-h-popover-room data-[look=card]:gap-block-gap data-[look=card]:overflow-x-hidden data-[look=card]:overflow-y-auto data-[look=card]:overscroll-contain data-[look=card]:p-popover-inset data-[look=card]:text-caption",
 ].join(" ");
 
-const HEAD = "-mr-2 flex items-center justify-between gap-control-gap";
-const TITLE = "m-0 text-section font-section";
-const HEAD_ACTIONS = "flex flex-none items-center";
+const HEAD = "-mr-2 mb-ui-2 flex items-center justify-between gap-control-gap";
+const TITLE = "m-0 text-caption font-ui-medium";
+const HEAD_ACTIONS = "-my-2 flex flex-none items-center";
 
 export function PopoverCardHead({
   id,

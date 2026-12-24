@@ -76,7 +76,7 @@ function closingOnPick(
   };
 }
 
-const TITLE = "ui-chip-popover-title m-0 text-section font-section";
+const TITLE = "ui-chip-popover-title m-0 text-caption font-ui-medium";
 
 function PopoverFacts({ facts }: { facts: readonly ChipPopoverFact[] }): React.JSX.Element {
   return (

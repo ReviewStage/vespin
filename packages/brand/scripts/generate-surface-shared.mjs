@@ -66,6 +66,8 @@ const MOTION_EXIT = "cubic-bezier(0.4, 0, 0.6, 1)";
 
 const MOTION_PANE = "cubic-bezier(0.2, 0, 0, 1)";
 
+const MOTION_GLIDE = "cubic-bezier(0.22, 1, 0.36, 1)";
+
 const NATIVE_ROLES = [
   "ACCENT",
   "ON_ACCENT",
@@ -431,6 +433,7 @@ function uiMotionTokensCss() {
   --ui-duration-showcase: ${ms(MOTION_DURATION_MS.SHOWCASE)};
   --ui-motion-exit: ${MOTION_EXIT};
   --ui-motion-pane: ${MOTION_PANE};
+  --ui-motion-glide: ${MOTION_GLIDE};
   --ui-hint-delay: ${ms(MOTION_DELAY_MS.HINT)};
   --ui-late-delay: ${ms(MOTION_DELAY_MS.LATE)};
   --ui-confirm-delay: ${ms(MOTION_DELAY_MS.CONFIRM)};
