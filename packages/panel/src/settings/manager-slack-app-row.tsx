@@ -302,7 +302,7 @@ export function ManagerSlackAppRow({
 
   const settle = (tokens: SlackTokenFailure | undefined, shown: string | undefined) => {
     setTokenRefusal(tokens);
-    setProblem(tokens === undefined ? shown : undefined);
+    setProblem(shown);
   };
 
   const installing = useMutation({
@@ -374,7 +374,7 @@ export function ManagerSlackAppRow({
         workspaceId={workspaceId}
         teamName={team.name}
         refused={tokenRefusal === SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED}
-        onSaved={() => setTokenRefusal(undefined)}
+        onSaved={() => settle(undefined, undefined)}
       />
     );
   }

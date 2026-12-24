@@ -19,6 +19,8 @@ import { ManagerSlackAppRow } from "./manager-slack-app-row.js";
 const WORKSPACE_ID = "workspace-acme";
 const AGENT_ID = "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8";
 
+const ACME_SLACK = { configured: true, team: { id: "T0ACME", name: "Acme" } };
+
 const roots: Root[] = [];
 
 afterEach(() => {
@@ -28,7 +30,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function mountRow(): HTMLElement {
+function mountRow(slack: Partial<typeof ACME_SLACK> = ACME_SLACK): HTMLElement {
   handState(
     {},
     {
@@ -36,10 +38,7 @@ function mountRow(): HTMLElement {
         [WORKSPACE_ID]: {
           rows: {
             linear: { configured: false, organizations: [] },
-            slack: {
-              configured: true,
-              team: { id: "T0ACME", name: "Acme" },
-            },
+            slack,
             sentry: { configured: false, installations: [] },
           },
         },
@@ -356,4 +355,21 @@ test("a Manager without its own app asks for configuration tokens only once Conn
       "Generate a configuration token for Acme at api.slack.com/apps.",
     ),
   );
+});
+
+test("refused tokens are said on the row while no Slack workspace is known", async () => {
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+      Promise.resolve(listAnswer(SLACK_MANAGER_APP_ROW_STATE.CREATED)),
+    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () =>
+      Promise.resolve({ failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED }),
+  });
+
+  const container = mountRow({ configured: true });
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Install")).toBeDefined());
+  await act(async () => buttonNamed(container, "Install")?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Slack refused"));
 });
