@@ -508,7 +508,7 @@ const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
 const listOfTaskProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.listOfTask.effect(function* ({ input, context }) {
     const taskId = yield* pathUuid(input.id);
-    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.userId, taskId));
+    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.db, taskId));
 
     if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

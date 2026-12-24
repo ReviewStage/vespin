@@ -69,7 +69,6 @@ import {
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask, deleteTask } from "@repo/database/models/task-store";
 import { markThreadUnread } from "@repo/database/models/thread-reads";
 import {
   setInstallScript,
@@ -105,7 +104,9 @@ import {
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
+  createTask,
   DEVICE_LAYOUT,
+  deleteTask,
   fakeWorkspaceSeams,
   getTestDB,
   joinManager,

@@ -11,6 +11,7 @@ import {
   type RunnerEvent,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAgent,
   readAgent,
@@ -24,7 +25,7 @@ import {
   setPlanUsage,
 } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { readTask, updateTask } from "@repo/database/models/task-store";
+import { readTask } from "@repo/database/models/task-store";
 import {
   type SettledTurnListener,
   type StartedTurnListener,
@@ -36,7 +37,7 @@ import { user } from "@repo/database/schemas/auth";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, startTask, updateTask } from "@repo/database/testing";
 import {
   AGENT_ARCHIVER,
   AGENT_FAILURE,
@@ -260,7 +261,10 @@ const agentOn = (
   });
 
 const taskStatusOf = (userId: string, taskId: string) =>
-  Effect.map(readTask(userId, taskId), (read) => Option.getOrThrow(read).task.status);
+  Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => readTask(db, taskId)),
+    (read) => Option.getOrThrow(read).task.status,
+  );
 
 const agentWithBearer = agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
 

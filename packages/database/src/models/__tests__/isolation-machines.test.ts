@@ -48,6 +48,7 @@ import {
   type MessageSender,
 } from "../../storage-vocabulary.js";
 import {
+  createTask,
   DEVICE_LAYOUT,
   getTestDB,
   hostSandboxOn,
@@ -114,7 +115,6 @@ import {
   queueMachineCommand,
   settleMachineCommand,
 } from "../machine-command-store.js";
-import { createTask } from "../task-store.js";
 
 it.layer(getTestDB())("one account's machines, which no other account reads or drives", (it) => {
   describe("the device store", () => {

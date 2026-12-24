@@ -19,7 +19,6 @@ import {
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
-import { createTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -32,6 +31,7 @@ import {
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   openChiefOfStaff,
   openPrivateManager,

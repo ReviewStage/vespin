@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readTaskBlocks } from "@repo/database/models/task-block-store";
-import { createTask, readTaskHeader } from "@repo/database/models/task-store";
-import { fakeWorkspaceSeams, getTestDB, openWorkspace } from "@repo/database/testing";
+import { readTaskHeader } from "@repo/database/models/task-store";
+import { createTask, fakeWorkspaceSeams, getTestDB, openWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   TASK_BLOCK_CHANGE,
@@ -142,7 +143,7 @@ it.layer(getTestDB())("a member's blocks on a task", (it) => {
           body: { error: HOSTED_API_ERROR.TASK_BLOCK_CYCLE },
         });
         assert.deepEqual(
-          yield* readTaskBlocks(owner, panel),
+          yield* readTaskBlocks(yield* memberDb(owner), panel),
           Option.some({ blockedBy: [schema], blocks: [] }),
         );
       }),
@@ -151,7 +152,7 @@ it.layer(getTestDB())("a member's blocks on a task", (it) => {
 
 const parentOf = (userId: string, taskId: string) =>
   Effect.map(
-    readTaskHeader(userId, taskId),
+    Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)),
     (header) =>
       Option.getOrElse(header, () => assert.fail("the task was not reached")).parentTaskId,
   );

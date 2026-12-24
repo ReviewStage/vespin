@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_REVISION,
   type DescriptionWriter,
@@ -99,7 +100,7 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
       const first = yield* send(restore, "restore-once");
       yield* TestClock.adjust(Duration.millis(DESCRIPTION_REVISION.JOIN_WITHIN_MS + 1));
       const again = yield* send(restore, "restore-once");
-      const { revisions } = yield* listRevisions(userId, taskId);
+      const { revisions } = yield* listRevisions(yield* memberDb(userId), taskId);
 
       assert.equal(first.status, 200);
       assert.deepEqual(again, { status: 409, body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN } });

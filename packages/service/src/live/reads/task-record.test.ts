@@ -3,12 +3,9 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listPages, writePage } from "@repo/database/models/task-pages";
-import {
-  readTaskDescription,
-  saveDescriptionText,
-  updateTask,
-} from "@repo/database/models/task-store";
+import { readTaskDescription, saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
@@ -16,6 +13,7 @@ import {
   openTaskAgent,
   openWorkspace,
   startTask,
+  updateTask,
 } from "@repo/database/testing";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_RECORD_READ, type TaskRecordLiveRows } from "@repo/features/task-record-live";
@@ -61,8 +59,8 @@ const liveRecordOf = (reader: string, taskId: string) =>
 const heldRecordOf = (reader: string, taskId: string) =>
   Effect.gen(function* () {
     return {
-      description: yield* readTaskDescription(reader, taskId),
-      pages: yield* listPages(reader, taskPageOwner(taskId)),
+      description: yield* readTaskDescription(yield* memberDb(reader), taskId),
+      pages: yield* listPages(yield* memberDb(reader), taskPageOwner(taskId)),
     };
   });
 
@@ -209,11 +207,11 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
 
         yield* step(
           ["description"],
-          saveDescriptionText(owner, task.id, "## Invites\n\nThey expire."),
+          saveDescriptionText(yield* memberDb(owner), task.id, "## Invites\n\nThey expire."),
         );
         yield* step(
           ["description"],
-          saveDescriptionText(teammate, task.id, "## Invites\n\nA week."),
+          saveDescriptionText(yield* memberDb(teammate), task.id, "## Invites\n\nA week."),
         );
         yield* step([], updateTask(owner, task.id, { name: "Invitations" }));
         assert.deepEqual((yield* liveRecordOf(stranger, task.id)).description, []);
@@ -228,7 +226,7 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
         const organizationId = yield* openWorkspace(owner);
 
         const created = yield* createTaskAsked(
-          owner,
+          yield* memberDb(owner),
           {
             name: "Teammate invitations",
             organizationId,
