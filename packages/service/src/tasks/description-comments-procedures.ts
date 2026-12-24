@@ -19,6 +19,7 @@ import {
   readTaskMediaCommentCounts,
   withdrawDescriptionCommentAsk,
 } from "@repo/database/models/description-comments";
+import { readPictureChatThread } from "@repo/database/models/manager-chat-messages";
 import { readCommentPicture } from "@repo/database/models/media-comments";
 import { readPageById } from "@repo/database/models/task-pages";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -384,6 +385,19 @@ const holderAgentIdOf = (
         Effect.catch(() => Effect.succeed(undefined)),
       );
 
+const chatThreadOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  to: CommentRecipient,
+  holderAgentId: string | undefined,
+  thread: DescriptionCommentThread,
+) {
+  if (thread.media === undefined || to.id !== holderAgentId) return undefined;
+
+  return Option.getOrUndefined(
+    yield* hostedStoreOrUnavailable(readPictureChatThread(userId, to.id, thread.media.id)),
+  );
+});
+
 const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   readonly userId: string;
   readonly home: CommentThreadHome;
@@ -406,9 +420,12 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
       ? undefined
       : yield* hostedStoreOrUnavailable(readPageById(userId, thread.page.id, undefined));
 
+  const agentId = yield* holderAgentIdOf(userId, home, thread.id);
+
   const text = commentAskMessage({
     task,
     thread,
+    chatThread: yield* chatThreadOf(userId, to, agentId, thread),
     sender: asked?.writer.by?.name ?? "A member",
     ...(page === undefined || Option.isNone(page)
       ? undefined
@@ -420,7 +437,7 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
 
   const line = {
     taskId: task?.id,
-    agentId: yield* holderAgentIdOf(userId, home, threadId),
+    agentId,
     quote:
       (thread.page !== undefined && thread.page.element === undefined) ||
       (thread.media !== undefined &&
@@ -643,9 +660,10 @@ function reviewLineWords(threads: readonly DescriptionCommentThread[], userId: s
 const reviewedOnOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   last: DescriptionCommentThread,
+  chatThread: string | undefined,
 ) {
   if (last.page === undefined) {
-    return last.media === undefined ? undefined : { media: { id: last.media.id } };
+    return last.media === undefined ? undefined : { media: { id: last.media.id }, chatThread };
   }
 
   const page = yield* hostedStoreOrUnavailable(readPageById(userId, last.page.id, undefined));
@@ -691,7 +709,8 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (last === undefined || !reviewable(last)) return;
   const task = yield* askedTaskOf(userId, home.taskId);
-  const on = yield* reviewedOnOf(userId, last);
+  const agentId = yield* holderAgentIdOf(userId, home, last.id);
+  const on = yield* reviewedOnOf(userId, last, yield* chatThreadOf(userId, agent, agentId, last));
 
   if (on === undefined) return;
 
@@ -717,7 +736,7 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     attachments: files,
     line: {
       taskId: task?.id,
-      agentId: yield* holderAgentIdOf(userId, home, last.id),
+      agentId,
       quote: undefined,
       page: on.page === undefined ? undefined : { id: on.page.id, title: on.page.title },
       mediaId: last.media?.id,

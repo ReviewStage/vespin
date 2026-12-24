@@ -656,6 +656,19 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         expect(text).toContain(`\`reply_to_comment\` on thread "${thread.id}".`);
         expect(text).not.toMatch(/\btask\b/u);
 
+        const inThread = { sender: "Charles Pan", chatThread: "a1b2c3d4" } as const;
+        const place = "`thread_ts` `a1b2c3d4`";
+
+        expect(commentAskMessage({ ...inThread, thread })).toContain(place);
+        expect(
+          reviewAskMessage({
+            ...inThread,
+            task: undefined,
+            threads: [thread],
+            media: { id: picture },
+          }),
+        ).toContain(place);
+
         const clientKey = randomUUID();
         const member = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate } as const;
 

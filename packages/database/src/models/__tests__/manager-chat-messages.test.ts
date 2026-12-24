@@ -27,6 +27,7 @@ import {
   type ManagerChatWrite,
   readManagerChatMessage,
   readManagerChatThread,
+  readPictureChatThread,
   settleManagerChatLines,
   writeManagerChatMessage,
 } from "../manager-chat-messages.js";
@@ -119,6 +120,38 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         Option.map(message, (each) => each.attachments),
         Option.some([{ id: "p1", mediaType: "image/png", caption: "The form" }]),
       );
+    }),
+  );
+
+  it.effect("a picture's thread is its first message's, and no other account reads it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+      const stranger = yield* openAccount;
+      yield* openWorkspace(stranger);
+      const carrying = (id: string) => [{ id, mediaType: "image/png" }];
+
+      yield* writeManagerChatMessage(owner, said(manager.id, { attachments: carrying("top") }));
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, {
+          id: "0f0f0f0f",
+          inReplyTo: "a1b2c3d4",
+          attachments: carrying("reply"),
+        }),
+      );
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, { id: "1e1e1e1e", attachments: carrying("reply") }),
+      );
+
+      const read = (reader: string, picture: string) =>
+        readPictureChatThread(reader, manager.id, picture);
+
+      assert.deepEqual(yield* read(owner, "top"), Option.some("a1b2c3d4"));
+      assert.deepEqual(yield* read(owner, "reply"), Option.some("a1b2c3d4"));
+      assert.deepEqual(yield* read(owner, "elsewhere"), Option.none());
+      assert.deepEqual(yield* read(stranger, "reply"), Option.none());
     }),
   );
 
