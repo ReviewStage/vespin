@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { INVITATION_STATUS } from "@repo/database/models/invitation-store";
+import { INVITATION_STATUS } from "@repo/database/storage-vocabulary";
 import type {
   AdminWorkspaceInstallation,
   AdminWorkspaceList,

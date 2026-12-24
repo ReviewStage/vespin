@@ -2085,6 +2085,47 @@ it.effect(
     }),
 );
 
+it.effect(
+  "an invitation stored with no role reads as a member's in the list and in its offer",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const alan = yield* openGithubAccount("Alan Turing");
+        const acme = yield* openTeam(plugin.api, ada, []);
+
+        const made = readAs(
+          yield* inviting(plugin, ada, acme, yield* verified(alan), "admin"),
+          workspaceInvitationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        ).invitation;
+
+        yield* Database.use((db) =>
+          db.update(invitation).set({ role: null }).where(eq(invitation.id, made.id)),
+        );
+
+        const listed = readAs(
+          yield* readUnderToken(plugin, ada, invitationsAt(acme)),
+          workspaceInvitationsAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        ).invitations;
+
+        const offered = readAs(
+          yield* readInSession(plugin, alan, offerAt(made.id)),
+          invitationOfferAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        assert.deepEqual(
+          listed.map(({ id, role }) => ({ id, role })),
+          [{ id: made.id, role: "member" }],
+        );
+        assert.equal("offer" in offered ? offered.offer.role : undefined, "member");
+      }).pipe(Effect.provide(plugin.database));
+    }),
+);
+
 const offeredPicture = (plugin: WorkspacePlugin, userId: string, invitationId: string) =>
   Effect.map(readInSession(plugin, userId, offerAt(invitationId)), (answer) => {
     const read = readAs(answer, invitationOfferAnswerSchema, HOSTED_HTTP_STATUS.OK);

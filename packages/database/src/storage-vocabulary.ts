@@ -34,6 +34,12 @@ export const VISIBILITY = {
 
 export type Visibility = (typeof VISIBILITY)[keyof typeof VISIBILITY];
 
+export const INVITATION_STATUS = {
+  PENDING: "pending",
+  ACCEPTED: "accepted",
+  CANCELED: "canceled",
+} as const;
+
 export const MANAGER_MEMBER_ROLE = {
   OWNER: "owner",
   MEMBER: "member",

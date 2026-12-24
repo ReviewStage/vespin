@@ -55,8 +55,7 @@ import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
-import { VISIBILITY } from "../storage-vocabulary.js";
-import { INVITATION_STATUS } from "./invitation-store.js";
+import { INVITATION_STATUS, VISIBILITY } from "../storage-vocabulary.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,

@@ -1,20 +1,22 @@
 import { randomUUID } from "node:crypto";
+import {
+  INVITATION_ROLE,
+  type WorkspaceInvitation,
+} from "@repo/features/workspace-invitation-wire";
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { findRow, findRows, type RowOf } from "../core/rows.js";
-import { invitation, member, user } from "../schemas/auth.js";
-
-export const INVITATION_STATUS = {
-  PENDING: "pending",
-  ACCEPTED: "accepted",
-  CANCELED: "canceled",
-} as const;
+import { findRow, findRowOption, findRows, type RowOf } from "../core/rows.js";
+import { invitation, member, organization, user } from "../schemas/auth.js";
+import { INVITATION_STATUS } from "../storage-vocabulary.js";
+import { WORKSPACE_NAME } from "./workspace-store.js";
 
 export type InvitationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 export type InvitationRow = RowOf<typeof findInvitations>;
+
+export type AddressedInvitation = RowOf<typeof findInvitation>;
 
 const InvitationMadeSchema = Schema.Struct({
   id: Schema.String,
@@ -44,6 +46,24 @@ const findInvitations = findRows({
         .select(INVITATION_COLUMNS)
         .from(invitation)
         .where(eq(invitation.organizationId, organizationId)),
+    ),
+});
+
+const findInvitation = findRowOption({
+  Request: Schema.String,
+  execute: (id) =>
+    Database.use((db) =>
+      db
+        .select({
+          ...INVITATION_COLUMNS,
+          organizationId: invitation.organizationId,
+          inviterId: invitation.inviterId,
+          workspaceName: WORKSPACE_NAME,
+        })
+        .from(invitation)
+        .innerJoin(organization, eq(organization.id, invitation.organizationId))
+        .where(eq(invitation.id, id))
+        .limit(1),
     ),
 });
 
@@ -134,6 +154,23 @@ const updateCanceled = SqlSchema.findAll({
         .returning({ id: invitation.id }),
     ),
 });
+
+export function isPendingInvitation(
+  row: Pick<InvitationRow, "status" | "expiresAt">,
+  now: number,
+): boolean {
+  return row.status === INVITATION_STATUS.PENDING && row.expiresAt.getTime() > now;
+}
+
+export function invitationRoleOf(role: string | null): WorkspaceInvitation["role"] {
+  return role === INVITATION_ROLE.ADMIN ? INVITATION_ROLE.ADMIN : INVITATION_ROLE.MEMBER;
+}
+
+export function invitationOfId(
+  id: string,
+): InvitationStoreEffect<Option.Option<AddressedInvitation>> {
+  return findInvitation(id);
+}
 
 export function listWorkspaceInvitations(
   organizationId: string,
