@@ -16,8 +16,20 @@ const NO_HOVER = "(hover: none)";
 
 const FRAME = "ui-message group/message";
 
+export const MESSAGE_ACTIONS_LOOK = {
+  INLINE: "inline",
+  FLOATING: "floating",
+} as const;
+
+export type MessageActionsLook = (typeof MESSAGE_ACTIONS_LOOK)[keyof typeof MESSAGE_ACTIONS_LOOK];
+
 const ACTIONS =
-  "ui-message-actions pointer-events-none flex flex-none items-center gap-ui-2 pointer-coarse:gap-ui-20 opacity-0 transition-opacity duration-(--ui-duration-hover) ease-motion-exit focus-within:pointer-events-auto focus-within:opacity-100 has-[[aria-describedby]]:pointer-events-auto has-[[aria-describedby]]:opacity-100 data-[held]:pointer-events-auto data-[held]:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100 no-hover:group-data-[actions-shown=true]/message:pointer-events-auto no-hover:group-data-[actions-shown=true]/message:opacity-100";
+  "ui-message-actions pointer-events-none flex flex-none items-center rounded-ui-6 opacity-0 transition-opacity duration-(--ui-duration-hover) ease-motion-exit [&:is(:where(:root[data-keyboard=true])_:focus-within)]:pointer-events-auto [&:is(:where(:root[data-keyboard=true])_:focus-within)]:opacity-100 data-[held]:pointer-events-auto data-[held]:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100 no-hover:group-data-[actions-shown=true]/message:pointer-events-auto no-hover:group-data-[actions-shown=true]/message:opacity-100";
+
+const ACTIONS_LOOK = {
+  [MESSAGE_ACTIONS_LOOK.INLINE]: "gap-ui-2 bg-muted pointer-coarse:gap-ui-20",
+  [MESSAGE_ACTIONS_LOOK.FLOATING]: "gap-ui-2 border border-border bg-popover p-ui-2 shadow-menu",
+} as const satisfies Record<MessageActionsLook, string>;
 
 const HELD_ACTION = "ui-message-action-held inline-flex size-6 flex-none";
 
@@ -94,13 +106,15 @@ export function HeldMessageAction({ children }: { children: ReactNode }): ReactN
 
 export function MessageActions({
   held = false,
+  look = MESSAGE_ACTIONS_LOOK.INLINE,
   children,
 }: {
+  look?: MessageActionsLook | undefined;
   held?: boolean | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
   return (
-    <div className={ACTIONS} data-held={held ? "" : undefined}>
+    <div className={`${ACTIONS} ${ACTIONS_LOOK[look]}`} data-held={held ? "" : undefined}>
       {children}
     </div>
   );

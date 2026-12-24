@@ -1,0 +1,15 @@
+@layer components {
+  .ui-message-actions .ui-copy-glyph .credential-check {
+    color: var(--ui-color-text);
+  }
+
+  .ui-message-actions .ui-button-face {
+    transition:
+      opacity var(--ui-duration-quick) var(--ui-motion-exit),
+      transform var(--ui-duration-fast) var(--ui-spring-fast);
+  }
+
+  .ui-message-actions .ui-button:active:not(:disabled, [aria-disabled="true"]) .ui-button-face {
+    transform: scale(0.85);
+  }
+}

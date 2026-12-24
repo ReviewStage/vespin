@@ -16,7 +16,7 @@ import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reaso
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { EditedMark, type EditHistory } from "./edit-history.js";
-import { MessageActions, MessageFrame } from "./message.js";
+import { MESSAGE_ACTIONS_LOOK, MessageActions, MessageFrame } from "./message.js";
 import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
 
 const SHOWN_ON_HOVER =
@@ -184,10 +184,8 @@ export function ChannelMessage({
       </div>
       {actions === undefined || actions === null ? null : (
         <div className="ui-channel-message-actions pointer-events-none absolute -top-ui-12 end-ui-8 z-1">
-          <MessageActions held={held}>
-            <span className="flex items-center gap-ui-2 rounded-ui-6 border border-border bg-popover p-ui-2 shadow-menu">
-              {actions}
-            </span>
+          <MessageActions held={held} look={MESSAGE_ACTIONS_LOOK.FLOATING}>
+            {actions}
           </MessageActions>
         </div>
       )}
