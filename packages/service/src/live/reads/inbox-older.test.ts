@@ -8,7 +8,12 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { fakeWorkspaceSeams, getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
-import { CLIENT_HEADER, CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
+import {
+  CLIENT_HEADER,
+  CLIENT_PLATFORM,
+  clientHeaders,
+  HOSTED_API_VERSION,
+} from "@repo/features/client-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ITEMS_READ, INBOX_OLDER_READ } from "@repo/features/inbox-live";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
@@ -259,12 +264,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
 
         const recent = {
           ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" }),
-          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
-        };
-
-        const released = {
-          ...recent,
-          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION - 1),
+          [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
         };
 
         const pages = (build: Readonly<Record<string, string>>, reader = owner, held = "") =>
@@ -301,11 +301,6 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           { ...(yield* pages(recent, teammate)), settledFrom: undefined },
           { live: newest.toSorted(), older: [read, unread].toSorted(), settledFrom: undefined },
           "an item unread by one it does not wait on is paged older",
-        );
-        assert.deepEqual(
-          yield* pages(released),
-          { live: [...newest, read, unread].toSorted(), older: [], settledFrom: undefined },
-          "a released client keeps its thirty days live",
         );
 
         const [later] = yield* postAll(agent, ["later"]);
@@ -382,7 +377,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
 
         const recent = {
           ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" }),
-          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+          [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
         };
 
         const live = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(

@@ -547,7 +547,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       );
 
       const paused = yield* latest;
-      assert.equal(paused?.waitsUntil?.getTime(), resetsAt);
+      assert.deepEqual(
+        [paused?.status, paused?.waitsUntil?.getTime()],
+        [TURN_STATUS.PAUSED, resetsAt],
+      );
 
       const next = {
         text: NEXT,
@@ -675,8 +678,8 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
         assert.deepEqual(
-          [routing.runtime, launched.texts, turn?.waitsUntil],
-          [CONVERSATION_RUNTIME.CODEX, [PROMPT], null],
+          [routing.runtime, launched.texts, turn?.status, turn?.waitsUntil],
+          [CONVERSATION_RUNTIME.CODEX, [PROMPT], TURN_STATUS.QUEUED, null],
         );
       }),
   );
