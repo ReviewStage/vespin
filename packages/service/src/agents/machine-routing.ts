@@ -340,7 +340,8 @@ export function routeOf(
     const own = candidates.find((candidate) => candidate.id === routing.deviceId);
 
     const ownTakes =
-      own?.online &&
+      own !== undefined &&
+      own.online &&
       whyNotHere(own) === undefined &&
       (kind !== MACHINE_COMMAND_KIND.COMPUTER || own.platform === DEVICE_PLATFORM.DARWIN);
 
