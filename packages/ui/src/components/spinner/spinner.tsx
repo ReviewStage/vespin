@@ -27,7 +27,7 @@ const SIZE_CLASS = {
 } as const satisfies Record<SpinnerSize, string>;
 
 export function SpinnerRing({ size }: { size?: SpinnerSize }): React.JSX.Element {
-  return <ShadcnSpinner className={size === undefined ? "size-full!" : SIZE_CLASS[size]} />;
+  return <ShadcnSpinner className={size === undefined ? "block size-full!" : SIZE_CLASS[size]} />;
 }
 
 export function Spinner({
