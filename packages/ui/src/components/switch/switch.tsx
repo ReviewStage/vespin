@@ -1,5 +1,6 @@
 import type { SwitchRootProps } from "@base-ui/react/switch";
 import type { MouseEvent } from "react";
+import { cn } from "../../cn.js";
 import { ShadcnSwitch, SWITCH_THUMB, SWITCH_TRACK } from "../../shadcn/switch.js";
 import { Tooltip } from "../tooltip/hint.js";
 
@@ -65,7 +66,12 @@ export function SwitchMark({ checked }: { checked: boolean }): React.JSX.Element
   const state = checked ? { "data-checked": "" } : { "data-unchecked": "" };
 
   return (
-    <span data-slot="switch" className={SWITCH_TRACK} {...state} aria-hidden="true">
+    <span
+      data-slot="switch"
+      className={cn(SWITCH_TRACK, "pointer-events-none")}
+      {...state}
+      aria-hidden="true"
+    >
       <span className={SWITCH_THUMB} {...state} />
     </span>
   );
