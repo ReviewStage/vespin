@@ -31,6 +31,7 @@ import { type AppIntegrations, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
+  confirmationOf,
   confirmWrite,
   firstRead,
   followTakingRows,
@@ -166,11 +167,7 @@ function followIntegrations(
     const connections: HeldRows<IntegrationLiveRow> = yield* dependencies.pool.stand(INTEGRATION, {
       kept: ephemeral(NOT_KEPT.HOLDER),
       redraw: () => Effect.sync(draw),
-      confirmation: () => {
-        const handed = txWait;
-
-        return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-      },
+      confirmation: () => confirmationOf(txWait),
     });
 
     const askGithub = Effect.map(dependencies.github, (answer) => {

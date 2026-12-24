@@ -13,7 +13,6 @@ import type {
 } from "@repo/features/task-wire";
 import {
   type Answered,
-  type Confirmation,
   type EntityPool,
   type FieldChange,
   fieldKind,
@@ -34,7 +33,7 @@ import { drawnRows } from "./drawn-rows.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
 import { drawnAtEdges, drawnPerTick } from "./live-collection.js";
-import { confirmWrite, type SyncStanding, syncIdOf, type TxWait } from "./live-follow.js";
+import { confirmationOf, type SyncStanding, syncIdOf, type TxWait } from "./live-follow.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
@@ -235,11 +234,7 @@ export function taskListCollections(
       }),
     );
 
-    const confirmation = (): Confirmation | undefined => {
-      const wait = dependencies.txWait();
-
-      return wait === undefined ? undefined : (txid) => confirmWrite(wait, txid);
-    };
+    const confirmation = () => confirmationOf(dependencies.txWait());
 
     const redraw = () => Effect.suspend(() => ticks.drawn);
 

@@ -34,7 +34,7 @@ import {
 } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
-  confirmWrite,
+  confirmationOf,
   firstRead,
   followTakingRows,
   type LiveFailure,
@@ -379,7 +379,7 @@ export const descriptionCommentReads = Effect.fnUntraced(function* (
         const threads: HeldRows<CommentThreadRow> = yield* dependencies.pool.stand(COMMENT_THREAD, {
           kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.sync(() => drawn()),
-          confirmation: () => (wait === undefined ? undefined : (txid) => confirmWrite(wait, txid)),
+          confirmation: () => confirmationOf(wait),
           adopts: (row) => ownsCommentThread(subject, row),
         });
 

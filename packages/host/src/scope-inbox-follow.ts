@@ -27,7 +27,7 @@ import {
 } from "./inbox-collections.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import {
-  confirmWrite,
+  confirmationOf,
   firstRead,
   followTakingRows,
   LIVE_STATE,
@@ -287,11 +287,7 @@ export function scopeInboxes(
           {
             kept: ephemeral(NOT_KEPT.HOLDER),
             redraw: () => drawn,
-            confirmation: () => {
-              const handed = wait;
-
-              return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-            },
+            confirmation: () => confirmationOf(wait),
           },
         );
 

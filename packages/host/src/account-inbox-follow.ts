@@ -31,7 +31,7 @@ import {
 } from "./inbox-collections.js";
 import { answeredCollection, rowsOf } from "./live-collection.js";
 import {
-  confirmWrite,
+  confirmationOf,
   firstRead,
   followTakingRows,
   LIVE_STATE,
@@ -315,11 +315,7 @@ function standingInboxes(
         } = {
           kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.asVoid(drawn),
-          confirmation: () => {
-            const handed = wait;
-
-            return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-          },
+          confirmation: () => confirmationOf(wait),
           beside: {
             shows: lists,
             take: (change) => {
