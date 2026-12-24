@@ -132,6 +132,7 @@ import {
 } from "./native-moments.js";
 import {
   heldProjection,
+  limitResetOrder,
   NATIVE_WRITE,
   type NativeProjection,
   type NativeWrite,
@@ -695,7 +696,7 @@ function limitResetOf(
     }
   }
 
-  return named ?? quota ?? documented;
+  return limitResetOrder({ named, quota, documented });
 }
 
 function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined) {
