@@ -171,7 +171,6 @@
     display: inline-block;
   }
 
-  /* The mask reaches past the line box, whose leading is tighter than the face's descenders. */
   .ui-landing-word {
     clip-path: inset(-0.1em -0.1em -0.2em);
   }
