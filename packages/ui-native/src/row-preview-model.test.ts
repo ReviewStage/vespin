@@ -1,27 +1,33 @@
 import { AGENT_STATUS, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
+import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-standing-model";
+import { MACHINE_CARD_WORDS } from "@repo/features/machine-card-model";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_CARD_WORDS } from "@repo/features/manager-overview-model";
 import { LINK_CHIP, linkChipOf, mentionWrittenTitle } from "@repo/features/mention-link";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { mentionPill } from "@repo/features/pill-words";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
 import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
+import { CHIP_MARK, type ChipMarkOf, machineChipMark } from "./chip-mark-model.js";
 import { GLYPH } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { HARNESS_MARK_ASSET } from "./mark-look.js";
 import { nativePillLook, pillGithubPages } from "./pill-look.js";
 import {
   agentPreview,
+  machinePreview,
   managerPreview,
   type PreviewLook,
   type PreviewNode,
   previewTree,
   pullRequestChipPreview,
+  type RowPreview,
   suggestionMark,
   syncedPullRequestAt,
   taskPreview,
@@ -155,6 +161,31 @@ const PREVIEW_LOOK: PreviewLook = {
 };
 
 describe("suggestionMark and nativePillLook", () => {
+  it.each([
+    [true, STATUS_TONE.COMPLETE],
+    [false, STATUS_TONE.NEUTRAL],
+  ])("draws a machine as a muted glyph with its status in a dot, online %s", (online, tone) => {
+    const mark = machineChipMark({ platform: DEVICE_PLATFORM.DARWIN, online });
+
+    expect(suggestionMark(GLYPH.MAC, mark, PREVIEW_LOOK)).toMatchObject({
+      kind: "glyph",
+      ink: PREVIEW_LOOK.colors.TEXT_MUTED,
+      dot: { ink: PREVIEW_LOOK.tone(tone) },
+    });
+
+    const pill = nativePillLook(
+      mentionPill("Studio", "mention://machine/5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48"),
+      { repository: null, now: 1_000, zone: "UTC" },
+      toneOf,
+      false,
+      () => mark,
+      () => undefined,
+    );
+
+    expect(pill).toMatchObject({ dot: toneOf(tone) });
+    expect(pill.tint).toBeUndefined();
+  });
+
   it("maps provider, automation, and app-icon marks for mention rows instead of falling back to generic glyphs", () => {
     expect(
       suggestionMark(
@@ -476,6 +507,38 @@ describe("previewTree hover card layout", () => {
         "Opened by octo-dev",
       ]);
     }
+  });
+
+  it("says whose a machine is, whether it is online, and what agents may do on it", () => {
+    const wordsIn = (preview: RowPreview) => wordsOf(previewTree(preview, PREVIEW_LOOK).root);
+
+    expect(
+      wordsIn(
+        machinePreview({
+          name: "Studio",
+          machine: {
+            platform: DEVICE_PLATFORM.DARWIN,
+            online: true,
+            whose: "Ada Lovelace",
+            commandMode: MACHINE_COMMAND_MODE.ASK,
+            computerUse: false,
+          },
+          unlisted: false,
+        }),
+      ),
+    ).toEqual([
+      "Studio",
+      "Ada Lovelace",
+      "Online",
+      MACHINE_CARD_WORDS.COMMANDS,
+      MACHINE_COMMAND_MODE_LABEL[MACHINE_COMMAND_MODE.ASK],
+      MACHINE_CARD_WORDS.COMPUTER_USE,
+      "Off",
+    ]);
+    expect(wordsIn(machinePreview({ name: "Studio", unlisted: true }))).toEqual([
+      "Studio",
+      MACHINE_CARD_WORDS.UNLISTED,
+    ]);
   });
 
   it("colors a pull request pill in a draft from the standing its page reads", () => {

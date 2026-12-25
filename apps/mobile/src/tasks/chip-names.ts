@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   agentChipReach,
   CHIP_REACH,
@@ -9,30 +10,46 @@ import {
   workspaceMember,
 } from "@repo/features/chip-reach";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
-import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
+import {
+  LINK_DESTINATION,
+  linkOf,
+  linkWorkspaceStep,
+  taskNumberOf,
+} from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  MACHINE_CARD_WORDS,
+  machineOnlineWords,
+  machineOwnerHeard,
+  machineWhose,
+  openMachineOwnerWords,
+} from "@repo/features/machine-card-model";
 import { agentName } from "@repo/features/model-label";
 import { isAgentGone } from "@repo/features/shown-agent-read";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   automationChipMark,
+  CHIP_MARK,
   type ChipMark,
   type ChipNamed,
-  machineChipMark,
+  GLYPH,
+  machinePreview,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { useMemberMachines } from "../member-machines.js";
-import { useMemberFaces } from "../member-pictures.js";
+import { useChosenWorkspaceId, useMemberFaces } from "../member-pictures.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useAgentRow, useTaskRow } from "./task-windows.js";
 import { useFoundTask } from "./use-found-task.js";
 
@@ -84,22 +101,55 @@ function useAskedWorkspaceId(
     : workspaceOfSlug(workspaces ?? [], workspace)?.id;
 }
 
-function useMachineMark(
-  machineId: string | undefined,
-  workspace: string | undefined,
-): ChipMark | undefined {
-  const machines = useMemberMachines(useAskedWorkspaceId(machineId, workspace));
-  const machine = machines?.find((each) => each.id === machineId);
-  const platform = machine?.platform;
-  const online = machine?.online;
+type MachineNamed = Pick<ChipNamed, "owner" | "heardAfter" | "card">;
 
-  return useMemo(
-    () =>
-      platform === undefined || online === undefined
-        ? undefined
-        : machineChipMark({ platform, online }),
-    [platform, online],
-  );
+const NO_MACHINE: MachineNamed = {};
+
+function useNamedMachine(machineId: string | undefined): MachineNamed {
+  const router = useRouter();
+  const chosenId = useChosenWorkspaceId();
+  const machines = useMemberMachines(machineId === undefined ? undefined : chosenId);
+  const member = useMemberFaces();
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const readerId = account === undefined ? undefined : signedInAccountId(account);
+  const step = linkWorkspaceStep(chosenId, workspaces ?? []);
+  const machine = machines?.find((each) => each.id === machineId);
+  const read = machines !== undefined;
+
+  return useMemo(() => {
+    if (machineId === undefined) return NO_MACHINE;
+
+    if (machine === undefined || step === undefined) {
+      return { card: { preview: (name) => machinePreview({ name, unlisted: read }) } };
+    }
+
+    const { name, userId } = machine;
+    const yours = userId === readerId;
+    const owner = yours ? undefined : member(userId);
+    const whose = machineWhose(machine, { isThis: false, yours, owner: owner?.name });
+    const online = machineOnlineWords(machine.online);
+
+    return {
+      owner: owner === undefined ? undefined : { kind: CHIP_MARK.FACE, ...owner },
+      heardAfter: `${owner === undefined ? "" : machineOwnerHeard(owner.name)}, ${online}`,
+      card: {
+        preview: () => machinePreview({ name, machine: { ...machine, whose }, unlisted: false }),
+        open: yours
+          ? {
+              label: MACHINE_CARD_WORDS.OPEN_SETTINGS,
+              symbol: GLYPH.SETTINGS,
+              onPress: () => router.push(SETTINGS_ROUTE.MACHINES),
+            }
+          : {
+              label: openMachineOwnerWords(owner?.name),
+              symbol: GLYPH.PERSON,
+              onPress: (openLink) =>
+                openLink(linkOf({ kind: LINK_DESTINATION.PERSON, userId, machineId }, step)),
+            },
+      },
+    };
+  }, [machineId, machine, read, readerId, member, step, router]);
 }
 
 function useAutomationMark(
@@ -200,9 +250,8 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const taskName = task?.name;
   const agentNamed = agent === undefined ? undefined : agentName(agent);
   const outside = !numbered && task === undefined ? ids.taskId : undefined;
-  const automationMark = useAutomationMark(namedAutomationOf(entity), workspace);
-  const machineMark = useMachineMark(namedMachineOf(entity), workspace);
-  const mark = automationMark ?? machineMark;
+  const mark = useAutomationMark(namedAutomationOf(entity), workspace);
+  const machine = useNamedMachine(namedMachineOf(entity));
   const reach = useEntityReach(entity, workspace);
 
   useEffect(() => {
@@ -214,7 +263,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
     const unnamed = [taskName, agentNamed, person, page].every((name) => name === undefined);
 
     if (unnamed) {
-      return { names: undefined, foundTaskId, mark, reach };
+      return { names: undefined, foundTaskId, mark, reach, ...machine };
     }
 
     return {
@@ -230,6 +279,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
       foundTaskId,
       mark,
       reach,
+      ...machine,
     };
   }, [
     ids.taskId,
@@ -243,5 +293,6 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
     foundTaskId,
     mark,
     reach,
+    machine,
   ]);
 }

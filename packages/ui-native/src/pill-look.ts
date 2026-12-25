@@ -1,5 +1,6 @@
-import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
+import { ENTITY_KIND, type EntityOf } from "@repo/features/entity-kind";
 import { isPictureName } from "@repo/features/file-marker";
 import { PILL_KIND, type Pill } from "@repo/features/pill-words";
 import { identityLetter } from "@repo/features/workspace-tile";
@@ -35,6 +36,7 @@ const FACE_PICTURE_PX = 64;
 
 interface PillLook {
   readonly tone?: StatusTone | undefined;
+  readonly dotTone?: StatusTone | undefined;
   readonly tintLight?: string | undefined;
   readonly tintDark?: string | undefined;
   readonly words: string;
@@ -58,7 +60,7 @@ const LINK_GLYPH = GLYPH.GLOBE;
 const GITHUB_PAGE_HOST = "github.com/";
 
 function facePictureOf(picture: string | undefined): string | undefined {
-  const pinned = pinnedPictureUrl(picture);
+  const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
 
   return pinned === undefined ? undefined : accountPictureAt(pinned, FACE_PICTURE_PX);
 }
@@ -73,8 +75,9 @@ function chipLead(
     case CHIP_MARK.FILE:
       return { glyph: mark.asset };
     case CHIP_MARK.GLYPH:
-    case CHIP_MARK.MACHINE:
       return { glyph: mark.glyph, tone: mark.tone };
+    case CHIP_MARK.MACHINE:
+      return { glyph: mark.glyph, dotTone: mark.tone };
     case CHIP_MARK.HARNESS:
       return { glyph: HARNESS_MARK_ASSET[mark.harness] };
     case CHIP_MARK.PROVIDER:
@@ -146,6 +149,19 @@ function pillChip(pill: Pill, reading: MarkdownReading): MarkdownChip | undefine
   return run?.kind === MARKDOWN_RUN.CHIP ? run.chip : undefined;
 }
 
+export function pillMachine(
+  pills: readonly Pill[],
+  reading: MarkdownReading,
+): EntityOf<typeof ENTITY_KIND.MACHINE> | undefined {
+  for (const pill of pills) {
+    const entity = pillChip(pill, reading)?.of;
+
+    if (entity?.kind === ENTITY_KIND.MACHINE) return entity;
+  }
+
+  return undefined;
+}
+
 export function pillGithubPages(
   pills: readonly Pill[],
   reading: MarkdownReading,
@@ -212,6 +228,7 @@ export function nativePillLook(
 ): NativePill {
   const {
     tone: markTone,
+    dotTone,
     tintLight,
     tintDark,
     ...look
@@ -231,5 +248,6 @@ export function nativePillLook(
     ...look,
     ...(thumbnail === undefined ? undefined : { thumbnail }),
     ...(tint === undefined ? undefined : { tint }),
+    ...(dotTone === undefined ? undefined : { dot: tone(dotTone) }),
   };
 }

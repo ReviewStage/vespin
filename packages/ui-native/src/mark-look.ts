@@ -40,3 +40,5 @@ export const BRAND_MARK_ASSET = "BrandMark";
 export const REPOSITORY_CORNER = 0.25;
 
 export const WORKING_SIDE = 16;
+
+export const STATUS_DOT_SCALE = 0.375;

@@ -8,7 +8,7 @@ import {
 } from "@repo/features/analytics";
 import { bareMentionMatches } from "@repo/features/bare-mention";
 import { readerZone } from "@repo/features/date-mention";
-import { entityOfDestination } from "@repo/features/entity-kind";
+import { ENTITY_KIND, entityOfDestination } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM, typedMentionKind } from "@repo/features/mention-kind";
@@ -92,10 +92,10 @@ const KIND_GLYPH = {
   [MENTION_OFFER_KIND.DATE]: GLYPH.DATE,
   [MENTION_OFFER_KIND.MACHINE]: GLYPH.MAC,
   [MENTION_OFFER_KIND.SKILL]: GLYPH.SKILL,
-  [MENTION_OFFER_KIND.APP]: GLYPH.COMPUTER_USE,
+  [MENTION_OFFER_KIND.APP]: GLYPH.APP,
   [MENTION_OFFER_KIND.COMPUTER]: GLYPH.COMPUTER_USE,
-  [MENTION_OFFER_KIND.SERVER]: GLYPH.PLUG,
-  [MENTION_OFFER_KIND.TOOL]: GLYPH.PLUG,
+  [MENTION_OFFER_KIND.SERVER]: GLYPH.MCP_SERVER,
+  [MENTION_OFFER_KIND.TOOL]: GLYPH.MCP_SERVER,
 } as const satisfies Record<MentionOfferKind, Glyph>;
 
 const FROM_GLYPH = {
@@ -112,8 +112,8 @@ const FROM_GLYPH = {
   [MENTION_FROM.DATES]: GLYPH.DATE,
   [MENTION_FROM.MACHINES]: GLYPH.MAC,
   [MENTION_FROM.SKILLS]: GLYPH.SKILL,
-  [MENTION_FROM.APPS]: GLYPH.COMPUTER_USE,
-  [MENTION_FROM.SERVERS]: GLYPH.PLUG,
+  [MENTION_FROM.APPS]: GLYPH.APP,
+  [MENTION_FROM.SERVERS]: GLYPH.MCP_SERVER,
 } as const satisfies Record<MentionOfferFrom, Glyph>;
 
 const PATHS_QUERY_ROOT = "mention-repository-paths";
@@ -270,6 +270,7 @@ interface Candidates {
 function suggestion(
   row: MentionOfferRow,
   markOf: (row: MentionCandidate) => ChipMark | undefined,
+  ownerOf: (row: MentionCandidate) => ChipMark | undefined,
 ): MentionSuggestion {
   if (isKindChoice(row)) {
     return { id: row.query, glyph: FROM_GLYPH[row.from], name: row.name, opens: true };
@@ -279,6 +280,7 @@ function suggestion(
     id: row.id,
     glyph: KIND_GLYPH[row.kind],
     mark: markOf(row),
+    owner: ownerOf(row),
     name: row.name,
     detail: row.detail,
     opens: row.walk !== undefined,
@@ -633,6 +635,18 @@ function useMentionState(
     [candidates, shared, foundNamed, foundMarks, markOf],
   );
 
+  const ownerOfRow = useCallback(
+    (row: MentionCandidate): ChipMark | undefined => {
+      if (row.kind !== MENTION_OFFER_KIND.MACHINE) return undefined;
+      const ownerId = shared?.rows.machines.find(({ id }) => id === row.id)?.ownerId ?? undefined;
+
+      return ownerId === undefined || ownerId === shared?.rows.readerId
+        ? undefined
+        : markOf({ kind: ENTITY_KIND.PERSON, userId: ownerId });
+    },
+    [shared, markOf],
+  );
+
   const offeredOf = useCallback(
     (offered: MentionOffered, words: string): MentionsOffered | undefined => {
       const { groups, narrowed, term } = offered;
@@ -660,7 +674,7 @@ function useMentionState(
         query: words,
         groups: groups.map((group) => ({
           title: group.title,
-          rows: group.rows.map((row) => suggestion(row, markOfRow)),
+          rows: group.rows.map((row) => suggestion(row, markOfRow, ownerOfRow)),
         })),
         empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
         crumb,
@@ -688,7 +702,7 @@ function useMentionState(
         },
       };
     },
-    [markOfRow],
+    [markOfRow, ownerOfRow],
   );
 
   const offered = useMemo(
@@ -731,7 +745,7 @@ function useMentionState(
     const targetWord: NativeWord = { start, text: bareMatched.word.query };
 
     return {
-      suggestions: bareMatched.rows.map((row) => suggestion(row, markOfRow)),
+      suggestions: bareMatched.rows.map((row) => suggestion(row, markOfRow, ownerOfRow)),
       pick: (id) => {
         const row = bareMatched.rows.find((each) => each.id === id);
 
@@ -745,7 +759,7 @@ function useMentionState(
         pillsRef.current.pick(mentionPill(row.written ?? row.name, row.target), targetWord);
       },
     };
-  }, [bareContext, bareMatched, markOfRow]);
+  }, [bareContext, bareMatched, markOfRow, ownerOfRow]);
 
   return {
     offered,

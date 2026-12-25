@@ -128,7 +128,6 @@ export {
   type ChipMarksHeld,
   chipMarkOf,
   keptComputerApps,
-  machineChipMark,
   withKeptAppIcons,
 } from "./chip-mark-model.js";
 
@@ -620,6 +619,7 @@ export { RowPickContext } from "./row-open.js";
 export {
   agentPreview,
   latestStep,
+  machinePreview,
   managerPreview,
   type PreviewAgent,
   type PreviewMessage,

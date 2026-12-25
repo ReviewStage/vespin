@@ -21,7 +21,9 @@ import {
   AvatarPhoto,
   FileTypeMark,
   HarnessMark,
+  IntegrationMark,
   MANAGER_FACE_SEAT,
+  MachineMark,
   ManagerFace,
 } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -209,6 +211,10 @@ function SuggestionMark({
           modifiers={[square, accessibilityHidden()]}
         />
       );
+    case CHIP_MARK.MACHINE:
+      return <MachineMark glyph={mark.glyph} tone={mark.tone} size={size} />;
+    case CHIP_MARK.PROVIDER:
+      return <IntegrationMark provider={mark.provider} size={size} ink={colors.TEXT_MUTED} />;
     default:
       return (
         <Image
@@ -347,6 +353,7 @@ export type MentionSuggestion = {
   readonly mark?: ChipMark | undefined;
   readonly name: string;
   readonly detail?: string | undefined;
+  readonly owner?: ChipMark | undefined;
   readonly opens?: boolean | undefined;
   readonly leading?: boolean | undefined;
 };

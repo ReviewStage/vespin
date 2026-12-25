@@ -1,0 +1,72 @@
+appId: dev.vespin.ios
+tags: [messages]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      machineChips: "true"
+- runFlow:
+    file: subflows/open-invite-recording.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*is the next build.*"
+- assertVisible: ".*Charles's Mac Studio.*, Online builds the invite screens.*"
+- assertVisible: ".*build-box, Offline is away until Monday.*"
+- waitForAnimationToEnd
+- takeScreenshot: machine-chip-message
+- longPressOn:
+    text: ".*builds the invite screens.*"
+    point: "10%, 50%"
+- extendedWaitUntil:
+    visible: "Open Charles.*'s page"
+    timeout: 10000
+- assertVisible: "Preview"
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: machine-chip-held
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "97%, 50%"
+- longPressOn:
+    text: ".*is the next build.*"
+    point: "10%, 50%"
+- extendedWaitUntil:
+    visible: "Preview"
+    timeout: 10000
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: date-chip-held
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "97%, 50%"
+- tapOn:
+    text: ".*signs them.*"
+    point: "10%, 50%"
+- extendedWaitUntil:
+    visible: "Machines"
+    timeout: 10000
+- takeScreenshot: machine-chip-tapped
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 30000
+- tapOn:
+    id: "composer-field"
+- inputText: "@machines:"
+- extendedWaitUntil:
+    visible: "All kinds"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: mention-machines

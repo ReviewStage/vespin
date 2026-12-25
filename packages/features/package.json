@@ -40,6 +40,7 @@
     "./drawn-pictures": "./src/drawn-pictures.js",
     "./host-live": "./src/host-live.js",
     "./link-standing-model": "./src/link-standing-model.js",
+    "./machine-card-model": "./src/machine-card-model.js",
     "./machine-name": "./src/machine-name.js",
     "./machines-settings-words": "./src/machines-settings-words.js",
     "./markdown-alert": "./src/markdown-alert.js",
