@@ -61,6 +61,7 @@ import {
 import {
   deleteAgent,
   listWorkspaceAgents,
+  readChosenIdHolder,
   readMessageableAgent,
   readVisibleAgent,
 } from "../agent-store.js";
@@ -292,6 +293,9 @@ it.layer(getTestDB())(
               expect(Option.isNone(yield* readTask(yield* memberDb(userId), task.id))).toBe(true);
               expect(Option.isNone(yield* readVisibleAgent(userId, coder))).toBe(true);
             }
+
+            const left = Option.getOrThrow(yield* readChosenIdHolder(coder));
+            expect([left.isPrivate, left.privateManagerId]).toEqual([true, task.id]);
           }),
       );
     });

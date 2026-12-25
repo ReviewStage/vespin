@@ -698,7 +698,7 @@ export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapp
   );
 }
 
-function everyoneOpens(managerId: SQLWrapper): SQL {
+export function everyoneOpens(managerId: SQLWrapper): SQL {
   return exists(
     queryBuilder
       .select({ one: managerEveryone.agentId })
@@ -755,14 +755,16 @@ export const MANAGER_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} and $
 
 export const AGENT_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} or ${AGENT_TASK_IS_PRIVATE})`;
 
+const MANAGER_OR_NO_ONE = sql`coalesce(${task.managerAgentId}, ${task.id})`;
+
 export const TASK_PRIVATE_MANAGER_ID = sql<
   string | null
->`(case when ${TASK_IS_PRIVATE} then ${task.managerAgentId} end)`;
+>`(case when ${TASK_IS_PRIVATE} then ${MANAGER_OR_NO_ONE} end)`;
 
 const AGENT_TASK_PRIVATE_MANAGER_ID = queryBuilder
-  .select({ managerId: task.managerAgentId })
+  .select({ managerId: TASK_PRIVATE_MANAGER_ID })
   .from(task)
-  .where(and(eq(task.id, agentTable.taskId), TASK_IS_PRIVATE));
+  .where(eq(task.id, agentTable.taskId));
 
 export const AGENT_PRIVATE_MANAGER_ID = sql<
   string | null
@@ -772,7 +774,7 @@ export function agentReadableBy(
   userId: string | SQLWrapper,
   agent: AgentReachColumns = agentTable,
 ): SQL {
-  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${everyoneOpens(agent.id)} or ${agent.servesUserId} = ${userId} or ${memberOfManager(userId, agent.id)})`;
+  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${userId} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)})`;
 
   const taskReadable = exists(
     queryBuilder

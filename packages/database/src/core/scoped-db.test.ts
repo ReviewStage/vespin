@@ -57,7 +57,6 @@ type AgentSide = (typeof Viewer.cases.Agent.Type)["side"];
 const PUBLIC_SIDE: AgentSide = {
   soleReader: null,
   seesPrivate: false,
-  onPrivateSide: false,
   privateManagerId: null,
 };
 
@@ -331,10 +330,7 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       });
 
       expect(yield* reads({})).toEqual(joined());
-      expect(yield* reads({ onPrivateSide: true })).toEqual(joined());
-      expect(yield* reads({ onPrivateSide: true, privateManagerId: mine.id })).toEqual(
-        joined(mine),
-      );
+      expect(yield* reads({ privateManagerId: mine.id })).toEqual(joined(mine));
       expect(yield* reads({ seesPrivate: true })).toEqual(joined(mine, theirs));
     }),
   );

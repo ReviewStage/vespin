@@ -37,13 +37,7 @@ import {
   onYourTaskOf,
   orStoreRefusal,
 } from "../agent-tools.js";
-import {
-  agentViewer,
-  onPrivateSide,
-  PUBLIC_READ_ONLY,
-  privateToAnother,
-  writesAgent,
-} from "../answer-reach.js";
+import { agentViewer, PUBLIC_READ_ONLY, privateToAnother, writesAgent } from "../answer-reach.js";
 import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import {
@@ -312,15 +306,15 @@ function hiddenFrom(sender: Agent, target: Agent): boolean {
 const sideRefusal = Effect.fnUntraced(function* (sender: Agent, target: Agent) {
   if (hiddenFrom(sender, target)) return MESSAGE_AGENT_REFUSAL.NO_AGENT;
 
-  if (!onPrivateSide(sender)) return undefined;
+  const { privateManagerId } = sender;
+
+  if (privateManagerId === null) return undefined;
 
   if (!isChiefOfStaff(target)) {
     return writesAgent(agentViewer(sender), target) ? undefined : PUBLIC_READ_ONLY;
   }
 
-  const { privateManagerId } = sender;
-
-  return privateManagerId !== null && (yield* isManagerMember(target.userId, privateManagerId))
+  return (yield* isManagerMember(target.userId, privateManagerId))
     ? undefined
     : MESSAGE_AGENT_REFUSAL.NO_AGENT;
 });

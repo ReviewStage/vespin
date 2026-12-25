@@ -446,26 +446,28 @@ it.layer(services)("a Manager's connections", (it) => {
     "are handed to its turns alike public and private: every one of its owner's, later ones included, or those chosen",
     () =>
       Effect.gen(function* () {
-        const { starter, teammate, workspace } = yield* openTeam;
+        const { admin, starter, teammate, workspace } = yield* openTeam;
         const unchosen = yield* openManagerAgent(starter, workspace);
         const chosen = yield* openManagerAgent(starter, workspace);
         yield* connected(workspace, teammate, INTEGRATION_PROVIDER.SENTRY);
         yield* connected(workspace, starter, INTEGRATION_PROVIDER.NOTION);
         yield* managerServersAllowed(starter, chosen.id, ["notion"]);
 
-        const handedTo = ({ id, conversationId }: typeof chosen) =>
-          Effect.gen(function* () {
-            const { allowedServers } = yield* managerServersAsked(starter, id);
+        const standingFor = (caller: string, { conversationId }: typeof chosen) =>
+          turnServers(
+            {
+              caller,
+              target: { userId: starter, conversationId },
+              runtimeSessionId: undefined,
+              timeZone: undefined,
+            },
+            CONNECTION_POLICY.AGENT_SWITCHES,
+          );
 
-            const standing = yield* turnServers(
-              {
-                caller: starter,
-                target: { userId: starter, conversationId },
-                runtimeSessionId: undefined,
-                timeZone: undefined,
-              },
-              CONNECTION_POLICY.AGENT_SWITCHES,
-            );
+        const handedTo = (manager: typeof chosen) =>
+          Effect.gen(function* () {
+            const { allowedServers } = yield* managerServersAsked(starter, manager.id);
+            const standing = yield* standingFor(starter, manager);
 
             const handed = standing.on
               ? standing.connections.map((each) => each.connectionName)
@@ -481,6 +483,7 @@ it.layer(services)("a Manager's connections", (it) => {
         yield* connected(workspace, starter, INTEGRATION_PROVIDER.LINEAR);
         expect(yield* handedTo(unchosen)).toEqual(["linear", "notion"]);
         expect(yield* handedTo(chosen)).toEqual(["notion"]);
+        expect((yield* standingFor(admin, unchosen)).on).toBe(false);
 
         for (const { id } of [unchosen, chosen]) yield* managerMadePublicAsked(teammate, id);
 

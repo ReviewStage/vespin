@@ -55,13 +55,7 @@ import {
   taskStandingOf,
   textChunkFrom,
 } from "./agent-tools.js";
-import {
-  answerableTaskIds,
-  onPrivateSide,
-  privateToAnother,
-  taskWriteRefusal,
-  viewerOf,
-} from "./answer-reach.js";
+import { answerableTaskIds, privateToAnother, taskWriteRefusal, viewerOf } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import {
   causeOfCall,
@@ -539,10 +533,10 @@ const managerAskedOf = (
   Effect.gen(function* () {
     const agent = callerAgent(call.caller);
 
-    if (agent !== undefined && onPrivateSide(agent)) {
-      const { privateManagerId } = agent;
+    const privateManagerId = agent?.privateManagerId ?? null;
 
-      return privateManagerId === null || (named ?? privateManagerId) !== privateManagerId
+    if (privateManagerId !== null) {
+      return (named ?? privateManagerId) !== privateManagerId
         ? Result.fail(CREATE_TASK_REFUSAL.PRIVATE_MANAGER)
         : Result.succeed(privateManagerId);
     }
