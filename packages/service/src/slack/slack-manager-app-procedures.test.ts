@@ -12,6 +12,7 @@ import {
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { user } from "@repo/database/schemas/auth";
 import { MANAGER_MEMBER_ROLE, VISIBILITY } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -70,7 +71,10 @@ interface Heard {
   readonly manifest: {
     readonly display_information: { readonly name: string };
     readonly oauth_config: { readonly redirect_urls: readonly string[] };
-    readonly features: { readonly bot_user: { readonly display_name: string } };
+    readonly features: {
+      readonly bot_user: { readonly display_name: string };
+      readonly agent_view: { readonly agent_description: string };
+    };
   };
 }
 
@@ -521,6 +525,28 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
       assert.deepEqual(
         [created.status, JSON.parse(created.text), slack.icons.length],
         [HOSTED_HTTP_STATUS.OK, { app: { appId: slack.appId, state: "created" } }, 1],
+      );
+    }),
+  );
+
+  it.effect("describes the app by the Manager's owner and page, whoever's save pushes it", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer);
+      const teammateId = yield* manager.teammate;
+      const db = yield* Database;
+
+      yield* db.update(user).set({ name: "Grace Hopper" }).where(eq(user.id, teammateId));
+      yield* manager.create();
+      yield* manager.renamed("Releases", teammateId);
+
+      const description = `Vespin Manager created by Test User. https://vespin.dev/workspace-${manager.workspaceId}/agent/${manager.agentId}`;
+
+      assert.deepEqual(
+        [...slack.heard.map(({ manifest }) => manifest), ...slack.updated].map(
+          ({ features }) => features.agent_view.agent_description,
+        ),
+        [description, description],
       );
     }),
   );
