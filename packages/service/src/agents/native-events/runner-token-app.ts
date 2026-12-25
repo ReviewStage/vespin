@@ -1,6 +1,10 @@
 import { RUNNER_TOKEN_QUERY, type RunnerTokenAnswer } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readAgentHeaderOfConversation, readAgentRouting } from "@repo/database/models/agent-store";
+import {
+  readAgentHeaderOfConversation,
+  readAgentRouting,
+  touchAgentRunnerLaunchedAt,
+} from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
@@ -61,7 +65,7 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const { target } = (yield* admitRunnerRequest(request)).runner;
+  const { target, launch } = (yield* admitRunnerRequest(request)).runner;
 
   const agent = yield* hostedStoreOrUnavailable(
     readAgentHeaderOfConversation(target.userId, target.conversationId),
@@ -105,6 +109,10 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   if (access.outcome !== CHATGPT_ACCESS.READY) {
     return yield* Effect.fail(REFUSAL_OF_ACCESS[access.outcome]);
   }
+
+  yield* hostedStoreOrUnavailable(
+    touchAgentRunnerLaunchedAt(target.userId, agent.value.id, launch),
+  );
 
   const { chatgptAccountId } = access.plan;
 

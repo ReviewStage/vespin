@@ -18,6 +18,7 @@ import {
   readAgentContext,
   readAgentRouting,
   recordAgentRunnerToken,
+  touchAgentRunnerLaunchedAt,
 } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import {
@@ -1472,6 +1473,94 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         expect(afterFresh.map((row) => [row.sealedKey, row.status])).toEqual([
           ["sealed-new-key", PROVIDER_KEY_STATUS.INVALID],
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a warm Codex runner that fetches a reconnected ChatGPT token can still write plan status and usage onto the reconnected row",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        yield* TestClock.setTime(1_000);
+        const agent = yield* agentOn(HARNESS.CODEX, ["Find the queue."]);
+
+        const plan = yield* signedIn(agent.userId, agent.workspaceId, new Date(500));
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.CHATGPT_SUBSCRIPTION, plan);
+
+        yield* TestClock.setTime(2_000);
+        yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          sealed: {
+            keyVersion: 1,
+            sealedDataKey: "sealed-data-key",
+            sealedKey: "sealed-reconnected-sign-in",
+          },
+          hint: "ChatGPT",
+          fastAccess: null,
+          now: new Date(2_000),
+          placement: { subscriptionId: plan },
+        });
+
+        yield* TestClock.setTime(3_000);
+        yield* touchAgentRunnerLaunchedAt(agent.userId, agent.agentId, RECORDED_LAUNCH);
+
+        const resetsAt = Date.UTC(2026, 9, 22, 9);
+        yield* TestClock.setTime(3_500);
+        yield* post(
+          agent.bearer,
+          refusedLaunch(
+            agent.lineId,
+            0,
+            {
+              message: 'unexpected status 429: {"error":{"code":"usage_limit_reached"}}',
+              codexErrorInfo: "usageLimitExceeded",
+              additionalDetails: null,
+            },
+            [
+              {
+                method: "account/rateLimits/updated",
+                params: {
+                  rateLimits: {
+                    limitId: null,
+                    limitName: null,
+                    primary: {
+                      usedPercent: 100,
+                      windowDurationMins: 300,
+                      resetsAt: resetsAt / 1000,
+                    },
+                    secondary: null,
+                    rateLimitReachedType: "rate_limit_reached",
+                  },
+                },
+              },
+            ],
+          ),
+        );
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
+
+        expect(
+          rows.map((row) => [
+            row.sealedKey,
+            row.status,
+            row.limitResetsAt?.toISOString() ?? null,
+            row.usageWindows,
+          ]),
+        ).toEqual([
+          [
+            "sealed-reconnected-sign-in",
+            PROVIDER_KEY_STATUS.LIMIT_REACHED,
+            new Date(resetsAt).toISOString(),
+            [{ usedPercent: 100, windowMins: 300, resetsAt }],
+          ],
         ]);
       }),
   );
