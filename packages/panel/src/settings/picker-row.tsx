@@ -13,6 +13,7 @@ import {
   type PopoverWidth,
   SavedTick,
   SearchableMenu,
+  SelectTrigger,
   SettingsRow,
   type SettingsRowDensity,
   type SettingsRowIndent,
@@ -24,11 +25,20 @@ import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useEffect, useId, useRef, useState } from "react";
 import { replayMaskedError } from "./marks.js";
 
+export const FIELD_WIDTH: Readonly<Record<ChipWidth, string>> = {
+  [CHIP_WIDTH.AUTO]: "w-auto max-w-full",
+  [CHIP_WIDTH.FIELD]: "w-chip-field max-w-full",
+  [CHIP_WIDTH.MIN_FIELD]: "w-auto min-w-chip-min-field max-w-full",
+  [CHIP_WIDTH.FIXED]: "w-chip-field-half max-w-full",
+  [CHIP_WIDTH.FILL]: "w-full",
+};
+
 interface PickerProps {
   label: string;
   describedBy?: string | undefined;
   invalid?: true | undefined;
   value: string | undefined;
+  checked?: ReadonlySet<string> | undefined;
   valueLabel: string;
   valueReplayMasked?: boolean | undefined;
   valueIcon?: React.ReactNode;
@@ -39,6 +49,7 @@ interface PickerProps {
   placeholder?: string | undefined;
   noMatch: string;
   note?: React.ReactNode;
+  lead?: React.ReactNode;
   anchor?: string | undefined;
   disabled?: boolean | undefined;
   locked?: string | undefined;
@@ -51,6 +62,7 @@ interface PickerProps {
   menuWidth?: PopoverWidth | undefined;
   onOpen?: (() => void) | undefined;
   onSearch?: ((query: string) => void) | undefined;
+  onQuery?: ((query: string) => void) | undefined;
   openRequest?: number | undefined;
   onPick: (id: string) => void;
 }
@@ -60,6 +72,7 @@ export function Picker({
   describedBy,
   invalid,
   value,
+  checked,
   valueLabel,
   valueReplayMasked = false,
   valueIcon,
@@ -70,6 +83,7 @@ export function Picker({
   placeholder,
   noMatch,
   note,
+  lead,
   anchor,
   disabled,
   locked,
@@ -82,6 +96,7 @@ export function Picker({
   menuWidth = POPOVER_WIDTH.NARROW,
   onOpen,
   onSearch,
+  onQuery,
   openRequest,
   onPick,
 }: PickerProps): React.JSX.Element {
@@ -102,6 +117,27 @@ export function Picker({
     setOpen(true);
   }, [openRequest]);
 
+  const words = <ReplayWords masked={valueReplayMasked}>{valueLabel}</ReplayWords>;
+
+  const button = {
+    ref: chip,
+    ...(anchor ? searchAnchorProps(anchor) : undefined),
+    "aria-label": `${label}: ${valueLabel}`,
+    "aria-describedby": describedBy,
+    "aria-invalid": invalid,
+    "aria-haspopup": "dialog",
+    "aria-expanded": open,
+    "aria-controls": open ? menuId : undefined,
+    disabled,
+    "aria-disabled": locked === undefined ? undefined : true,
+    onClick: () => {
+      if (locked !== undefined) return;
+
+      if (!open) onOpen?.();
+      setOpen(!open);
+    },
+  } as const;
+
   return (
     <span
       className={`settings-picker relative inline-flex min-w-0 items-center ${width === CHIP_WIDTH.FILL ? "w-full" : "flex-initial"}`}
@@ -111,33 +147,22 @@ export function Picker({
         label={open ? undefined : (locked ?? hint ?? (iconOnly ? valueLabel : undefined))}
         card={open ? undefined : card}
       >
-        <Chip
-          ref={chip}
-          look={look}
-          width={width}
-          iconOnly={iconOnly && valueIcon != null}
-          chevron={chevron}
-          {...(anchor ? searchAnchorProps(anchor) : undefined)}
-          aria-label={`${label}: ${valueLabel}`}
-          aria-describedby={describedBy}
-          aria-invalid={invalid}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
-          disabled={disabled}
-          aria-disabled={locked === undefined ? undefined : true}
-          onClick={() => {
-            if (locked !== undefined) return;
-
-            if (!open) onOpen?.();
-            setOpen(!open);
-          }}
-        >
-          {valueIcon}
-          <ChipName>
-            <ReplayWords masked={valueReplayMasked}>{valueLabel}</ReplayWords>
-          </ChipName>
-        </Chip>
+        {look === CHIP_LOOK.FIELD && !iconOnly ? (
+          <SelectTrigger {...button} className={FIELD_WIDTH[width]} icon={valueIcon}>
+            {words}
+          </SelectTrigger>
+        ) : (
+          <Chip
+            {...button}
+            look={look}
+            width={width}
+            iconOnly={iconOnly && valueIcon != null}
+            chevron={chevron}
+          >
+            {valueIcon}
+            <ChipName>{words}</ChipName>
+          </Chip>
+        )}
       </Tooltip>
       {drawn.mounted ? (
         <SearchableMenu
@@ -147,12 +172,16 @@ export function Picker({
           label={label}
           placeholder={placeholder}
           value={value}
+          checked={checked}
+          checkboxes={checked !== undefined}
           note={note}
+          lead={lead}
           noMatch={noMatch}
           align={align}
           width={menuWidth}
           replayUnmasked={replayUnmasked}
           onSearch={onSearch}
+          onQuery={onQuery}
           rows={rows.map((listed) =>
             listed.actions === undefined
               ? listed
@@ -175,13 +204,13 @@ export function Picker({
               : {
                   ...pinned,
                   onPress: () => {
-                    close();
+                    if (checked === undefined) close();
                     press();
                   },
                 };
           })}
           onPick={(id) => {
-            close();
+            if (checked === undefined) close();
             onPick(id);
           }}
           onClose={close}
@@ -201,11 +230,9 @@ export function PickerRow({
   density,
   indent,
   leading,
-  labelReplayUnmasked = false,
   action,
   ...picker
 }: Omit<PickerProps, "describedBy" | "invalid"> & {
-  labelReplayUnmasked?: boolean | undefined;
   detail?: React.ReactNode;
   saves?: number | undefined;
   error?: ShownError | undefined;
@@ -219,7 +246,7 @@ export function PickerRow({
       density={density}
       indent={indent}
       leading={leading}
-      label={<ReplayWords unmasked={labelReplayUnmasked}>{picker.label}</ReplayWords>}
+      label={picker.label}
       adornment={<SavedTick saves={saves} />}
       description={detail}
       error={replayMaskedError(error)}

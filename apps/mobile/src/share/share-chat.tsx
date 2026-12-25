@@ -15,8 +15,10 @@ import {
   transcriptItems,
 } from "@repo/ui-native/share-sheet";
 import { useMemo, useState } from "react";
+import type { PictureOf } from "../member-pictures.js";
 
 const SHARE_CHAT_WORDS = {
+  READING: "Loading messages",
   NOT_KEPT: `Open this chat in ${PRODUCT_NAME} to see its messages here`,
   NOTHING: "No messages yet",
 } as const;
@@ -30,14 +32,25 @@ interface ShareChatManager {
 
 export interface ShareChatProps {
   readonly chat: ShareChat | undefined;
+  readonly reading: boolean;
   readonly manager: ShareChatManager | undefined;
   readonly readerId: string | undefined;
+  readonly pictureOf: PictureOf;
   readonly presses: readonly ManagerChatReactionPress[];
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   readonly bar: number;
 }
 
-export function ShareChatPane({ chat, manager, readerId, presses, onReact, bar }: ShareChatProps) {
+export function ShareChatPane({
+  chat,
+  reading: loading,
+  manager,
+  readerId,
+  pictureOf,
+  presses,
+  onReact,
+  bar,
+}: ShareChatProps) {
   const [toggles, setToggles] = useState(NO_TOGGLES);
 
   const items = useMemo(() => {
@@ -54,10 +67,12 @@ export function ShareChatPane({ chat, manager, readerId, presses, onReact, bar }
     });
   }, [chat, presses, readerId, toggles, manager?.name]);
 
-  const channel = useMemo(
-    () => (chat?.kind === SHARE_CHAT_KIND.MANAGER ? { manager: manager?.face } : undefined),
-    [chat?.kind, manager?.face],
+  const faces = useMemo(
+    () => ({ manager: manager?.face, picture: pictureOf }),
+    [manager?.face, pictureOf],
   );
+
+  const writers = useMemo(() => ({ faces }), [faces]);
 
   const react = chat?.kind === SHARE_CHAT_KIND.MANAGER ? onReact : undefined;
 
@@ -68,8 +83,13 @@ export function ShareChatPane({ chat, manager, readerId, presses, onReact, bar }
         head={null}
         bar={bar}
         empty={{
-          title: chat === undefined ? SHARE_CHAT_WORDS.NOT_KEPT : SHARE_CHAT_WORDS.NOTHING,
+          title: loading
+            ? SHARE_CHAT_WORDS.READING
+            : chat === undefined
+              ? SHARE_CHAT_WORDS.NOT_KEPT
+              : SHARE_CHAT_WORDS.NOTHING,
           symbol: GLYPH.COMMENT,
+          loading,
         }}
         repository={undefined}
         look={
@@ -81,7 +101,8 @@ export function ShareChatPane({ chat, manager, readerId, presses, onReact, bar }
         mediaSource={() => undefined}
         onToggle={(item) => setToggles((held) => toggledAt(held, item))}
         onReact={react}
-        channel={channel}
+        channel={chat?.kind === SHARE_CHAT_KIND.MANAGER ? faces : undefined}
+        writers={writers}
       />
     </MediaPlayersProvider>
   );

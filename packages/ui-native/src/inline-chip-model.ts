@@ -1,9 +1,12 @@
-const SYSTEM_FACE = { ASCENT: 1950 / 2048, DESCENT: 494 / 2048 } as const;
+import { LINE_HEIGHT_SCALE } from "./tokens/type.js";
+
+const TEXT_FACE = { ASCENT: 1.005, DESCENT: 0.295 } as const;
 
 const FALLBACK_DESCENT = 2.8;
 
 export interface InlineChip {
   readonly lineSize: number;
+  readonly lineHeight: number;
   readonly labelSize: number;
   readonly markSide: number;
   readonly edge: number;
@@ -12,14 +15,23 @@ export interface InlineChip {
 }
 
 export function inlineChipDrop(chip: InlineChip): number {
-  const { lineSize, labelSize, markSide, edge, fontScale, pixelRatio } = chip;
-  const footBelowBaseline = SYSTEM_FACE.DESCENT * lineSize * fontScale - FALLBACK_DESCENT;
-  const labelLine = labelSize * (SYSTEM_FACE.ASCENT + SYSTEM_FACE.DESCENT) * fontScale;
+  const { lineSize, lineHeight, labelSize, markSide, edge, fontScale, pixelRatio } = chip;
+  const faceHeight = lineSize * (TEXT_FACE.ASCENT + TEXT_FACE.DESCENT);
+  const leadingBelow = Math.max(lineHeight - faceHeight, 0) / 2;
+
+  const footBelowBaseline =
+    (TEXT_FACE.DESCENT * lineSize + leadingBelow) * fontScale - FALLBACK_DESCENT;
+
+  const labelLine = labelSize * LINE_HEIGHT_SCALE * fontScale;
   const labelHeight = Math.ceil(labelLine * pixelRatio) / pixelRatio;
   const inside = Math.max(labelHeight, markSide);
 
   const labelBaselineOverFoot =
-    edge + (inside - labelHeight) / 2 + labelHeight - SYSTEM_FACE.ASCENT * labelSize * fontScale;
+    edge +
+    (inside - labelHeight) / 2 +
+    labelHeight -
+    labelLine +
+    TEXT_FACE.DESCENT * labelSize * fontScale;
 
   return labelBaselineOverFoot - footBelowBaseline;
 }

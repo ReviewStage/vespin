@@ -1,4 +1,4 @@
-import { FILE_ICON_INK, MANAGER_FACE_FILL } from "@repo/brand/palette";
+import { BRAND_PALETTE, FILE_ICON_INK, MANAGER_FACE_FILL } from "@repo/brand/palette";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import { glyphKey } from "@repo/features/section-icon-model";
@@ -16,7 +16,7 @@ const BOX = 100;
 
 const EMOJI_SIDE = 64;
 
-const GLYPH_INSET = 8;
+const GLYPH_SIDE = 70;
 
 const MASK_ID = "face";
 
@@ -70,14 +70,18 @@ function faceDrawing(face: ManagerFace, emojiSvg: string | undefined): ReactNode
 
   if (Glyph !== undefined) {
     const ink = MANAGER_FACE_GLYPH_INK[face.color];
+    const inset = (BOX - GLYPH_SIDE) / 2;
 
     return (
-      <Glyph
-        x={GLYPH_INSET}
-        y={GLYPH_INSET}
-        size={BOX - 2 * GLYPH_INSET}
-        color={ink === undefined ? FILE_ICON_INK.GRAY.LIGHT : SECTION_INK[ink]}
-      />
+      <>
+        <rect width={BOX} height={BOX} fill={fill} />
+        <Glyph
+          x={inset}
+          y={inset}
+          size={GLYPH_SIDE}
+          color={ink === undefined ? BRAND_PALETTE.LIGHT.INK : SECTION_INK[ink]}
+        />
+      </>
     );
   }
 

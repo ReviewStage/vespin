@@ -4,15 +4,22 @@ import { type AnyProcedure, ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
 import { IDEMPOTENCY_KEY } from "@repo/features";
-import { presentedClient } from "@repo/features/client-identity";
+import { type PresentedClient, presentedClient } from "@repo/features/client-identity";
 import { getBodyCap, type HostedContract, isNavigable } from "@repo/features/contract";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
-import { Context } from "effect";
+import { Clock, Context, Effect, Option } from "effect";
 import { answeredWithSessionCookies, SessionCookies } from "../auth/session-cookies.js";
+import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import { afterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { HOSTED_REFUSAL, type HostedRefusal, hostUpgradeNeeded } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  type HostedRefusal,
+  hostUpgradeNeeded,
+  type UserIdResolver,
+} from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import type { HostedContext } from "./base.js";
 import { encodeHostedError, HOSTED_ERROR_STATUS, hostedRefusalWrap } from "./errors.js";
@@ -34,7 +41,9 @@ const SAME_ORIGIN_ANSWER = {
 
 const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
-const HOSTED_API_FLOOR = 21;
+const HOSTED_API_FLOOR = 36;
+
+const UPGRADE_COUNTED_EVERY_MS = 24 * 60 * 60_000;
 
 const KEEPS_REFUSED_WRITES_API_VERSION = 27;
 
@@ -180,7 +189,39 @@ function sameOriginOnly(response: Response): Response {
   return response;
 }
 
-export function hostedFetch(router: HostedRouter): HostedFetch {
+function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
+  const countedAt = new Map<PresentedClient["platform"], Map<string, number>>();
+
+  return (request: Request, client: PresentedClient): Effect.Effect<void> =>
+    afterResponse(
+      SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
+      Effect.gen(function* () {
+        const caller = yield* resolveUserId(request);
+
+        if (Option.isNone(caller)) return;
+        const userId = caller.value;
+        const now = yield* Clock.currentTimeMillis;
+        const accounts = countedAt.get(client.platform) ?? new Map<string, number>();
+        const last = accounts.get(userId);
+
+        if (last !== undefined && now - last < UPGRADE_COUNTED_EVERY_MS) return;
+        countedAt.set(client.platform, accounts.set(userId, now));
+        yield* recordServerEvent(
+          SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
+          { userId },
+          {
+            client: client.platform,
+            api_version: client.apiVersion,
+            minimum_api_version: HOSTED_API_FLOOR,
+          },
+        );
+      }),
+    );
+}
+
+export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver): HostedFetch {
+  const upgradeRequiredCounted = upgradeRequiredCounting(resolveUserId);
+
   const handler = new OpenAPIHandler<HostedContext>(router, {
     errorStatusMap: HOSTED_ERROR_STATUS,
     customErrorResponseBodyEncoder: encodeHostedError,
@@ -241,16 +282,26 @@ export function hostedFetch(router: HostedRouter): HostedFetch {
         ? await refusedUnnamed(request)
         : client.apiVersion < HOSTED_API_FLOOR && (await refusedBelowFloor(request))
     ) {
-      return sameOriginOnly(
+      if (
         client !== undefined &&
-          client.apiVersion < KEEPS_REFUSED_WRITES_API_VERSION &&
-          (await queuedWrite(request))
-          ? new Response(null, { status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE })
-          : refusalResponse(
-              request,
-              HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-              hostUpgradeNeeded(String(HOSTED_API_FLOOR)),
-            ),
+        client.apiVersion < KEEPS_REFUSED_WRITES_API_VERSION &&
+        (await queuedWrite(request))
+      ) {
+        return sameOriginOnly(
+          new Response(null, { status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE }),
+        );
+      }
+
+      if (client !== undefined) {
+        await Effect.runPromiseWith(services)(upgradeRequiredCounted(request, client));
+      }
+
+      return sameOriginOnly(
+        refusalResponse(
+          request,
+          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          hostUpgradeNeeded(String(HOSTED_API_FLOOR)),
+        ),
       );
     }
 

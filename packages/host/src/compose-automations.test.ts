@@ -37,6 +37,7 @@ import { type AutomationsClient, composeAutomations } from "./compose-automation
 import type { HeldKeptStore } from "./held-kept.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
+import { recordingEmit } from "./testing/recording-emit.js";
 import { tellingsOf } from "./testing/told-live.js";
 
 const AUTOMATION_ID = "3f0e6f5c-7d1a-4f6e-9a55-1b2c3d4e5f60";
@@ -190,6 +191,12 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
         Effect.suspend(() => replies.runsAnswered),
         answer("runs", () => replies.runs)(params),
       ),
+    runsDaily: answer("runsDaily", () => ({
+      from: "2026-10-01",
+      to: "2026-10-30",
+      generatedAt: 0,
+      days: [],
+    })),
     workspaceRuns: (params) =>
       Effect.andThen(
         Effect.suspend(() => replies.workspaceRunsAnswered),
@@ -265,7 +272,7 @@ function subject(
         now: () => 0,
         createId: () => AUTOMATION_ID,
         hostedServiceBaseUrl: "https://service.example",
-        emit: (kind, payload) => emitted.push({ kind, payload }),
+        emit: recordingEmit((kind, payload) => emitted.push({ kind, payload })),
       },
       account: { capabilitiesActive: () => options.signedIn ?? true },
       accountId: () => (options.signedIn === false ? undefined : ACCOUNT_ID),

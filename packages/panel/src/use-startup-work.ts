@@ -32,7 +32,7 @@ export function useSessionReplay(
 
   useEffect(() => {
     latest.current =
-      run && sessionReplay
+      run && sessionReplay && usageData !== undefined
         ? {
             ...sessionReplayBootstrap({ run, sessionReplay }, usageData),
             ...(workspaceId ? { workspaceId } : undefined),

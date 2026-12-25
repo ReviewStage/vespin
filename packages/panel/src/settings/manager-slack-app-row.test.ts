@@ -19,6 +19,8 @@ import { ManagerSlackAppRow } from "./manager-slack-app-row.js";
 const WORKSPACE_ID = "workspace-acme";
 const AGENT_ID = "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8";
 
+const ACME_SLACK = { configured: true, team: { id: "T0ACME", name: "Acme" } };
+
 const roots: Root[] = [];
 
 afterEach(() => {
@@ -28,7 +30,9 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function mountRow(): HTMLElement {
+function mountRow(
+  slack: { configured: boolean; team?: typeof ACME_SLACK.team } = ACME_SLACK,
+): HTMLElement {
   handState(
     {},
     {
@@ -36,10 +40,7 @@ function mountRow(): HTMLElement {
         [WORKSPACE_ID]: {
           rows: {
             linear: { configured: false, organizations: [] },
-            slack: {
-              configured: true,
-              team: { id: "T0ACME", name: "Acme" },
-            },
+            slack,
             sentry: { configured: false, installations: [] },
           },
         },
@@ -54,7 +55,10 @@ function mountRow(): HTMLElement {
   act(() =>
     root.render(
       withQueryClient(
-        createElement(ManagerSlackAppRow, { workspaceId: WORKSPACE_ID, agentId: AGENT_ID }),
+        createElement(ManagerSlackAppRow, {
+          workspaceId: WORKSPACE_ID,
+          agentId: AGENT_ID,
+        }),
       ),
     ),
   );
@@ -333,7 +337,7 @@ test("an installed app shows its Slack handle and renames it in a dialog that ke
   await vi.waitFor(() => expect(dialogOf()).toBeNull());
 });
 
-test("a Manager without its own app posts through the workspace bot and asks for configuration tokens only once its own app is chosen", async () => {
+test("a Manager without its own app asks for configuration tokens only once Connect is pressed", async () => {
   fakeActPort({
     [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: false }),
     [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
@@ -342,13 +346,32 @@ test("a Manager without its own app posts through the workspace bot and asks for
 
   const container = mountRow();
 
-  await vi.waitFor(() =>
-    expect(container.textContent).toContain("under this Manager's own name and face"),
-  );
-  expect(container.textContent).not.toContain("configuration tokens");
+  await vi.waitFor(() => expect(buttonNamed(container, "Connect")).toBeDefined());
+  expect(container.textContent).not.toContain("configuration token");
   expect(container.querySelector("input")).toBeNull();
 
-  await act(async () => buttonNamed(container, "Give it its own app")?.click());
+  await act(async () => buttonNamed(container, "Connect")?.click());
 
-  await vi.waitFor(() => expect(container.textContent).toContain("configuration tokens"));
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain(
+      "Generate a configuration token for Acme at api.slack.com/apps.",
+    ),
+  );
+});
+
+test("refused tokens are said on the row while no Slack workspace is known", async () => {
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+      Promise.resolve(listAnswer(SLACK_MANAGER_APP_ROW_STATE.CREATED)),
+    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () =>
+      Promise.resolve({ failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED }),
+  });
+
+  const container = mountRow({ configured: true });
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Install")).toBeDefined());
+  await act(async () => buttonNamed(container, "Install")?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Slack refused"));
 });

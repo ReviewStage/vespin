@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../cn.js";
 import { ICON_STROKE_WIDTH } from "../../icons/icon-size.js";
 import { Check } from "../../icons/icons.js";
-import { ignoredByReplay, REPLAY_MASKED, ReplayWords } from "../../session-replay-marks.js";
+import { ignoredByReplay, REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import {
   ROVING_ORIENTATION,
@@ -14,6 +14,12 @@ import {
   rovingItem,
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
+import {
+  CHOICE_BOX_CORNER,
+  CHOICE_BOX_FRAME,
+  CHOICE_BOX_MARK,
+  CHOICE_BOX_MARK_INK,
+} from "./choice-box.js";
 
 export const CHOICE_SELECT = {
   ONE: "one",
@@ -71,8 +77,10 @@ const ROW_LOOK = {
 
 const ROW_ACROSS = "flex-[1_1_0] items-start";
 
-const CONTROL =
-  "ui-choice-control inline-grid flex-none place-items-center size-4 box-border border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
+const CONTROL = cn(
+  "ui-choice-control inline-grid flex-none place-items-center box-border border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit",
+  CHOICE_BOX_FRAME,
+);
 
 const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
 
@@ -80,12 +88,12 @@ const CONTROL_TONE_FILL = "border-tone-ink bg-tone-ink";
 
 const CONTROL_MARK = {
   radio: "after:size-1.5 after:rounded-[50%] after:content-['']",
-  box: "after:w-2 after:h-1 after:mt-[-2px] after:border-b-2 after:border-l-2 after:[transform:rotate(-45deg)] after:content-['']",
+  box: CHOICE_BOX_MARK,
 } as const;
 
 const CONTROL_INK = {
   radio: { accent: "after:bg-on-accent", toned: "after:bg-ground" },
-  box: { accent: "after:border-on-accent", toned: "after:border-ground" },
+  box: { accent: CHOICE_BOX_MARK_INK, toned: "after:border-ground" },
 } as const;
 
 const PILL_MARK =
@@ -167,7 +175,7 @@ export interface ChoiceListSettled<Value extends string> extends ChoiceListBase<
 function PickedCheck({ className }: { className: string }): React.JSX.Element {
   return (
     <Check
-      className={cn("ui-choice-check size-3 align-[-1px]", className)}
+      className={cn("ui-choice-check size-caption-glyph align-[-0.125em]", className)}
       strokeWidth={ICON_STROKE_WIDTH}
       aria-hidden="true"
       focusable="false"
@@ -309,7 +317,7 @@ function ChoiceControl({
     <span
       className={cn(
         CONTROL,
-        radio ? "rounded-[50%]" : "rounded-choice-box",
+        radio ? "rounded-[50%]" : CHOICE_BOX_CORNER,
         inCard
           ? "mt-0 self-center [:disabled>&]:opacity-disabled"
           : "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",
@@ -349,8 +357,10 @@ function RowInside({
       ) : null}
       {option.mark === undefined ? null : (
         <span
-          className="ui-choice-mark inline-flex flex-none"
-          {...(option.replayMasked === true ? REPLAY_MASKED : undefined)}
+          className={cn(
+            "ui-choice-mark inline-flex flex-none",
+            option.replayMasked === true && REPLAY_PRIVATE,
+          )}
         >
           {option.mark}
         </span>
@@ -615,8 +625,10 @@ function SettledChoices<Value extends string>({
           <li key={option.value} className={ROW} data-picked={picked}>
             {option.mark === undefined ? null : (
               <span
-                className="ui-choice-mark inline-flex flex-none"
-                {...(option.replayMasked === true ? REPLAY_MASKED : undefined)}
+                className={cn(
+                  "ui-choice-mark inline-flex flex-none",
+                  option.replayMasked === true && REPLAY_PRIVATE,
+                )}
               >
                 {option.mark}
               </span>

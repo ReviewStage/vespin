@@ -42,6 +42,7 @@ import {
   usePullRequestRetry,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useDictation } from "../use-dictation.js";
 
 const THREAD_PARTS = [PULL_REQUEST_PART.PULL_REQUEST, PULL_REQUEST_PART.CONVERSATION] as const;
@@ -182,7 +183,7 @@ export function PullRequestThreadScreen() {
     );
 
   return (
-    <>
+    <LinkWorkspace id={key.workspaceId}>
       <Stack.Screen
         options={{
           title: path.join(PATH_PART),
@@ -231,6 +232,6 @@ export function PullRequestThreadScreen() {
           </Screen>
         </GlassDock>
       )}
-    </>
+    </LinkWorkspace>
   );
 }

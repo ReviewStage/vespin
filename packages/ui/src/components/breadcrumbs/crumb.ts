@@ -20,6 +20,7 @@ export type BreadcrumbPopup = (typeof BREADCRUMB_POPUP)[keyof typeof BREADCRUMB_
 
 interface CrumbBase {
   readonly label: string;
+  readonly labelReplayMasked?: boolean | undefined;
   readonly onPress?: ((crumb: HTMLElement) => void) | undefined;
   readonly shownAt?: BreadcrumbShown | undefined;
 }

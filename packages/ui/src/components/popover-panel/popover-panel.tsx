@@ -12,7 +12,7 @@ import {
 import { isComposingKey } from "../../composing-key.js";
 import { CloseIcon } from "../../icons/lucide-glyphs.js";
 import { motionHeld } from "../../motion-timing.js";
-import { REPLAY_MASKED, ReplayWords } from "../../session-replay-marks.js";
+import { ReplayWords } from "../../session-replay-marks.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import { IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -40,7 +40,7 @@ export function PopoverCardHead({
   return (
     <div className={HEAD}>
       <h2 id={id} className={TITLE}>
-        <ReplayWords unmasked={replayUnmasked}>{title}</ReplayWords>
+        <ReplayWords masked={!replayUnmasked}>{title}</ReplayWords>
       </h2>
       {actions === undefined ? null : <span className={HEAD_ACTIONS}>{actions}</span>}
     </div>
@@ -162,7 +162,6 @@ export function PopoverPanel({
       ref={drawn}
       id={id}
       className={PANEL}
-      {...REPLAY_MASKED}
       data-look={look}
       data-ending-style={leaving ? "" : undefined}
       inert={leaving}
@@ -191,7 +190,7 @@ export function PopoverPanel({
         />
       ) : (
         <h2 id={titleId} className="ui-visually-hidden">
-          <ReplayWords unmasked={replayUnmasked}>{title}</ReplayWords>
+          <ReplayWords masked={!replayUnmasked}>{title}</ReplayWords>
         </h2>
       )}
       {children}

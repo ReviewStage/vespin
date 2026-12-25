@@ -68,11 +68,13 @@ export const AdminPlaceFrameProvider = AdminPlaceFrameContext.Provider;
 
 function AdminToolbar({
   title,
+  titleReplayMasked,
   note,
   back,
   controls,
 }: {
   title: string;
+  titleReplayMasked?: boolean | undefined;
   note: string | undefined;
   back: AdminWayBack | undefined;
   controls: React.ReactNode;
@@ -104,6 +106,7 @@ function AdminToolbar({
           )
         }
         title={placed?.title ?? title}
+        titleReplayMasked={titleReplayMasked}
         tag={tag}
         end={controls ?? null}
       />
@@ -113,6 +116,7 @@ function AdminToolbar({
   return (
     <Toolbar
       title={placed?.title ?? title}
+      titleReplayMasked={titleReplayMasked}
       trail={
         back === undefined || section === undefined
           ? undefined
@@ -141,6 +145,7 @@ function usePlacedFrame(back: AdminWayBack | undefined): AdminPlaceFrame | undef
 
 export function AdminPage({
   title,
+  titleReplayMasked,
   note,
   back,
   subject,
@@ -148,6 +153,7 @@ export function AdminPage({
   children,
 }: {
   title: string;
+  titleReplayMasked?: boolean | undefined;
   note?: string | undefined;
   back?: AdminWayBack | undefined;
   subject?: string | undefined;
@@ -155,7 +161,16 @@ export function AdminPage({
   children: React.ReactNode;
 }): React.JSX.Element {
   const placed = usePlacedFrame(back);
-  const toolbar = <AdminToolbar title={title} note={note} back={back} controls={controls} />;
+
+  const toolbar = (
+    <AdminToolbar
+      title={title}
+      titleReplayMasked={titleReplayMasked}
+      note={note}
+      back={back}
+      controls={controls}
+    />
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

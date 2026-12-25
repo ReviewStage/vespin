@@ -4,6 +4,7 @@ import {
   type ClientIdentity,
   clientHeaders,
 } from "@repo/features/client-identity";
+import { Effect } from "effect";
 import { type HostedFetch, type HostedRouter, hostedFetch } from "../orpc/handler.js";
 
 const TEST_CLIENT: ClientIdentity = { platform: CLIENT_PLATFORM.DESKTOP, version: "0.0.0-test" };
@@ -18,7 +19,7 @@ export function namedAsClient(request: Request): Request {
 }
 
 export function hostedFetchAsClient(router: HostedRouter): HostedFetch {
-  const answer = hostedFetch(router);
+  const answer = hostedFetch(router, () => Effect.succeedNone);
 
   return (request, services) => answer(namedAsClient(request), services);
 }

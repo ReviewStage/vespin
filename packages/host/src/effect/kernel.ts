@@ -1,5 +1,3 @@
-import type { GatewayEventKind } from "@repo/gateway";
-import type { WireValue } from "@repo/wire";
 import { Clock, Config, Context, Deferred, Effect, Layer, Option } from "effect";
 import {
   ACCOUNT_BASE_URL_VARIABLE,
@@ -11,6 +9,7 @@ import type { GatewayService } from "../service.js";
 import {
   AppIdentity,
   Environment,
+  ExternalOpener,
   type HostSeamTags,
   IdSource,
   Reporter,
@@ -47,13 +46,13 @@ const kernelEmit = /* @__PURE__ */ Effect.fnUntraced(function* (
   service: LateService<GatewayService>,
 ): Effect.fn.Return<HostKernel["emit"]> {
   let standing: GatewayService | undefined;
-  const pending: Array<{ readonly kind: GatewayEventKind; readonly payload: WireValue }> = [];
+  const pending: Array<(emit: HostKernel["emit"]) => void> = [];
 
   yield* Effect.forkDetach(
     Effect.map(service.value, (resolved) => {
       standing = resolved;
 
-      for (const queued of pending) resolved.emit(queued.kind, queued.payload);
+      for (const queued of pending) queued(resolved.emit);
       pending.length = 0;
     }),
   );
@@ -62,7 +61,7 @@ const kernelEmit = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (standing) {
       standing.emit(kind, payload);
     } else {
-      pending.push({ kind, payload });
+      pending.push((emit) => emit(kind, payload));
     }
   };
 });
@@ -92,6 +91,7 @@ const kernelLayer = Layer.effect(
     const runMode = yield* RunMode;
     const identity = yield* AppIdentity;
     const idSource = yield* IdSource;
+    const opener = yield* ExternalOpener;
     const reporter = yield* Reporter;
     const service = yield* HostService;
     const override = yield* accountBaseUrlOverride;
@@ -111,6 +111,7 @@ const kernelLayer = Layer.effect(
       createId: idSource.create,
       report: reporter.report,
       emit,
+      openExternal: opener.open,
     });
   }),
 );

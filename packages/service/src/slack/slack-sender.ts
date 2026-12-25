@@ -4,7 +4,6 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect } from "effect";
 import { listMembers } from "../accounts/workspace-members.js";
-import { deploymentOrigin } from "../deployment-origin.js";
 import { managerFacePictureUrl } from "./manager-face-picture-app.js";
 
 const SLACK_SENDER_NAME_CHARS = 80;
@@ -39,8 +38,7 @@ export function slackShownName(
   return `${title.slice(0, maxChars - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
 }
 
-export function managerFaceUrl(agent: Agent): string | undefined {
-  const origin = deploymentOrigin();
+export function managerFaceUrl(agent: Agent, origin: string | undefined): string | undefined {
   const face = agent.face ?? undefined;
 
   if (origin === undefined || face === undefined) return undefined;
@@ -50,6 +48,7 @@ export function managerFaceUrl(agent: Agent): string | undefined {
 
 export const slackSenderOf = Effect.fn("web/slackSenderOf")(function* (
   agent: Agent,
+  origin: string | undefined,
 ): Effect.fn.Return<SlackSender | undefined, StoreFailure, DatabaseServices> {
   const title = agent.title?.trim();
 
@@ -58,7 +57,7 @@ export const slackSenderOf = Effect.fn("web/slackSenderOf")(function* (
   const memberNames = members.map((member) => member.name);
 
   const name = slackShownName(title, memberNames, SLACK_SENDER_NAME_CHARS);
-  const iconUrl = managerFaceUrl(agent);
+  const iconUrl = managerFaceUrl(agent, origin);
 
   return iconUrl === undefined ? { name } : { name, iconUrl };
 });

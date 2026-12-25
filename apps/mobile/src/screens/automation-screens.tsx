@@ -177,9 +177,12 @@ function viewMenu(order: AutomationsOrder, setOrder: (next: AutomationsOrder) =>
   };
 }
 
-function found(automation: AutomationSummary, tokens: readonly string[]): boolean {
+function found(automation: AutomationSummary, tokens: readonly string[], now: number): boolean {
   return matchesTokens(
-    [automation.name, automationTriggerText(automation.trigger, automation.repositories ?? [])],
+    [
+      automation.name,
+      automationTriggerText(automation.trigger, automation.repositories ?? [], now),
+    ],
     tokens,
   );
 }
@@ -308,7 +311,7 @@ function AutomationsList({
   });
 
   const tokens = searchTokens(search);
-  const automations = read.rows?.filter((automation) => found(automation, tokens));
+  const automations = read.rows?.filter((automation) => found(automation, tokens, now));
   const groups = automations === undefined ? [] : automationGroups(automations, order);
   const finished = automations === undefined ? [] : finishedAutomations(automations);
 

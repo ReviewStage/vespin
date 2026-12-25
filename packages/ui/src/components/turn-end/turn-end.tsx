@@ -4,9 +4,10 @@ import { ERROR_STATE_TIME, ErrorState } from "../error-state/error-state.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
 
 const ROW =
-  "ui-turn-end flex max-w-full flex-wrap items-center gap-control-gap data-[centered]:justify-center";
+  "ui-turn-end flex w-full flex-wrap items-center justify-between gap-control-gap data-[centered]:justify-center";
 
-const FAILED_LINE = "ui-turn-end-line m-0 text-caption text-muted-foreground";
+const FAILED_LINE =
+  "ui-turn-end-line m-0 min-w-0 flex-1 text-caption text-muted-foreground in-data-[centered]:flex-initial";
 
 export function TurnEnd({
   failure,
@@ -27,12 +28,16 @@ export function TurnEnd({
         </NoteLine>
       ) : (
         <div className={FAILED_LINE} data-ended="" data-failed="">
-          <ErrorState failure={failure} time={ERROR_STATE_TIME.PAST}>
+          <ErrorState
+            failure={failure}
+            time={ERROR_STATE_TIME.PAST}
+            also={centered ? undefined : press}
+          >
             {children}
           </ErrorState>
         </div>
       )}
-      {press}
+      {failure === undefined || centered ? press : null}
     </div>
   );
 }

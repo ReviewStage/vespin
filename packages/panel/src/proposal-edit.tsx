@@ -3,7 +3,7 @@ import {
   SETUP_PROPOSAL_KIND,
   type SetupProposal,
 } from "@repo/features/setup-proposal-wire";
-import { createContext, type ReactNode, useContext, useMemo, useRef } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef } from "react";
 import { useNewManagerDialog } from "./desktop/new-manager-dialog.js";
 import { useSteadyDoor } from "./steady-door.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./tasks/automations-place.js";
@@ -48,7 +48,7 @@ export function ProposalEditProvider({
     openAutomations({ kind: AUTOMATIONS_PAGE.NEW, proposal: subject });
   });
 
-  const keptAutomation = useSteadyDoor((subject: string) => kept.current.get(subject));
+  const keptAutomation = useCallback((subject: string) => kept.current.get(subject), []);
   const edits = useMemo(() => ({ edit, keptAutomation }), [edit, keptAutomation]);
 
   return (

@@ -316,8 +316,7 @@ export function Tab({
   controls,
   icon,
   label,
-  labelReplayUnmasked = false,
-  labelReplayPrivate = false,
+  labelReplayMasked = false,
   detail,
   detailTone,
   endMark,
@@ -338,8 +337,7 @@ export function Tab({
   controls?: string | undefined;
   icon?: React.JSX.Element | undefined;
   label: string;
-  labelReplayUnmasked?: boolean | undefined;
-  labelReplayPrivate?: boolean | undefined;
+  labelReplayMasked?: boolean | undefined;
   detail?: string | undefined;
   detailTone?: StatusTone | undefined;
   endMark?: React.JSX.Element | undefined;
@@ -400,9 +398,7 @@ export function Tab({
         className="ui-tab-label overflow-hidden whitespace-nowrap"
         data-overflow={String(clipped)}
       >
-        <ReplayWords unmasked={labelReplayUnmasked} privately={labelReplayPrivate}>
-          {label}
-        </ReplayWords>
+        <ReplayWords masked={labelReplayMasked}>{label}</ReplayWords>
         {detail === undefined ? null : (
           <>
             {" "}
@@ -410,7 +406,7 @@ export function Tab({
               className="ui-tab-detail text-muted-foreground data-tone:text-tone-ink"
               data-tone={detailTone}
             >
-              <ReplayWords unmasked={labelReplayUnmasked}>{detail}</ReplayWords>
+              {detail}
             </span>
           </>
         )}
@@ -491,8 +487,7 @@ export function TabCard({
   icon,
   picture,
   label,
-  labelReplayUnmasked = false,
-  labelReplayPrivate = false,
+  labelReplayMasked = false,
   detail,
   detailIcon,
   endMark,
@@ -505,8 +500,7 @@ export function TabCard({
   icon: ReactNode;
   picture?: string | undefined;
   label: string;
-  labelReplayUnmasked?: boolean | undefined;
-  labelReplayPrivate?: boolean | undefined;
+  labelReplayMasked?: boolean | undefined;
   detail?: string | undefined;
   detailIcon?: ReactNode;
   endMark?: ReactNode;
@@ -559,9 +553,7 @@ export function TabCard({
       <div className="ui-tab-card-name flex min-w-0 items-center gap-icon-gap px-0.5 whitespace-nowrap [--ui-glyph-size:var(--ui-menu-glyph)] [&>:is(svg,img)]:size-menu-glyph [&>:is(svg,img)]:flex-none [&>.ui-text]:min-w-0 [&>.ui-text]:flex-auto [&>.ui-text]:overflow-hidden [&>.ui-text]:text-ellipsis">
         {icon}
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
-          <ReplayWords unmasked={labelReplayUnmasked} privately={labelReplayPrivate}>
-            {label}
-          </ReplayWords>
+          <ReplayWords masked={labelReplayMasked}>{label}</ReplayWords>
         </Text>
       </div>
       <div className="ui-tab-card-detail flex items-center gap-icon-gap-compact whitespace-nowrap [&>.ui-text]:min-w-0 [&>.ui-text]:overflow-hidden [&>.ui-text]:text-ellipsis">
@@ -569,7 +561,7 @@ export function TabCard({
           <>
             {detailIcon}
             <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              <ReplayWords unmasked={false}>{detail}</ReplayWords>
+              {detail}
             </Text>
           </>
         )}

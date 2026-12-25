@@ -1,5 +1,4 @@
 export {
-  isProductSurfaceEventName,
   PRODUCT_ACCOUNT_ACTION,
   PRODUCT_ATTACHMENT_KIND,
   PRODUCT_ATTACHMENT_SIZE,
@@ -30,8 +29,10 @@ export {
   PRODUCT_PICTURE_KIND,
   PRODUCT_PLATFORM,
   PRODUCT_PROTECTED_DATA,
+  PRODUCT_PUSH_KIND,
   PRODUCT_READ_STATE,
   PRODUCT_READY_AFTER,
+  PRODUCT_RELEASE_ENVIRONMENT,
   PRODUCT_REPLY_KIND,
   PRODUCT_ROW_KIND,
   PRODUCT_SEARCH_SURFACE,
@@ -52,6 +53,7 @@ export {
   type ProductAttachmentKind,
   type ProductBuildLaunch,
   type ProductClientPlatform,
+  type ProductEvent,
   type ProductEventBatch,
   type ProductEventBuild,
   type ProductEventName,
@@ -84,6 +86,7 @@ export {
   type ProductPictureFrom,
   type ProductPictureKind,
   type ProductPlatform,
+  type ProductPushKind,
   type ProductReadState,
   type ProductReadyAfter,
   type ProductReplyKind,
@@ -120,4 +123,5 @@ export {
   productSessionCountBucket,
   productThreadCount,
   type RecordProductEvent,
+  type RecordSurfaceEvent,
 } from "./product-events.js";

@@ -1,14 +1,34 @@
+import {
+  PRODUCT_PLATFORM,
+  PRODUCT_RELEASE_ENVIRONMENT,
+  type ProductEvent,
+} from "@repo/features/analytics";
 import type PostHog from "posthog-react-native";
 
 export type ReplayClient = Pick<
   PostHog,
-  "ready" | "reset" | "optIn" | "optOut" | "getDistinctId" | "identify" | "screen"
+  | "ready"
+  | "reset"
+  | "optIn"
+  | "optOut"
+  | "getDistinctId"
+  | "identify"
+  | "screen"
+  | "group"
+  | "capture"
 >;
 
 export interface ReplayFollower {
   readonly follow: (accountId: string | undefined) => Promise<void>;
   readonly showScreen: (name: string) => Promise<void>;
+  readonly showWorkspace: (workspaceId: string | undefined) => Promise<void>;
+  readonly capture: (event: ProductEvent) => void;
+  readonly dropWaiting: () => void;
 }
+
+const WORKSPACE_GROUP_TYPE = "workspace";
+
+const WAITING_EVENTS_MOST = 200;
 
 export interface ReplayLaunch {
   readonly projectApiKey: string;
@@ -56,6 +76,7 @@ async function followAccount(
 
 export function replayFollower(
   client: ReplayClient,
+  appVersion: string,
   reportFailure: (cause: unknown) => void,
 ): ReplayFollower {
   let following = Promise.resolve();
@@ -63,6 +84,9 @@ export function replayFollower(
   let optedIn = false;
   let screen: string | undefined;
   let sentScreen: string | undefined;
+  let workspace: string | undefined;
+  let waiting: ProductEvent[] = [];
+  let waitingUnder: string | undefined;
 
   const after = (step: () => Promise<void>) => {
     following = following.then(step).catch(reportFailure);
@@ -76,6 +100,24 @@ export function replayFollower(
     await client.screen(screen);
   };
 
+  const sendWorkspace = async () => {
+    if (optedIn && workspace !== undefined) client.group(WORKSPACE_GROUP_TYPE, workspace);
+  };
+
+  const send = ({ name, at, properties }: ProductEvent) => {
+    client.capture(
+      name,
+      {
+        app_version: appVersion,
+        environment: PRODUCT_RELEASE_ENVIRONMENT,
+        packaged: true,
+        platform: PRODUCT_PLATFORM.IOS,
+        ...properties,
+      },
+      { timestamp: new Date(at) },
+    );
+  };
+
   return {
     follow: (accountId) => {
       latest += 1;
@@ -83,6 +125,9 @@ export function replayFollower(
       const generation = latest;
       const isLatest = () => generation === latest;
 
+      if (waitingUnder !== undefined && waitingUnder !== accountId) waiting = [];
+
+      waitingUnder = accountId;
       optedIn = false;
       sentScreen = undefined;
 
@@ -91,6 +136,9 @@ export function replayFollower(
 
         if (followed === undefined || !isLatest()) return;
         optedIn = followed;
+        await sendWorkspace();
+
+        if (optedIn) for (const event of waiting.splice(0)) send(event);
         await sendScreen();
       });
     },
@@ -98,6 +146,18 @@ export function replayFollower(
       screen = name;
 
       return after(sendScreen);
+    },
+    showWorkspace: (workspaceId) => {
+      workspace = workspaceId;
+
+      return after(sendWorkspace);
+    },
+    capture: (event) => {
+      if (optedIn) send(event);
+      else if (waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
+    },
+    dropWaiting: () => {
+      waiting = [];
     },
   };
 }

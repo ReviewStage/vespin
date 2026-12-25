@@ -1,7 +1,8 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { calleeName, isWatchedTest, nodesWithin } from "../shared/test-guard.ts";
+import { calleeName } from "../shared/jsx.ts";
+import { isWatchedTest, nodesWithin } from "../shared/test-guard.ts";
 
 const FILE_READERS: ReadonlySet<string> = new Set(["readFile", "readFileSync"]);
 
@@ -34,7 +35,7 @@ export const noSourceReadInTestRule = defineRule({
     },
     messages: {
       sourceRead:
-        'This test reads source text ({{what}}). Hold a rule about source text in a lint rule under tools/oxlint/vespin/, and assert behavior through the public export (root AGENTS.md\'s "Testing").',
+        "This test reads source text ({{what}}). Hold a rule about source text in a lint rule under tools/oxlint/vespin/, and assert behavior through the public export.",
     },
   },
   createOnce(context) {

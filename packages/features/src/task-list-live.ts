@@ -17,6 +17,7 @@ import {
   startingGraceEnd,
   turnStoppable,
 } from "./agent-status.js";
+import { agentTurnView, archivedByView } from "./agent-turn-view.js";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -38,8 +39,8 @@ import {
   fromMessageSchema,
   type ListedAgent,
   MANAGER_ROLE,
+  managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
-  turnStatusOfWord,
 } from "./agent-wire.js";
 import { agentServerNamed } from "./integration-wire.js";
 import {
@@ -64,14 +65,19 @@ import {
 } from "./task-agents-model.js";
 import {
   DESCRIPTION_ACTOR,
+  type HeldTaskListAnswer,
+  type HeldTaskSummary,
   isTaskSettled,
   type ListedPullRequest,
+  RELEASED_CLIENT_TASK_LINES,
+  type TaskAgentLine,
   type TaskAgentPin,
   type TaskAgentsSummary,
   type TaskListAnswer,
   type TaskOrigin,
   type TaskPullRequestLine,
   type TaskPullRequests,
+  type TaskRunsOn,
   type TaskSummary,
   taskFinishedAt,
   taskPriorityReadSchema,
@@ -176,9 +182,11 @@ const agentLiveRowSchema = EffectSchema.Struct({
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  notice: optionalReadingUnknown(EffectSchema.NullOr(managerNoticeSchema)),
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   createdAt: countedNumber,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   turnStatus: EffectSchema.NullOr(EffectSchema.String),
@@ -189,6 +197,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   settledAt: EffectSchema.NullOr(countedNumber),
   waitsUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   waitsOnCap: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Boolean)),
+  waitsOnDevice: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Boolean)),
   cancelRequestedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   leaseUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   turnSessionEnded: EffectSchema.NullOr(EffectSchema.Boolean),
@@ -408,17 +417,17 @@ function turnOf(row: AgentLiveRow): StatusTurn | undefined {
 
 function agentTurnOf(row: AgentLiveRow): AgentTurn | undefined {
   if (row.turnId === null || row.turnStatus === null || row.queuedAt === null) return undefined;
-  const failure = row.turnFailure ?? undefined;
 
-  return {
+  return agentTurnView({
     id: row.turnId,
     queuedAt: row.queuedAt,
-    status: turnStatusOfWord(row.turnStatus),
-    ...(row.cancelRequested === true ? { stopAsked: true } : undefined),
-    ...(failure === undefined ? undefined : { failure }),
-    ...(row.waitsUntil == null ? undefined : { waitsUntil: row.waitsUntil }),
-    ...(row.waitsUntil != null && row.waitsOnCap === true ? { waitsOnCap: true } : undefined),
-  };
+    status: row.turnStatus,
+    stopAsked: row.cancelRequested === true,
+    failure: row.turnFailure ?? undefined,
+    waitsUntil: row.waitsUntil,
+    waitsOnCap: row.waitsOnCap,
+    waitsOnDevice: row.waitsOnDevice,
+  });
 }
 
 function startOf(row: AgentLiveRow): StatusStart {
@@ -631,21 +640,9 @@ export function taskSummaryOf(
 }
 
 function archivedByOf(row: AgentLiveRow): AgentArchivedBy | undefined {
-  const archive = row.archivedBy;
+  if (row.archivedAt === null || row.archivedBy === null) return undefined;
 
-  if (row.archivedAt === null || archive === null) return undefined;
-
-  return {
-    by: archive.by,
-    ...(row.archiverName === null
-      ? undefined
-      : { member: { userId: archive.userId, name: row.archiverName } }),
-    ...(archive.agentId === undefined
-      ? undefined
-      : { agent: { id: archive.agentId, name: archive.agentName ?? "" } }),
-    ...(archive.reason === undefined ? undefined : { reason: archive.reason }),
-    ...(archive.withTask === true ? { withTask: true } : undefined),
-  };
+  return archivedByView(row.archivedBy, row.archiverName ?? undefined);
 }
 
 export type ContinuedBy = NonNullable<AgentSummary["continuedBy"]>;
@@ -730,7 +727,9 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.notice != null ? { notice: row.notice } : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && managerRole !== undefined ? { managerRole } : undefined),
+    ...(row.isPrivate === true ? { isPrivate: true } : undefined),
     ...(row.machine === AGENT_MACHINE.DEVICE
       ? { machine: AGENT_MACHINE.DEVICE }
       : { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
@@ -859,33 +858,33 @@ export function taskAgentsOfLiveRows(rows: TaskListLiveRows, now: number): reado
     .map((row) => listedAgentOf(row, gracedAt(row, now).pastGrace, continuedOf(row.id)));
 }
 
-export function taskAgentPinsOfLiveRows(rows: TaskListLiveRows): readonly TaskAgentPin[] {
-  return rows.agents.flatMap((row) => {
-    const pin = agentPinOf(row);
-
-    return pin === undefined ? [] : [pin];
-  });
-}
-
-export function taskPullRequestsOfLiveRows(rows: TaskListLiveRows): readonly TaskPullRequests[] {
+function agentsByTask(rows: TaskListLiveRows): ReadonlyMap<string, readonly AgentLiveRow[]> {
   const byTask = new Map<string, AgentLiveRow[]>();
 
   for (const row of rows.agents) {
     const { taskId } = row;
 
-    if (taskId !== null) byTask.set(taskId, [...(byTask.get(taskId) ?? []), row]);
+    if (taskId === null) continue;
+    const group = byTask.get(taskId);
+
+    if (group === undefined) byTask.set(taskId, [row]);
+    else group.push(row);
   }
 
-  return [...byTask].flatMap(([taskId, agents]) => {
+  return byTask;
+}
+
+function taskPullRequestsOf(rows: TaskListLiveRows): readonly TaskPullRequests[] {
+  return [...agentsByTask(rows)].flatMap(([taskId, agents]) => {
     const pullRequests = pullRequestLinesOf(agents);
 
     return pullRequests.length === 0 ? [] : [{ taskId, pullRequests }];
   });
 }
 
-export function taskListOfLiveRows(rows: TaskListLiveRows, now: number): TaskListAnswer {
+export function taskListOf(rows: TaskListLiveRows, now: number): TaskListAnswer {
   const lines = new Map(
-    taskPullRequestsOfLiveRows(rows).map(({ taskId, pullRequests }) => [taskId, pullRequests]),
+    taskPullRequestsOf(rows).map(({ taskId, pullRequests }) => [taskId, pullRequests]),
   );
 
   const byTask = new Map<string, GracedAgent[]>();
@@ -911,5 +910,70 @@ export function taskListOfLiveRows(rows: TaskListLiveRows, now: number): TaskLis
         agents === undefined ? undefined : agentsSummaryOf(agents, pullRequestTotal),
       );
     }),
+  };
+}
+
+function agentLineOf(row: AgentLiveRow, now: number): TaskAgentLine {
+  const status = statusOf(row, gracedAt(row, now).pastGrace);
+
+  const at = agentAtWork(status)
+    ? runStartedAt(row)
+    : turnOf(row) === undefined
+      ? undefined
+      : (row.settledAt ?? undefined);
+
+  return {
+    id: row.id,
+    title: row.title,
+    model: row.model,
+    effort: row.effort,
+    status,
+    ...(at === undefined ? undefined : { at }),
+    ...(row.starterName === null
+      ? undefined
+      : { startedBy: { userId: row.starterId, name: row.starterName } }),
+    ...(row.automationId === null ? undefined : { automationId: row.automationId }),
+  };
+}
+
+function releasedLinesOf(
+  rows: readonly AgentLiveRow[],
+  now: number,
+): Pick<NonNullable<HeldTaskSummary["agents"]>, "agents" | "pullRequests"> {
+  const lines = rows
+    .filter((row) => row.archivedAt === null)
+    .toSorted(newestStarted)
+    .map((row) => agentLineOf(row, now));
+
+  const working = lines.filter(({ status }) => agentAtWork(status));
+  const resting = lines.filter(({ status }) => !agentAtWork(status));
+
+  return {
+    agents: [...working, ...resting].slice(0, RELEASED_CLIENT_TASK_LINES),
+    pullRequests: pullRequestLinesOf(rows).slice(0, RELEASED_CLIENT_TASK_LINES),
+  };
+}
+
+export function heldTaskListOf(
+  rows: TaskListLiveRows,
+  now: number,
+  runsOn: ReadonlyMap<string, TaskRunsOn>,
+): HeldTaskListAnswer {
+  const byTask = agentsByTask(rows);
+
+  return {
+    tasks: taskListOf(rows, now).tasks.map(
+      ({ agents, subTasks: _subTasks, followers: _followers, fromMessage: _from, ...task }) => {
+        const place = runsOn.get(task.id);
+
+        return {
+          ...task,
+          ...(place === undefined ? undefined : { runsOn: place }),
+          ...(agents === undefined
+            ? undefined
+            : { agents: { ...agents, ...releasedLinesOf(byTask.get(task.id) ?? [], now) } }),
+        };
+      },
+    ),
   };
 }

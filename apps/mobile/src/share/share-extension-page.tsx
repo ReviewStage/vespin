@@ -10,23 +10,38 @@ import {
   sharedPicturesIn,
   shareKeptNote,
 } from "@repo/features/ios-share-extension";
+import { freshShareDestinations, type ShareReader } from "@repo/features/ios-share-live";
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
 import { shareSendOf } from "@repo/features/ios-share-send";
 import {
   managerSuggestionDonationOf,
   SHARE_DESTINATION_KIND,
   SHARE_DRAFT_PICTURE_FILES,
+  type ShareDestination,
+  type ShareDestinations,
   type ShareSnapshotRead,
   shareDraftJson,
   shareSnapshotRead,
   suggestedSharePick,
 } from "@repo/features/ios-share-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
-import type { ComposerPills, PillFieldHandle } from "@repo/ui-native/share-sheet";
+import {
+  type ComposerPills,
+  type PillFieldHandle,
+  ReadLinkStandingsProvider,
+} from "@repo/ui-native/share-sheet";
+import { Effect } from "effect";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { shareExtensionModule } from "./share-extension-module.js";
-import { extensionToken, reactFromExtension, sendFromExtension } from "./share-extension-send.js";
+import {
+  chatFromExtension,
+  destinationsFromExtension,
+  extensionToken,
+  linkStandingFromExtension,
+  reactFromExtension,
+  sendFromExtension,
+} from "./share-extension-send.js";
 import { SharePage } from "./share-page.js";
 
 const PAGE_PHASE = {
@@ -46,6 +61,14 @@ function ExtensionBar() {
   return null;
 }
 
+function followBarRoom(moved: () => void) {
+  const following = shareExtensionModule.addListener("onBarRoom", moved);
+
+  return () => following.remove();
+}
+
+const barRoomNow = () => shareExtensionModule.barRoom() ?? undefined;
+
 async function attachmentsOf(
   pictures: readonly SharedPicture[],
 ): Promise<readonly AgentAttachment[] | undefined> {
@@ -60,8 +83,69 @@ async function attachmentsOf(
     : undefined;
 }
 
-function sendingToken(origin: string): Promise<string | undefined> {
-  return extensionToken(origin, shareExtensionModule.accessToken()).catch(() => undefined);
+let tokenRead: Promise<string | undefined> | undefined;
+
+function currentToken(origin: string): Promise<string | undefined> {
+  tokenRead ??= extensionToken(origin, shareExtensionModule.accessToken())
+    .catch(() => undefined)
+    .finally(() => {
+      tokenRead = undefined;
+    });
+
+  return tokenRead;
+}
+
+function serviceOf(snapshot: ShareSnapshotRead) {
+  return {
+    origin: snapshot.service.origin,
+    client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
+  };
+}
+
+function readerOf(snapshot: ShareSnapshotRead): ShareReader {
+  return {
+    accountId: snapshot.accountId,
+    token: Effect.promise(() => currentToken(snapshot.service.origin)),
+    service: serviceOf(snapshot),
+  };
+}
+
+function standingReaderOf(snapshot: ShareSnapshotRead | undefined) {
+  const workspaceId = snapshot?.destinations?.workspaceId;
+
+  if (snapshot === undefined || workspaceId === undefined) return undefined;
+
+  return (page: string) => linkStandingFromExtension(workspaceId, page, readerOf(snapshot));
+}
+
+const NO_CHATS: ReadonlyMap<string, ShareChat> = new Map();
+
+const NONE_FAILED: ReadonlySet<string> = new Set();
+
+function useLiveChats(snapshot: ShareSnapshotRead | undefined) {
+  const [live, setLive] = useState(NO_CHATS);
+  const [failed, setFailed] = useState(NONE_FAILED);
+  const [reading] = useState(() => new Set<string>());
+
+  const read = useCallback(
+    (place: Pick<ShareDestination, "id" | "kind">) => {
+      if (snapshot === undefined || reading.has(place.id)) return;
+      reading.add(place.id);
+      setFailed((was) => new Set([...was].filter((id) => id !== place.id)));
+
+      void chatFromExtension(place, readerOf(snapshot))
+        .catch(() => undefined)
+        .then((chat) => {
+          reading.delete(place.id);
+
+          if (chat === undefined) setFailed((was) => new Set(was).add(place.id));
+          else setLive((was) => new Map(was).set(place.id, chat));
+        });
+    },
+    [snapshot, reading],
+  );
+
+  return { live, failed, read };
 }
 
 function useSharedPills(pictures: readonly SharedPicture[]): ComposerPills {
@@ -80,7 +164,12 @@ function useSharedPills(pictures: readonly SharedPicture[]): ComposerPills {
 
 export function ShareExtensionPage() {
   const [snapshot, setSnapshot] = useState<ShareSnapshotRead | undefined>(undefined);
-  const [chats, setChats] = useState<ReadonlyMap<string, ShareChat> | undefined>(undefined);
+  const [destinations, setDestinations] = useState<ShareDestinations | undefined>(undefined);
+  const [kept, setKept] = useState(NO_CHATS);
+  const { live, failed, read: readChat } = useLiveChats(snapshot);
+  const chats = useMemo(() => new Map([...kept, ...live]), [kept, live]);
+  const readStanding = useMemo(() => standingReaderOf(snapshot), [snapshot]);
+  const pickedId = useRef<string | undefined>(undefined);
   const [suggestedPick, setSuggestedPick] = useState<string | undefined>(undefined);
   const [shared, setShared] = useState<SharedField>({ words: "", pictures: [] });
   const [words, setWords] = useState("");
@@ -92,6 +181,13 @@ export function ShareExtensionPage() {
   const keyed = useRef(firstKeyed);
 
   const pills = useSharedPills(shared.pictures);
+  const barRoom = useSyncExternalStore(followBarRoom, barRoomNow);
+
+  const pictureOf = useCallback(
+    (userId: string | undefined) =>
+      userId === undefined ? undefined : snapshot?.pictures.get(userId),
+    [snapshot],
+  );
 
   useEffect(() => {
     let standing = true;
@@ -112,7 +208,8 @@ export function ShareExtensionPage() {
       });
 
       setSnapshot(read);
-      setChats(json === null ? undefined : shareChatsRead(json));
+      setDestinations(read?.destinations);
+      setKept(json === null ? NO_CHATS : shareChatsRead(json));
       setSuggestedPick(suggestedSharePick(suggestedConversation ?? undefined, read?.destinations));
       setShared(field);
       setWords(field.words);
@@ -128,6 +225,28 @@ export function ShareExtensionPage() {
       standing = false;
     };
   }, []);
+
+  useEffect(() => {
+    const held = snapshot?.destinations;
+
+    if (snapshot === undefined || held === undefined) return;
+
+    void destinationsFromExtension(held.workspaceId, readerOf(snapshot))
+      .catch(() => undefined)
+      .then((read) => {
+        if (read === undefined) return;
+        setDestinations(freshShareDestinations(held, read, snapshot.accountId, pickedId.current));
+      });
+  }, [snapshot]);
+
+  const onPicked = useCallback(
+    (place: Pick<ShareDestination, "id" | "kind"> | undefined) => {
+      pickedId.current = place?.id;
+
+      if (place !== undefined) readChat(place);
+    },
+    [readChat],
+  );
 
   const keyOf = (to: string) => {
     const kept = keyed.current.keys.get(to) ?? randomUUID();
@@ -153,8 +272,8 @@ export function ShareExtensionPage() {
       return;
     }
 
-    const chief = snapshot.destinations?.chief;
-    const rows = snapshot.destinations?.rows ?? [];
+    const chief = destinations?.chief;
+    const rows = destinations?.rows ?? [];
     const all = chief === undefined ? rows : [chief, ...rows];
 
     const sending = shareSendOf({
@@ -171,12 +290,12 @@ export function ShareExtensionPage() {
       return;
     }
 
-    const token = await sendingToken(snapshot.service.origin);
+    const token = await currentToken(snapshot.service.origin);
 
-    const answer = await sendFromExtension(sending, token, {
-      origin: snapshot.service.origin,
-      client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
-    }).catch(() => ({ went: false, noToken: false }));
+    const answer = await sendFromExtension(sending, token, serviceOf(snapshot)).catch(() => ({
+      went: false,
+      noToken: false,
+    }));
 
     if (answer.went) {
       const target = all.find((row) => row.id === to);
@@ -184,12 +303,12 @@ export function ShareExtensionPage() {
       if (
         target !== undefined &&
         target.kind === SHARE_DESTINATION_KIND.MANAGER &&
-        snapshot.destinations !== undefined
+        destinations !== undefined
       ) {
         await shareExtensionModule
           .donateManager(
             managerSuggestionDonationOf({
-              workspaceId: snapshot.destinations.workspaceId,
+              workspaceId: destinations.workspaceId,
               agentId: target.id,
               name: target.name,
               face: target.face,
@@ -216,24 +335,21 @@ export function ShareExtensionPage() {
       keptAt: Date.now(),
     });
 
-    const kept = await shareExtensionModule.keepDraft(
+    const draftKept = await shareExtensionModule.keepDraft(
       draft,
       share.pictures.map(({ file }) => file),
     );
 
-    setNote(kept ? shareKeptNote(answer) : SHARE_EXTENSION_WORDS.NOT_KEPT);
-    setPhase(kept ? PAGE_PHASE.KEPT : PAGE_PHASE.READY);
+    setNote(draftKept ? shareKeptNote(answer) : SHARE_EXTENSION_WORDS.NOT_KEPT);
+    setPhase(draftKept ? PAGE_PHASE.KEPT : PAGE_PHASE.READY);
   };
 
   const onReact = async (agentId: string, press: ManagerChatReactionPress) => {
     if (snapshot === undefined) return false;
 
-    const token = await sendingToken(snapshot.service.origin);
+    const token = await currentToken(snapshot.service.origin);
 
-    return reactFromExtension(agentId, press, token, {
-      origin: snapshot.service.origin,
-      client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
-    }).catch(() => false);
+    return reactFromExtension(agentId, press, token, serviceOf(snapshot)).catch(() => false);
   };
 
   const onSend = (to: string, sent: string) => {
@@ -249,21 +365,29 @@ export function ShareExtensionPage() {
   };
 
   return (
-    <SharePage
-      Bar={ExtensionBar}
-      destinations={snapshot?.destinations}
-      chats={chats}
-      readerId={snapshot?.accountId}
-      onReact={onReact}
-      words={words}
-      onWords={setWords}
-      pills={pills}
-      holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
-      initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
-      held={phase !== PAGE_PHASE.READY || snapshot === undefined}
-      note={note}
-      onSend={onSend}
-      onCancel={() => undefined}
-    />
+    <ReadLinkStandingsProvider read={readStanding}>
+      <SharePage
+        Bar={ExtensionBar}
+        barRoom={barRoom}
+        destinations={destinations}
+        chats={chats}
+        failedChats={failed}
+        onPicked={onPicked}
+        readerId={snapshot?.accountId}
+        pictureOf={pictureOf}
+        onReact={onReact}
+        words={words}
+        onWords={setWords}
+        pills={pills}
+        holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
+        opening={phase === PAGE_PHASE.READING}
+        initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
+        held={phase !== PAGE_PHASE.READY || snapshot === undefined}
+        sending={phase === PAGE_PHASE.SENDING}
+        note={note}
+        onSend={onSend}
+        onCancel={() => undefined}
+      />
+    </ReadLinkStandingsProvider>
   );
 }

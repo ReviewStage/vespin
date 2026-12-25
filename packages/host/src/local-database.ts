@@ -1,19 +1,9 @@
-import { AUTOMATIONS_READ } from "@repo/features/automation-live";
-import { TASK_LIST_READ } from "@repo/features/task-list-live";
-import {
-  agentSectionEntrySchema,
-  taskSectionEntrySchema,
-  taskSectionSchema,
-} from "@repo/features/task-section-wire";
-import { repositoryPinSchema } from "@repo/features/task-wire";
-import { WORKSPACE_INVITATIONS_READ, WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
-import { workspaceSchema } from "@repo/features/workspace-wire";
 import type { KeepCollection, StoredKind } from "@repo/sync";
 import { Context, Data, Effect, Option, Path, Predicate, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { INBOX_THREAD, placedInboxItemSchema } from "./inbox-collections.js";
+import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { KEPT_KIND } from "./kept-lists.js";
+import { keptRowSchemas } from "./kept-lists.js";
 import type { Parking } from "./kept-parking.js";
 import {
   type KeptWords,
@@ -128,27 +118,6 @@ DROP TABLE held_read;
 ALTER TABLE held_read_sized RENAME TO held_read;
 `;
 
-const keptRowSchemas = Schema.Struct({
-  [KEPT_KIND.PLAN]: TASK_LIST_READ.parts.tasks.row,
-  [KEPT_KIND.AGENT]: TASK_LIST_READ.parts.agents.row,
-  [KEPT_KIND.TASK_SECTIONS]: Schema.Struct({
-    sections: Schema.Array(taskSectionSchema),
-    entries: Schema.Array(taskSectionEntrySchema),
-    agentEntries: Schema.Array(agentSectionEntrySchema),
-    ownerId: Schema.String,
-  }),
-  [KEPT_KIND.REPOSITORY_PIN]: repositoryPinSchema,
-  [KEPT_KIND.WORKSPACE]: workspaceSchema,
-  [KEPT_KIND.WORKSPACE_MEMBER]: WORKSPACE_MEMBERS_READ.parts.members.row,
-  [KEPT_KIND.WORKSPACE_FORMER]: WORKSPACE_MEMBERS_READ.parts.former.row,
-  [KEPT_KIND.WORKSPACE_INVITATION]: Schema.Struct({
-    ...WORKSPACE_INVITATIONS_READ.parts.invitations.row.fields,
-    workspaceId: Schema.String,
-  }),
-  [KEPT_KIND.AUTOMATION]: AUTOMATIONS_READ.parts.automations.row,
-  [KEPT_KIND.INBOX_ITEM]: placedInboxItemSchema,
-});
-
 const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
 
 const keptRowGuards: ReadonlyMap<string, (text: string) => boolean> = new Map(
@@ -226,7 +195,7 @@ interface CacheGenerations {
   readonly settleCacheClaims?: () => Promise<void>;
 }
 
-const RETIRED_STORED = ["inboxItem", "pin"] as const;
+const RETIRED_STORED = ["inboxItem", "pin", "managerPin"] as const;
 
 export const KEPT_KINDS = { EVERY: "every" } as const;
 

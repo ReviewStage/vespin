@@ -5,7 +5,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { showsInReplay } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { IconButton } from "../button/button.js";
 import { Tooltip } from "./hint.js";
 
@@ -21,6 +21,7 @@ beforeAll(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  delete document.documentElement.dataset.keyboard;
 
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
@@ -68,7 +69,8 @@ test("a hint of fixed product copy shows its words and shortcut in a replay", ()
   const pill = hover(onlyButton());
 
   expect(pill.textContent).toContain("New task");
-  expect(showsInReplay(pill)).toBe(true);
+  expect(pill.querySelector(`.${REPLAY_PRIVATE}`)).toBeNull();
+  expect(pill.closest(`.${REPLAY_PRIVATE}`)).toBeNull();
 });
 
 test("a hint that is not marked fixed copy keeps its words masked in a replay, on its pill and in its spoken words", () => {
@@ -83,7 +85,118 @@ test("a hint that is not marked fixed copy keeps its words masked in a replay, o
   const spoken = document.getElementById(control.getAttribute("aria-describedby") ?? "");
 
   expect(pill.textContent).toBe("Ada Lovelace's launch plan");
-  expect(showsInReplay(pill)).toBe(false);
+  expect(pill.querySelector(`.${REPLAY_PRIVATE}`)?.textContent).toBe("Ada Lovelace's launch plan");
   expect(spoken?.textContent).toBe("Ada Lovelace's launch plan");
-  expect(showsInReplay(spoken)).toBe(false);
+  expect(spoken?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+});
+
+function toolbar(): readonly [HTMLElement, HTMLElement] {
+  mount(
+    createElement(
+      "div",
+      null,
+      ...["Feedback", "Settings"].map((label) =>
+        createElement(Tooltip, {
+          key: label,
+          label,
+          children: createElement(IconButton, { icon: null, label }),
+        }),
+      ),
+    ),
+  );
+  const [first, second] = document.querySelectorAll<HTMLElement>("button");
+
+  if (first === undefined || second === undefined) throw new Error("no toolbar drawn");
+
+  return [first, second];
+}
+
+function pills(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')];
+}
+
+test("keyboard focus shows a control's hint with no wait", () => {
+  const [first] = toolbar();
+  document.documentElement.dataset.keyboard = "true";
+  act(() => first.focus());
+
+  expect(pills().map((pill) => pill.textContent)).toEqual(["Feedback"]);
+  expect(pills()[0]?.hasAttribute("data-instant")).toBe(false);
+});
+
+test("a pointer moving to a neighbor swaps the hint at once, without either one animating", () => {
+  const [first, second] = toolbar();
+  expect(hover(first).hasAttribute("data-instant")).toBe(false);
+
+  act(() => {
+    first.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: second }));
+    second.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: first }));
+  });
+
+  expect(pills().map((pill) => pill.textContent)).toEqual(["Settings"]);
+  expect(pills()[0]?.hasAttribute("data-instant")).toBe(true);
+});
+
+test("moving the pointer onto a tooltip pill keeps it open and sets dir=auto on its label", () => {
+  mount(
+    createElement(Tooltip, {
+      label: "New task",
+      children: createElement(IconButton, { icon: null, label: "Open" }),
+    }),
+  );
+  const control = onlyButton();
+  const pill = hover(control);
+
+  expect(pill.classList.contains("pointer-events-none")).toBe(false);
+  expect(pill.querySelector("span[dir='auto']")?.textContent).toBe("New task");
+
+  act(() => {
+    control.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: pill }));
+    pill.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: control }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(MOTION_DELAY_MS.SETTLE * 2);
+  });
+
+  expect(pills().map((each) => each.textContent)).toEqual(["New task"]);
+
+  act(() => {
+    pill.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: null }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(MOTION_DELAY_MS.SETTLE);
+  });
+
+  expect(pills()).toEqual([]);
+});
+
+test("Escape closes an open tooltip without reaching an outer dialog listener", () => {
+  mount(
+    createElement(Tooltip, {
+      label: "New task",
+      children: createElement(IconButton, { icon: null, label: "Open" }),
+    }),
+  );
+  const control = onlyButton();
+  hover(control);
+
+  const outerEscapes: KeyboardEvent[] = [];
+  const onOuter = (event: KeyboardEvent) => outerEscapes.push(event);
+  document.addEventListener("keydown", onOuter);
+
+  const escapeKey = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+
+  act(() => {
+    control.dispatchEvent(escapeKey);
+  });
+
+  document.removeEventListener("keydown", onOuter);
+
+  expect(escapeKey.defaultPrevented).toBe(true);
+  expect(outerEscapes).toEqual([]);
+  expect(pills()).toEqual([]);
 });

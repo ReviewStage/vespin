@@ -1,15 +1,9 @@
 import { PUSH } from "@repo/host/contract";
-import {
-  type ExperimentChoices,
-  experimentsIn,
-  type HostCapability,
-  NO_EXPERIMENTS,
-} from "@repo/settings";
+import type { HostCapability } from "@repo/settings";
 import {
   APP_COMMAND,
   APP_SHORTCUTS,
   type AppCommand,
-  experimentsOffered,
   type KeyedCommand,
   MENU_COMMAND_LABELS,
   type MenuCommand,
@@ -18,7 +12,6 @@ import {
   shortcutAccelerator,
   shortcutLabel,
   shortcutShown,
-  shortcutWorkspaceExperiment,
 } from "@repo/settings/shortcuts";
 import { UPDATE_STATUS, type UpdateSnapshot } from "@repo/settings/update";
 import { Array as Arr } from "effect";
@@ -332,7 +325,6 @@ function gated(
 
 interface MenuBarState {
   readonly update: UpdateMenu | undefined;
-  readonly experiments: ExperimentChoices;
   readonly capabilities: readonly HostCapability[];
   readonly developerTools: boolean;
   readonly panel: PanelMenu | undefined;
@@ -343,10 +335,7 @@ interface MenuBarState {
 
 export type MenuBarChange =
   | { readonly update: UpdateMenu | undefined }
-  | {
-      readonly experiments: ExperimentChoices;
-      readonly capabilities: readonly HostCapability[];
-    }
+  | { readonly capabilities: readonly HostCapability[] }
   | { readonly developerTools: boolean }
   | { readonly panel: PanelMenu }
   | { readonly reload: ReloadMenu }
@@ -358,17 +347,9 @@ type MenuGateResult = {
   readonly named: (command: KeyedCommand) => string;
 };
 
-function menuGate(
-  experiments: ExperimentChoices,
-  capabilities: readonly HostCapability[],
-  offered: readonly AppCommand[] | undefined,
-): MenuGateResult {
-  const choices = experimentsIn(experiments, experimentsOffered(offered ?? []));
-
+function menuGate(capabilities: readonly HostCapability[]): MenuGateResult {
   return {
-    shown: (command) =>
-      shortcutShown(command, choices, capabilities) &&
-      (shortcutWorkspaceExperiment(command) === undefined || offered?.includes(command) === true),
+    shown: (command) => shortcutShown(command, capabilities),
     named: (command) => shortcutLabel(command),
   };
 }
@@ -379,7 +360,6 @@ export function menuBarDrawer(
 ): (change?: MenuBarChange) => void {
   let state: MenuBarState = {
     update: undefined,
-    experiments: NO_EXPERIMENTS,
     capabilities: [],
     developerTools: false,
     panel: undefined,
@@ -400,13 +380,12 @@ export function menuBarDrawer(
       next.reload !== state.reload ||
       next.buildLabel !== state.buildLabel ||
       next.offered?.join() !== state.offered?.join() ||
-      JSON.stringify(next.experiments) !== JSON.stringify(state.experiments) ||
       JSON.stringify(next.capabilities) !== JSON.stringify(state.capabilities);
 
     if (drawn && !moved) return;
     state = next;
     drawn = true;
-    const gate = menuGate(state.experiments, state.capabilities, state.offered);
+    const gate = menuGate(state.capabilities);
     draw(
       appMenuTemplate(
         build.appName,

@@ -42,7 +42,6 @@ function noticeActions(notice: KeptNotice, toastId: string): React.JSX.Element {
       copy={copy}
       dismissLabel={DISMISS_LABEL}
       onDismiss={() => toastManager.close(toastId)}
-      replayUnmasked={action?.replayUnmasked}
     />
   );
 }
@@ -127,7 +126,7 @@ function NoticeToast({
       chip={chip}
       afterChip={notice.afterChip}
       detail={notice.detail}
-      replayUnmasked={notice.replayUnmasked}
+      replayMasked={notice.replayMasked}
       actions={actions}
     />
   );

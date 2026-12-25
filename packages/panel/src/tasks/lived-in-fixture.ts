@@ -21,6 +21,7 @@ import {
   repliedNow,
   takenBackNow,
 } from "@repo/features/inbox-writes";
+import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -28,12 +29,20 @@ import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppHostRead,
   type AppManagerChatThread,
   type AppStateSnapshot,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+import {
+  agentActAnswer,
+  agentAppState,
+  agentOpenTask,
+  agentTasksView,
+  isAgentScene,
+} from "./agent-fixture.js";
 import { fixtureMoved } from "./fixture-moves.js";
 import {
   playChat,
@@ -68,11 +77,23 @@ import {
   livedInTaskInboxes,
 } from "./lived-in-world.js";
 
-export function isLivedIn(profile: string): boolean {
+function isLivedIn(profile: string): boolean {
   return profile === RUN_PROFILE.LIVED_IN;
 }
 
-let opened: string | undefined;
+export function drawsCast(profile: string): boolean {
+  return isLivedIn(profile) || isAgentScene(profile);
+}
+
+export function livedInReader(profile: string): string | undefined {
+  return drawsCast(profile) ? LIVED_IN_ME.userId : undefined;
+}
+
+let chosen: { readonly taskId: string | undefined } | undefined;
+
+function openedTask(profile: string): string | undefined {
+  return chosen === undefined ? agentOpenTask(profile) : chosen.taskId;
+}
 
 const LAID_LISTS = new WeakMap<
   ListedTasksView,
@@ -84,15 +105,16 @@ const LAID_LISTS = new WeakMap<
 >();
 
 export function livedInTasksView(profile: string, list: ListedTasksView): ListedTasksView {
-  if (!isLivedIn(profile)) return list;
+  if (!drawsCast(profile)) return list;
   const kept = LAID_LISTS.get(list);
 
   const played = playedRevision();
+  const opened = openedTask(profile);
 
   if (kept !== undefined && kept.opened === opened && kept.played === played) return kept.laid;
   const { activeTaskId: _open, ...rest } = list;
 
-  const laid: ListedTasksView = {
+  const cast: ListedTasksView = {
     ...rest,
     tasks: playedTasks(LIVED_IN_TASKS),
     listed: true,
@@ -106,6 +128,8 @@ export function livedInTasksView(profile: string, list: ListedTasksView): Listed
     agentPullRequests: playedAgentPullRequests(),
     ...(opened === undefined ? undefined : { activeTaskId: opened }),
   };
+
+  const laid = agentTasksView(profile, cast) ?? cast;
 
   LAID_LISTS.set(list, { opened, played, laid });
 
@@ -139,48 +163,57 @@ function ownHosts(
 function ownModels(
   held: AppStateSnapshot[typeof LIVE_READ.MODELS],
 ): AppStateSnapshot[typeof LIVE_READ.MODELS] {
-  const read = held[LIVED_IN_ME.userId];
-  const macs = read?.rows?.macs;
+  const mine = held[LIVED_IN_ME.userId];
 
-  if (read?.rows === undefined || macs === undefined) return held;
+  if (mine === undefined) return held;
 
   return {
     ...held,
-    [LIVED_IN_ME.userId]: { ...read, rows: { ...read.rows, macs: macs.map(ownMachine) } },
+    [LIVED_IN_ME.userId]: Object.fromEntries(
+      Object.entries(mine).map(([workspaceId, read]) => {
+        const macs = read.rows?.macs;
+
+        return [
+          workspaceId,
+          read.rows === undefined || macs === undefined
+            ? read
+            : { ...read, rows: { ...read.rows, macs: macs.map(ownMachine) } },
+        ];
+      }),
+    ),
   };
 }
 
 function healthyIntegrations(
   held: AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS],
 ): AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS] {
-  return Object.fromEntries(
-    Object.entries(held).map(([userId, read]) => {
-      const rows = read?.rows;
+  const read = Object.values(held).find((each) => each?.rows !== undefined);
+  const rows = read?.rows;
 
-      if (rows === undefined) return [userId, read];
+  if (read === undefined || rows === undefined) return held;
 
-      const integrations = Object.fromEntries(
-        Object.entries(rows.integrations).map(([provider, status]) => [
-          provider,
-          status === INTEGRATION_STATUS.EXPIRED ? INTEGRATION_STATUS.CONNECTED : status,
-        ]),
-      );
+  const integrations = {
+    ...rows.integrations,
+    ...Object.fromEntries(
+      Object.entries(rows.integrations).map(([provider, status]) => [
+        provider,
+        status === INTEGRATION_STATUS.EXPIRED ? INTEGRATION_STATUS.CONNECTED : status,
+      ]),
+    ),
+  };
 
-      const accounts = rows.accounts?.map((account) =>
-        account.status === INTEGRATION_STATUS.EXPIRED
-          ? { ...account, status: INTEGRATION_STATUS.CONNECTED }
-          : account,
-      );
-
-      return [
-        userId,
-        {
-          ...read,
-          rows: { ...rows, integrations, ...(accounts === undefined ? undefined : { accounts }) },
-        },
-      ];
-    }),
+  const accounts = rows.accounts?.map((account) =>
+    account.status === INTEGRATION_STATUS.EXPIRED
+      ? { ...account, status: INTEGRATION_STATUS.CONNECTED }
+      : account,
   );
+
+  const healthy: AppHostRead<IntegrationStatusesAnswer> = {
+    ...read,
+    rows: { ...rows, integrations, ...(accounts === undefined ? undefined : { accounts }) },
+  };
+
+  return Object.fromEntries(LIVED_IN_WORKSPACES.map((workspace) => [workspace.id, healthy]));
 }
 
 const REPOSITORIES = {
@@ -211,7 +244,10 @@ function settle(item: InboxItem): InboxItem {
   return item;
 }
 
-function openedTasks(tasks: AppStateSnapshot["tasks"]): AppStateSnapshot["tasks"] {
+function openedTasks(
+  tasks: AppStateSnapshot["tasks"],
+  opened: string | undefined,
+): AppStateSnapshot["tasks"] {
   const { activeTaskId: _open, ...rest } = tasks;
 
   return opened === undefined ? rest : { ...rest, activeTaskId: opened };
@@ -270,7 +306,7 @@ function threadReads(
 }
 
 export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
-  if (!isLivedIn(state.run.profile)) return state;
+  if (!drawsCast(state.run.profile)) return state;
   const kept = LAID_STATES.get(state);
 
   const played = playedRevision();
@@ -306,7 +342,7 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
     ]),
   );
 
-  const laid: AppStateSnapshot = {
+  const laid = agentAppState({
     ...state,
     account: {
       status: ACCOUNT_STATUS.SIGNED_IN,
@@ -317,7 +353,7 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
       pictureUrl: LIVED_IN_ME.pictureUrl,
     },
     tasks: {
-      ...openedTasks(state.tasks),
+      ...openedTasks(state.tasks, openedTask(state.run.profile)),
       workspaces: LIVED_IN_WORKSPACES,
     },
     inbox: livedInInbox(state.inbox, taskInboxes),
@@ -370,10 +406,6 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
         ],
       },
     },
-    [LIVE_READ.COMPOSER_DRAFTS]: {
-      ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [LIVED_IN_ME.userId]: { rows: [] },
-    },
     [LIVE_READ.INTEGRATIONS]: healthyIntegrations(state[LIVE_READ.INTEGRATIONS]),
     [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
       ...state[LIVE_READ.WORKSPACE_INTEGRATIONS],
@@ -398,7 +430,7 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
       ...state[LIVE_READ.REPOSITORY_LISTS],
       [LIVED_IN_WORKSPACE_ID]: { rows: REPOSITORIES },
     },
-  };
+  });
 
   LAID_STATES.set(state, { revision, played, laid });
 
@@ -410,7 +442,10 @@ export function livedInActAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
-  if (!isLivedIn(profile)) return undefined;
+  if (!drawsCast(profile)) return undefined;
+  const staged = agentActAnswer(profile, kind, payload);
+
+  if (staged !== undefined) return staged;
 
   if (kind === ACT_KIND.AGENTS_WORKSPACE_LIST) {
     // SAFETY: the act port pairs each kind with its own payload, and the kind is a workspace list's.
@@ -428,7 +463,7 @@ export function livedInActAnswer(
 
   if (kind === ACT_KIND.TASKS_SELECT) {
     // SAFETY: a select carries the task it names (`TASKS_SELECT`'s input).
-    opened = (payload as PortActPayload<typeof ACT_KIND.TASKS_SELECT>).taskId;
+    chosen = { taskId: (payload as PortActPayload<typeof ACT_KIND.TASKS_SELECT>).taskId };
     revision += 1;
     fixtureMoved();
 
@@ -468,7 +503,7 @@ export function livedInActAnswer(
   }
 
   if (kind === ACT_KIND.TASKS_CLOSE) {
-    opened = undefined;
+    chosen = { taskId: undefined };
     revision += 1;
     fixtureMoved();
 

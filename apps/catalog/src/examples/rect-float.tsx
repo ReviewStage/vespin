@@ -17,7 +17,11 @@ function FloatsByWords(): React.JSX.Element {
         <mark ref={words}>single-use link</mark> that expires after a week.
       </p>
       <RectFloat open anchor={box}>
-        <FormatToolbar marks={[WRITING_MARK.BOLD]} onMark={ignore} />
+        <FormatToolbar
+          marks={[WRITING_MARK.BOLD]}
+          onMark={ignore}
+          quote={{ pressed: false, onToggle: ignore }}
+        />
       </RectFloat>
       <RectFloat open anchor={box} side={POPOVER_SIDE.BELOW}>
         <LinkField onApply={ignore} onCancel={ignore} />

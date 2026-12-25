@@ -22,6 +22,7 @@ import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
+import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
@@ -39,10 +40,11 @@ import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
+import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
-import { accountPreference } from "../schemas/preferences.js";
+import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
@@ -106,7 +108,14 @@ export const taskSync = defineSyncTable(task, {
       kind: TOPIC.REACH,
       column: task.id,
       on: TOPIC_ON.DELETE,
-      changes: [task.githubAccess, task.repository, task.userId, task.organizationId],
+      changes: [
+        task.githubAccess,
+        task.repository,
+        task.userId,
+        task.organizationId,
+        task.managerAgentId,
+        task.visibility,
+      ],
     },
   ],
   ignore: TASK_UNWATCHED_COLUMNS,
@@ -151,6 +160,20 @@ export const agentFollowerSync = defineSyncTable(agentFollower, {
   log: LOG.EVERY,
 });
 
+export const managerMemberSync = defineSyncTable(managerMember, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: managerMember.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: managerMember.userId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerMember.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_AUTOMATIONS, column: agentTable.organizationId }],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
 export const agentSync = defineSyncTable(agentTable, {
   topics: [
     { kind: TOPIC.AGENT, column: agentTable.id },
@@ -174,6 +197,7 @@ export const agentSync = defineSyncTable(agentTable, {
         agentTable.taskId,
         agentTable.managerRole,
         agentTable.servesUserId,
+        agentTable.visibility,
       ],
     },
   ],
@@ -183,6 +207,8 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.instructions,
     agentTable.managerTemplate,
     agentTable.sandboxProvider,
+    agentTable.allowedServers,
+    agentTable.runnerLaunchedAt,
   ],
   log: LOG.EVERY,
 });
@@ -286,11 +312,19 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
-  ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
+  ignore: [
+    voiceCallTable.leaseEpoch,
+    voiceCallTable.leaseUntil,
+    voiceCallTable.toldSeq,
+    voiceCallTable.pausedAt,
+  ],
 });
 
 export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
-  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
+  topics: [
+    { kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId },
+    { kind: TOPIC.AGENT, column: agentMessageReaction.reactorAgentId },
+  ],
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
@@ -437,8 +471,13 @@ export const workspaceExperimentSync = defineSyncTable(workspaceExperiment, {
   log: LOG.EVERY,
 });
 
+export const githubApprovalRequestSync = defineSyncTable(githubApprovalRequest, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: githubApprovalRequest.organizationId }],
+});
+
 export const githubInstallationSync = defineSyncTable(githubInstallation, {
   topics: [{ kind: TOPIC.WORKSPACE, column: githubInstallation.organizationId }],
+  ignore: [githubInstallation.appChecksCarriedAt],
 });
 
 export const githubPersonalTokenSync = defineSyncTable(githubPersonalToken, {
@@ -520,7 +559,7 @@ export const laterItemSync = defineSyncTable(laterItem, {
   logKey: [laterItem.id, laterItem.messageId],
 });
 
-export const inboxRankingSync = defineSyncTable(inboxRanking, {
+const inboxRankingSync = defineSyncTable(inboxRanking, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: inboxRanking.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: inboxRanking.userId },
@@ -551,6 +590,11 @@ export const machineCommandAskSync = defineSyncTable(machineCommandAsk, {
 export const accountPreferenceSync = defineSyncTable(accountPreference, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountPreference.userId }],
   ignore: [accountPreference.updatedAt],
+});
+
+export const workspaceMemberPreferenceSync = defineSyncTable(workspaceMemberPreference, {
+  topics: [{ kind: TOPIC.ACCOUNT, column: workspaceMemberPreference.userId }],
+  ignore: [workspaceMemberPreference.updatedAt],
 });
 
 export const accountSoundSync = defineSyncTable(accountSound, {
@@ -973,6 +1017,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspaceInstallScriptSync,
   workspaceRepositorySetupSync,
   workspaceRepositoryRunActionSync,
+  githubApprovalRequestSync,
   githubInstallationSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
@@ -992,6 +1037,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,
+  workspaceMemberPreferenceSync,
   accountSoundSync,
   accountSoundChoiceSync,
   accountViewChoiceSync,
@@ -1006,6 +1052,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,
+  managerMemberSync,
   deviceAgentLineSync,
   deviceAgentRequestSync,
   sandboxRequestSync,

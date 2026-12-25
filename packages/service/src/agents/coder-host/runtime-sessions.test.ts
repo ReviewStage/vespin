@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { APPROVAL_DECISION, INPUT_LINE } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
@@ -19,11 +20,16 @@ import {
 } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
-import { createTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   AGENT_CHAT,
   AGENT_MACHINE,
@@ -47,7 +53,17 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
-import { Array as Arr, Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
+import {
+  Array as Arr,
+  Duration,
+  Effect,
+  Layer,
+  Logger,
+  Match,
+  Option,
+  Redacted,
+  Result,
+} from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
@@ -70,6 +86,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { agentChoiceWritten } from "../agent-change.js";
 import { warmedAgent } from "../agent-lifecycle.js";
 import {
@@ -90,9 +107,12 @@ import {
   RUNNER_ANSWER,
   RUNNER_CHOICE,
   routedSessions,
+  runnerApprovalAnswered,
+  runnerChoiceApplied,
   runnerWarmed,
   TURN_HANDOVER,
   type TurnHandover,
+  turnHandedOver,
 } from "./runtime-sessions.js";
 import { startAgent } from "./start.js";
 import { STEER_OUTCOME, steerAgent } from "./steer.js";
@@ -268,19 +288,8 @@ const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
 
 function environment(): Layer.Layer<HostedEnvironment> {
   const values: HostedEnvironmentValues = {
-    posthogPersonalApiKey: undefined,
-    posthogProjectId: undefined,
-    posthogApiHost: undefined,
-    posthogProjectApiKey: undefined,
-    posthogIngestHost: undefined,
-    cronSecret: undefined,
-    githubWebhookSecret: undefined,
+    ...noHostedEnvironment,
     providerKeyEncryptionKeys: Redacted.make(RING),
-    titleAnthropicApiKey: undefined,
-    voiceOpenAiApiKey: undefined,
-    suggestionsOpenAiApiKey: undefined,
-    previewApiKeys: {},
-    onPreview: false,
   };
 
   return Layer.succeed(HostedEnvironment, values);
@@ -289,9 +298,9 @@ function environment(): Layer.Layer<HostedEnvironment> {
 const openTeam = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   const teammate = yield* openGithubUser();
-  yield* saveApiKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC);
-  yield* saveApiKey(owner, PROVIDER_KEY_PROVIDER.OPENAI);
   const workspaceId = yield* openWorkspace(owner);
+  yield* saveApiKey(owner, workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+  yield* saveApiKey(owner, workspaceId, PROVIDER_KEY_PROVIDER.OPENAI);
   yield* joinWorkspace(workspaceId, teammate);
   const task = yield* createTask(owner, { organizationId: workspaceId, name: "Invitations" });
 
@@ -394,6 +403,51 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* warmedOn({ machine: AGENT_MACHINE.DEVICE, deviceId });
 
           assert.deepEqual(claudeCode.calls, [inVm]);
+        }),
+    );
+
+    it.effect(
+      "a runtime that never provides the native sessions logs an error, while one with no harness to offer logs none, and neither expires an approval",
+      () =>
+        Effect.gen(function* () {
+          const { owner, taskId } = yield* openTeam;
+          const agent = yield* agentOn(owner, taskId, "claude_code");
+          const target = { userId: owner, conversationId: agent.conversationId };
+          yield* claimRuntimeSession(
+            target,
+            `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`,
+            new Date(0),
+          );
+
+          const levels: string[] = [];
+
+          const recorder = Logger.layer([
+            Logger.make(({ logLevel }) => void levels.push(logLevel)),
+          ]);
+
+          const answers = Effect.all({
+            choice: runnerChoiceApplied(agent),
+            approval: runnerApprovalAnswered(agent, {
+              type: INPUT_LINE.APPROVAL,
+              requestId: randomUUID(),
+              decision: APPROVAL_DECISION.ALLOW,
+            }),
+            handover: turnHandedOver(target),
+            warmed: runnerWarmed(agent),
+          }).pipe(Effect.provide(recorder));
+
+          const unreached = {
+            choice: RUNNER_CHOICE.NOT_LIVE,
+            approval: RUNNER_ANSWER.FAILED,
+            handover: TURN_HANDOVER.UNREACHED,
+            warmed: undefined,
+          };
+
+          const noHarness = Layer.succeed(NativeAgentSessions, { sessions: () => Option.none() });
+          expect(yield* answers.pipe(Effect.provide(noHarness))).toEqual(unreached);
+          expect(levels).toEqual([]);
+          expect(yield* answers).toEqual(unreached);
+          expect(levels).toEqual(["Error", "Error", "Error", "Error"]);
         }),
     );
 
@@ -668,15 +722,16 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
         kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
       };
 
-      yield* saveProviderKey(
-        owner,
-        kind.provider,
-        kind.kind,
-        sealProviderKey(ring.success, kind, Redacted.make("sk-ant-oat01-fixture")),
-        "sk-ant-oat…ture",
-        null,
-        new Date(0),
-      );
+      yield* saveProviderKey({
+        userId: owner,
+        workspaceId,
+        provider: kind.provider,
+        kind: kind.kind,
+        sealed: sealProviderKey(ring.success, kind, Redacted.make("sk-ant-oat01-fixture")),
+        hint: "sk-ant-oat…ture",
+        fastAccess: null,
+        now: new Date(0),
+      });
     }
 
     if (chatGpt !== "none") {
@@ -698,22 +753,29 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
         accessExpiresAt,
       });
 
-      yield* saveProviderKey(
-        owner,
-        PROVIDER_KEY_PROVIDER.OPENAI,
-        PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      yield* saveProviderKey({
+        userId: owner,
+        workspaceId,
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
         sealed,
         hint,
-        null,
-        new Date(0),
+        fastAccess: null,
+        now: new Date(0),
         accessExpiresAt,
-      );
+      });
 
       if (chatGpt === "signed_out") {
-        const [row] = yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+        const [row] = yield* listProviderKeyRows(
+          owner,
+          workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
+
         assert.ok(row);
         yield* setProviderKeyStatus(
           owner,
+          workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           row.sealedKey,
           PROVIDER_KEY_STATUS.INVALID,
@@ -727,11 +789,13 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
 
 const saveApiKey = (
   owner: string,
+  workspaceId: string,
   provider: typeof PROVIDER_KEY_PROVIDER.ANTHROPIC | typeof PROVIDER_KEY_PROVIDER.OPENAI,
-) => saveCredential(owner, provider, PROVIDER_KEY_KIND.API_KEY);
+) => saveCredential(owner, workspaceId, provider, PROVIDER_KEY_KIND.API_KEY);
 
 const saveCredential = (
   owner: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   credential: ProviderKeyKind,
 ) =>
@@ -739,15 +803,16 @@ const saveCredential = (
     const ring = parseKeyRing(Redacted.make(RING));
     assert.ok(Result.isSuccess(ring));
     const kind = { userId: owner, provider, kind: credential };
-    yield* saveProviderKey(
-      owner,
-      kind.provider,
-      kind.kind,
-      sealProviderKey(ring.success, kind, Redacted.make(`${provider}-api-key-fixture`)),
-      "sk-…ture",
-      null,
-      new Date(0),
-    );
+    yield* saveProviderKey({
+      userId: owner,
+      workspaceId,
+      provider: kind.provider,
+      kind: kind.kind,
+      sealed: sealProviderKey(ring.success, kind, Redacted.make(`${provider}-api-key-fixture`)),
+      hint: "sk-…ture",
+      fastAccess: null,
+      now: new Date(0),
+    });
   });
 
 const providerOfCase = (model: string): ModelProvider =>
@@ -787,7 +852,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* registerDevice(owner, { id: deviceId, name: "Studio", ...HOST_LAYOUT });
           const teammate = yield* openGithubUser();
           yield* joinWorkspace(workspaceId, teammate);
-          yield* saveApiKey(teammate, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+          yield* saveApiKey(teammate, workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC);
           const onDevice = { machine: AGENT_MACHINE.DEVICE, deviceId } as const;
 
           const task = yield* createTask(owner, {
@@ -891,7 +956,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is the Mac of someone who cannot see the task, or one never registered, is refused and leaves no agent",
+      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is the Mac of someone its starter shares no workspace with, or one never registered, is refused and leaves no agent",
       () =>
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openStarter(true);
@@ -899,7 +964,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* registerDevice(owner, { id: studio, name: "Studio", ...HOST_LAYOUT });
           const teammate = yield* openGithubUser();
           yield* joinWorkspace(workspaceId, teammate);
-          yield* saveApiKey(teammate, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+          yield* saveApiKey(teammate, workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC);
           const den = randomUUID();
           const outsider = yield* openGithubUser();
           yield* registerDevice(outsider, { id: den, name: "Den", ...HOST_LAYOUT });
@@ -982,10 +1047,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
 
           for (const [deviceId, refusal] of [
-            [
-              den,
-              localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, { name: "Den", owner: "Test User" }),
-            ],
+            [den, localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY)],
             [randomUUID(), localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY)],
           ] as const) {
             const ask = {
@@ -1168,7 +1230,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           for (const each of cases) {
             const { owner, workspaceId } = yield* openStarter(each.plan);
 
-            if (each.apiKey) yield* saveApiKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+            if (each.apiKey) yield* saveApiKey(owner, workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC);
             const { agentSessions, claudeCode, native } = runtimes();
 
             const layers = Layer.mergeAll(

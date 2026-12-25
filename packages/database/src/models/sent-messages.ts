@@ -19,8 +19,8 @@ import {
 import { MESSAGE_ROLE } from "@repo/wire";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Effect, Order, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -28,7 +28,6 @@ import { inboxMessage } from "../schemas/inbox-message.js";
 import { messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
-import { InstantColumnSchema } from "./columns.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 const TranscriptFilePartSchema = Schema.Struct({
@@ -37,35 +36,15 @@ const TranscriptFilePartSchema = Schema.Struct({
   providerMetadata: Schema.optionalKey(Schema.Json),
 });
 
-const SentRowSchema = Schema.Struct({
-  id: Schema.String,
-  text: Schema.String,
-  sentAt: InstantColumnSchema,
-  agentId: Schema.String,
-  agentKind: Schema.String,
-  agentTitle: Schema.NullOr(Schema.String),
-  taskId: Schema.NullOr(Schema.String),
-  taskName: Schema.NullOr(Schema.String),
-  itemId: Schema.NullOr(Schema.String),
-  itemKey: Schema.NullOr(Schema.String),
-  itemTitle: Schema.NullOr(Schema.String),
-  chatId: Schema.NullOr(Schema.String),
-  threadRoot: Schema.NullOr(Schema.String),
+const SENT_ROW_DECODERS = {
   answers: Schema.NullOr(inboxAnswersSchema),
   attachments: Schema.Array(managerChatAttachmentSchema),
   itemFiles: Schema.Array(sentFileSchema),
-});
+};
 
-const TranscriptRowSchema = Schema.Struct({
-  id: Schema.String,
-  text: Schema.String,
-  sentAt: InstantColumnSchema,
-  agentId: Schema.String,
-  agentTitle: Schema.NullOr(Schema.String),
-  taskId: Schema.NullOr(Schema.String),
-  taskName: Schema.NullOr(Schema.String),
+const TRANSCRIPT_ROW_DECODERS = {
   fileParts: Schema.Array(TranscriptFilePartSchema),
-});
+};
 
 export interface SentMessage {
   readonly id: string;
@@ -90,9 +69,9 @@ const SentRequestSchema = Schema.Struct({
   limit: Schema.Number,
 });
 
-const findSentLines = SqlSchema.findAll({
+const findSentLines = findRows({
   Request: SentRequestSchema,
-  Result: SentRowSchema,
+  decode: SENT_ROW_DECODERS,
   execute: ({ userId, workspaceId, limit }) =>
     Database.use((db) =>
       db
@@ -135,9 +114,9 @@ const findSentLines = SqlSchema.findAll({
     ),
 });
 
-const findSentTranscriptLines = SqlSchema.findAll({
+const findSentTranscriptLines = findRows({
   Request: SentRequestSchema,
-  Result: TranscriptRowSchema,
+  decode: TRANSCRIPT_ROW_DECODERS,
   execute: ({ userId, workspaceId, limit }) =>
     Database.use((db) =>
       db

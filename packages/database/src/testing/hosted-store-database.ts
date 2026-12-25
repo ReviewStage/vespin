@@ -3,7 +3,6 @@ import { atInstant } from "@repo/wire/testing";
 import { Effect, type Layer, ManagedRuntime } from "effect";
 import { Database, type DatabaseServices, type QueryError } from "../core/query.js";
 import { sqlClientOverUrl } from "../core/sql-client.js";
-import { type HostedStore, hostedStore } from "../models/hosted-store.js";
 import { user } from "../schemas/auth.js";
 import { openMigratedPglite, sqlClientOverPglite } from "./sql-client.js";
 import { cloneStoreTestPostgres, STORE_TEST_DATABASE_ENVIRONMENT } from "./test-postgres.js";
@@ -13,7 +12,6 @@ export type HostedStoreTestRun = <A, E>(
 ) => Promise<A>;
 
 interface HostedStoreTestDatabase {
-  readonly store: HostedStore;
   readonly sql: Layer.Layer<DatabaseServices, QueryError>;
   readonly run: HostedStoreTestRun;
   readonly anotherConnection: (() => Layer.Layer<DatabaseServices, QueryError>) | undefined;
@@ -41,7 +39,6 @@ export async function openHostedStoreTestDatabase({
     sql: opened.sql,
     run,
     anotherConnection: opened.anotherConnection,
-    store: hostedStore(),
     createUser() {
       const id = `user-${randomUUID()}`;
 

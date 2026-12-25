@@ -100,7 +100,9 @@ export function AgentBootLine({
   host: { readonly name: string; readonly deviceId?: string | undefined } | undefined;
   retry: string | undefined;
 }): ReactNode {
-  const { mutate: boot, isPending } = useMutation(pressMutation(ACT_KIND.AGENTS_BOOT));
+  const { mutate: boot, isPending } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_BOOT, { words: () => BOOT_WORDS.FAILED }),
+  );
 
   switch (line.kind) {
     case BOOT_LINE.STARTING:

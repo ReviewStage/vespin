@@ -1,5 +1,6 @@
 import { type KeptScrollName, ScrollPlace, type ScrollPlaces } from "@repo/ui";
 import type { HistoryLocation, RouterHistory } from "@tanstack/react-router";
+import { entryKeyOf, sameEntryIndex } from "./history-entry.js";
 
 const ENTRIES_KEPT = 50;
 
@@ -7,14 +8,6 @@ type EntryPlaces = Map<
   KeptScrollName,
   Map<string | undefined, Map<string | undefined, ScrollPlace>>
 >;
-
-function entryKeyOf({ state, href }: HistoryLocation): string {
-  return state.__TSR_key ?? href;
-}
-
-function sameIndex(one: HistoryLocation, other: HistoryLocation): boolean {
-  return one.state.__TSR_index === other.state.__TSR_index;
-}
 
 export class DocumentPlaces implements ScrollPlaces {
   readonly #entries = new Map<string, EntryPlaces>();
@@ -45,7 +38,7 @@ export class DocumentPlaces implements ScrollPlaces {
     const standingKey = entryKeyOf(standing);
     const places = this.#entries.get(leftKey);
 
-    if (!sameIndex(left, standing) || places === undefined || leftKey === standingKey) return;
+    if (!sameEntryIndex(left, standing) || places === undefined || leftKey === standingKey) return;
     this.#entries.delete(leftKey);
     this.#entries.set(standingKey, places);
   }

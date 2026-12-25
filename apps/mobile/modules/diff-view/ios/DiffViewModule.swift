@@ -331,6 +331,7 @@ final class DiffLayout: UICollectionViewLayout {
 final class DiffLineCell: UICollectionViewCell {
   static let reuse = "DiffLine"
 
+  fileprivate var runsRevision = -1
   private let gutter = UILabel()
   private let words = UILabel()
   private let leftGround = UIView()
@@ -582,6 +583,7 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
   private var rows = DiffRows.empty
   private var display: [DisplayRow] = []
   private var runs: [[ColorRun]] = []
+  private var runsRevision = 0
   private var handed = 0
   private var laidWidth: CGFloat = -1
   private var pending: (at: CFTimeInterval, interval: OSSignpostIntervalState)?
@@ -631,6 +633,7 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
   private func color() {
     handed += 1
     runs = []
+    runsRevision += 1
     let turn = handed
 
     guard let language, rows.count > 0 else { return }
@@ -646,9 +649,13 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
       DispatchQueue.main.async {
         guard let self, self.handed == turn else { return }
         self.runs = colored
+        self.runsRevision += 1
         NSLog("DiffView colored: %.1f ms, %ld rows, %@", took, colored.count, language.rawValue as NSString)
         guard self.laidWidth == self.bounds.width else { return }
-        self.list.reloadItems(at: self.list.indexPathsForVisibleItems)
+        for indexPath in self.list.indexPathsForVisibleItems {
+          guard let cell = self.list.cellForItem(at: indexPath) as? DiffLineCell else { continue }
+          self.show(cell, at: indexPath)
+        }
       }
     }
   }
@@ -770,8 +777,19 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
 
   func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
     let cell = collectionView.dequeueReusableCell(withReuseIdentifier: DiffLineCell.reuse, for: indexPath)
-    guard indexPath.item < display.count else { return cell }
-    (cell as? DiffLineCell)?.show(
+    if let line = cell as? DiffLineCell { show(line, at: indexPath) }
+
+    return cell
+  }
+
+  func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+    guard let line = cell as? DiffLineCell, line.runsRevision != runsRevision else { return }
+    show(line, at: indexPath)
+  }
+
+  private func show(_ cell: DiffLineCell, at indexPath: IndexPath) {
+    guard indexPath.item < display.count else { return }
+    cell.show(
       display: display[indexPath.item],
       rows: rows,
       look: look,
@@ -780,6 +798,6 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
       wording: words
     )
 
-    return cell
+    cell.runsRevision = runsRevision
   }
 }

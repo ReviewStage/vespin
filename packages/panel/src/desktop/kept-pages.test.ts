@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import assert from "node:assert/strict";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -11,11 +10,19 @@ import type { AppHostRead, AppManagerChat } from "@repo/host/app-state";
 import { HOST_ACTS } from "@repo/host/contract";
 import { ACT } from "@repo/sync";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import {
+  installPanelSpanRecorder,
+  PANEL_SPAN,
+  type PanelSpan,
+  PRESS_PAGE,
+  PRESS_PAGE_ATTRIBUTE,
+} from "../panel-spans.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
+import { fakeEventTiming, paintTimed, pressRow } from "../testing/row-press-timing.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
@@ -24,30 +31,6 @@ declare global {
 }
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-interface FiberType {
-  readonly name?: string;
-  readonly type?: FiberType;
-  readonly render?: FiberType;
-}
-
-interface FiberProps {
-  readonly shown?: boolean;
-  readonly active?: boolean;
-  readonly tasks?: { readonly shown?: boolean } | null;
-}
-
-interface Fiber {
-  readonly type: FiberType | null;
-  readonly memoizedProps: FiberProps | null;
-  readonly stateNode: object | null;
-  readonly child: Fiber | null;
-  readonly sibling: Fiber | null;
-}
-
-interface HostRootFiber {
-  readonly stateNode: { readonly current: Fiber };
-}
 
 interface SentAct {
   readonly kind: string;
@@ -69,8 +52,6 @@ const WRITES: ReadonlySet<string> = new Set(
     .filter((each) => "door" in each && each.door !== ACT.READ)
     .map((each) => each.kind),
 );
-
-const SHOWN_PROPS = ["shown", "active"] as const;
 
 const MANAGER: ListedAgent = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
@@ -102,7 +83,15 @@ const TASK_IDS = [
   "0e3c8c61-5f40-4fad-ad88-8b6e9c405d43",
   "1f4d9d72-6051-40be-be99-9c7fad516e54",
   "2a5eae83-7162-41cf-cfaa-ad80be627f65",
+  "3b6fbf94-8273-42d0-90bb-be91cf738076",
+  "4c70c0a5-9384-43e1-81cc-cfa2d0849187",
 ] as const;
+
+const PAGES_HELD = 8;
+
+function titlesOf(taskIds: readonly string[]): readonly string[] {
+  return taskIds.map((_, at) => `Task ${String(at + 1)}`);
+}
 
 function said(seq: number): ManagerChatLiveMessage {
   return {
@@ -151,68 +140,29 @@ function listed(activeTaskId: string | undefined, saidAt: number): ListedTasksVi
   return activeTaskId === undefined ? view : { ...view, activeTaskId };
 }
 
-function committedTree(element: Element): Fiber | null {
-  for (let at: Element | null = element; at !== null; at = at.parentElement) {
-    const container = Object.entries(at).find(([key]) => key.startsWith("__reactContainer"))?.[1];
+const OUT_OF_REACH = "[aria-hidden='true']";
 
-    if (container === undefined) continue;
-
-    // SAFETY: React keeps a root container's host root fiber under its `__reactContainer` key, typed here only as far as this test reads it.
-    return (container as HostRootFiber).stateNode.current;
-  }
-
-  return null;
+function pageTitles(): readonly HTMLElement[] {
+  return [...document.querySelectorAll("h1")].filter((title) => title.closest("[hidden]") === null);
 }
 
-function fiberIn(tree: Fiber | null, element: Element): Fiber | null {
-  for (let child = tree?.child ?? null; child !== null; child = child.sibling) {
-    if (child.stateNode === element) return child;
-    const found = fiberIn(child, element);
-
-    if (found !== null) return found;
-  }
-
-  return null;
+function pageOnScreen(): readonly (string | null)[] {
+  return pageTitles()
+    .filter((title) => title.closest(OUT_OF_REACH) === null)
+    .map((title) => title.textContent);
 }
 
-function fiberOf(element: Element): Fiber | null {
-  return fiberIn(committedTree(element), element);
+function pagesOutOfReach(): readonly (string | null)[] {
+  return pageTitles()
+    .filter((title) => title.closest(OUT_OF_REACH) !== null)
+    .map((title) => title.textContent)
+    .toSorted();
 }
 
-function nameOf(type: FiberType | null | undefined): string {
-  if (type?.name !== undefined && type.name !== "") return type.name;
-  const inner = type?.type ?? type?.render;
-
-  return inner === undefined ? "element" : `memo(${nameOf(inner)})`;
-}
-
-function shownBeneath(fiber: Fiber | null, found: Set<string>): Set<string> {
-  for (let child = fiber?.child ?? null; child !== null; child = child.sibling) {
-    const props = child.memoizedProps;
-
-    for (const name of SHOWN_PROPS) {
-      if (props?.[name] === true) found.add(`${nameOf(child.type)}.${name}`);
-    }
-
-    if (props?.tasks?.shown === true) found.add(`${nameOf(child.type)}.tasks.shown`);
-    shownBeneath(child, found);
-  }
-
-  return found;
-}
-
-function shownInHiddenPanes(): readonly string[] {
-  const found = new Set<string>();
-
-  for (const pane of document.querySelectorAll(".ui-kept-pane[data-kept-hidden]")) {
-    shownBeneath(fiberOf(pane), found);
-  }
-
-  return [...found];
-}
-
-function hiddenPanes(): number {
-  return document.querySelectorAll(".ui-kept-pane[data-kept-hidden]").length;
+function readable(words: string): boolean {
+  return [...document.querySelectorAll("p")].some(
+    (line) => line.textContent === words && line.closest(OUT_OF_REACH) === null,
+  );
 }
 
 function writesNaming(sent: readonly SentAct[], subject: string): readonly SentAct[] {
@@ -266,7 +216,7 @@ async function drawApp(sent: SentAct[]): Promise<(address: string) => Promise<vo
   return drawAppWindow();
 }
 
-test("a kept page that is hidden is drawn as not shown, writes nothing while its reads change, and is drawn as shown again on a revisit", async () => {
+test("a kept page that is hidden is out of the reader's reach, writes nothing while its reads change, and stands caught up on a revisit", async () => {
   const sent: SentAct[] = [];
   const visit = await drawApp(sent);
 
@@ -274,8 +224,9 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
   await visit(`/${ACME.slug}/task/${TASK_IDS[0]}`);
   await visit(`/${ACME.slug}/task/${TASK_IDS[1]}`);
 
-  assert.equal(hiddenPanes(), 2);
-  assert.deepEqual(shownInHiddenPanes(), []);
+  expect(pageOnScreen()).toEqual(["Task 2"]);
+  expect(pagesOutOfReach()).toEqual(["Release manager", "Task 1"]);
+  expect(readable("Step 5.")).toBe(false);
 
   act(() => window.dispatchEvent(new Event("pointermove")));
   await settleWindow();
@@ -288,15 +239,14 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
   act(() => window.dispatchEvent(new Event("focus")));
   await settleWindow();
 
-  assert.deepEqual(
-    sent.slice(whileHidden).filter((each) => WRITES.has(each.kind)),
-    [],
-  );
+  expect(sent.slice(whileHidden).filter((each) => WRITES.has(each.kind))).toEqual([]);
 
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
 
-  assert.deepEqual(shownInHiddenPanes(), []);
-  assert.notEqual(writesNaming(sent.slice(whileHidden), MANAGER.id).length, 0);
+  expect(pageOnScreen()).toEqual(["Release manager"]);
+  expect(pagesOutOfReach()).toEqual(["Task 1", "Task 2"]);
+  expect(readable("Step 6.")).toBe(true);
+  expect(writesNaming(sent.slice(whileHidden), MANAGER.id)).not.toEqual([]);
 });
 
 test("a kept agent page that task pages push out writes nothing for its agent as it is let go", async () => {
@@ -307,10 +257,11 @@ test("a kept agent page that task pages push out writes nothing for its agent as
   await visit(`/${ACME.slug}/task/${TASK_IDS[0]}`);
   const letGo = sent.length;
 
-  for (const taskId of TASK_IDS.slice(1, 3)) await visit(`/${ACME.slug}/task/${taskId}`);
+  for (const taskId of TASK_IDS.slice(1, PAGES_HELD)) await visit(`/${ACME.slug}/task/${taskId}`);
 
-  assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
-  assert.deepEqual(shownInHiddenPanes(), []);
+  expect(writesNaming(sent.slice(letGo), MANAGER.id)).toEqual([]);
+  expect(pageOnScreen()).toEqual([`Task ${String(PAGES_HELD)}`]);
+  expect(pagesOutOfReach()).toEqual(titlesOf(TASK_IDS.slice(0, PAGES_HELD - 1)));
 });
 
 test("a kept agent page whose place goes to another agent writes nothing for the agent it held", async () => {
@@ -319,12 +270,39 @@ test("a kept agent page whose place goes to another agent writes nothing for the
 
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
 
-  for (const taskId of TASK_IDS.slice(0, 2)) await visit(`/${ACME.slug}/task/${taskId}`);
+  const tasks = TASK_IDS.slice(0, PAGES_HELD - 1);
+
+  for (const taskId of tasks) await visit(`/${ACME.slug}/task/${taskId}`);
 
   const letGo = sent.length;
   await visit(`/${ACME.slug}/agent/${SECOND_MANAGER.id}`);
 
-  assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
-  assert.notEqual(writesNaming(sent.slice(letGo), SECOND_MANAGER.id).length, 0);
-  assert.deepEqual(shownInHiddenPanes(), []);
+  expect(writesNaming(sent.slice(letGo), MANAGER.id)).toEqual([]);
+  expect(writesNaming(sent.slice(letGo), SECOND_MANAGER.id)).not.toEqual([]);
+  expect(pageOnScreen()).toEqual(["Support manager"]);
+  expect(pagesOutOfReach()).toEqual(titlesOf(tasks));
+});
+
+test("a row press says whether its page was held or built, and nothing where the page did not change", async () => {
+  fakeEventTiming();
+  const spans: PanelSpan[] = [];
+  onTestFinished(installPanelSpanRecorder((span) => spans.push(span)));
+  const visit = await drawApp([]);
+
+  const press = async (address: string) => {
+    const startTime = performance.now();
+    pressRow(startTime);
+    await visit(address);
+    paintTimed({ startTime, processingEnd: performance.now() });
+    const pressed = spans.findLast((span) => span.name === PANEL_SPAN.ROW_PRESS);
+
+    return pressed?.attributes()[PRESS_PAGE_ATTRIBUTE];
+  };
+
+  const [first, second] = TASK_IDS.map((id) => `/${ACME.slug}/task/${id}`);
+
+  expect(await press(first ?? "")).toBe(PRESS_PAGE.COLD);
+  expect(await press(second ?? "")).toBe(PRESS_PAGE.COLD);
+  expect(await press(first ?? "")).toBe(PRESS_PAGE.HELD);
+  expect(await press(`/${ACME.slug}/drafts`)).toBeUndefined();
 });

@@ -27,14 +27,17 @@ import {
   MESSAGE_ROLE,
   type MessageRole,
   type SlackLineMetadata,
+  Viewer,
 } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
+import { deviceAgentLine } from "../../schemas/device-agent.js";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
 import { conversations, messages } from "../../schemas/storage.js";
@@ -45,6 +48,7 @@ import {
   type MessageSender,
 } from "../../storage-vocabulary.js";
 import {
+  createTask,
   DEVICE_LAYOUT,
   getTestDB,
   hostSandboxOn,
@@ -76,6 +80,7 @@ import {
   beatDevice,
   changeMachine,
   deviceLayout,
+  deviceReachedBy,
   devicesSeenSince,
   joinCommandDevice,
   registerDevice,
@@ -110,7 +115,6 @@ import {
   queueMachineCommand,
   settleMachineCommand,
 } from "../machine-command-store.js";
-import { createTask } from "../task-store.js";
 
 it.layer(getTestDB())("one account's machines, which no other account reads or drives", (it) => {
   describe("the device store", () => {
@@ -147,6 +151,16 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             [],
             "a workspace the member is not in",
           );
+
+          const reached = (reader: string, id: string) =>
+            Effect.map(deviceReachedBy(reader, id), (found) =>
+              Option.getOrUndefined(Option.map(found, (each) => each.name)),
+            );
+
+          assert.equal(yield* reached(owner, laptop), "Laptop", "their own");
+          assert.equal(yield* reached(owner, studio), "Studio", "a teammate's");
+          assert.equal(yield* reached(owner, theirs), undefined, "an outsider's");
+          assert.equal(yield* reached(outsider, studio), undefined, "read by an outsider");
         }),
     );
 
@@ -516,13 +530,19 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           );
 
           const requestClaimedByOther = yield* claimDeviceAgentRequest(
-            other.userId,
-            owner.deviceId,
+            scopedDb(yield* Database).for(
+              Viewer.cases.Device.make({ userId: other.userId, deviceId: owner.deviceId }),
+            ),
             requestId,
           );
 
           yield* claimDeviceAgentLine(owner.userId, owner.deviceId, line.id);
-          yield* claimDeviceAgentRequest(owner.userId, owner.deviceId, requestId);
+          yield* claimDeviceAgentRequest(
+            scopedDb(yield* Database).for(
+              Viewer.cases.Device.make({ userId: owner.userId, deviceId: owner.deviceId }),
+            ),
+            requestId,
+          );
 
           const steppedByOther = [
             Option.isSome(
@@ -587,6 +607,38 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         const other = yield* openAccount();
 
         assert.deepEqual(yield* liveDeviceAgents(other.userId, owner.deviceId), []);
+      }),
+    );
+
+    it.effect("removing a host settles open launches and clears their sealed secrets", () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount();
+
+        yield* enrollOwnDevice(owner.userId, {
+          id: owner.deviceId,
+          version: "0.1.0",
+          secretHash: `secret-${randomUUID()}`,
+        });
+
+        const line = Option.getOrThrow(
+          yield* queueDeviceAgentLine(owner.userId, launch(owner.agentId)),
+        );
+
+        expect(yield* removeHost(owner.userId, owner.deviceId)).toBeDefined();
+        expect(yield* deviceAgentLinesWaiting(owner.userId, owner.deviceId)).toEqual([]);
+
+        const [stored] = yield* Database.use((db) =>
+          db
+            .select({
+              settledAt: deviceAgentLine.settledAt,
+              sealedSecrets: deviceAgentLine.sealedSecrets,
+            })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.id, line.id)),
+        );
+
+        expect(stored?.settledAt).not.toBeNull();
+        expect(stored?.sealedSecrets).toBeNull();
       }),
     );
   });

@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { conversationUsage, conversationUsageModels } from "../schemas/conversation-usage.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
@@ -91,16 +92,15 @@ const findStanding = SqlSchema.findAll({
     ),
 });
 
-const FamilyRowSchema = Schema.Struct({
-  conversationId: Schema.String,
+const FAMILY_ROW_DECODERS = {
   whole: Schema.NullOr(WholeSchema),
   share: Schema.NullOr(ModelsSchema),
   turn: Schema.NullOr(OwnTurnSchema),
-});
+};
 
-const findFamily = SqlSchema.findAll({
+const findFamily = findRows({
   Request: TargetSchema,
-  Result: FamilyRowSchema,
+  decode: FAMILY_ROW_DECODERS,
   execute: ({ userId, conversationId }) =>
     Database.use((db) =>
       db

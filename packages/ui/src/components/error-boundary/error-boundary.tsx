@@ -1,6 +1,5 @@
 import { Component, type ReactNode } from "react";
 import { ProductMark } from "../../marks/product-mark.js";
-import { ReplayWords } from "../../session-replay-marks.js";
 import { EMPTY_STATE_ACTION_LOOK, EmptyState } from "../empty-state/empty-state.js";
 import { TEXT_ELEMENT, type TextElement } from "../text/text.js";
 
@@ -40,11 +39,10 @@ export function ReloadState({
       icon={<ProductMark inherit />}
       title={WORDS.HEADING}
       titleAs={HEADING_ELEMENT[room]}
-      replayUnmasked
       alert
       action={{ label: WORDS.RELOAD, look: EMPTY_STATE_ACTION_LOOK.PRIMARY, onClick: onReload }}
     >
-      <ReplayWords unmasked>{failure}</ReplayWords>
+      {failure}
     </EmptyState>
   );
 

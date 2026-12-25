@@ -1,12 +1,13 @@
 import { SETTINGS_PAGE } from "@repo/settings";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { settleSetupAsks } from "../inbox/setup-asks.js";
-import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, keyRingIfHeld, keyRingMiddleware } from "../orpc/base.js";
 import {
   addCustomMcpServer,
   deleteCustomMcpServer,
   listCustomMcpServersAnswer,
   signInCustomMcpServer,
+  updateCustomMcpServer,
 } from "./custom-mcp-servers.js";
 import { onPublicFetch } from "./public-fetch.js";
 
@@ -20,7 +21,7 @@ export function customMcpProcedures(seams: CustomMcpProcedureSeams) {
 
   return {
     list: signedIn.list.effect(function* ({ context: { userId } }) {
-      return yield* listCustomMcpServersAnswer(userId);
+      return yield* listCustomMcpServersAnswer(yield* keyRingIfHeld, userId);
     }),
 
     add: keyed.add.effect(function* ({ input, context: { userId, ring, request } }) {
@@ -31,8 +32,14 @@ export function customMcpProcedures(seams: CustomMcpProcedureSeams) {
       return answer;
     }),
 
+    update: keyed.update.effect(function* ({ input, context: { userId, ring, request } }) {
+      return yield* onPublicFetch(updateCustomMcpServer(ring, userId, input, request.url));
+    }),
+
     delete: signedIn.delete.effect(function* ({ input, context: { userId } }) {
-      return yield* deleteCustomMcpServer(userId, input.name);
+      yield* deleteCustomMcpServer(userId, input.name);
+
+      return yield* listCustomMcpServersAnswer(yield* keyRingIfHeld, userId);
     }),
 
     signIn: keyed.signIn.effect(function* ({ input, context: { userId, ring, request } }) {

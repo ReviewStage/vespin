@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { type AutomationFiring, FIRING_HANDS_OUTSIDE_WORDS } from "@repo/features/automation-wire";
+import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import {
   RUN_EVENT,
@@ -20,12 +21,9 @@ import {
 } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import {
-  type AgentMessageMetadata,
   type AppLineMetadata,
   type AutomationLineMetadata,
-  type CarryOnLineMetadata,
-  type CommentLineMetadata,
-  type GitHubLineMetadata,
+  type AwaitingLineMetadata,
   isWireString,
   jsonRoundTrip,
   MESSAGE_AUTHOR,
@@ -33,16 +31,11 @@ import {
   MESSAGE_ROLE,
   type SchemaPath,
   type SchemaRefusal,
-  type SlackLineMetadata,
-  type SpokenAskMetadata,
-  type StartLineMetadata,
   type StoredMessageMetadata,
-  type SuggestionLineMetadata,
-  type ThreadLineMetadata,
-  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
+  TURN_UNFINISHED,
   type TurnOrigin,
   type TurnStatus,
   type TurnTerminalStatus,
@@ -76,7 +69,20 @@ import {
   type UIMessage,
   type UITools,
 } from "ai";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, not, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  not,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   Cause,
@@ -94,7 +100,11 @@ import {
 } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
+import { memberDb } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
+import { deviceAgentLine } from "../schemas/device-agent.js";
+import { runnerLine } from "../schemas/runner-line.js";
 import {
   conversations,
   messages,
@@ -110,7 +120,7 @@ import {
 } from "../storage-vocabulary.js";
 import { expireTurnApprovals } from "./agent-approvals.js";
 import { dataUrl, type HandedFile, lineParts, receivedPartsOf } from "./attached-file-parts.js";
-import { EpochMillisColumnSchema, InstantColumnSchema, nullable } from "./columns.js";
+import { EpochMillisColumnSchema, nullable } from "./columns.js";
 import {
   DispatchClaimHeld,
   dispatchClaimStands,
@@ -121,6 +131,7 @@ import {
 } from "./dispatch-claim.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchPendingSql } from "./handed-switch.js";
+import type { LineSenderSchema } from "./line-sender.js";
 import {
   deleteDroppedManagerChat,
   growManagerChatLine,
@@ -130,6 +141,7 @@ import {
 } from "./manager-chat-messages.js";
 import { COALESCED_LINE_SEPARATOR, noReceiptOfLine } from "./message-reads.js";
 import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
+import { unstartedTurn } from "./turn-standing.js";
 import {
   type AwaitedTurn,
   awaitedTurn,
@@ -138,9 +150,12 @@ import {
   dropAwaitingNothing,
   endTurn,
   holdQueuedTurns,
+  holdQueuedTurnsForDevice,
   holdTurn,
+  pausedTurnIds,
   pushQueuedPickup,
   queueTurn,
+  releaseTurnFromDevice,
   requeueUntaken,
   startTurn,
   stopTurn,
@@ -202,6 +217,26 @@ export class StartedTurnListener extends Context.Service<
   { readonly heard: (turn: StartedAgentTurn) => Effect.Effect<void, never, DatabaseServices> }
 >()("StartedTurnListener") {}
 
+export const TURN_PAUSE = {
+  PLAN_LIMIT: "plan_limit",
+  USAGE_CAP: "usage_cap",
+  DEVICE_OFFLINE: "device_offline",
+} as const;
+
+export type TurnPause = (typeof TURN_PAUSE)[keyof typeof TURN_PAUSE];
+
+export interface PausedAgentTurn {
+  readonly userId: string;
+  readonly conversationId: string;
+  readonly turnId: string;
+  readonly reason: TurnPause;
+}
+
+export class PausedTurnListener extends Context.Service<
+  PausedTurnListener,
+  { readonly heard: (turn: PausedAgentTurn) => Effect.Effect<void, never, DatabaseServices> }
+>()("PausedTurnListener") {}
+
 export interface QueuedAgentTurn {
   readonly userId: string;
   readonly conversationId: string;
@@ -212,6 +247,11 @@ export class QueuedTurnListener extends Context.Service<
   QueuedTurnListener,
   { readonly heard: (turn: QueuedAgentTurn) => Effect.Effect<void, never, DatabaseServices> }
 >()("QueuedTurnListener") {}
+
+export class HandOverListener extends Context.Service<
+  HandOverListener,
+  { readonly starting: (turn: QueuedAgentTurn) => Effect.Effect<void, never, DatabaseServices> }
+>()("HandOverListener") {}
 
 export const STORE_WRITE_EFFECT = {
   WRITTEN: "written",
@@ -304,26 +344,7 @@ type TurnEnqueueResult = Result.Result<
   typeof NO_CONVERSATION
 >;
 
-export type LineSender =
-  | {
-      readonly kind: typeof MESSAGE_SENDER.MEMBER;
-      readonly userId: string;
-      readonly viaClientId?: string | undefined;
-    }
-  | { readonly kind: typeof MESSAGE_SENDER.APP }
-  | {
-      readonly kind: typeof MESSAGE_SENDER.AUTOMATION;
-      readonly automationId: string | undefined;
-      readonly name: string;
-    }
-  | { readonly kind: typeof MESSAGE_SENDER.GITHUB; readonly login: string }
-  | { readonly kind: typeof MESSAGE_SENDER.SLACK; readonly name: string }
-  | {
-      readonly kind: typeof MESSAGE_SENDER.AGENT;
-      readonly agentId: string;
-      readonly name: string;
-      readonly model: string;
-    };
+export type LineSender = typeof LineSenderSchema.Type;
 
 export function senderNameOf(sender: LineSender | undefined): string | null {
   switch (sender?.kind) {
@@ -376,25 +397,18 @@ type VoiceLineWritten = Result.Result<
   typeof NO_CONVERSATION | MessageRefused | typeof LINE_KEY_TAKEN
 >;
 
-export type AwaitingLineMetadata =
-  | TypedAskMetadata
-  | SpokenAskMetadata
-  | AgentMessageMetadata
-  | ThreadLineMetadata
-  | CommentLineMetadata
-  | StartLineMetadata
-  | GitHubLineMetadata
-  | AppLineMetadata
-  | CarryOnLineMetadata
-  | AutomationLineMetadata
-  | SlackLineMetadata
-  | SuggestionLineMetadata;
-
 const TYPED_LINE_METADATA: TypedAskMetadata = {
   channel: MESSAGE_CHANNEL.TYPED,
 };
 
 export const APP_LINE_METADATA: AppLineMetadata = { channel: MESSAGE_CHANNEL.APP };
+
+export const APP_LINE = {
+  sender: { kind: MESSAGE_SENDER.APP },
+  metadata: APP_LINE_METADATA,
+  serverWords: "",
+  mentionWords: "",
+} as const;
 
 export function automationLineMetadata(
   firing: AutomationFiring,
@@ -433,7 +447,11 @@ export interface LineRefused {
   readonly refused: { readonly failure: TurnFailure; readonly failureDetail: string };
 }
 
-export type LineDispatched = boolean | LineRefused;
+export const LINE_WAITS_ON_DEVICE = "waits-on-device";
+
+export type LineDispatched = boolean | LineRefused | typeof LINE_WAITS_ON_DEVICE;
+
+type LineResent = boolean | typeof LINE_WAITS_ON_DEVICE;
 
 type AwaitingLineTaken = Result.Result<readonly string[], typeof NO_CONVERSATION | typeof NO_TURN>;
 
@@ -476,7 +494,7 @@ export interface StoreWriter {
   recordVoiceLine(target: ConversationTarget, line: VoiceLineWrite): Write<VoiceLineWritten>;
   resendLostLines(
     target: ConversationTarget,
-    dispatch: (line: LostLine) => Effect.Effect<boolean>,
+    dispatch: (line: LostLine) => Effect.Effect<LineResent>,
     cutOff?: string,
   ): Write<LostLinesResent>;
   requeueLine(
@@ -497,6 +515,13 @@ export interface StoreWriter {
     pickupWithinMs: number,
     onCap?: boolean,
   ): Write<Result.Result<readonly string[], typeof NO_CONVERSATION>>;
+  holdQueuedTurnsForDevice(
+    target: ConversationTarget,
+  ): Write<Result.Result<readonly string[], typeof NO_CONVERSATION>>;
+  releaseTurnFromDevice(
+    target: ConversationTarget,
+    turnId: string,
+  ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   pushQueuedPickup(
     target: ConversationTarget,
     withinMs: number,
@@ -563,8 +588,6 @@ const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
 
 const RowIdSchema = Schema.Struct({ id: Schema.String });
 
-const InsertedRowSchema = Schema.Struct({ id: Schema.String, txid: Schema.String });
-
 const ConversationTargetSchema = Schema.Struct({
   userId: Schema.String,
   conversationId: Schema.String,
@@ -572,21 +595,12 @@ const ConversationTargetSchema = Schema.Struct({
 
 const SequenceSchema = Schema.Struct({ next: EpochMillisColumnSchema });
 
-const MessageRowSchema = Schema.Struct({
-  id: Schema.String,
+const MESSAGE_ROW_DECODERS = {
   parts: StoredPartsColumnSchema,
   metadata: Schema.NullOr(MessageMetadataColumnSchema),
-  finishedAt: Schema.NullOr(InstantColumnSchema),
-});
+};
 
-type MessageRow = Schema.Schema.Type<typeof MessageRowSchema>;
-
-const TurnRowSchema = Schema.Struct({
-  status: TurnStatusSchema,
-  queuedAt: Schema.Date,
-  startedAt: Schema.NullOr(Schema.Date),
-  cancelRequestedAt: Schema.NullOr(Schema.Date),
-});
+type MessageRow = RowOf<typeof findMessageByClientId>;
 
 const MessageInsertSchema = Schema.Struct({
   userId: Schema.String,
@@ -651,9 +665,8 @@ const allocateMessageSequence = SqlSchema.findOneOption({
     ),
 });
 
-const findTurn = SqlSchema.findOneOption({
+const findTurn = findRowOption({
   Request: Schema.Struct({ turnId: Schema.String, conversationId: Schema.String }),
-  Result: TurnRowSchema,
   execute: (request) =>
     Database.use((db) =>
       db
@@ -668,9 +681,9 @@ const findTurn = SqlSchema.findOneOption({
     ),
 });
 
-const findMessageByClientId = SqlSchema.findOneOption({
+const findMessageByClientId = findRowOption({
   Request: Schema.Struct({ conversationId: Schema.String, clientId: Schema.String }),
-  Result: MessageRowSchema,
+  decode: MESSAGE_ROW_DECODERS,
   execute: (request) =>
     Database.use((db) =>
       db
@@ -712,9 +725,8 @@ const findNoteTurnStart = SqlSchema.findOneOption({
     ),
 });
 
-const insertMessageRow = SqlSchema.findOneOption({
+const insertMessageRow = findRowOption({
   Request: MessageInsertSchema,
-  Result: InsertedRowSchema,
   execute: (row) =>
     Database.use((db) =>
       db
@@ -1001,9 +1013,10 @@ interface WriterContext {
   readonly settled: SettledAgentTurn[];
   readonly queued: QueuedAgentTurn[];
   readonly started: StartedAgentTurn[];
+  readonly paused: PausedAgentTurn[];
 }
 
-type AfterCommit = Pick<WriterContext, "settled" | "queued" | "started">;
+type AfterCommit = Pick<WriterContext, "settled" | "queued" | "started" | "paused">;
 
 type Write<Result> = Effect.Effect<Result, StoreFailure, DatabaseServices>;
 
@@ -1051,7 +1064,7 @@ const allocateMessageSeq = /* @__PURE__ */ Effect.fnUntraced(function* (
 function turnRow(
   context: WriterContext,
   turnId: string,
-): Write<Option.Option<typeof TurnRowSchema.Type>> {
+): Write<Option.Option<RowOf<typeof findTurn>>> {
   return findTurn({ turnId, conversationId: context.target.conversationId });
 }
 
@@ -1597,60 +1610,33 @@ function moveJournalBehindWhatFollowed(context: WriterContext, id: string): Writ
   });
 }
 
-const usageLimitReached = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: WriterContext,
-  event: Extract<RunEvent, { kind: typeof RUN_EVENT.USAGE_LIMIT_REACHED }>,
-): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
-  const opened = yield* journal(context, event.turnId);
-
-  if (Result.isFailure(opened)) return Result.fail(opened.failure);
-  const row = opened.success;
-  const id = String(event.sequence);
-
-  if (row.parts.some((part) => part.type === USAGE_LIMIT_PART && part.id === id)) {
-    return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
+type NoticeEvent = Extract<
+  RunEvent,
+  {
+    kind:
+      | typeof RUN_EVENT.USAGE_LIMIT_REACHED
+      | typeof RUN_EVENT.CONNECTION_LOST
+      | typeof RUN_EVENT.COMPACTED
+      | typeof RUN_EVENT.GOAL;
   }
+>;
 
-  if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
-
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    { type: USAGE_LIMIT_PART, id, data: event.notice },
-  ]);
-});
-
-const connectionLost = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: WriterContext,
-  event: Extract<RunEvent, { kind: typeof RUN_EVENT.CONNECTION_LOST }>,
-): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
-  const opened = yield* journal(context, event.turnId);
-
-  if (Result.isFailure(opened)) return Result.fail(opened.failure);
-  const row = opened.success;
-  const id = String(event.sequence);
-
-  if (row.parts.some((part) => part.type === CONNECTION_LOST_PART && part.id === id)) {
-    return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
-  }
-
-  if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
-
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    { type: CONNECTION_LOST_PART, id, data: event.notice },
-  ]);
-});
+type NoticePartType =
+  | typeof USAGE_LIMIT_PART
+  | typeof CONNECTION_LOST_PART
+  | typeof COMPACTED_PART
+  | typeof GOAL_PART;
 
 const noticeKept = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
-  event: Extract<RunEvent, { kind: typeof RUN_EVENT.COMPACTED | typeof RUN_EVENT.GOAL }>,
+  event: NoticeEvent,
+  type: NoticePartType,
 ): Effect.fn.Return<StoreWriteResult, StoreFailure, DatabaseServices> {
   const opened = yield* journal(context, event.turnId);
 
   if (Result.isFailure(opened)) return Result.fail(opened.failure);
   const row = opened.success;
   const id = String(event.sequence);
-  const type = event.kind === RUN_EVENT.COMPACTED ? COMPACTED_PART : GOAL_PART;
 
   if (row.parts.some((part) => part.type === type && part.id === id)) {
     return Result.succeed(STORE_WRITE_EFFECT.REPEATED);
@@ -1692,8 +1678,9 @@ const connectionRestored = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
+const noticeMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
   context: WriterContext,
+  part: Parts[number],
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
   const id = randomUUID();
   yield* insertMessage(context, {
@@ -1703,25 +1690,7 @@ const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
       id,
       role: MESSAGE_ROLE.ASSISTANT,
       metadata: MODEL_AUTHORED,
-      parts: [{ type: SESSION_CLEARED_PART, data: { at: context.now.getTime() } }],
-    },
-    finishedAt: context.now,
-  });
-});
-
-const folderFallback = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: WriterContext,
-  notice: FolderFallbackNotice,
-): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
-  const id = randomUUID();
-  yield* insertMessage(context, {
-    clientId: id,
-    turnId: undefined,
-    message: {
-      id,
-      role: MESSAGE_ROLE.ASSISTANT,
-      metadata: MODEL_AUTHORED,
-      parts: [{ type: FOLDER_FALLBACK_PART, data: notice }],
+      parts: [part],
     },
     finishedAt: context.now,
   });
@@ -1746,22 +1715,15 @@ function consume(context: WriterContext, event: RunEvent): Write<StoreWriteResul
     case RUN_EVENT.TEXT_DRAFTED:
       return textDrafted(context, event);
     case RUN_EVENT.USAGE_LIMIT_REACHED:
-      return usageLimitReached(context, event);
+      return noticeKept(context, event, USAGE_LIMIT_PART);
     case RUN_EVENT.CONNECTION_LOST:
-      return connectionLost(context, event);
+      return noticeKept(context, event, CONNECTION_LOST_PART);
     case RUN_EVENT.CONNECTION_RESTORED:
       return connectionRestored(context, event);
     case RUN_EVENT.COMPACTED:
+      return noticeKept(context, event, COMPACTED_PART);
     case RUN_EVENT.GOAL:
-      return noticeKept(context, event);
-    case RUN_EVENT.SLOW_STEP:
-    case RUN_EVENT.QUESTION_QUEUED:
-    case RUN_EVENT.QUESTION_WITHDRAWN:
-    case RUN_EVENT.CALL_ENDING:
-    case RUN_EVENT.ACTIONS_SETTLED:
-    case RUN_EVENT.REPLY_SENTENCE:
-    case RUN_EVENT.ENDED:
-      return Effect.succeed(Result.succeed(STORE_WRITE_EFFECT.IGNORED));
+      return noticeKept(context, event, GOAL_PART);
   }
 }
 
@@ -1948,6 +1910,8 @@ type LineClaimed = Result.Result<
       readonly txid: string;
       readonly claim: string;
       readonly queuedTurnId: string | undefined;
+      readonly awaitsTurnId: string | undefined;
+      readonly waitsOnDevice: boolean;
       readonly adopted?: readonly string[];
       readonly chat?: AwaitingChatMessage;
     }
@@ -2014,6 +1978,8 @@ const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
     txid,
     claim,
     queuedTurnId: awaited?.queued === true ? awaited.turnId : undefined,
+    awaitsTurnId: awaited?.turnId,
+    waitsOnDevice: awaited?.waitsOnDevice === true,
     ...(line.chat === undefined ? undefined : { chat: line.chat }),
   });
 });
@@ -2039,7 +2005,7 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
         : { name: file.name, mediaType: file.mediaType, url: dataUrl(file.mediaType, file.data) },
   );
 
-  const written = yield* writeManagerChatMessage(chat.userId, {
+  const written = yield* writeManagerChatMessage(yield* memberDb(chat.userId), {
     agentId: chat.agentId,
     id: chat.id,
     clientKey: line.clientKey,
@@ -2144,13 +2110,16 @@ function chatLineOf(context: WriterContext, line: VoiceLineWrite): Write<void> {
   const callerId = caller && line.sender.kind === MESSAGE_SENDER.MEMBER ? line.sender.userId : null;
 
   return Effect.asVoid(
-    growManagerChatLine(context.target.userId, {
-      conversationId: context.target.conversationId,
-      clientKey: line.key,
-      callerId,
-      text: line.text,
-      now: context.now,
-    }),
+    Effect.flatMap(memberDb(context.target.userId), (db) =>
+      growManagerChatLine(db, {
+        conversationId: context.target.conversationId,
+        callId: line.callId,
+        clientKey: line.key,
+        callerId,
+        text: line.text,
+        now: context.now,
+      }),
+    ),
   );
 }
 
@@ -2261,6 +2230,8 @@ const adoptedLines = /* @__PURE__ */ Effect.fnUntraced(function* (
     txid: written,
     claim,
     queuedTurnId: awaited?.queued === true ? awaited.turnId : undefined,
+    awaitsTurnId: awaited?.turnId,
+    waitsOnDevice: awaited?.waitsOnDevice === true,
     adopted: recorded.map((row) => row.id),
   });
 });
@@ -2335,7 +2306,9 @@ function refusalKept(
   dispatched: LineDispatched,
   claimed: { readonly queuedTurnId: string | undefined; readonly adopted?: readonly string[] },
 ): { readonly turnId: string; readonly refused: LineRefused["refused"] } | undefined {
-  if (dispatched === true || dispatched === false) return undefined;
+  if (dispatched === true || dispatched === false || dispatched === LINE_WAITS_ON_DEVICE) {
+    return undefined;
+  }
 
   if (claimed.adopted !== undefined || claimed.queuedTurnId === undefined) return undefined;
 
@@ -2377,11 +2350,15 @@ function recordedLine(
         }
 
         if (claimed.chat !== undefined) {
-          yield* deleteDroppedManagerChat(claimed.chat.userId, claimed.chat.agentId, {
-            turnIds: [],
-            lineIds: [claimed.id],
-            lineKeys: [],
-          });
+          yield* deleteDroppedManagerChat(
+            yield* memberDb(claimed.chat.userId),
+            claimed.chat.agentId,
+            {
+              turnIds: [],
+              lineIds: [claimed.id],
+              lineKeys: [],
+            },
+          );
         }
 
         if (claimed.queuedTurnId !== undefined) {
@@ -2498,6 +2475,7 @@ const findTurnWaitingLines = SqlSchema.findAll({
             eq(messages.conversationId, key.conversationId),
             eq(messages.awaitsTurnId, key.turnId),
             isNull(messages.turnId),
+            isNull(messages.withdrawnAt),
             eq(messages.role, MESSAGE_ROLE.USER),
           ),
         )
@@ -2510,6 +2488,69 @@ export function turnWaitingLines(
   turnId: string,
 ): Effect.Effect<readonly LostLine[], StoreFailure, DatabaseServices> {
   return findTurnWaitingLines({ ...target, turnId });
+}
+
+const findUnsentTurnLines = SqlSchema.findAll({
+  Request: Schema.Struct({ ...ConversationTargetSchema.fields, agentId: Schema.String }),
+  Result: LostLineSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: messages.id,
+          clientId: messages.clientId,
+          parts: messages.parts,
+          sender: messages.sender,
+          senderUserId: messages.senderUserId,
+          metadata: messages.metadata,
+        })
+        .from(messages)
+        .innerJoin(turns, and(eq(turns.id, messages.awaitsTurnId), unstartedTurn()))
+        .where(
+          and(
+            eq(messages.userId, key.userId),
+            eq(messages.conversationId, key.conversationId),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            isNull(messages.turnId),
+            isNull(messages.withdrawnAt),
+            notExists(
+              queryBuilder
+                .select({ id: runnerLine.id })
+                .from(runnerLine)
+                .where(
+                  and(
+                    eq(runnerLine.agentId, key.agentId),
+                    sql`${runnerLine.lineId}::text = ${messages.clientId}`,
+                  ),
+                ),
+            ),
+            notExists(
+              queryBuilder
+                .select({ id: deviceAgentLine.id })
+                .from(deviceAgentLine)
+                .where(
+                  and(
+                    eq(deviceAgentLine.userId, key.userId),
+                    eq(deviceAgentLine.agentId, key.agentId),
+                    inArray(deviceAgentLine.kind, [
+                      DEVICE_AGENT_LINE_KIND.LAUNCH,
+                      DEVICE_AGENT_LINE_KIND.MESSAGE,
+                    ]),
+                    gte(deviceAgentLine.createdAt, messages.createdAt),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .orderBy(asc(messages.seq)),
+    ),
+});
+
+export function unsentTurnLines(
+  target: ConversationTarget,
+  agentId: string,
+): Effect.Effect<readonly LostLine[], StoreFailure, DatabaseServices> {
+  return findUnsentTurnLines({ ...target, agentId });
 }
 
 const findLostLines = SqlSchema.findAll({
@@ -2696,6 +2737,8 @@ type ResendClaimed = Result.Result<
     readonly claim: string;
     readonly was: LostLineStood;
     readonly queuedTurnId: string | undefined;
+    readonly awaitsTurnId: string;
+    readonly waitsOnDevice: boolean;
   }>,
   typeof NO_CONVERSATION | typeof CONVERSATION_BUSY
 >;
@@ -2728,6 +2771,8 @@ const claimResend = /* @__PURE__ */ Effect.fnUntraced(function* (
       claim,
       was: { place: was, awaitsTurnId },
       queuedTurnId: awaited.queued ? awaited.turnId : undefined,
+      awaitsTurnId: awaited.turnId,
+      waitsOnDevice: awaited.waitsOnDevice,
     }),
   );
 });
@@ -2829,7 +2874,7 @@ function noteStanding(
 
   if (standing.turnId === turnId) return NOTE_STANDING.UNREACHED;
 
-  return TURN_OPEN.some((open) => open === standing.status)
+  return TURN_UNFINISHED.some((open) => open === standing.status)
     ? NOTE_STANDING.REACHED
     : NOTE_STANDING.UNREACHED;
 }
@@ -2909,6 +2954,25 @@ function queuedAfterCommit(
   );
 }
 
+function handedOver<A>(
+  target: ConversationTarget,
+  queuedTurnId: string | undefined,
+  dispatch: Effect.Effect<A>,
+): Effect.Effect<A, never, DatabaseServices> {
+  if (queuedTurnId === undefined) return dispatch;
+
+  return Effect.flatMap(Effect.serviceOption(HandOverListener), (listener) =>
+    Option.isNone(listener)
+      ? dispatch
+      : Effect.map(
+          Effect.all([listener.value.starting({ ...target, turnId: queuedTurnId }), dispatch], {
+            concurrency: "unbounded",
+          }),
+          ([, dispatched]) => dispatched,
+        ),
+  );
+}
+
 function startedAfterCommit(
   started: readonly StartedAgentTurn[],
 ): Effect.Effect<void, never, DatabaseServices> {
@@ -2920,6 +2984,34 @@ function startedAfterCommit(
       : Effect.forEach(started, listener.value.heard, { discard: true }),
   );
 }
+
+function pausedAfterCommit(
+  paused: readonly PausedAgentTurn[],
+): Effect.Effect<void, never, DatabaseServices> {
+  if (paused.length === 0) return Effect.void;
+
+  return Effect.flatMap(Effect.serviceOption(PausedTurnListener), (listener) =>
+    Option.isNone(listener)
+      ? Effect.void
+      : Effect.forEach(paused, listener.value.heard, { discard: true }),
+  );
+}
+
+const heldPausing = /* @__PURE__ */ Effect.fnUntraced(function* (
+  context: WriterContext,
+  reason: TurnPause,
+  hold: Write<readonly string[]>,
+) {
+  const { target } = context;
+  const pausedBefore = new Set(yield* pausedTurnIds(target.conversationId));
+  const held = yield* hold;
+
+  for (const turnId of held) {
+    if (!pausedBefore.has(turnId)) context.paused.push({ ...target, turnId, reason });
+  }
+
+  return held;
+});
 
 export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreWriter> {
   function contextOf(
@@ -2944,7 +3036,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     absent: () => A,
   ): Effect.Effect<A, StoreFailure | E, DatabaseServices> {
     return Effect.suspend(() => {
-      const after: AfterCommit = { settled: [], queued: [], started: [] };
+      const after: AfterCommit = { settled: [], queued: [], started: [], paused: [] };
 
       return transactionArmingDueChecks(
         Effect.gen(function* () {
@@ -2957,6 +3049,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
           Effect.all(
             [
               startedAfterCommit(after.started),
+              pausedAfterCommit(after.paused),
               settledAfterCommit(after.settled),
               queuedAfterCommit(after.queued),
             ],
@@ -3009,6 +3102,21 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     });
   }
 
+  function heldForDevice(
+    target: ConversationTarget,
+    claimed: { readonly claim: string; readonly awaitsTurnId: string | undefined },
+  ): Write<boolean> {
+    return writer.holdQueuedTurnsForDevice(target).pipe(
+      Effect.map(
+        (held) =>
+          Result.isSuccess(held) && held.success.some((turnId) => turnId === claimed.awaitsTurnId),
+      ),
+      Effect.tapCause(() =>
+        Effect.ignore(releaseDispatchClaim(target.conversationId, claimed.claim)),
+      ),
+    );
+  }
+
   function dispatchedLine(
     target: ConversationTarget,
     line: AwaitingLineWrite,
@@ -3037,11 +3145,32 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       if (!("claim" in written)) return Result.succeed(Option.some(written));
 
-      const dispatched = yield* dispatchedWithinDeadline(dispatch, target.conversationId).pipe(
+      const answer = Result.succeed(
+        Option.some({ id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid }),
+      );
+
+      if (written.waitsOnDevice) {
+        yield* recordedLine(target, written, true);
+
+        return answer;
+      }
+
+      const dispatched = yield* handedOver(
+        target,
+        written.queuedTurnId,
+        dispatchedWithinDeadline(dispatch, target.conversationId),
+      ).pipe(
         Effect.tapCause(() =>
           Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
         ),
       );
+
+      if (dispatched === LINE_WAITS_ON_DEVICE) {
+        const waits = yield* heldForDevice(target, written);
+        yield* recordedLine(target, written, waits);
+
+        return waits ? answer : Result.succeed(Option.none());
+      }
 
       const refusal = refusalKept(dispatched, written);
 
@@ -3061,15 +3190,13 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         yield* queuedAfterCommit([{ ...target, turnId: written.queuedTurnId }]);
       }
 
-      return Result.succeed(
-        Option.some({ id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid }),
-      );
+      return answer;
     });
   }
 
   function resentLines(
     target: ConversationTarget,
-    dispatch: (line: LostLine) => Effect.Effect<boolean>,
+    dispatch: (line: LostLine) => Effect.Effect<LineResent>,
     cutOff: string | undefined,
   ): Write<LostLinesResent> {
     return Effect.gen(function* () {
@@ -3097,17 +3224,25 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         if (Option.isNone(claimed.success)) continue;
         const held = claimed.success.value;
 
-        const went = yield* dispatchedWithinDeadline(dispatch(line), target.conversationId).pipe(
-          Effect.tapCause(() =>
-            Effect.ignore(releaseDispatchClaim(target.conversationId, held.claim)),
-          ),
-        );
+        const sent = held.waitsOnDevice
+          ? true
+          : yield* handedOver(
+              target,
+              held.queuedTurnId,
+              dispatchedWithinDeadline(dispatch(line), target.conversationId),
+            ).pipe(
+              Effect.tapCause(() =>
+                Effect.ignore(releaseDispatchClaim(target.conversationId, held.claim)),
+              ),
+            );
 
+        const waits = sent === LINE_WAITS_ON_DEVICE && (yield* heldForDevice(target, held));
+        const went = sent === true || waits;
         yield* recordedResend(target, line.id, held, went);
 
         if (!went) return Result.succeed({ taken, stopped: true });
 
-        if (held.queuedTurnId !== undefined) {
+        if (held.queuedTurnId !== undefined && !waits) {
           yield* queuedAfterCommit([{ ...target, turnId: held.queuedTurnId }]);
         }
 
@@ -3178,11 +3313,40 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       ),
     holdTurn: (target, hold) =>
       underConversation(target, (context) =>
-        Effect.map(holdTurn(context.target, hold), Result.succeed),
+        Effect.map(
+          heldPausing(
+            context,
+            TURN_PAUSE.PLAN_LIMIT,
+            Effect.map(holdTurn(context.target, hold), (held) => (held ? [hold.turnId] : [])),
+          ),
+          (held) => Result.succeed(held.length > 0),
+        ),
       ),
     holdQueuedTurns: (target, until, pickupWithinMs, onCap) =>
       underConversation(target, (context) =>
-        Effect.map(holdQueuedTurns(context.target, until, pickupWithinMs, onCap), Result.succeed),
+        Effect.map(
+          heldPausing(
+            context,
+            onCap === true ? TURN_PAUSE.USAGE_CAP : TURN_PAUSE.PLAN_LIMIT,
+            holdQueuedTurns(context.target, until, pickupWithinMs, onCap),
+          ),
+          Result.succeed,
+        ),
+      ),
+    holdQueuedTurnsForDevice: (target) =>
+      underConversation(target, (context) =>
+        Effect.map(
+          heldPausing(
+            context,
+            TURN_PAUSE.DEVICE_OFFLINE,
+            holdQueuedTurnsForDevice(context.target, context.now),
+          ),
+          Result.succeed,
+        ),
+      ),
+    releaseTurnFromDevice: (target, turnId) =>
+      underConversation(target, (context) =>
+        Effect.map(releaseTurnFromDevice(context.target, turnId, context.now), Result.succeed),
       ),
     pushQueuedPickup: (target, withinMs) =>
       underConversation(target, (context) =>
@@ -3192,10 +3356,21 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         ),
       ),
     markSessionCleared: (target) =>
-      underConversation(target, (context) => Effect.map(sessionCleared(context), Result.succeed)),
+      underConversation(target, (context) =>
+        Effect.map(
+          noticeMessage(context, {
+            type: SESSION_CLEARED_PART,
+            data: { at: context.now.getTime() },
+          }),
+          Result.succeed,
+        ),
+      ),
     markFolderFallback: (target, notice) =>
       underConversation(target, (context) =>
-        Effect.map(folderFallback(context, notice), Result.succeed),
+        Effect.map(
+          noticeMessage(context, { type: FOLDER_FALLBACK_PART, data: notice }),
+          Result.succeed,
+        ),
       ),
   };
 

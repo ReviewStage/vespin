@@ -1,29 +1,19 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readPageById } from "@repo/database/models/task-pages";
 import { decodeMention, homeLinksIn, MENTION_KIND } from "@repo/features/mention-link";
+import { PAGE_FILE_EXTENSION, pageFileStem } from "@repo/features/page-wire";
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { Effect, Option } from "effect";
+import { type AgentViewer, seesPageOf } from "../agents/answer-reach.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { standalonePageDocument } from "../pages/standalone-page-document.js";
 import type { SlackUpload } from "./slack-bot.js";
-
-const PAGE_FILE_EXTENSION = ".html";
-
-const PAGE_FILE_FALLBACK = "page";
-
-const PAGE_SLUG_CHARS = 60;
 
 const MAX_PAGE_FILES = 10;
 
-const NOT_SLUG = /[^a-z0-9]+/gu;
-
-const EDGE_DASHES = /^-+|-+$/gu;
-
 function pageFileName(title: string, taken: ReadonlySet<string>): string {
-  const base =
-    title.toLowerCase().replace(NOT_SLUG, "-").slice(0, PAGE_SLUG_CHARS).replace(EDGE_DASHES, "") ||
-    PAGE_FILE_FALLBACK;
-
+  const base = pageFileStem(title);
   let name = `${base}${PAGE_FILE_EXTENSION}`;
 
   for (let count = 2; taken.has(name); count += 1) {
@@ -49,25 +39,30 @@ function pageUploadOf(
   userId: string,
   workspaceId: string,
   pageId: string,
+  viewer: AgentViewer,
 ): Effect.Effect<
   Option.Option<{ readonly title: string; readonly bytes: Uint8Array }>,
   StoreFailure,
   DatabaseServices
 > {
-  return Effect.map(readPageById(userId, pageId, undefined), (found) =>
-    Option.flatMap(found, ({ workspaceId: home, page }) => {
-      if (home !== workspaceId) return Option.none();
-      const bytes = encoder.encode(standalonePageDocument(page.title, page.html));
+  return Effect.gen(function* () {
+    const found = yield* readPageById(yield* memberDb(userId), pageId, undefined);
 
-      return Option.some({ title: page.title, bytes });
-    }),
-  );
+    if (Option.isNone(found) || found.value.workspaceId !== workspaceId) return Option.none();
+    const { page, home } = found.value;
+
+    if (!(yield* seesPageOf(viewer, home))) return Option.none();
+    const bytes = encoder.encode(standalonePageDocument(page.title, page.html));
+
+    return Option.some({ title: page.title, bytes });
+  });
 }
 
 export function slackPageFilesOf(
   userId: string,
   workspaceId: string,
   text: string,
+  viewer: AgentViewer,
 ): Effect.Effect<readonly SlackUpload[], never, DatabaseServices> {
   return Effect.gen(function* () {
     const taken = new Set<string>();
@@ -75,7 +70,7 @@ export function slackPageFilesOf(
     let room = SANDBOX_DOOR_MAX_BYTES;
 
     for (const pageId of pageIdsIn(text).slice(0, MAX_PAGE_FILES)) {
-      const page = yield* pageUploadOf(userId, workspaceId, pageId).pipe(
+      const page = yield* pageUploadOf(userId, workspaceId, pageId, viewer).pipe(
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => Option.none()),
       );

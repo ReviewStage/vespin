@@ -20,6 +20,7 @@ export const voiceContract = {
         HOSTED_API_ERROR.NOT_FOUND,
         HOSTED_API_ERROR.NOT_PERMITTED,
         HOSTED_API_ERROR.AGENT_RETIRED,
+        HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
       ),
     )
     .meta(bodyCap(SESSION_BODY_BYTES))

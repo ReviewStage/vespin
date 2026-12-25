@@ -9,14 +9,17 @@ import {
 } from "@repo/features/agent-wire";
 import { AUTOMATION_CALL_FAILURE } from "@repo/features/automation-view";
 import {
+  AUTOMATION_ACTION,
   AUTOMATION_FIRING,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { showsInReplay } from "@repo/ui/session-replay-marks";
+import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
+import { SLACK_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import {
   automation,
@@ -54,7 +57,7 @@ function copiedShown(copyButton: HTMLButtonElement): boolean {
   return copyButton.querySelector(".ui-copy-glyph")?.getAttribute("data-state") === "copied";
 }
 
-test("a webhook made in the window shows its secret once, with Copy kept out of the app state, and gone once Done is pressed", async () => {
+test("a webhook made in the window shows its secret once in a dialog, with Copy kept out of the app state, and gone once Done is pressed", async () => {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
   await settle();
 
@@ -64,9 +67,16 @@ test("a webhook made in the window shows its secret once, with Copy kept out of 
   act(() => button("Create automation").click());
   await settle();
 
-  const field = copyFieldValue(page, "secret");
+  const field = copyFieldValue(document.body, "secret");
   assert.equal(field?.textContent, MADE_SECRET);
-  assert.match(page.textContent ?? "", /You won't be able to see this again/u);
+  expect(field?.closest('[role="dialog"]')?.textContent).toContain(
+    "You won't be able to see this again",
+  );
+  expect(field?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+  expect(page.textContent).not.toContain(MADE_SECRET);
+  expect(page.querySelector("[aria-label='Example request']")?.textContent).toContain(
+    "Authorization: Bearer <YOUR_SECRET>",
+  );
   assert.ok(
     !JSON.stringify(appStateIn(testQueryClientNow()) ?? {}).includes(MADE_SECRET),
     "no app state holds it",
@@ -77,28 +87,40 @@ test("a webhook made in the window shows its secret once, with Copy kept out of 
   assert.ok(copiedShown(button("Copy secret")));
 
   act(() => button("Done").click());
-  assert.equal(copyFieldValue(page, "secret"), undefined);
+  assert.equal(copyFieldValue(document.body, "secret"), undefined);
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(MADE_SECRET), "it is gone");
   assert.ok(button("New secret"), "a new secret is the only way to another");
 });
 
-test("a shown secret is let go of once the automation is saved as anything but a webhook", async () => {
-  const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
+test("a proposal made into a webhook shows its secret, with nothing left to save, once it is created", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+
+  act(() =>
+    world.editProposal?.("proposal-1", {
+      kind: SETUP_PROPOSAL_KIND.AUTOMATION,
+      runsOn: null,
+      request: {
+        name: "Fix Sentry alerts",
+        trigger: {
+          kind: AUTOMATION_TRIGGER.SCHEDULE,
+          cron: "30 6 * * 2",
+          timezone: "Asia/Tokyo",
+        },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the error the alert names." },
+      },
+    }),
+  );
   await settle();
   pick(page, "Type", "Webhook");
-  type(page.querySelector("input[aria-label='Automation name']"), "Fix Sentry alerts");
-  writePrompt(page, "Fix the error the alert names.");
   act(() => button("Create automation").click());
   await settle();
-  assert.equal(copyFieldValue(page, "secret")?.textContent, MADE_SECRET);
 
-  pick(page, "Type", "Schedule");
-  act(() => button("Save").click());
-  await settle();
-  pick(page, "Type", "Webhook");
-
-  assert.equal(copyFieldValue(page, "secret"), undefined);
-  assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(MADE_SECRET));
+  expect(world.creates).toMatchObject([
+    { proposal: "proposal-1", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
+  ]);
+  expect(copyFieldValue(document.body, "secret")?.textContent).toBe(MADE_SECRET);
+  expect(page.textContent).not.toContain("Unsaved changes");
 });
 
 test("a new secret, asked for first, is shown once on the page that asked, and is gone once the page is left", async () => {
@@ -113,7 +135,7 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   await settle();
 
   assert.equal(copyFieldValue(page, "URL")?.textContent, hooked.webhookUrl);
-  assert.equal(copyFieldValue(page, "secret"), undefined, "no secret is shown unasked");
+  assert.equal(copyFieldValue(document.body, "secret"), undefined, "no secret is shown unasked");
   act(() => button("Copy URL").click());
   await settle();
   assert.deepEqual(world.copied, [hooked.webhookUrl]);
@@ -133,14 +155,15 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
 
   assert.deepEqual(world.copied, [hooked.webhookUrl]);
   assert.deepEqual(world.secretsAsked, [hooked.id]);
-  assert.equal(copyFieldValue(page, "secret")?.textContent, ROTATED_SECRET);
+  assert.equal(copyFieldValue(document.body, "secret")?.textContent, ROTATED_SECRET);
   assert.match(page.textContent ?? "", /keep secrets out of it/u);
 
+  act(() => button("Done").click());
   act(() => button("Automations").click());
   await settle();
   act(() => rowOf(page, "Fix Sentry alerts").querySelector<HTMLButtonElement>("button")?.click());
   await settle();
-  assert.equal(copyFieldValue(page, "secret"), undefined, "never shown again");
+  assert.equal(copyFieldValue(document.body, "secret"), undefined, "never shown again");
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 
@@ -283,28 +306,6 @@ test("Back from a run opened under Failed lands on the runs with Failed still ch
   });
 });
 
-test("webhook curl snippet includes live secret only during reveal wrapped in ReplayPrivate and falls back to placeholder", async () => {
-  const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
-  await settle();
-
-  pick(page, "Type", "Webhook");
-  type(page.querySelector("input[aria-label='Automation name']"), "Stripe disputes");
-  writePrompt(page, "Inspect the Stripe dispute payload.");
-  act(() => button("Create automation").click());
-  await settle();
-
-  const curlCard = page.querySelector("[aria-label='Example request']");
-  expect(curlCard).not.toBeNull();
-  expect(curlCard?.textContent).toContain(`Authorization: Bearer ${MADE_SECRET}`);
-  expect(showsInReplay(curlCard)).toBe(false);
-
-  act(() => button("Done").click());
-  const curlAfterDone = page.querySelector("[aria-label='Example request']");
-  expect(curlAfterDone?.textContent).toContain("Authorization: Bearer <YOUR_SECRET>");
-  expect(curlAfterDone?.textContent).not.toContain(MADE_SECRET);
-  expect(page.ownerDocument.body.innerHTML).not.toContain(MADE_SECRET);
-});
-
 test("Send test payload popover sends custom payload and 1-click Replay last payload replays the latest webhook run", async () => {
   const webhookRunId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 
@@ -344,7 +345,6 @@ test("Send test payload popover sends custom payload and 1-click Replay last pay
 
   const textarea = page.querySelector<HTMLTextAreaElement>("textarea[aria-label='Payload body']");
   expect(textarea).not.toBeNull();
-  expect(showsInReplay(textarea)).toBe(false);
   type(textarea, '{"event":"dispute.created"}');
 
   act(() => button("Send").click());
@@ -356,4 +356,101 @@ test("Send test payload popover sends custom payload and 1-click Replay last pay
     replayRunId: undefined,
   });
   expect(page.querySelector("textarea[aria-label='Payload body']")).toBeNull();
+});
+
+const slackTrigger = (channel: readonly string[]) => ({
+  kind: AUTOMATION_TRIGGER.INTEGRATION,
+  provider: TRIGGER_PROVIDER.SLACK,
+  event: SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+  filters: { channel },
+});
+
+test("a Slack trigger's channels are picked in the list, which names a saved id, stays open, and unpicks a channel it doesn't list", async () => {
+  world.slackChannels = ["feedback", "general", "releases"].map((name, index) => ({
+    id: `C000${index}`,
+    name,
+    private: false,
+    joined: name === "general",
+  }));
+
+  const listening = automation(7, { trigger: slackTrigger(["C0001", "#founders"]) });
+  world.standing = [listening];
+
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: listening.id });
+  await settle();
+
+  button("Channels: #general, #founders");
+  pick(page, "Channels", "#founders");
+  expect(document.querySelector("[role=listbox]")?.getAttribute("aria-multiselectable")).toBe(
+    "true",
+  );
+
+  type(document.querySelector("input[placeholder='Search channels']"), "Releases");
+  expect(document.body.textContent).not.toContain("Add #releases");
+  type(document.querySelector("input[placeholder='Search channels']"), "C0002");
+  expect(document.body.textContent).toContain("#releases");
+  expect(document.body.textContent).not.toContain("Add C0002");
+  type(document.querySelector("input[placeholder='Search channels']"), "#feedback, #releases");
+  expect(document.body.textContent).not.toContain("Add #");
+  type(document.querySelector("input[placeholder='Search channels']"), "Customer-escalations");
+  act(() => button("Add #customer-escalations").click());
+  button("Channels: 2 channels");
+
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.changes).toEqual([
+    {
+      automationId: listening.id,
+      change: { trigger: slackTrigger(["C0001", "#customer-escalations"]) },
+    },
+  ]);
+});
+
+test("without Slack's channel list, a channel saved by its id can still be unpicked, and one typed by its id is saved as typed", async () => {
+  const listening = automation(7, { trigger: slackTrigger(["C0123456789"]) });
+  world.standing = [listening];
+
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: listening.id });
+  await settle();
+
+  pick(page, "Channels", "Unlisted channel");
+  type(document.querySelector("input[placeholder='Search channels']"), "G0123456789");
+  act(() => button("Add G0123456789").click());
+  act(() => button("Save").click());
+  await settle();
+
+  expect(world.changes).toEqual([
+    { automationId: listening.id, change: { trigger: slackTrigger(["G0123456789"]) } },
+  ]);
+});
+
+test("an automation that runs once saves the day picked from the calendar, which offers none before today", async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-20T12:00:00.000Z"), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
+  await settle();
+
+  const day = (wanted: string) => {
+    const found = page.querySelector<HTMLButtonElement>(`[data-day="${wanted}"]`);
+    assert.ok(found, `no day ${wanted}`);
+
+    return found;
+  };
+
+  pick(page, "Runs", "Once");
+  type(page.querySelector("input[aria-label='Automation name']"), "Ship the release");
+  writePrompt(page, "Ship the release.");
+  act(() => button("Date, Saturday, November 21, 2026").click());
+  const yesterday = day("2026-11-19").getAttribute("aria-disabled");
+  act(() => day("2026-11-27").click());
+  act(() => button("Create automation").click());
+  await settle();
+
+  expect([yesterday, world.creates.map((created) => created.trigger)]).toEqual([
+    "true",
+    [expect.objectContaining({ at: expect.stringMatching(/^2026-11-27T/u) })],
+  ]);
 });

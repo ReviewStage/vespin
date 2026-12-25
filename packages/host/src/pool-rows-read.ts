@@ -45,7 +45,6 @@ import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import { inboxRowAttends } from "./inbox-rows.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
-import type { ManagerPinsPool } from "./manager-pins-pool.js";
 import type { ManagerThreadsPool } from "./manager-threads-pool.js";
 import { MESSAGE, type MessagesPool, type PooledMessage } from "./messages-pool.js";
 import type { OutboxLanded, OutboxShown } from "./outbox-landed.js";
@@ -187,10 +186,7 @@ const POOL_KINDS = {
 } as const satisfies {
   readonly [Kind in Exclude<
     PoolKind,
-    | typeof POOL_KIND.MESSAGE
-    | typeof POOL_KIND.TURN
-    | typeof POOL_KIND.MANAGER_THREAD
-    | typeof POOL_KIND.MANAGER_PIN
+    typeof POOL_KIND.MESSAGE | typeof POOL_KIND.TURN | typeof POOL_KIND.MANAGER_THREAD
   >]: PoolKindDeclaration<PoolKindRows[Kind], PoolKindIndex<Kind>>;
 };
 
@@ -396,7 +392,7 @@ function followed(
   answers: HeldAnswers<readonly PoolRow[]>,
   shows: number | undefined,
 ): Effect.Effect<void> {
-  const { pool, messages, turns, threads, pins } = dependencies;
+  const { pool, messages, turns, threads } = dependencies;
 
   switch (key.kind) {
     case POOL_KIND.INBOX_THREAD:
@@ -466,10 +462,6 @@ function followed(
       return threads === undefined || key.value !== dependencies.accountId()
         ? Effect.sync(() => answers.answered([]))
         : followedOf((answered) => threads.drawn(answered, shows), answers);
-    case POOL_KIND.MANAGER_PIN:
-      return pins === undefined
-        ? Effect.sync(() => answers.answered([]))
-        : followedOf((answered) => pins.drawn(key.value, answered, shows), answers);
   }
 }
 
@@ -485,7 +477,6 @@ export interface PoolRowsDependencies {
   readonly messages?: MessagesPool | undefined;
   readonly turns?: TurnsPool | undefined;
   readonly threads?: ManagerThreadsPool | undefined;
-  readonly pins?: ManagerPinsPool | undefined;
   readonly tasksHeld?: TasksHeld | undefined;
   readonly outbox?: OutboxLanded | undefined;
   readonly accountId: () => string | undefined;
@@ -498,8 +489,6 @@ function keyOf(follow: PoolRowsFollow): PoolRowsKey {
     case POOL_KIND.MESSAGE:
       return { kind: follow.kind, index: follow.index, value: follow.value };
     case POOL_KIND.MANAGER_THREAD:
-      return { kind: follow.kind, index: follow.index, value: follow.value };
-    case POOL_KIND.MANAGER_PIN:
       return { kind: follow.kind, index: follow.index, value: follow.value };
     default:
       return follow;

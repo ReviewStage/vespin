@@ -1,80 +1,18 @@
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
-import { Effect, Predicate, Queue, type Redacted, type Scope, Stream } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { SdkHttpError, type StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Effect, type Redacted, type Scope } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import { forwardMessage, mcpTransport, serviceFetch } from "./mcp-client.js";
 
 type SdkServer = McpSdkServerConfigWithInstance["instance"];
 
-type CliTransport = Parameters<SdkServer["connect"]>[0];
+function failureWords(cause: unknown): string {
+  if (SdkHttpError.isInstance(cause)) return `The service answered ${cause.status}`;
 
-type JsonRpcMessage = Parameters<CliTransport["send"]>[0];
-
-const INTERNAL_ERROR = -32603;
-
-interface Received {
-  readonly transport: CliTransport;
-  readonly message: JsonRpcMessage;
-}
-
-function requestId(message: JsonRpcMessage): string | number | undefined {
-  if (!("method" in message) || !("id" in message)) return undefined;
-  const id: unknown = message.id;
-
-  return Predicate.isString(id) || Predicate.isNumber(id) ? id : undefined;
-}
-
-function isJsonRpc(value: unknown): value is JsonRpcMessage {
-  return Predicate.isObject(value) && "jsonrpc" in value && value.jsonrpc === "2.0";
-}
-
-function deliver(transport: CliTransport, message: JsonRpcMessage) {
-  return Effect.tryPromise(() => transport.send(message)).pipe(Effect.ignore);
-}
-
-function relay(
-  client: HttpClient.HttpClient,
-  target: string,
-  bearer: Redacted.Redacted,
-  { transport, message }: Received,
-) {
-  const request = HttpClientRequest.post(target).pipe(
-    HttpClientRequest.bearerToken(bearer),
-    HttpClientRequest.setHeader("accept", "application/json, text/event-stream"),
-    HttpClientRequest.bodyText(JSON.stringify(message), "application/json"),
-  );
-
-  const failed = (detail: string) => {
-    const id = requestId(message);
-
-    if (id === undefined) return Effect.void;
-
-    const error: JsonRpcMessage = {
-      jsonrpc: "2.0",
-      id,
-      error: { code: INTERNAL_ERROR, message: detail },
-    };
-
-    return deliver(transport, error);
-  };
-
-  return client.execute(request).pipe(
-    Effect.flatMap((response) => {
-      if (response.status < 200 || response.status >= 300) {
-        return failed(`The service answered ${response.status}`);
-      }
-
-      if (requestId(message) === undefined) return Effect.void;
-
-      return response.json.pipe(
-        Effect.flatMap((body) =>
-          isJsonRpc(body)
-            ? deliver(transport, body)
-            : failed("The service's answer was no JSON-RPC"),
-        ),
-      );
-    }),
-    Effect.catch(() => failed("Service unreachable")),
-  );
+  return HttpClientError.isHttpClientError(cause)
+    ? "Service unreachable"
+    : "The service's answer was no JSON-RPC";
 }
 
 export const openMcpRelay = Effect.fn("agent-runner/openMcpRelay")(function* (
@@ -82,23 +20,27 @@ export const openMcpRelay = Effect.fn("agent-runner/openMcpRelay")(function* (
   target: string,
   bearer: Redacted.Redacted,
 ): Effect.fn.Return<McpSdkServerConfigWithInstance, never, HttpClient.HttpClient | Scope.Scope> {
-  const client = yield* HttpClient.HttpClient;
-  const inbox = yield* Queue.unbounded<Received>();
-  yield* Stream.fromQueue(inbox).pipe(
-    Stream.mapEffect((received) => relay(client, target, bearer, received), {
-      concurrency: "unbounded",
-    }),
-    Stream.runDrain,
-    Effect.forkScoped,
+  const fetch = yield* serviceFetch;
+
+  const remotes = yield* Effect.acquireRelease(
+    Effect.sync(() => new Set<StreamableHTTPClientTransport>()),
+    (opened) => Effect.promise(() => Promise.allSettled([...opened].map((each) => each.close()))),
   );
 
   const server: Pick<SdkServer, "connect"> = {
-    connect: (transport) => {
-      transport.onmessage = (message) => {
-        Queue.offerUnsafe(inbox, { transport, message });
-      };
+    connect: async (local) => {
+      const remote = mcpTransport(target, bearer, fetch);
+      remotes.add(remote);
 
-      return transport.start();
+      remote.onmessage = (message) => void local.send(message).catch(() => undefined);
+
+      local.onmessage = (message) =>
+        void forwardMessage(remote, message, failureWords)
+          .then((failure) => (failure === undefined ? undefined : local.send(failure)))
+          .catch(() => undefined);
+
+      await remote.start();
+      await local.start();
     },
   };
 

@@ -1,9 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  agentBootAwaitsImage,
   agentBootRunnerUp,
   beginAgentBoot,
   failAgentBoot,
   rebootAgent,
+  resumeAgentBoot,
 } from "@repo/database/models/agent-boot-store";
 import type { QueuedLine } from "@repo/database/models/agent-queue-store";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -17,13 +19,12 @@ import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   type AgentSessions,
-  describeUnreachable,
   MACHINE_UP,
   type MachineBoot,
   type MachineUp,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
-import { agentFailureSaid, agentLogIds } from "./agent-log.js";
+import { agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
 import { type FailedBoot, reportBootFailureToStarter } from "./boot-failure-report.js";
 import { outsideTransaction } from "./outside-transaction.js";
@@ -39,20 +40,8 @@ export interface FirstLine {
   readonly line: QueuedLine;
 }
 
-const booted = (sessions: AgentSessions, agent: Agent): Effect.Effect<MachineBoot | undefined> =>
-  sessions.boot(agent.conversationId).pipe(
-    Effect.catchTag("SessionUnreachable", (failure) =>
-      Effect.as(
-        agentFailureSaid(
-          `the agent's runtime could not be reached to boot its machine: ${describeUnreachable(failure)}`,
-          failure._tag,
-          true,
-        ),
-        undefined,
-      ),
-    ),
-    Effect.annotateLogs(agentLogIds(agent)),
-  );
+const booted = (sessions: AgentSessions, agent: Agent): Effect.Effect<MachineBoot> =>
+  sessions.boot(agent.conversationId).pipe(Effect.annotateLogs(agentLogIds(agent)));
 
 const claimedFor = (agent: Agent, sessionId: string) =>
   Effect.flatMap(DateTime.nowAsDate, (now) =>
@@ -132,6 +121,10 @@ const machineCameUp = (
 
       if (came === MACHINE_UP.AWAITS_HOST) return;
 
+      if (came === MACHINE_UP.AWAITS_IMAGE) {
+        return yield* agentBootAwaitsImage(agent.id, yield* DateTime.nowAsDate, attempt);
+      }
+
       if (came !== MACHINE_UP.READY) return yield* bootFailed(agent, came, attempt, sessionsFor);
       yield* bootBecameReady(agent, attempt, sessionsFor);
     }).pipe(Effect.annotateLogs(agentLogIds(agent))),
@@ -141,7 +134,7 @@ const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSes
   Effect.gen(function* () {
     const boot = yield* booted(yield* sessionsFor(agent.userId), agent);
 
-    if (boot === undefined || boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+    if (boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
       yield* hostedStoreOrUnavailable(
         bootFailed(agent, BOOT_FAILURE.MACHINE_UNAVAILABLE, attempt, sessionsFor),
       );
@@ -151,6 +144,30 @@ const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSes
 
     yield* claimedFor(agent, boot.sessionId);
     yield* machineCameUp(agent, boot.up, attempt, sessionsFor);
+  });
+
+export const imageAskedAgain = (
+  agent: Agent,
+  attempt: number,
+  sessionsFor: QueueSessions = routedSessions,
+) =>
+  Effect.gen(function* () {
+    const resumed = yield* resumeAgentBoot(agent.id, yield* DateTime.nowAsDate, attempt);
+
+    if (Option.isNone(resumed)) return false;
+    const reach = yield* Effect.context<HttpClient.HttpClient | SandboxRegistry>();
+
+    yield* afterResponse(
+      "a boot that waited for its image",
+      outsideTransaction(
+        machineBootedUnder(agent, attempt, sessionsFor).pipe(
+          Effect.annotateLogs(agentLogIds(agent)),
+          Effect.provideContext(reach),
+        ),
+      ),
+    );
+
+    return true;
   });
 
 export const startBoot = Effect.fn("web/startBoot")(function* (
@@ -163,7 +180,7 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
   );
   const boot = yield* booted(sessions, agent);
 
-  if (boot === undefined || boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return boot;
+  if (boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return boot;
   yield* claimedFor(agent, boot.sessionId);
   yield* machineCameUp(agent, boot.up, FIRST_ATTEMPT, () => Effect.succeed(sessions));
 

@@ -3,11 +3,18 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { agentTable, type StoredPullRequest } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { recordPullRequestMilestones } from "./agent-milestones.js";
 import { type AgentStoreEffect, newlyMerged, PublishedColumnSchema } from "./agent-store.js";
 import { agentReachableBy } from "./workspace-store.js";
+
+export const PULL_REQUEST_MERGED_AT_MS = sql<number>`(${agentPullRequest.pullRequest} ->> 'mergedAt')::bigint`;
+
+export const PULL_REQUEST_MERGED = sql<boolean>`(${PULL_REQUEST_MERGED_AT_MS} is not null or ${agentPullRequest.state} = ${PULL_REQUEST_STATE.MERGED})`;
+
+export const PULL_REQUEST_IDENTITY = sql`(lower(${agentPullRequest.repository}), ${agentPullRequest.number})`;
 
 export interface AgentPullRequestRead {
   readonly repository: string;
@@ -23,12 +30,9 @@ export interface AgentPullRequestRow extends AgentPullRequestRead {
   readonly createdAt: Date;
 }
 
-const AgentPullRequestRowSchema = Schema.Struct({
-  repository: Schema.String,
-  headBranch: Schema.String,
+const AGENT_PULL_REQUEST_ROW_DECODERS = {
   pullRequest: PublishedColumnSchema,
-  createdAt: Schema.Date,
-});
+};
 
 const AgentKeySchema = Schema.Struct({ userId: Schema.String, agentId: Schema.String });
 
@@ -46,9 +50,9 @@ const lockAgent = SqlSchema.findOneOption({
     ),
 });
 
-const findAgentPullRequests = SqlSchema.findAll({
+const findAgentPullRequests = findRows({
   Request: AgentKeySchema,
-  Result: AgentPullRequestRowSchema,
+  decode: AGENT_PULL_REQUEST_ROW_DECODERS,
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
       db
@@ -65,9 +69,9 @@ const findAgentPullRequests = SqlSchema.findAll({
     ),
 });
 
-const findTaskPullRequests = SqlSchema.findAll({
+const findTaskPullRequests = findRows({
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
-  Result: AgentPullRequestRowSchema,
+  decode: AGENT_PULL_REQUEST_ROW_DECODERS,
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db

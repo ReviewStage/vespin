@@ -1,8 +1,6 @@
 import { Schema } from "effect";
 import { readPluginFile } from "./repository-path.ts";
 
-export const MESSAGE_BODY_GUARD_RULE = "vespin/one-message-body";
-
 const NonEmpty = Schema.NonEmptyString;
 
 const MessageBodyFileSchema = Schema.Struct({
@@ -29,7 +27,3 @@ export const BODY_WORDS: ReadonlyMap<string, string> = new Map(
 );
 
 export const BODY_DRAWERS: Readonly<Record<string, string>> = MESSAGE_BODY_FILE.drawers;
-
-export function namesBodyPart(text: string): boolean {
-  return [...BODY_PARTS.keys(), ...BODY_ROWS.keys()].some((part) => text.includes(part));
-}

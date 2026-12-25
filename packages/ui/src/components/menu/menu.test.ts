@@ -5,6 +5,7 @@ import { MOTION_DELAY_MS } from "@repo/brand";
 import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { holdExits } from "../../testing/held-exits.js";
 import { IconButton } from "../button/button.js";
 import { IconPickerChoice } from "../icon-picker/icon-picker.js";
@@ -947,6 +948,20 @@ test("a value that stays leaves its menu and submenu standing as it is chosen, w
   expect(openMenu()).not.toBeNull();
   press(button("Clear filters"));
   expect(openMenu()).toBeNull();
+});
+
+test("a phone's sheet keeps its title, which may name a person, out of session replay while its actions show there", () => {
+  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
+  inPhoneLayout();
+  mount(createElement(Harness, { groups: taskGroups([]) }));
+  press(button("More"));
+
+  const drawing = (words: string) =>
+    [...(sheet()?.querySelectorAll("*") ?? [])].findLast((each) => each.textContent === words) ??
+    expect.fail(`no ${words}`);
+
+  expect(drawing("Task actions").closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+  expect(drawing("Rename").closest(`.${REPLAY_PRIVATE}`)).toBeNull();
 });
 
 test.each([

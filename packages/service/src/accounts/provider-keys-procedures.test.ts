@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
@@ -29,13 +29,15 @@ import {
   recordingHttpClient,
 } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import { Cause, Clock, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { expect } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CODEX_DEVICE_OAUTH } from "./chatgpt-credentials.js";
 import { CHATGPT_USAGE_URL } from "./chatgpt-usage.js";
@@ -52,7 +54,8 @@ const KEK = {
 const KEY = {
   ANTHROPIC: "sk-ant-api03-test-key-0000000000000000wxyz",
   OPENAI: "sk-proj-test-key-00000000000000000000abcd",
-  CURSOR: "crsr_test-key-0000000000000000000000000mnop",
+  CURSOR: "grok_test-key-0000000000000000000000000mnop",
+  CURSOR_LEGACY: "crsr_test-key-0000000000000000000000000mnop",
 } as const;
 
 const AUTH_ORIGIN = "https://auth.openai.com";
@@ -95,24 +98,11 @@ const openAiAuth =
 
 const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
-const GEMINI_MODEL_CHECK_URL =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
+const CURSOR_MODELS_URL = "https://api.cursor.com/v1/models";
 
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
-};
+const OPENAI_MODELS_URL = "https://api.openai.com/v1/models";
+
+const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
 interface Answer {
   readonly status: number;
@@ -144,6 +134,7 @@ const openAccounts = (
     ring?: string;
     provider?: ProviderAnswers;
     fast?: FastAnswers;
+    cursor?: Response;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
   } = {},
@@ -154,6 +145,7 @@ const openAccounts = (
 
     for (const id of [owner, other]) {
       yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
+      yield* openWorkspace(id);
     }
 
     const bearers = new Map([
@@ -170,7 +162,9 @@ const openAccounts = (
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
           : request.url === FAST_CHECK_URL
             ? (options.fast?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-            : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
+            : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
+              ? options.cursor.clone()
+              : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
     );
 
     const logged: string[] = [];
@@ -201,7 +195,7 @@ const answer = (
     const client = yield* SqlClient.SqlClient;
 
     const environment: HostedEnvironmentValues = {
-      ...NO_ENVIRONMENT,
+      ...noHostedEnvironment,
       providerKeyEncryptionKeys: seams.ring === undefined ? undefined : Redacted.make(seams.ring),
     };
 
@@ -209,7 +203,10 @@ const answer = (
       seams.logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
     });
 
+    const after = keptAfterResponse();
+
     const services = Layer.mergeAll(
+      after.layer,
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -221,6 +218,7 @@ const answer = (
 
     const response = yield* hostedAnswer({ account: procedures }, services, request);
     const text = yield* Effect.promise(() => response.text());
+    yield* after.run;
     // SAFETY: the route answers JSON; the test compares it as the wire value it is.
     const body = JSON.parse(text) as WireBoundaryInput;
 
@@ -408,23 +406,6 @@ const refusal = (status: number, error: string) => ({ status, body: { error } })
 
 const ANALYTICS = recordingProductAnalytics();
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-function answerGemini(answers: ReadonlyMap<string, Response>) {
-  const through = globalThis.fetch.bind(globalThis);
-
-  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const url = input instanceof Request ? input.url : String(input);
-
-    if (!url.startsWith(GEMINI_MODEL_CHECK_URL)) return through(input, init);
-    const answer = answers.get(new Headers(init?.headers).get("x-goog-api-key") ?? "");
-
-    return Promise.resolve(answer?.clone() ?? jsonResponse({}));
-  });
-}
-
 const countedProviders = (userId: string) =>
   ANALYTICS.recorded
     .filter((event) => event.userId === userId && event.name === SERVER_EVENT.PROVIDER_KEY_CREATE)
@@ -500,7 +481,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a key its provider would refuse with a 403 is still kept, unverified, for every provider, and the provider is never asked whether it accepts it",
+    "a key its provider answers with a bare 403 is still kept: OpenAI and Gemini say it is invalid, Anthropic and Cursor leave it unverified",
     () =>
       Effect.gen(function* () {
         const googleKey = `${"AIza"}${"0".repeat(31)}rfsd`;
@@ -509,19 +490,8 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           [KEY.ANTHROPIC, HTTP_STATUS.FORBIDDEN],
           [KEY.OPENAI, HTTP_STATUS.FORBIDDEN],
           [KEY.CURSOR, HTTP_STATUS.FORBIDDEN],
+          [googleKey, HTTP_STATUS.FORBIDDEN],
         ]);
-
-        answerGemini(
-          new Map([
-            [
-              googleKey,
-              jsonResponse(
-                { error: { code: 403, message: "Your API key was reported as leaked." } },
-                HTTP_STATUS.FORBIDDEN,
-              ),
-            ],
-          ]),
-        );
 
         const { owner, ask, checks } = yield* openAccounts({
           ring: KEK.ONE,
@@ -530,28 +500,105 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         });
 
         const saves = [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC],
-          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI],
-          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR],
-          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey],
+          [PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC, PROVIDER_KEY_STATUS.UNVERIFIED],
+          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI, PROVIDER_KEY_STATUS.INVALID],
+          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, PROVIDER_KEY_STATUS.UNVERIFIED],
+          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey, PROVIDER_KEY_STATUS.INVALID],
         ] as const;
 
-        for (const [provider, key] of saves) {
+        for (const [provider, key, stands] of saves) {
           const saved = keysOf(yield* ask(save(owner, provider, key)));
 
           assert.equal(saved.rejected, undefined, provider);
           assert.deepEqual(
             saved.keys.filter((kept) => kept.provider === provider).map((kept) => kept.status),
-            [PROVIDER_KEY_STATUS.UNVERIFIED],
+            [stands],
             provider,
           );
         }
 
         assert.deepEqual(
           checks.map((check) => check.url),
-          [FAST_CHECK_URL],
-          "only fast mode is asked about, after the save",
+          [FAST_CHECK_URL, OPENAI_MODELS_URL, CURSOR_MODELS_URL, GEMINI_MODELS_URL],
+          "each provider is asked once about its own key",
         );
+      }),
+  );
+
+  it.effect.each([
+    {
+      status: 401,
+      type: "authentication_error",
+      message: "invalid x-api-key",
+      stands: PROVIDER_KEY_STATUS.INVALID,
+    },
+    {
+      status: 403,
+      type: "permission_error",
+      message: "Your API key does not have permission to use the specified resource.",
+      stands: PROVIDER_KEY_STATUS.INVALID,
+    },
+    {
+      status: 402,
+      type: "billing_error",
+      message: "There is an issue with your billing.",
+      stands: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
+    },
+    {
+      status: 400,
+      type: "invalid_request_error",
+      message: "Your credit balance is too low to access the Anthropic API.",
+      stands: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
+    },
+    {
+      status: 529,
+      type: "overloaded_error",
+      message: "Overloaded",
+      stands: PROVIDER_KEY_STATUS.UNVERIFIED,
+    },
+  ])(
+    "an Anthropic key answered $status $type is kept, and the save itself answers it $stands",
+    ({ status, type, message, stands }) =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts({
+          ring: KEK.ONE,
+          fast: new Map([
+            [KEY.ANTHROPIC, jsonResponse({ type: "error", error: { type, message } }, status)],
+          ]),
+        });
+
+        const saved = keysOf(
+          yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
+        );
+
+        assert.equal(saved.rejected, undefined);
+        assert.deepEqual(
+          saved.keys.map((kept) => kept.status),
+          [stands],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Cursor key on the free plan is kept, and the save itself answers it ineligible",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, logged } = yield* openAccounts({
+          ring: KEK.ONE,
+          cursor: jsonResponse(
+            { error: { code: "plan_required", message: "Please upgrade to Pro." } },
+            HTTP_STATUS.FORBIDDEN,
+          ),
+        });
+
+        const saved = keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR)));
+        assert.equal(saved.rejected, undefined);
+
+        assert.deepEqual(
+          saved.keys.map((kept) => kept.status),
+          [PROVIDER_KEY_STATUS.INELIGIBLE],
+        );
+        assert.ok(logged.every((line) => !line.includes(KEY.CURSOR)));
       }),
   );
 
@@ -566,7 +613,13 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const toCursor = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.OPENAI));
         const fromCursor = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.CURSOR));
 
-        for (const answered of [misplaced, reversed, toCursor, fromCursor]) {
+        const fromLegacyCursor = yield* ask(
+          save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.CURSOR_LEGACY),
+        );
+
+        const answers = [misplaced, reversed, toCursor, fromCursor, fromLegacyCursor];
+
+        for (const answered of answers) {
           assert.deepEqual(keysOf(answered), {
             keys: [],
             rejected: PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
@@ -575,13 +628,13 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         assert.deepEqual(checks, [], "a misplaced key is sent to no provider");
 
-        for (const key of [KEY.ANTHROPIC, KEY.OPENAI, KEY.CURSOR]) {
+        for (const key of [KEY.ANTHROPIC, KEY.OPENAI, KEY.CURSOR, KEY.CURSOR_LEGACY]) {
           assert.ok(
             logged.every((line) => !line.includes(key)),
             "no line logs a key",
           );
 
-          for (const answered of [misplaced, reversed, toCursor, fromCursor]) {
+          for (const answered of answers) {
             assert.ok(!answered.text.includes(key));
           }
         }
@@ -723,7 +776,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a deployment without a ring, or with one it cannot read, is unavailable, and the log names the shape and never the value",
+    "a deployment without a ring, or with one it cannot read, is unavailable, and no log carries the ring or the key",
     () =>
       Effect.gen(function* () {
         const malformed = "1:not-a-key-at-all";
@@ -743,7 +796,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         assert.deepEqual({ status: none.status, body: none.body }, unavailable);
         assert.deepEqual({ status: unreadable.status, body: unreadable.body }, unavailable);
-        assert.ok(logged.length > 0);
         assert.ok(logged.every((line) => !line.includes(malformed) && !line.includes(KEY.OPENAI)));
       }),
   );
@@ -969,6 +1021,67 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         yield* refresh(other);
 
         assert.deepEqual([byOwner, asked()], [2, 2]);
+      }),
+  );
+
+  it.effect.each([PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN, PROVIDER_KEY_KIND.CHATGPT_OAUTH])(
+    "a %s plan's limit stands to its named reset when Settings opens, and a refresh the member asks for lifts it where the plan answers with room",
+    (kind) =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const device = fakeDeviceAuth();
+        device.state.codePollStatus = HTTP_STATUS.OK;
+        yield* TestClock.adjust("1 hour");
+        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.days(3));
+
+        const { owner, ask } = yield* openAccounts({
+          ring: KEK.ONE,
+          auth: device.auth,
+          provider: new Map([[SETUP_TOKEN, HTTP_STATUS.OK]]),
+          usage: () =>
+            jsonResponse({
+              rate_limit: {
+                primary_window: {
+                  used_percent: 99,
+                  limit_window_seconds: 604_800,
+                  reset_at: resetsAt / 1000,
+                },
+              },
+            }),
+        });
+
+        if (kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH) yield* connectPlan(ask, owner);
+        else yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
+
+        yield* db
+          .update(accountProviderKey)
+          .set({
+            status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+            statusAt: new Date(yield* Clock.currentTimeMillis),
+            limitResetsAt: new Date(resetsAt),
+          })
+          .where(eq(accountProviderKey.userId, owner));
+        yield* TestClock.adjust("10 minutes");
+
+        const opened = keysOf(yield* ask(request(owner))).subscriptions?.[0];
+
+        const refreshed = keysOf(
+          yield* ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/usage",
+              body: { subscriptionId: opened?.id ?? "" },
+            }),
+          ),
+        ).subscriptions?.[0];
+
+        expect([
+          [opened?.status, opened?.limitResetsAt],
+          [refreshed?.status, refreshed?.limitResetsAt],
+        ]).toEqual([
+          [PROVIDER_KEY_STATUS.LIMIT_REACHED, resetsAt],
+          [PROVIDER_KEY_STATUS.VERIFIED, undefined],
+        ]);
       }),
   );
 

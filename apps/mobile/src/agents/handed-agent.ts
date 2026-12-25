@@ -1,57 +1,11 @@
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import { selectAccountId } from "@repo/host/app-state-reads";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { handedValue } from "../handed-value.js";
 
-const HAND_LIFE_MILLIS = 3000;
+const handedAgent = handedValue<FollowedAgent>();
 
-interface Handed {
-  readonly accountId: string;
-  readonly agent: FollowedAgent;
-  readonly at: number;
-}
-
-let handed: Handed | undefined;
-
-function handedLately(at: number): boolean {
-  const age = Date.now() - at;
-
-  return age >= 0 && age <= HAND_LIFE_MILLIS;
-}
-
-export function useHandedAgentSignOut(signedIn: boolean): void {
-  useEffect(() => {
-    if (!signedIn) handed = undefined;
-  }, [signedIn]);
-}
-
-export function useHandAgent(): (agent: FollowedAgent) => void {
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-
-  return useCallback(
-    (agent) => {
-      handed = accountId === undefined ? undefined : { accountId, agent, at: Date.now() };
-    },
-    [accountId],
-  );
-}
+export const useHandedAgentSignOut = handedAgent.useSignOut;
+export const useHandAgent = handedAgent.useHand;
 
 export function useHandedAgent(agentId: string): FollowedAgent | undefined {
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-
-  const [taken] = useState(() =>
-    handed !== undefined &&
-    handed.accountId === accountId &&
-    handed.agent.id === agentId &&
-    handedLately(handed.at)
-      ? handed
-      : undefined,
-  );
-
-  useEffect(() => {
-    if (taken !== undefined && handed === taken) handed = undefined;
-  }, [taken]);
-
-  return taken?.agent;
+  return handedAgent.useTake(agentId);
 }

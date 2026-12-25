@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   agentQueueNow,
@@ -10,7 +11,7 @@ import {
   queueAgentMessage,
 } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
-import { listComposerDrafts, upsertComposerDraft } from "@repo/database/models/composer-drafts";
+import { upsertComposerDraft } from "@repo/database/models/composer-drafts";
 import { listLaterItems } from "@repo/database/models/later-items";
 import {
   readManagerChatPage,
@@ -23,7 +24,11 @@ import {
   readMessageReactions,
 } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
-import { createTask, readTask } from "@repo/database/models/task-store";
+import {
+  linkSlackInstallation,
+  recordSlackChatMessage,
+} from "@repo/database/models/slack-installation-store";
+import { readTask } from "@repo/database/models/task-store";
 import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -34,6 +39,7 @@ import { messages } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
@@ -61,7 +67,7 @@ import {
   attachmentUploadAnswerSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
@@ -76,10 +82,7 @@ import {
 } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_CLAIMS, MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
-import {
-  AGENT_LINE_PREVIEW_API_VERSION,
-  messagePreviewAnswerSchema,
-} from "@repo/features/message-preview-wire";
+import { messagePreviewAnswerSchema } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
@@ -99,7 +102,9 @@ import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
+import { listComposerDrafts } from "../live/reads/composer-drafts.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
+import type { SlackWebApi } from "../slack/slack-bot.js";
 import { CLIENT_UPLOAD_LANDING_SECONDS } from "../storage/client-uploads.js";
 import {
   AGENT,
@@ -135,6 +140,7 @@ import {
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
+import { runnerContent } from "./coder-host/runner-message.js";
 import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { REPOSITORY_REFUSAL } from "./repository-shell.js";
@@ -405,6 +411,251 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
+    "four uploaded screenshots past the 3 MB inline cap send once by reference, deliver as file-backed vision blocks, and refuse another user's token, animated GIFs, or oversized images",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, other, task, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        yield* joinWorkspace(task.workspaceId, other);
+
+        const uploadPng = (marker: number, size: number) =>
+          Effect.gen(function* () {
+            const bytes = new Uint8Array(size);
+            bytes.set(pngBytes(2, 2));
+            bytes[bytes.byteLength - 1] = marker;
+
+            const presigned = readAnswer(
+              attachmentUploadAnswerSchema,
+              HOSTED_HTTP_STATUS.OK,
+              yield* ask(
+                request(AGENT_ATTACHMENT_UPLOADS, owner, {
+                  method: "POST",
+                  body: { mediaType: "image/png", byteCount: bytes.byteLength },
+                }),
+              ),
+            );
+
+            blobs.acceptUpload(presigned.url, "image/png", bytes);
+
+            return {
+              upload: presigned.upload,
+              stored: new URL(presigned.url).pathname.slice(1),
+              byteCount: bytes.byteLength,
+            };
+          });
+
+        const shots = yield* Effect.forEach([1, 2, 3, 4], (marker) => uploadPng(marker, 1_300_000));
+
+        const body = {
+          text: "Compare all four screenshots.",
+          clientKey: randomUUID(),
+          attachments: shots.map((shot, index) => ({
+            name: `shot-${index + 1}.png`,
+            mediaType: "image/png",
+            upload: shot.upload,
+            byteCount: shot.byteCount,
+          })),
+        };
+
+        const sent = yield* ask(messageAs(owner, agent.id, body));
+        const handed = agentSessions.sent.at(-1)?.message.message;
+
+        expect(sent.status).toBe(HOSTED_HTTP_STATUS.ACCEPTED);
+        expect(JSON.stringify(body).length).toBeLessThan(2_500);
+        expect(Arr.isArray(handed)).toBe(true);
+
+        const files = Arr.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
+
+        expect(
+          files.map((part) => [
+            part.filename,
+            part.data,
+            part.providerOptions?.[STORED_FILE_OPTION],
+          ]),
+        ).toStrictEqual(
+          shots.map((shot, index) => [
+            `shot-${index + 1}.png`,
+            "",
+            { blobKey: shot.stored, byteCount: shot.byteCount },
+          ]),
+        );
+
+        expect(
+          [...blobs.objects.values()].filter((object) => object.bytes.byteLength === 1_300_000)
+            .length,
+        ).toBe(4);
+
+        const rendered = runnerContent(handed ?? "", {
+          harness: "Claude Code",
+          lineId: "line-1",
+          attachments: "/home/agent/.user_uploaded",
+          fetches: true,
+          fileImages: true,
+        });
+
+        const imageBlocks = rendered.content.filter((block) => block.type === "image");
+
+        expect(imageBlocks).toHaveLength(4);
+        expect(
+          imageBlocks.every(
+            (block) =>
+              block.source.type === "file" &&
+              block.source.media_type === "image/png" &&
+              block.source.path.startsWith("/home/agent/.user_uploaded/line-1/"),
+          ),
+        ).toBe(true);
+        expect(rendered.files).toHaveLength(4);
+        expect(JSON.stringify(rendered.content).length).toBeLessThan(2_000);
+
+        const legacy = runnerContent(handed ?? "", {
+          harness: "Claude Code",
+          lineId: "line-1",
+          attachments: "/home/agent/.user_uploaded",
+          fetches: true,
+          fileImages: false,
+        });
+
+        expect(legacy.content.filter((block) => block.type === "image")).toHaveLength(0);
+        expect(legacy.files).toHaveLength(4);
+
+        const stolen = yield* uploadPng(9, 1_000);
+
+        const theft = yield* ask(
+          messageAs(other, agent.id, {
+            text: "Steal owner upload",
+            clientKey: randomUUID(),
+            attachments: [
+              {
+                name: "stolen.png",
+                mediaType: "image/png",
+                upload: stolen.upload,
+                byteCount: stolen.byteCount,
+              },
+            ],
+          }),
+        );
+
+        expect(theft).toStrictEqual(
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT),
+        );
+
+        const gifHead = [
+          0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xff, 0xff, 0xff,
+        ];
+
+        const gifFrame = [
+          0x21, 0xf9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+          0x01, 0x00, 0x00, 0x02, 0x01, 0x44, 0x00,
+        ];
+
+        const uploadGif = (frames: number) =>
+          Effect.gen(function* () {
+            const bytes = new Uint8Array([
+              ...gifHead,
+              ...Array.from({ length: frames }, () => gifFrame).flat(),
+              0x3b,
+            ]);
+
+            const presigned = readAnswer(
+              attachmentUploadAnswerSchema,
+              HOSTED_HTTP_STATUS.OK,
+              yield* ask(
+                request(AGENT_ATTACHMENT_UPLOADS, owner, {
+                  method: "POST",
+                  body: { mediaType: "image/gif", byteCount: bytes.byteLength },
+                }),
+              ),
+            );
+
+            blobs.acceptUpload(presigned.url, "image/gif", bytes);
+
+            return { upload: presigned.upload, byteCount: bytes.byteLength };
+          });
+
+        const animated = yield* uploadGif(2);
+
+        const animatedAnswer = yield* ask(
+          messageAs(owner, agent.id, {
+            text: "Animated gif",
+            clientKey: randomUUID(),
+            attachments: [
+              {
+                name: "loop.gif",
+                mediaType: "image/gif",
+                upload: animated.upload,
+                byteCount: animated.byteCount,
+              },
+            ],
+          }),
+        );
+
+        expect(animatedAnswer).toStrictEqual(
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT),
+        );
+
+        const still = yield* uploadGif(1);
+
+        const stillAnswer = yield* ask(
+          messageAs(owner, agent.id, {
+            text: "Still gif",
+            clientKey: randomUUID(),
+            attachments: [
+              {
+                name: "still.gif",
+                mediaType: "image/gif",
+                upload: still.upload,
+                byteCount: still.byteCount,
+              },
+            ],
+          }),
+        );
+
+        expect(stillAnswer.status).toBe(HOSTED_HTTP_STATUS.ACCEPTED);
+
+        const oversized = new Uint8Array(AGENT_BOUNDS.MAX_IMAGE_BYTES + 1_000);
+        oversized.set(pngBytes(2, 2));
+
+        const disguised = readAnswer(
+          attachmentUploadAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(
+            request(AGENT_ATTACHMENT_UPLOADS, owner, {
+              method: "POST",
+              body: { mediaType: "video/mp4", byteCount: oversized.byteLength },
+            }),
+          ),
+        );
+
+        blobs.acceptUpload(disguised.url, "video/mp4", oversized);
+
+        const disguisedAnswer = yield* ask(
+          messageAs(owner, agent.id, {
+            text: "Oversized disguised PNG",
+            clientKey: randomUUID(),
+            attachments: [
+              {
+                name: "huge.png",
+                mediaType: "video/mp4",
+                upload: disguised.upload,
+                byteCount: oversized.byteLength,
+              },
+            ],
+          }),
+        );
+
+        expect(disguisedAnswer).toStrictEqual(
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT),
+        );
+      }),
+  );
+
+  it.effect(
     "a member's upload gone from storage or past its landing window is refused, and the agent is handed nothing",
     () =>
       Effect.gen(function* () {
@@ -625,7 +876,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [[], [], []],
           "the owner's Start is all the harness heard",
         );
-        assert.ok(Option.isSome(yield* readTask(owner, task.id)));
+        assert.ok(Option.isSome(yield* readTask(yield* memberDb(owner), task.id)));
       }),
   );
 
@@ -739,7 +990,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(deleted.body));
         assert.deepEqual(again, notFound);
         assert.deepEqual([agentSessions.canceled, agentSessions.reset], [[], [sessionId]]);
-        assert.ok(Option.isSome(yield* readTask(owner, task.id)));
+        assert.ok(Option.isSome(yield* readTask(yield* memberDb(owner), task.id)));
       }),
   );
 
@@ -780,7 +1031,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [owner],
         );
 
-        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
+        yield* removeProviderKey(
+          owner,
+          task.workspaceId,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
 
         const read = readAnswer(
           agentMessagesAnswerSchema,
@@ -817,7 +1073,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "an agent in a VM on its starter's Mac is offered the harnesses its payer reaches, as a cloud agent is",
     () =>
       Effect.gen(function* () {
-        const { owner, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+        const { owner, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
           running: false,
         });
 
@@ -827,7 +1083,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
             .where(eq(agentTable.id, agent.id)),
         );
-        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
+        yield* removeProviderKey(
+          owner,
+          task.workspaceId,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
 
         const read = readAnswer(
           agentMessagesAnswerSchema,
@@ -1283,11 +1544,9 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         assert.deepEqual(
-          (yield* readManagerChatPage(owner, agent.id, { limit: 10 })).map((message) => [
-            message.id,
-            message.authorUserId,
-            message.text,
-          ]),
+          (yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 })).map(
+            (message) => [message.id, message.authorUserId, message.text],
+          ),
           [[id, owner, "Cut the release."]],
         );
       }),
@@ -1419,7 +1678,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* send(next, "Tag it v2.", true),
         );
 
-        const chat = yield* readManagerChatPage(owner, agent.id, { limit: 10 });
+        const chat = yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 });
 
         assert.equal(landed.messageId, next);
         assert.ok(
@@ -1590,7 +1849,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const release = yield* sendIn("Cut the release?");
         const reply = yield* sendIn("Not yet.", release);
 
-        const repliedAt = (yield* readManagerChatThread(owner, agent.id, release))
+        const repliedAt = (yield* readManagerChatThread(yield* memberDb(owner), agent.id, release))
           .find((message) => message.id === reply)
           ?.createdAt.getTime();
 
@@ -1681,7 +1940,10 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* chatSend(other, agent.id), notFound);
         assert.deepEqual(yield* chatSend(owner, coder.agent.id), notFound);
         assert.equal(agentSessions.sent.length, sends);
-        assert.deepEqual(yield* readManagerChatPage(owner, agent.id, { limit: 10 }), []);
+        assert.deepEqual(
+          yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 }),
+          [],
+        );
       }),
   );
 
@@ -1700,7 +1962,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.id, agent.id));
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
           id: "m1",
           clientKey: randomUUID(),
@@ -1779,7 +2041,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.id, agent.id));
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
           id: "m1",
           clientKey: randomUUID(),
@@ -1927,7 +2189,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.id, agent.id));
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
           id: chosen,
           clientKey: randomUUID(),
@@ -1986,7 +2248,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [chosen],
         );
         assert.deepEqual(
-          (yield* readManagerChatPage(owner, agent.id, { limit: 10 })).map(
+          (yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 })).map(
             (message) => message.text,
           ),
           ["Send the invites Monday."],
@@ -2030,21 +2292,23 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const now = new Date(yield* Clock.currentTimeMillis);
 
         const write = (id: string, author: ManagerChatAuthor, text: string) =>
-          writeManagerChatMessage(owner, {
-            agentId: agent.id,
-            id,
-            clientKey: randomUUID(),
-            authorKind: author,
-            authorUserId: author === MANAGER_CHAT_AUTHOR.PERSON ? owner : null,
-            authorName: author === MANAGER_CHAT_AUTHOR.PERSON ? "Ada" : "Manager",
-            text,
-            attachments: [],
-            inReplyTo: null,
-            broadcast: false,
-            turnId: null,
-            lineId: null,
-            now,
-          });
+          Effect.flatMap(memberDb(owner), (db) =>
+            writeManagerChatMessage(db, {
+              agentId: agent.id,
+              id,
+              clientKey: randomUUID(),
+              authorKind: author,
+              authorUserId: author === MANAGER_CHAT_AUTHOR.PERSON ? owner : null,
+              authorName: author === MANAGER_CHAT_AUTHOR.PERSON ? "Ada" : "Manager",
+              text,
+              attachments: [],
+              inReplyTo: null,
+              broadcast: false,
+              turnId: null,
+              lineId: null,
+              now,
+            }),
+          );
 
         yield* write("m1", MANAGER_CHAT_AUTHOR.PERSON, "Send the invites Friday.");
         yield* write("m2", MANAGER_CHAT_AUTHOR.AGENT, "Will do.");
@@ -2080,7 +2344,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.ok(words.includes("Before:\\nSend the invites Friday."), words);
         assert.ok(words.includes("After:\\nSend the invites Monday."), words);
 
-        const chat = yield* readManagerChatPage(owner, agent.id, { limit: 10 });
+        const chat = yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 });
 
         assert.deepEqual(
           chat.map((message) => [message.id, message.text, message.editedAt !== null]),
@@ -2101,57 +2365,148 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "an agent's message previews under its sender to a build that reads who sent it, and is not found by an older build or a stranger",
+    "a member's edit of their own Manager chat message rewrites its post in Slack without its shared files' markers, and one with no post there changes nothing in Slack",
     () =>
       Effect.gen(function* () {
-        const { owner, other, agent, ask } = yield* messagedAgent(fakeAgentSessions(), undefined);
-        const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
-        const messageId = randomUUID();
+        const updates: Readonly<Record<string, string>>[] = [];
 
-        yield* Database.use((db) =>
-          db.insert(messages).values({
-            userId: owner,
-            conversationId: stored.conversationId,
-            seq: 1_000_001,
-            clientId: messageId,
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: "Opened the pull request." }],
-            metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
-            placedAt: new Date(0),
-            sender: MESSAGE_SENDER.AGENT,
-            senderName: "Worker",
-            senderAgentId: agent.id,
-          }),
-        );
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "chat.update") updates.push(args);
 
-        const previewed = (bearer: string, apiVersion: number) => {
-          const asked = request(`/api/agents/{id}/messages/${messageId}/preview`, bearer, {
-            id: agent.id,
-          });
-
-          const headers = new Headers(asked.headers);
-          headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.30.0`);
-          headers.set(CLIENT_HEADER.API_VERSION, String(apiVersion));
-
-          return ask(new Request(asked, { headers }));
+          return Effect.succeed({ ok: true });
         };
 
-        const { preview } = readAnswer(
-          messagePreviewAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* previewed(owner, AGENT_LINE_PREVIEW_API_VERSION),
-        );
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions, slack });
+        const { owner, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
 
-        expect(preview).toMatchObject({
-          authorAgentId: agent.id,
-          authorName: "Worker",
-          text: "Opened the pull request.",
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const { organizationId } = manager;
+        yield* linkSlackInstallation({
+          organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
         });
 
-        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+        const write = (id: string) =>
+          Effect.flatMap(Clock.currentTimeMillis, (now) =>
+            Effect.flatMap(memberDb(owner), (db) =>
+              writeManagerChatMessage(db, {
+                agentId: agent.id,
+                id,
+                clientKey: randomUUID(),
+                authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+                authorUserId: owner,
+                authorName: "Ada",
+                text: "[Picture 1] Send the invites Friday.",
+                attachments: [{ name: "Picture 1", mediaType: "image/png", url: "" }],
+                inReplyTo: null,
+                broadcast: false,
+                turnId: null,
+                lineId: null,
+                now: new Date(now),
+              }),
+            ),
+          );
 
-        expect(yield* previewed(owner, AGENT_LINE_PREVIEW_API_VERSION - 1)).toEqual(notFound);
-        expect(yield* previewed(other, AGENT_LINE_PREVIEW_API_VERSION)).toEqual(notFound);
+        yield* write("mirrored");
+        yield* write("unmirrored");
+        yield* recordSlackChatMessage({
+          agentId: agent.id,
+          chatId: "mirrored",
+          organizationId,
+          channelId: "C0001",
+          ts: "1700000000.000200",
+          managerApp: false,
+          direct: false,
+        });
+
+        const edit = (messageId: string) =>
+          ask(
+            request(chatMessagePath(messageId), owner, {
+              method: "PATCH",
+              id: agent.id,
+              body: { text: "[Picture 1] Send the invites Monday.", clientKey: randomUUID() },
+            }),
+          );
+
+        for (const messageId of ["unmirrored", "mirrored"]) {
+          assert.equal(
+            readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, yield* edit(messageId))
+              .changed,
+            true,
+          );
+        }
+
+        assert.deepEqual(
+          updates.map(({ channel, ts, text, blocks }) => [
+            channel,
+            ts,
+            text,
+            blocks?.includes("(edited)"),
+          ]),
+          [["C0001", "1700000000.000200", "Send the invites Monday.", true]],
+        );
       }),
+  );
+
+  it.effect("an agent's message previews under its sender, and is not found by a stranger", () =>
+    Effect.gen(function* () {
+      const { owner, other, agent, ask } = yield* messagedAgent(fakeAgentSessions(), undefined);
+      const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
+      const messageId = randomUUID();
+
+      yield* Database.use((db) =>
+        db.insert(messages).values({
+          userId: owner,
+          conversationId: stored.conversationId,
+          seq: 1_000_001,
+          clientId: messageId,
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Opened the pull request." }],
+          metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+          placedAt: new Date(0),
+          sender: MESSAGE_SENDER.AGENT,
+          senderName: "Worker",
+          senderAgentId: agent.id,
+        }),
+      );
+
+      const previewed = (bearer: string) => {
+        const asked = request(`/api/agents/{id}/messages/${messageId}/preview`, bearer, {
+          id: agent.id,
+        });
+
+        const headers = new Headers(asked.headers);
+        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.30.0`);
+        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
+
+        return ask(new Request(asked, { headers }));
+      };
+
+      const { preview } = readAnswer(
+        messagePreviewAnswerSchema,
+        HOSTED_HTTP_STATUS.OK,
+        yield* previewed(owner),
+      );
+
+      expect(preview).toMatchObject({
+        authorAgentId: agent.id,
+        authorName: "Worker",
+        text: "Opened the pull request.",
+      });
+
+      const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+
+      expect(yield* previewed(other)).toEqual(notFound);
+    }),
   );
 });

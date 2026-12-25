@@ -932,6 +932,65 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
 });
 
+test.each([
+  { select: "one", multiple: false, afterSecond: ["news@acme.dev"] },
+  { select: "many", multiple: true, afterSecond: ["digest@acme.dev", "news@acme.dev"] },
+])(
+  "number keys pick a Focus card's options where the reader may pick $select, and leave digits typed in its reply alone",
+  async ({ multiple, afterSecond }) => {
+    const labels = ["digest@acme.dev", "news@acme.dev", "team@acme.dev"];
+
+    const asking: InboxItem = {
+      ...SENDER,
+      thread: (SENDER.thread ?? []).map((each) => ({
+        ...each,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: labels.map((label) => ({ label })),
+          multiple,
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      })),
+    };
+
+    handInbox([asking]);
+
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openView("Focus");
+
+    const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+    assert.ok(stack, "Focus draws its card");
+
+    const picked = () =>
+      labels.filter((label) =>
+        [...stack.querySelectorAll('[aria-checked="true"]')].some((row) =>
+          row.textContent?.includes(label),
+        ),
+      );
+
+    const press = (target: Element, key: string) =>
+      act(() => {
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+      });
+
+    const editor = composerEditor(stack);
+    act(() => editor.focus());
+    press(editor, "1");
+    expect(picked(), "a digit typed in the reply picks nothing").toEqual([]);
+    act(() => editor.blur());
+
+    press(document.body, "1");
+    expect(picked()).toEqual(["digest@acme.dev"]);
+
+    press(document.activeElement ?? document.body, "2");
+    expect(picked()).toEqual(afterSecond);
+  },
+);
+
 test("a reply the reader sends, or the agent answers, on a Focus card leaves the replies it drew standing", async () => {
   const read = note(SUBJECT.id, SUBJECT.title, [3_000, 5_000, 6_000]);
 

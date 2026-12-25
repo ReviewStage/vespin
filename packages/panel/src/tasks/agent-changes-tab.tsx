@@ -1,4 +1,3 @@
-import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import {
   type AgentChangedFile,
   CHANGED_FILE_STATUS,
@@ -50,7 +49,7 @@ import {
   ImageIcon,
   UnfoldVerticalIcon,
 } from "@repo/ui/icons";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   type ReactNode,
@@ -79,8 +78,7 @@ import {
   readHeld,
   repositoryFileQuery,
   repositoryPullRequestChangesQuery,
-  repositoryPullRequestPartRetryMutation,
-  useHeld,
+  useLiveRead,
 } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { pullRequestChangesQueryOptions } from "./agent-reads.js";
@@ -1480,7 +1478,12 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
   const [asked, setAsked] = useState(false);
 
   if (shown && !asked) setAsked(true);
-  const held = useHeld(repositoryPullRequestChangesQuery(asked ? source.pullRequest : undefined));
+
+  const {
+    held,
+    retry: ask,
+    retrying: out,
+  } = useLiveRead(repositoryPullRequestChangesQuery(asked ? source.pullRequest : undefined));
 
   const value = heldValue(held);
   const client = useQueryClient();
@@ -1493,18 +1496,6 @@ function useHeldChanges(source: PullRequestSource, shown: boolean): ChangesRead 
       value,
     );
   }, [value, client, workspaceId, repository, number]);
-
-  const { mutateAsync: retry, isPending: out } = useMutation(
-    repositoryPullRequestPartRetryMutation(),
-  );
-
-  const ask = useCallback(
-    () =>
-      void retry({ part: PULL_REQUEST_PART.CHANGES, workspaceId, repository, number }).catch(
-        () => undefined,
-      ),
-    [retry, workspaceId, repository, number],
-  );
 
   const answer = value ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 

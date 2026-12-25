@@ -1,0 +1,4 @@
+ALTER TABLE "held_push" ADD COLUMN "later_item_id" uuid;--> statement-breakpoint
+CREATE UNIQUE INDEX "held_push_user_later" ON "held_push" ("user_id","later_item_id");--> statement-breakpoint
+ALTER TABLE "held_push" ADD CONSTRAINT "held_push_later_item_id_later_item_id_fkey" FOREIGN KEY ("later_item_id") REFERENCES "later_item"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "held_push" DROP CONSTRAINT "held_push_one_subject", ADD CONSTRAINT "held_push_one_subject" CHECK (num_nonnulls("inbox_item_id", "agent_id", "later_item_id") = 1 and ("agent_id" is null) = ("turn_id" is null));

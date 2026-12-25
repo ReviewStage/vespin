@@ -24,7 +24,7 @@ CSS_FILES = [
 
 BOT = data(f"{ROOT}/packages/brand/assets/avatar/avatar-dark-400.png", "image/png")
 ACME = data(f"{ROOT}/.agents/skills/changelog-screenshots/assets/acme-mark.svg", "image/svg+xml")
-DEAN = data(f"{ROOT}/.agents/skills/changelog-screenshots/assets/dean-stratakos.jpg", "image/jpeg")
+DEAN = data(f"{ROOT}/.agents/skills/changelog-screenshots/assets/member-avatar.svg", "image/svg+xml")
 
 def dana(size):
     return (f'<span class="dana" style="width:{size}px;height:{size}px;font-size:{round(size*0.45)}px">D</span>')

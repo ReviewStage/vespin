@@ -1,4 +1,12 @@
-import { GAP, MARK_PROVIDER, ProviderButton, Stack } from "@repo/ui";
+import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  GAP,
+  MARK_PROVIDER,
+  ProviderButton,
+  Stack,
+} from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -46,13 +54,18 @@ function ProviderButtons(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="provider-button-words" title="Naming its own act">
         <div className="catalog-column">
-          <ProviderButton
-            provider={MARK_PROVIDER.GITHUB}
-            name="GitHub"
-            words="Install on GitHub"
-            primary
-            onPress={() => undefined}
-          />
+          <Stack gap={GAP.CONTROL}>
+            <ProviderButton
+              provider={MARK_PROVIDER.GITHUB}
+              name="GitHub"
+              words="Install on GitHub"
+              primary
+              onPress={() => undefined}
+            />
+            <Button variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.GATE}>
+              Use a personal access token instead
+            </Button>
+          </Stack>
         </div>
       </CatalogSection>
     </>

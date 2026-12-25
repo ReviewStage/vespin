@@ -18,6 +18,7 @@ import {
 import { DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { FAN_OUT } from "../fan-out.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import {
   CHATGPT_ACCESS,
@@ -156,7 +157,14 @@ const askUsage = /* @__PURE__ */ Effect.fnUntraced(function* (
   ring: KeyRing,
   row: ProviderKeyRow,
 ) {
-  const access = yield* refreshChatGptAccess(userId, ring, undefined, row.id, true);
+  const access = yield* refreshChatGptAccess(
+    userId,
+    row.organizationId,
+    ring,
+    undefined,
+    row.id,
+    true,
+  );
 
   if (access.outcome !== CHATGPT_ACCESS.READY) return Option.none<PlanUsageRead>();
   const usage = yield* askPlan(CHATGPT_USAGE_URL, access, UsageAnswerSchema);
@@ -194,26 +202,40 @@ const askAndKeep = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const read = yield* askUsage(userId, ring, row);
 
-  if (Option.isNone(read) || read.value.windows.length === 0) return;
+  if (Option.isNone(read) || read.value.windows.length === 0) return false;
   const { windows, resetCredits } = read.value;
   yield* setPlanUsageWindows(userId, row.id, windows, now, resetCredits);
-  const room = windows.every((window) => window.usedPercent < WINDOW_SPENT_PERCENT);
 
-  if (row.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED || !room) return;
-  yield* setPlanStatus(
-    userId,
-    PROVIDER_KEY_PROVIDER.OPENAI,
-    PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-    PROVIDER_KEY_STATUS.VERIFIED,
-    undefined,
-    now,
-    now,
-    row.id,
-  );
+  return windows.every((window) => window.usedPercent < WINDOW_SPENT_PERCENT);
 });
 
-const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, ring: KeyRing) {
-  const rows = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+const askAndLift = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  ring: KeyRing,
+  row: ProviderKeyRow,
+) {
+  const now = yield* DateTime.nowAsDate;
+  const room = yield* askAndKeep(userId, ring, row, now);
+
+  if (row.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED || !room) return;
+  yield* setPlanStatus({
+    userId,
+    provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    limitResetsAt: undefined,
+    savedBy: now,
+    now,
+    subscriptionId: row.id,
+  });
+});
+
+const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  ring: KeyRing,
+) {
+  const rows = yield* listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
   const now = yield* DateTime.nowAsDate;
   const since = new Date(now.getTime() - Duration.toMillis(FRESH_FOR));
   yield* Effect.forEach(
@@ -223,18 +245,14 @@ const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, ring
         if (!(yield* claimPlanUsageAsk(userId, row.id, now, since))) return;
         yield* askAndKeep(userId, ring, row, now);
       }),
-    { concurrency: "unbounded", discard: true },
+    { concurrency: FAN_OUT.CHATGPT, discard: true },
   );
 });
 
-export function readChatGptUsage(userId: string, ring: KeyRing) {
-  return Effect.ignore(Effect.tapError(askDue(userId, ring), logStoreFailure));
+export function readChatGptUsage(userId: string, workspaceId: string, ring: KeyRing) {
+  return Effect.ignore(Effect.tapError(askDue(userId, workspaceId, ring), logStoreFailure));
 }
 
 export function rereadPlanUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {
-  return Effect.ignore(
-    Effect.flatMap(DateTime.nowAsDate, (now) => askAndKeep(userId, ring, row, now)).pipe(
-      Effect.tapError(logStoreFailure),
-    ),
-  );
+  return Effect.ignore(Effect.tapError(askAndLift(userId, ring, row), logStoreFailure));
 }

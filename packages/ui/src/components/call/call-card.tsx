@@ -9,9 +9,8 @@ import {
 } from "../card/card.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { KeepFocus } from "../keep-focus/keep-focus.js";
-import { OneLine } from "../one-line/one-line.js";
-import { TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { CallBar, type CallLevels, type CallMuteState, type CallStatus } from "./call-controls.js";
+import { CallBar, type CallLevels, type CallMuteState, type CallShare } from "./call-controls.js";
+import { CallShareStrip } from "./call-share.js";
 
 const CALL_CARD_LABEL = "Call";
 
@@ -37,12 +36,10 @@ const CARD =
 
 function CallCardHead({
   agent,
-  taskName,
   titled,
   onReturn,
 }: {
   agent: CallAgent;
-  taskName: string | undefined;
   titled: boolean;
   onReturn: () => void;
 }): React.JSX.Element {
@@ -58,22 +55,16 @@ function CallCardHead({
           hint={titled ? false : undefined}
         />
       </span>
-      {taskName === undefined ? null : (
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} className="min-w-0">
-          <OneLine>{taskName}</OneLine>
-        </Text>
-      )}
     </div>
   );
 }
 
 export function CallCard({
   agent,
-  taskName,
-  status,
   microphone,
   speaker,
   levels,
+  share,
   surface,
   onReturn,
   onEnd,
@@ -81,11 +72,10 @@ export function CallCard({
   onLeft,
 }: {
   agent: CallAgent;
-  taskName: string | undefined;
-  status: CallStatus | undefined;
   microphone: CallMuteState;
   speaker: CallMuteState;
   levels?: CallLevels | undefined;
+  share?: CallShare | undefined;
   surface: CallCardSurface;
   onReturn: () => void;
   onEnd: () => void;
@@ -100,15 +90,15 @@ export function CallCard({
 
   const body = (
     <>
-      <CallCardHead agent={agent} taskName={taskName} titled={inWindow} onReturn={onReturn} />
+      <CallCardHead agent={agent} titled={inWindow} onReturn={onReturn} />
       <div>
+        {inWindow ? null : <CallShareStrip share={share} />}
         <CallBar
-          status={status}
           microphone={microphone}
           speaker={speaker}
           levels={levels}
+          share={share}
           onEnd={onEnd}
-          titled={inWindow}
         />
       </div>
     </>

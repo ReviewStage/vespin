@@ -14,6 +14,7 @@ import {
 import { MANAGER_CHAT_REACTION_FACES } from "@repo/features/manager-chat-view";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { AppStateSnapshot } from "./app-state.js";
+import { pinnedRootsOf } from "./message-caps.js";
 import type { PooledMessage } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 
@@ -262,6 +263,12 @@ function chatThreadsOf(rows: readonly PooledMessage[]) {
   );
 }
 
+function pinnedRowsOf(rows: readonly PooledMessage[]): readonly PooledMessage[] {
+  const roots = pinnedRootsOf(rows);
+
+  return rows.filter((row) => roots.has(row.threadRoot ?? row.chatId ?? ""));
+}
+
 function stagedMessage(items: readonly InboxItem[], agentId: string, messageId: string): boolean {
   return items.some(
     (item) =>
@@ -338,6 +345,9 @@ export function deviceMessagesAppState(
         [POOL_INDEX.ITEM]: threads,
         [POOL_INDEX.CHAT]: Object.fromEntries(
           chats.map(({ agentId, rows }) => [agentId, { rows: rows.filter((row) => row.topLevel) }]),
+        ),
+        [POOL_INDEX.PINNED]: Object.fromEntries(
+          chats.map(({ agentId, rows }) => [agentId, { rows: pinnedRowsOf(rows) }]),
         ),
       },
     },

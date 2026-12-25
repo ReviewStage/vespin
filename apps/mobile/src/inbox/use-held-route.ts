@@ -29,7 +29,7 @@ import { HELD_STANDING, heldRead, heldValue } from "@repo/host/held-read";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useInboxRowsSource } from "../host/host-provider.js";
+import { useInboxRowsSource } from "../host/inbox-rows-context.js";
 import { useOnTab } from "../tab-route.js";
 import { useHeldAgentOf } from "../tasks/task-windows.js";
 

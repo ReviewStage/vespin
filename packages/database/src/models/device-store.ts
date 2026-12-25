@@ -38,6 +38,7 @@ import {
   lt,
   lte,
   ne,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -49,7 +50,7 @@ import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { machineCommandDeviceListener } from "../schemas/machine-command.js";
-import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
 import { markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
@@ -153,6 +154,22 @@ const hostStandsOnline: SQL | undefined = and(
   isNull(device.removedAt),
   isNotNull(device.home),
 );
+
+export const awayOnceReturned = (now: Date): SQL =>
+  sql`case when ${device.removedAt} is not null then ${now}::timestamptz else ${device.awayAt} end`;
+
+const lockHostOnline = SqlSchema.findAll({
+  Request: DeviceKeySchema,
+  Result: Schema.Struct({ online: Schema.Boolean }),
+  execute: ({ userId, id }) =>
+    Database.use((db) =>
+      db
+        .select({ online: sql<boolean>`${hostStandsOnline}` })
+        .from(device)
+        .where(and(eq(device.id, id), eq(device.userId, userId)))
+        .for("update"),
+    ),
+});
 
 const upsertDevice = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -479,6 +496,7 @@ const joinDevice = SqlSchema.findAll({
           set: {
             ...machineColumns({ machineId, model }),
             removedAt: null,
+            awayAt: awayOnceReturned(now),
             commandMode: sql`coalesce(${device.commandMode}, excluded.command_mode)`,
             alwaysAllowedApps: sql`coalesce(${device.alwaysAllowedApps}, excluded.always_allowed_apps)`,
             computerUse: sql`coalesce(${device.computerUse}, excluded.computer_use)`,
@@ -823,9 +841,12 @@ export function registerDevice(
   userId: string,
   registered: { readonly id: string; readonly name: string } & DeviceRegistration,
 ): DeviceEffect<boolean> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.flatMap(
-      upsertDevice({
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const [prior] = yield* lockHostOnline({ userId, id: registered.id });
+      const now = yield* DateTime.nowAsDate;
+
+      const rows = yield* upsertDevice({
         userId,
         ...registered,
         agentsFolder: registered.agentsFolder ?? null,
@@ -838,10 +859,14 @@ export function registerDevice(
           registered.setup === DEVICE_SETUP.FAILED ? (registered.setupFailure ?? null) : null,
         vmsUnavailable: registered.vmsUnavailable ?? null,
         now,
-      }),
-      (rows) =>
-        Effect.as(rows.length > 0 ? armHostAway(registered.id, now) : Effect.void, rows.length > 0),
-    ),
+      });
+
+      if (rows.length === 0) return false;
+
+      if (prior?.online !== true) yield* armHostAway(registered.id, now);
+
+      return true;
+    }),
   );
 }
 
@@ -974,6 +999,50 @@ export function devicesNamed(ids: readonly string[]): DeviceEffect<ReadonlyMap<s
     findNamed({ ids: [...new Set(ids)] }),
     (devices) => new Map(devices.map((device) => [device.id, device])),
   );
+}
+
+const findReachable = SqlSchema.findOneOption({
+  Request: Schema.Struct({ readerId: Schema.String, id: Schema.String }),
+  Result: DeviceSchema,
+  execute: ({ readerId, id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: device.id,
+          userId: device.userId,
+          name: device.name,
+          platform: device.platform,
+          machineId: device.machineId,
+          model: device.model,
+          lastSeenAt: device.lastSeenAt,
+          codexExecutable: device.codexExecutable,
+          cursorSdk: device.cursorSdk,
+          agyExecutable: device.agyExecutable,
+          setup: device.setup,
+          setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
+        })
+        .from(device)
+        .where(
+          and(
+            eq(device.id, id),
+            or(
+              eq(device.userId, readerId),
+              exists(
+                db
+                  .select({ one: member.id })
+                  .from(member)
+                  .innerJoin(sharer, eq(sharer.organizationId, member.organizationId))
+                  .where(and(eq(member.userId, device.userId), eq(sharer.userId, readerId))),
+              ),
+            ),
+          ),
+        ),
+    ),
+});
+
+export function deviceReachedBy(readerId: string, id: string): DeviceEffect<Option.Option<Device>> {
+  return findReachable({ readerId, id });
 }
 
 export function joinCommandDevice(

@@ -2,6 +2,10 @@ import { Database, type DatabaseServices, type StoreFailure } from "@repo/databa
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { BootPhaseColumnSchema } from "@repo/database/models/agent-boot-store";
 import {
+  PULL_REQUEST_IDENTITY,
+  PULL_REQUEST_MERGED,
+} from "@repo/database/models/agent-pull-requests";
+import {
   AGENT_BRIEF_OF_ROW,
   latestTurnsOfReached,
   PULL_REQUEST_OF_AGENT_BRANCH,
@@ -100,8 +104,8 @@ const findAgentTotals = SqlSchema.findOneOption({
       db
         .select({
           started: countDistinct(agentTable.id),
-          opened: count(agentPullRequest.agentId),
-          merged: sql<number>`count(*) filter (where ${agentPullRequest.state} = ${PULL_REQUEST_STATE.MERGED})`,
+          opened: sql<number>`count(distinct ${PULL_REQUEST_IDENTITY}) filter (where ${isNotNull(agentPullRequest.agentId)})`,
+          merged: sql<number>`count(distinct ${PULL_REQUEST_IDENTITY}) filter (where ${PULL_REQUEST_MERGED})`,
         })
         .from(agentTable)
         .leftJoin(agentPullRequest, eq(agentPullRequest.agentId, agentTable.id))

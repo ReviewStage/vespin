@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import { actFailureWords } from "../act.js";
 import { sandboxSizeQuery, useChooseSandboxSize } from "../workspace-sandbox-size.js";
 import { useMentionDoors } from "./task-mentions.js";
-import { useWordsWorkspace } from "./use-link-standing.js";
+import { chipWhere, useWordsWorkspace } from "./use-link-standing.js";
 
 const OUT_OF_MEMORY_WORDS = {
   KILLED: "The sandbox ran out of memory.",
@@ -27,12 +27,7 @@ function captionOf(offer: ReturnType<typeof outOfMemoryOffer>, standingGb: numbe
 }
 
 export function OutOfMemoryOffer({ outOfMemory }: { outOfMemory: OutOfMemory }): ReactNode {
-  const doors = useMentionDoors();
-
-  const workspace = useWordsWorkspace({
-    taskId: doors.holder?.taskId,
-    workspace: doors.place.workspace,
-  });
+  const workspace = useWordsWorkspace(chipWhere(useMentionDoors()));
 
   const manages = workspace !== undefined && managesWorkspace(workspace);
   const workspaceId = workspace?.id ?? "";

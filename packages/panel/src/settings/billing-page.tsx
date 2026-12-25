@@ -29,16 +29,21 @@ import {
   memberActor,
   SOMEONE_REASON,
 } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import { dollarsOf, useBillingUsage, useHeldBilling } from "../billing.js";
+import { dollarsOf, useBillingUsage } from "../billing.js";
 import { refusedShown } from "../failure-report.js";
-import { workspaceBillingRetryMutation, workspaceMembersQuery } from "../live-reads.js";
+import {
+  retryLiveRead,
+  useLiveRead,
+  workspaceBillingQuery,
+  workspaceMembersQuery,
+} from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -176,15 +181,15 @@ function MemberUsageSection({
               <SettingsRow
                 lead={SETTINGS_ROW_LEAD.FACE}
                 leading={
-                  <ReplayMask>
+                  <ReplayPrivate>
                     <ActorMark actor={actor} size={ACTOR_SIZE.ROW} />
-                  </ReplayMask>
+                  </ReplayPrivate>
                 }
-                label={name}
+                label={<ReplayPrivate>{name}</ReplayPrivate>}
               >
                 {() => (
                   <SettingsRowValue>
-                    <ReplayMask>{dollarsOf(row.amountMicroUsd)}</ReplayMask>
+                    <ReplayPrivate>{dollarsOf(row.amountMicroUsd)}</ReplayPrivate>
                   </SettingsRowValue>
                 )}
               </SettingsRow>
@@ -202,7 +207,7 @@ function OwnUsageSection({ total }: { total: number }): React.JSX.Element {
       <SettingsRow label={WORDS.OWN_CLOUD_AGENTS}>
         {() => (
           <SettingsRowValue>
-            <ReplayMask>{dollarsOf(total)}</ReplayMask>
+            <ReplayPrivate>{dollarsOf(total)}</ReplayPrivate>
           </SettingsRowValue>
         )}
       </SettingsRow>
@@ -312,15 +317,16 @@ function UsageSection({ status }: { status: BillingStatusAnswer }): React.JSX.El
 function StatusSection({
   workspace,
   status,
+  readHeldAgain,
   onSetupOpened,
 }: {
   workspace: Workspace;
   status: BillingStatusAnswer;
+  readHeldAgain: () => Promise<void>;
   onSetupOpened: () => void;
 }): React.JSX.Element {
   const { mutateAsync: sendSetup } = useMutation(actMutation(ACT_KIND.WORKSPACE_BILLING_SETUP));
   const { mutateAsync: sendPortal } = useMutation(actMutation(ACT_KIND.WORKSPACE_BILLING_PORTAL));
-  const { mutate: readHeldAgain } = useMutation(workspaceBillingRetryMutation());
   const opening = useAsyncAction(rejectionWords);
   const workspaceId = workspace.id;
 
@@ -336,7 +342,7 @@ function StatusSection({
     void opening
       .run(async () => {
         const current = await askAct(ACT_KIND.WORKSPACE_BILLING_STATUS, { workspaceId }).finally(
-          () => readHeldAgain({ workspaceId }),
+          () => void readHeldAgain(),
         );
 
         setupSent = !current.setUp;
@@ -397,11 +403,7 @@ function ManagedBillingPage({
 }): React.JSX.Element {
   const [waitingSince, setWaitingSince] = useState<number | undefined>(undefined);
 
-  const held = useHeldBilling(workspace.id);
-
-  const { mutate: readHeldAgain, mutateAsync: readHeldAgainNow } = useMutation(
-    workspaceBillingRetryMutation(),
-  );
+  const { held, retry: readHeldAgain } = useLiveRead(workspaceBillingQuery(workspace.id));
 
   const awaitingSetup = (setUp: boolean | undefined) =>
     waitingSince !== undefined && Date.now() - waitingSince < SETUP_POLL_LIMIT_MS && setUp !== true
@@ -411,12 +413,12 @@ function ManagedBillingPage({
   const heldStatus = heldValue(held);
 
   useEffect(() => {
-    readHeldAgain({ workspaceId: workspace.id });
-  }, [workspace.id, readHeldAgain]);
+    void readHeldAgain();
+  }, [readHeldAgain]);
 
   useQuery({
     queryKey: [QUERY_ROOT.WORKSPACE_BILLING_SETUP_AWAITED, workspace.id],
-    queryFn: () => readHeldAgainNow({ workspaceId: workspace.id }).then(() => null),
+    queryFn: () => retryLiveRead(workspaceBillingQuery(workspace.id)).then(() => null),
     enabled: waitingSince !== undefined,
     refetchInterval: () => awaitingSetup(heldStatus?.setUp),
     notifyOnChangeProps: [],
@@ -433,7 +435,7 @@ function ManagedBillingPage({
           line={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
           error={held}
-          onRetry={() => readHeldAgain({ workspaceId: workspace.id })}
+          onRetry={readHeldAgain}
         />
       </SettingsSection>
     );
@@ -449,6 +451,7 @@ function ManagedBillingPage({
       <StatusSection
         workspace={workspace}
         status={status}
+        readHeldAgain={readHeldAgain}
         onSetupOpened={() => setWaitingSince(Date.now())}
       />
       <UsageMonthSections workspace={workspace} readerId={readerId} />

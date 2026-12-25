@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { agentTable, type StoredPullRequest } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import {
@@ -18,19 +19,14 @@ export interface AgentRepositoryEntry {
   readonly pullRequest: StoredPullRequest | null;
 }
 
-const AgentRepositoryRowSchema = Schema.Struct({
-  repository: Schema.NullOr(Schema.String),
-  headBranch: Schema.NullOr(Schema.String),
+const AGENT_REPOSITORY_ROW_DECODERS = {
   pullRequest: Schema.NullOr(PublishedColumnSchema),
-  extraPosition: Schema.NullOr(Schema.Number),
-  extraRepository: Schema.NullOr(Schema.String),
-  extraHeadBranch: Schema.NullOr(Schema.String),
   extraPullRequest: Schema.NullOr(PublishedColumnSchema),
-});
+};
 
-const findAgentRepositories = SqlSchema.findAll({
+const findAgentRepositories = findRows({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  Result: AgentRepositoryRowSchema,
+  decode: AGENT_REPOSITORY_ROW_DECODERS,
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
       db

@@ -21,7 +21,7 @@ import {
 
 const TASK_LIST_PARTS = ["tasks", "agents"] as const;
 
-const TASK_LIST_ROWS = liveRowsInSlices(TASK_LIST_READ.parts);
+const TASK_LIST_ROWS = liveRowsInSlices(TASK_LIST_READ);
 
 type TaskListBeside = Pick<TaskListLiveAnswer, "taskWorkspaces" | "liveSince">;
 

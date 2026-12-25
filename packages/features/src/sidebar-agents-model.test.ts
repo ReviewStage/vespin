@@ -8,6 +8,7 @@ import {
   sidebarAgentList,
   sidebarAgentListUnread,
   sidebarExpandState,
+  withRevealsHeld,
 } from "./sidebar-agents-model.js";
 import { MANAGER_SORT } from "./workspace-managers-model.js";
 
@@ -226,18 +227,36 @@ it("narrows a sidebar list to unread agents while keeping Chief of Staff and Man
   });
 });
 
-it("opens a Manager to reveal the agent shown under it until Collapse all holds that agent's reveal back", () => {
+it("opens a Manager to reveal the agent shown under it until that Manager is folded over the same agent", () => {
   const nested = [{ id: "agent-invites" }];
+  const held = withRevealsHeld(undefined, "agent-invites", ["release"]);
 
   expect(
     [
-      { stored: false, shown: "agent-invites", revealHeld: undefined },
-      { stored: false, shown: "agent-invites", revealHeld: "agent-invites" },
-      { stored: false, shown: "agent-other", revealHeld: "agent-invites" },
-      { stored: true, shown: "agent-invites", revealHeld: "agent-invites" },
-      { stored: false, shown: undefined, revealHeld: undefined },
-    ].map((each) => managerDrawnOpen({ ...each, nested })),
-  ).toEqual([true, false, false, true, false]);
+      { stored: false, shown: "agent-invites", held: undefined },
+      { stored: false, shown: "agent-invites", held },
+      { stored: false, shown: "agent-invites", held: { ...held, shown: "agent-other" } },
+      { stored: true, shown: "agent-invites", held },
+      { stored: false, shown: undefined, held: undefined },
+    ].map((each) => managerDrawnOpen({ ...each, managerId: "release", nested })),
+  ).toEqual([true, false, true, true, false]);
+});
+
+it("keeps a Manager open to reveal the shown agent while another one is folded", () => {
+  const shown = "agent-invites";
+  const docsFolded = withRevealsHeld(undefined, shown, ["docs"]);
+
+  const releaseOpen = (held: typeof docsFolded) =>
+    managerDrawnOpen({
+      managerId: "release",
+      stored: false,
+      nested: [{ id: shown }],
+      shown,
+      held,
+    });
+
+  expect(releaseOpen(docsFolded)).toBe(true);
+  expect(releaseOpen(withRevealsHeld(docsFolded, shown, ["release"]))).toBe(false);
 });
 
 it("keeps a sidebar list standing through a move its rows draw for themselves, and not through one that regroups or reorders it", () => {

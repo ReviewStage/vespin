@@ -17,13 +17,14 @@ interface SocialSignInOptions {
   readonly callbackURL?: () => string | undefined;
   readonly onBegin?: () => void;
   readonly onStarted?: () => void;
+  readonly onFailed?: (provider: SocialProvider) => void;
 }
 
 const CURRENT_ADDRESS = () => `${window.location.pathname}${window.location.search}`;
 
 export function useSocialSignIn(
   client: SocialSignIn,
-  { callbackURL = CURRENT_ADDRESS, onBegin, onStarted }: SocialSignInOptions = {},
+  { callbackURL = CURRENT_ADDRESS, onBegin, onStarted, onFailed }: SocialSignInOptions = {},
 ): SocialSignInState {
   const opening = useMutation({
     mutationFn: async (provider: SocialProvider) => {
@@ -33,6 +34,7 @@ export function useSocialSignIn(
     },
     onMutate: () => onBegin?.(),
     onSuccess: () => onStarted?.(),
+    onError: (_error, provider) => onFailed?.(provider),
   });
 
   const [lastUsed, setLastUsed] = useState<SocialProvider>();

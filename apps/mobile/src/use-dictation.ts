@@ -11,12 +11,12 @@ import {
   wordsHandedBack,
 } from "@repo/ui-native";
 import {
+  AudioModule,
   getRecordingPermissionsAsync,
   RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   setIsAudioActiveAsync,
-  useAudioRecorder,
 } from "expo-audio";
 import { File } from "expo-file-system";
 import { useFocusEffect } from "expo-router";
@@ -45,7 +45,8 @@ const DICTATION_NOTE = {
 const SAMPLE_RATE = 16_000;
 
 const RECORDING = {
-  ...RecordingPresets.HIGH_QUALITY,
+  ...RecordingPresets.HIGH_QUALITY.ios,
+  extension: RecordingPresets.HIGH_QUALITY.extension,
   sampleRate: SAMPLE_RATE,
   numberOfChannels: 1,
   bitRate: DICTATION_BOUNDS.AUDIO_BITS_PER_SECOND,
@@ -102,18 +103,12 @@ export interface Dictation {
 
 export function useDictation(words: string, onWords: (words: string) => void): Dictation {
   const acts = useHostActs();
-  const recorder = useAudioRecorder(RECORDING);
 
   const sessionRef = useRef<DictationSession | null>(null);
 
   const readPower = useCallback(
-    () =>
-      rigDictationPower === undefined
-        ? sessionRef.current?.isRecorderActive()
-          ? recorder.getStatus().metering
-          : undefined
-        : rigDictationPower(),
-    [recorder],
+    () => (rigDictationPower === undefined ? sessionRef.current?.readPower() : rigDictationPower()),
+    [],
   );
 
   const [phase, setPhase] = useState<DictationPhase>(DICTATION_PHASE.IDLE);
@@ -136,7 +131,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     const session = createDictationSession({
       audio: dictationAudio,
       permission: dictationPermission,
-      recorder,
+      createRecorder: () => new AudioModule.AudioRecorder(RECORDING),
       maxDurationMs: DICTATION_BOUNDS.MAX_DURATION_MS,
       autoStopMs: AUTO_STOP_MS,
       notes: {
@@ -171,9 +166,9 @@ export function useDictation(words: string, onWords: (words: string) => void): D
 
     return () => {
       if (sessionRef.current === session) sessionRef.current = null;
-      session.dispose();
+      void session.dispose();
     };
-  }, [recorder]);
+  }, []);
 
   useFocusEffect(
     useCallback(

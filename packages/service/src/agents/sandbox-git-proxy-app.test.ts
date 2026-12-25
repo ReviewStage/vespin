@@ -4,9 +4,8 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
-import { createTask } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
@@ -26,6 +25,7 @@ import { SqlClient } from "effect/sql";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
+  GITHUB_FIXTURE_INSTALLATION_TOKEN,
   GITHUB_FIXTURE_MEMBER,
   githubReaching,
   type InstallationFixture,
@@ -359,7 +359,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
       logs,
       reports,
       mints,
-      installationToken: `ghs_fixture_listing_${id}`,
+      installationToken: GITHUB_FIXTURE_INSTALLATION_TOKEN,
       running: record.running,
       agentId: agent.id,
       conversationId: agent.conversationId,

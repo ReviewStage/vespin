@@ -5,6 +5,7 @@ import {
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
   INTEGRATION_PROVIDER_LIST,
+  INTEGRATION_QUERY,
   INTEGRATION_STATUS,
   type IntegrationAccount,
   type IntegrationProvider,
@@ -41,7 +42,11 @@ const rowStatusSchema = literalsReadingUnknown(
 export const INTEGRATION_STATUSES_READ = liveRead({
   name: LIVE_READ.INTEGRATIONS,
   path: HOSTED_SERVICE_PATH.LIVE_INTEGRATION_STATUSES,
-  params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, issuedSince: LIVE_PARAM.SERVED },
+  params: {
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+    [INTEGRATION_QUERY.WORKSPACE]: LIVE_PARAM.OPTIONAL_TEXT,
+    issuedSince: LIVE_PARAM.SERVED,
+  },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     connections: liveRows({

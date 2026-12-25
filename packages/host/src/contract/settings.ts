@@ -4,7 +4,6 @@ import {
   type AppSettingField,
   type AppSettingValue,
   EXPERIMENT_LIST,
-  SETTINGS_RESET_SCOPE,
 } from "@repo/settings";
 import { settingsUpdateResultSchema } from "@repo/settings/wire";
 import { ACT } from "@repo/sync";
@@ -50,17 +49,6 @@ export const SETTINGS_ACTS = declaredActs({
     door: ACT.LOCAL_WRITE,
     byHand: true,
   }),
-  SETTINGS_RESET: hostAct({
-    input: EffectSchema.Struct({
-      scope: EffectSchema.Literals(Object.values(SETTINGS_RESET_SCOPE)),
-      kept: EffectSchema.Array(EffectSchema.Literals(APP_SETTING_FIELDS)),
-    }),
-    output: settingsUpdateResultSchema,
-    refusal: "Could not reset those settings on this system.",
-    panelOnly: false,
-    door: ACT.LOCAL_WRITE,
-    byHand: true,
-  }),
   EXPERIMENT_SET: hostAct({
     input: EffectSchema.Struct({
       experiment: EffectSchema.Literals(EXPERIMENT_LIST),
@@ -71,6 +59,14 @@ export const SETTINGS_ACTS = declaredActs({
     panelOnly: false,
     door: ACT.REMOTE_WORK,
     byHand: true,
+  }),
+  SETTINGS_WORKSPACE_SHOW: hostAct({
+    input: EffectSchema.Struct({ workspaceId: EffectSchema.NonEmptyString }),
+    output: EffectSchema.Void,
+    refusal: "Could not switch settings to that workspace on this system.",
+    panelOnly: false,
+    door: ACT.LOCAL_WRITE,
+    unanswered: undefined,
   }),
 });
 

@@ -9,6 +9,9 @@
       "path": "../agent-runner"
     },
     {
+      "path": "../brand"
+    },
+    {
       "path": "../runtime"
     },
     {

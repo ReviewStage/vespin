@@ -19,6 +19,8 @@ import {
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { FEED_NEED, FEED_NEED_WORDS, managerThreadReason } from "@repo/features/inbox-feed-model";
+import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
+import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -55,7 +57,14 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import {
+  type EntityPool,
+  entityPool,
+  ephemeral,
+  NOT_KEPT,
+  QUEUED_ON_RESET,
+  ROWS_IN_COLLECTION,
+} from "@repo/sync";
 import { isRecord, isWireArray, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import {
@@ -68,6 +77,7 @@ import {
   Layer,
   Predicate,
   Queue,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -84,6 +94,8 @@ import type { AgentsComposer } from "./compose-agents.js";
 import { REACHES_ALL } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { threadsLaid } from "./inbox-threads-laid.js";
+import { KEPT_LIST } from "./kept-lists.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -387,6 +399,39 @@ it.effect(
       assert.deepEqual(
         harness.asked.filter((each) => each.startsWith("message-search:")),
         ["message-search:plor", "message-search:plorvex"],
+      );
+    }),
+);
+
+it.effect(
+  "an Inbox search typed again after another replaced it answers its first ask as replaced, and searches again",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const released = yield* Deferred.make<void>();
+      harness.answerSearch("plor", olderPage([RENAME_ITEM]), Deferred.await(released));
+      yield* harness.open;
+      yield* settled;
+
+      const search = (query: string) =>
+        Effect.forkChild(
+          harness.acts.AGENTS_INBOX_SEARCH({ place: INBOX_SEARCH_PLACE.INBOX, query }),
+        );
+
+      const first = yield* search("plor");
+      yield* settled;
+      const second = yield* search("plorvex");
+      yield* settled;
+      const third = yield* search("plor");
+      yield* settled;
+      yield* Deferred.succeed(released, undefined);
+
+      assert.deepEqual(yield* Fiber.join(first), { replaced: true });
+      assert.deepEqual(yield* Fiber.join(second), { replaced: true });
+      assert.deepEqual(yield* Fiber.join(third), {});
+      assert.deepEqual(
+        harness.asked.filter((each) => each.startsWith("inbox-search:")),
+        ["inbox-search:plor", "inbox-search:plor"],
       );
     }),
 );
@@ -704,6 +749,183 @@ it.effect(
         (after.held().at(-1)?.sending ?? []).map((message) => message.comment),
         [comment],
       );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an in-flight coding-agent send with attachments persists in the outbox across a relaunch and resends under its key",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-outbox-");
+      const file = { name: "shot.png", mediaType: "image/png", data: "AAAA" } as const;
+
+      const localScope = yield* Scope.make();
+
+      const firstLocal = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(
+        Scope.provide(localScope),
+      );
+
+      const firstScope = yield* Scope.make();
+
+      const firstPool = yield* entityPool({
+        mintKey: () => "outbox-key-1",
+        store: firstLocal.store,
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      }).pipe(Scope.provide(firstScope));
+
+      const before = yield* subject({ pool: firstPool }).pipe(Scope.provide(firstScope));
+      yield* firstLocal.open("user-dana", before.refused);
+      yield* before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const inFlight = yield* Deferred.make<void>();
+      before.answerMessage({ agent: AGENT }, Deferred.await(inFlight));
+
+      yield* Effect.forkIn(
+        before.acts.AGENTS_MESSAGE({ ...SENT, attachments: [file] }),
+        firstScope,
+      );
+      yield* settled;
+
+      yield* Scope.close(localScope, Exit.void);
+      yield* Scope.close(firstScope, Exit.void);
+
+      const secondScope = yield* Scope.make();
+
+      const secondLocal = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(
+        Scope.provide(secondScope),
+      );
+
+      const secondPool = yield* entityPool({
+        mintKey: () => "outbox-key-2",
+        store: secondLocal.store,
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      }).pipe(Scope.provide(secondScope));
+
+      const after = yield* subject({ pool: secondPool }).pipe(Scope.provide(secondScope));
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest({
+        ...newestPage("1:0", "Reading the invites."),
+        queue: queueOf("Run the tests", 1),
+      });
+      const waiting = (yield* secondLocal.open("user-dana", after.refused)) ?? [];
+      assert.equal(waiting.length, 1);
+
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      yield* secondPool.requeue(waiting, after.queueable);
+      yield* settled;
+      assert.equal(secondPool.queued().length, 1);
+
+      assert.deepEqual(
+        (after.held().at(-1)?.sending ?? []).map(({ clientKey, files, refused }) => [
+          clientKey,
+          files?.map(({ name }) => name),
+          refused,
+        ]),
+        [[SENT_KEY, ["shot.png"], undefined]],
+      );
+
+      after.answerMessage(OFFLINE);
+      yield* secondPool.resend;
+      yield* settled;
+      assert.equal(secondPool.queued().length, 1);
+
+      after.answerMessage({ agent: AGENT });
+      yield* secondPool.resend;
+      yield* settled;
+      assert.equal(secondPool.queued().length, 0);
+      assert.deepEqual(
+        after.asked.filter((ask) => ask.startsWith("message:")),
+        [
+          `message:${AGENT_ID}:${SENT_KEY}:${SENT.text}:files shot.png`,
+          `message:${AGENT_ID}:${SENT_KEY}:${SENT.text}:files shot.png`,
+        ],
+      );
+      assert.deepEqual(after.refused.kept(), []);
+
+      yield* Scope.close(secondScope, Exit.void);
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an edit-and-resend interrupted after rewind replays without calling rewind a second time",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-rewind-outbox-");
+      const localScope = yield* Scope.make();
+
+      const firstLocal = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(
+        Scope.provide(localScope),
+      );
+
+      const firstScope = yield* Scope.make();
+
+      const firstPool = yield* entityPool({
+        mintKey: () => "rewind-outbox-key-1",
+        store: firstLocal.store,
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      }).pipe(Scope.provide(firstScope));
+
+      const before = yield* subject({ pool: firstPool }).pipe(Scope.provide(firstScope));
+      yield* firstLocal.open("user-dana", before.refused);
+      yield* before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const inFlight = yield* Deferred.make<void>();
+      before.answerMessage({ agent: AGENT }, Deferred.await(inFlight));
+
+      yield* Effect.forkIn(
+        before.acts.AGENTS_MESSAGE({ ...SENT, rewinds: { messageId: "msg-1" } }),
+        firstScope,
+      );
+      yield* settled;
+
+      assert.deepEqual(
+        before.asked.filter((ask) => ask.startsWith("rewind:")),
+        [`rewind:${AGENT_ID}:msg-1`],
+      );
+
+      yield* Scope.close(localScope, Exit.void);
+      yield* Scope.close(firstScope, Exit.void);
+
+      const secondScope = yield* Scope.make();
+
+      const secondLocal = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(
+        Scope.provide(secondScope),
+      );
+
+      const secondPool = yield* entityPool({
+        mintKey: () => "rewind-outbox-key-2",
+        store: secondLocal.store,
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      }).pipe(Scope.provide(secondScope));
+
+      const after = yield* subject({ pool: secondPool }).pipe(Scope.provide(secondScope));
+      const waiting = (yield* secondLocal.open("user-dana", after.refused)) ?? [];
+      assert.equal(waiting.length, 1);
+
+      yield* secondPool.requeue(waiting, after.queueable);
+      after.answerMessage({ agent: AGENT });
+      yield* secondPool.resend;
+      yield* settled;
+
+      assert.deepEqual(
+        after.asked.filter((ask) => ask.startsWith("rewind:")),
+        [],
+      );
+      assert.deepEqual(
+        after.asked.filter((ask) => ask.startsWith("message:")),
+        [`message:${AGENT_ID}:${SENT_KEY}:${SENT.text}`],
+      );
+      assert.equal(secondPool.queued().length, 0);
+      assert.deepEqual(after.refused.kept(), []);
+
+      yield* Scope.close(secondScope, Exit.void);
     }).pipe(Effect.provide(localPlatform)),
 );
 
@@ -1186,6 +1408,7 @@ interface KeptLaunchOptions {
   readonly keeping?: () => InboxKeeping;
   readonly known?: Effect.Effect<void>;
   readonly messagesOn?: () => boolean;
+  readonly tasksListed?: typeof LISTED.tasksListed;
 }
 
 function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
@@ -1208,6 +1431,7 @@ function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
       ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
       keptWords: local.words,
       accountId: options.signedIn ?? (() => account),
+      ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
     });
 
     yield* local.open(account, {
@@ -1317,7 +1541,7 @@ it.effect(
       const said = yield* searchedThreads(first, ["said"]);
       signedIn = undefined;
       const signingOut = yield* searchedThreads(first, ["said"]);
-      yield* first.local.forget;
+      yield* first.pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
       signedIn = "user-sam";
 
       yield* first.local.open("user-sam", {
@@ -1329,7 +1553,7 @@ it.effect(
       assert.equal(existsSync(join(root, "accounts", "user-dana")), false);
       assert.deepEqual(yield* keptItemIds(first.pool), []);
       const after = yield* searchedThreads(first, ["said"]);
-      yield* first.local.forget;
+      yield* first.pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
       signedIn = "user-dana";
 
       yield* first.local.open("user-dana", {
@@ -2161,7 +2385,7 @@ it.effect(
       ) =>
         Effect.gen(function* () {
           const harness = yield* subject({
-            keptPullRequests: store,
+            held: store,
             pullRequests: {
               overviewConversation: (_key, paging) =>
                 Effect.sync(() => {
@@ -2226,7 +2450,7 @@ it.effect(
           const store = memoryKept();
 
           const first = yield* subject({
-            keptPullRequests: store,
+            held: store,
             pullRequests: { viewed: () => Effect.succeed(marks) },
           });
 
@@ -2236,7 +2460,7 @@ it.effect(
           yield* settled;
 
           const next = yield* subject({
-            keptPullRequests: store,
+            held: store,
             pullRequests: { viewed: () => Effect.never },
           });
 
@@ -2264,7 +2488,7 @@ it.effect(
       const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
 
       const harness = yield* subject({
-        keptPullRequests: memoryKept(),
+        held: memoryKept(),
         pullRequests: {
           viewed: () =>
             Effect.sync(() => ({
@@ -3059,7 +3283,7 @@ it.effect(
 function threadsLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
-    const launch = yield* subject({ keptManagerThreads: store.local.held });
+    const launch = yield* subject({ held: store.local.held });
     yield* store.local.open("user-dana", launch.refused);
     yield* launch.open;
 
@@ -3430,14 +3654,14 @@ it.effect(
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-chat-");
       const before = yield* chatLaunch(stateRoot);
-      before.live.managerChat.set(chatRows(151, 101));
-      before.live.managerChatOlder.set(chatRows(101, 52));
+      before.live.managerChat.set(chatRows(151, 121));
+      before.live.managerChatOlder.set(chatRows(121, 92));
 
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* before.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
           yield* settled;
-          yield* before.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 102 });
+          yield* before.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 122 });
         }),
       );
 
@@ -3448,7 +3672,7 @@ it.effect(
 
       assert.deepEqual(
         { kept: kept?.kept, seqs: kept?.rows?.messages.map((message) => message.seq) },
-        { kept: true, seqs: steps(52, 151).toReversed() },
+        { kept: true, seqs: steps(92, 151).toReversed() },
       );
     }).pipe(Effect.provide(localPlatform)),
 );
@@ -3490,7 +3714,7 @@ it.effect("a sign-in reopens the pins and the thread a Manager's chat already ho
 );
 
 it.effect(
-  "a Manager's pins read before a relaunch draw at once without one unpinned since, and none are kept of a deleted Manager",
+  "a Manager's pins read before a relaunch draw at once without one unpinned since, and neither they nor a thread are kept of a deleted Manager",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-pins-");
@@ -3505,11 +3729,28 @@ it.effect(
           }),
         );
 
+      const keptThread = (launch: Effect.Success<ReturnType<typeof chatLaunch>>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* launch.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
+              agentId: AGENT_ID,
+              root: "message-1",
+            });
+
+            return launch.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"]?.kept === true;
+          }),
+        );
+
       const first = yield* chatLaunch(stateRoot);
       first.live.managerChatPins.set(pinnedRows(2, 1));
+      first.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* first.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
+          yield* first.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
+            agentId: AGENT_ID,
+            root: "message-1",
+          });
           yield* settled;
           yield* first.acts.AGENTS_CHAT_PIN({
             agentId: AGENT_ID,
@@ -3520,6 +3761,10 @@ it.effect(
       );
       yield* first.quit;
 
+      const unread = yield* chatLaunch(stateRoot);
+      const threadRelaunched = yield* keptThread(unread);
+      yield* unread.quit;
+
       const second = yield* chatLaunch(stateRoot);
       const relaunched = yield* keptPins(second);
       yield* second.acts.AGENTS_DELETE({ agentId: AGENT_ID });
@@ -3527,10 +3772,51 @@ it.effect(
 
       const third = yield* chatLaunch(stateRoot);
       const deleted = yield* keptPins(third);
+      const threadDeleted = yield* keptThread(third);
       yield* third.quit;
 
-      assert.deepEqual({ relaunched, deleted }, { relaunched: ["root-1"], deleted: undefined });
+      expect({ relaunched, threadRelaunched, deleted, threadDeleted }).toEqual({
+        relaunched: ["root-1"],
+        threadRelaunched: true,
+        deleted: undefined,
+        threadDeleted: false,
+      });
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect("a deleted Manager leaves no chat, pins or thread held", () =>
+  Effect.gen(function* () {
+    const harness = yield* subject({ agentListed: () => AGENT });
+    harness.live.managerChat.set(chatRows(3, 1));
+    harness.live.managerChatPins.set(pinnedRows(1));
+    harness.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
+    yield* harness.open;
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+        yield* harness.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
+        yield* harness.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
+          agentId: AGENT_ID,
+          root: "message-1",
+        });
+        yield* settled;
+      }),
+    );
+
+    const held = () => ({
+      chat: harness.managerChats().at(-1)?.[AGENT_ID] !== undefined,
+      pins: harness.managerChatPins().at(-1)?.[AGENT_ID] !== undefined,
+      thread: harness.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"] !== undefined,
+    });
+
+    const before = held();
+    yield* harness.acts.AGENTS_DELETE({ agentId: AGENT_ID });
+
+    expect({ before, after: held() }).toEqual({
+      before: { chat: true, pins: true, thread: true },
+      after: { chat: false, pins: false, thread: false },
+    });
+  }),
 );
 
 it.effect(
@@ -3541,7 +3827,7 @@ it.effect(
         agentListed: () => ({ ...AGENT, workspaceId: "workspace-managers" }),
       });
 
-      harness.live.managerChat.set(chatRows(151, 101));
+      harness.live.managerChat.set(chatRows(151, 121));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
       yield* settled;
@@ -3555,11 +3841,11 @@ it.effect(
         }),
       );
 
-      harness.live.managerChat.set(chatRows(260, 210));
+      harness.live.managerChat.set(chatRows(220, 190));
       yield* nextPoll;
       const sent = harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending?.length;
-      harness.live.managerChatOlder.set(chatRows(210, 160));
-      yield* harness.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 211 });
+      harness.live.managerChatOlder.set(chatRows(190, 160));
+      yield* harness.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 191 });
       const chat = harness.managerChats().at(-1)?.[AGENT_ID]?.rows;
 
       assert.deepEqual(
@@ -3670,6 +3956,34 @@ it.effect(
 );
 
 it.effect(
+  "a Manager's chat read before a sign-out says its first read failed after the next sign-in",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      harness.live.managerChat.set(chatRows(3, 1));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      yield* harness.reset;
+      harness.live.managerChat.refuse(OFFLINE);
+      yield* harness.open;
+      yield* settled;
+      harness.answerChat({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
+      yield* harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        clientKey: SENT_KEY,
+        text: "Plan my week",
+      });
+      yield* settled;
+
+      expect(harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.failed).toEqual({
+        cause: OFFLINE.cause,
+      });
+    }),
+);
+
+it.effect(
   "a reaction stands on its Inbox feed thread over a page the feed's read answered while the service took it",
   () =>
     Effect.gen(function* () {
@@ -3735,6 +4049,42 @@ it.effect(
       const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
 
       assert.equal(root?.pinnedByName, "Dana");
+    }),
+);
+
+it.effect(
+  "an edit stands on its Inbox feed thread over a page the feed's read answered while the service took it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
+      vi.spyOn(harness.client, "chatEdit").mockReturnValue(Deferred.await(taking));
+
+      const editing = yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_EDIT({
+          agentId: AGENT_ID,
+          messageId: "root-101",
+          text: "Ship it tomorrow",
+          clientKey: "edit-1",
+        }),
+      );
+
+      yield* settled;
+
+      const rootText = () =>
+        harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root.text;
+
+      const pressed = rootText();
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* nextPoll;
+      yield* Deferred.succeed(taking, { changed: true });
+      yield* Fiber.join(editing);
+
+      assert.deepEqual([pressed, rootText()], ["Ship it tomorrow", "Ship it tomorrow"]);
     }),
 );
 
@@ -3935,13 +4285,14 @@ it.effect(
 );
 
 it.effect(
-  "a whole answer of the account's items in pages is asked a page after another and kept on disk as every page named, an item kept before that no page carries let go with its messages and their words",
+  "a whole answer of the account's items in pages is asked a page after another and kept on disk as every page named, an item kept before that no page carries let go with its messages and their words, and so is a message its item's page leaves out",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("compose-agents-stored-paged-");
       const heldMessage = "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d";
       const otherMessage = "4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e";
       const thirdMessage = "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f";
+      const takenBack = "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a";
       const quit = yield* Scope.make();
       const first = yield* Scope.provide(quit)(keptLaunch(root));
       first.sealItems(LIVE_ANSWERED);
@@ -3949,9 +4300,16 @@ it.effect(
       yield* settled;
 
       first.live.items.set({
-        stamps: [stampOf(HELD_ITEM, TASK_ID)],
-        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
-        messages: [messageRowOf(HELD_ITEM, heldMessage, 1)],
+        stamps: [stampOf(HELD_ITEM, TASK_ID), stampOf(OTHER_ITEM, OTHER_TASK_ID)],
+        items: [
+          { ...ITEM_ROW, ...HELD_ITEM },
+          { ...ITEM_ROW, ...OTHER_ITEM },
+        ],
+        messages: [
+          messageRowOf(HELD_ITEM, heldMessage, 1),
+          messageRowOf(OTHER_ITEM, otherMessage, 2),
+          messageRowOf(OTHER_ITEM, takenBack, 4),
+        ],
         files: [],
       });
 
@@ -3959,41 +4317,128 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       const third = { ...OTHER_ITEM, id: "7b8c9d0e-1f2a-4b3c-9d4e-5f6a7b8c9d0e" };
-      const next = yield* keptLaunch(root);
+
+      const later = Array.from({ length: 25 }, (_, index) => ({
+        ...OTHER_ITEM,
+        id: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      }));
+
+      const lastPage = yield* Deferred.make<void>();
+      const next = yield* keptLaunch(root, LISTED);
       next.sealItems(LIVE_ANSWERED);
 
-      next.pageItems([
-        {
-          stamps: [stampOf(OTHER_ITEM, OTHER_TASK_ID)],
-          items: [{ ...ITEM_ROW, ...OTHER_ITEM }],
-          messages: [messageRowOf(OTHER_ITEM, otherMessage, 2)],
-        },
-        {
-          stamps: [stampOf(third, OTHER_TASK_ID)],
-          items: [{ ...ITEM_ROW, ...third }],
-          messages: [messageRowOf(third, thirdMessage, 3)],
-        },
-        { stamps: [], items: [] },
-      ]);
+      const cursor = next.pool
+        .stand(INBOX_THREAD, {
+          kept: { ...KEPT_LIST.INBOX, row: ROWS_IN_COLLECTION },
+          redraw: () => Effect.void,
+          confirmation: () => undefined,
+        })
+        .pipe(
+          Effect.map((read) => read.stored),
+          Effect.scoped,
+        );
+
+      next.pageItems(
+        [
+          {
+            stamps: [stampOf(OTHER_ITEM, OTHER_TASK_ID)],
+            items: [{ ...ITEM_ROW, ...OTHER_ITEM }],
+            messages: [messageRowOf(OTHER_ITEM, otherMessage, 2)],
+          },
+          {
+            stamps: later.map((item) => stampOf(item, OTHER_TASK_ID)),
+            items: later.map((item) => ({ ...ITEM_ROW, ...item })),
+          },
+          {
+            stamps: [stampOf(third, TASK_ID)],
+            items: [{ ...ITEM_ROW, ...third }],
+            messages: [messageRowOf(third, thirdMessage, 3)],
+          },
+        ],
+        Deferred.await(lastPage),
+      );
 
       yield* next.open;
+      yield* settled;
+
+      expect(yield* keptItemIds(next.pool)).toEqual([HELD_ITEM.id, OTHER_ITEM.id].toSorted());
+      expect(yield* keptMessageIds(next.pool)).toEqual([heldMessage, otherMessage].toSorted());
+      expect(yield* searchedThreads(next, ["at 1"])).toEqual([HELD_ITEM.id]);
+      const openingCursor = yield* cursor;
+      expect(openingCursor).toMatchObject({ holderAt: { [OTHER_TASK_ID]: OTHER_ITEM.updatedAt } });
+      expect(openingCursor).not.toHaveProperty("at", "50");
+
+      yield* Deferred.succeed(lastPage, undefined);
       yield* settled;
 
       assert.deepEqual(
         next.asked.filter((each) => each.startsWith("account-items-page:")),
         ["account-items-page:1", "account-items-page:2"],
       );
-      assert.deepEqual(yield* keptItemIds(next.pool), [OTHER_ITEM.id, third.id].toSorted());
+      assert.deepEqual(
+        yield* keptItemIds(next.pool),
+        [OTHER_ITEM.id, ...later.map((item) => item.id), third.id].toSorted(),
+      );
       assert.deepEqual(yield* keptMessageIds(next.pool), [otherMessage, thirdMessage].toSorted());
+      expect(yield* cursor).toMatchObject({
+        at: "50",
+        holderAt: { [OTHER_TASK_ID]: OTHER_ITEM.updatedAt, [TASK_ID]: third.updatedAt },
+      });
       assert.deepEqual(
         {
           held: yield* searchedThreads(next, ["at 1"]),
           first: yield* searchedThreads(next, ["at 2"]),
           last: yield* searchedThreads(next, ["at 3"]),
+          takenBack: yield* searchedThreads(next, ["at 4"]),
         },
-        { held: [], first: [OTHER_ITEM.id], last: [third.id] },
+        { held: [], first: [OTHER_ITEM.id], last: [third.id], takenBack: [] },
       );
     }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "a completed bulk Inbox snapshot yields during thread assembly but the first page does not",
+  () =>
+    Effect.gen(function* () {
+      const rows = Schema.decodeUnknownSync(INBOX_ITEMS_READ.rows)({
+        stamps: [],
+        items: Array.from({ length: 26 }, (_, index) => ({
+          ...ITEM_ROW,
+          id: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+          updatedAt: ITEM_ROW.updatedAt + index,
+        })),
+        messages: [
+          messageRowOf(
+            { ...HELD_ITEM, id: "10000000-0000-4000-8000-000000000025" },
+            "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d",
+            1,
+          ),
+        ],
+        files: [],
+      });
+
+      const first = { past: "", next: "", gone: [], paged: true } as const;
+      const complete = { ...first, next: "50", carried: new Set(rows.items.map(({ id }) => id)) };
+
+      const lay = (standing: typeof first | typeof complete) =>
+        threadsLaid(
+          rows,
+          standing,
+          () => undefined,
+          () => Effect.die("whole snapshot read a thread"),
+        );
+
+      const ready = yield* Effect.forkChild(lay(first), { startImmediately: true });
+      expect(ready.pollUnsafe()).toBeDefined();
+
+      const preparing = yield* Effect.forkChild(lay(complete), { startImmediately: true });
+      expect(preparing.pollUnsafe()).toBeUndefined();
+
+      const landed = yield* Fiber.join(preparing);
+      expect(landed.items.map(({ id }) => id)).toEqual(rows.items.map(({ id }) => id).reverse());
+      expect(landed.items[0]?.thread?.[0]?.text).toBe("Said at 1");
+      expect(landed).toEqual(yield* Fiber.join(ready));
+    }),
 );
 
 it.effect(
@@ -4564,5 +5009,47 @@ it.effect(
       yield* harness.acts.AGENTS_CHAT_UNSEND({ agentId: AGENT_ID, clientKey: SENT_KEY });
       yield* settled;
       expect(harness.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+    }),
+);
+
+it.effect(
+  "the account inbox is told to its other follower after one lets go, and to none after both",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealAccount(LIVE_ANSWERED);
+
+      const waiting = (items: number) =>
+        harness.live.account.set({
+          items: [],
+          taskless: [],
+          tasks: [{ taskId: TASK_ID, items, updatedAt: items }],
+          automations: [],
+          failedRuns: [],
+        });
+
+      const told = () =>
+        harness
+          .accountInboxes()
+          .map((answer) => isRecord(answer) && isWireArray(answer.tasks) && answer.tasks[0])
+          .map((task) => isRecord(task) && task.items);
+
+      waiting(1);
+      const first = yield* Scope.make();
+      const second = yield* Scope.make();
+      yield* Scope.provide(harness.accountInboxFollow, first);
+      yield* Scope.provide(harness.accountInboxFollow, second);
+      yield* settled;
+      expect(told()).toEqual([1, 1]);
+
+      yield* Scope.close(first, Exit.void);
+      waiting(2);
+      yield* nextPoll;
+      expect(told()).toEqual([1, 1, 2]);
+
+      yield* Scope.close(second, Exit.void);
+      waiting(3);
+      yield* nextPoll;
+      expect(told()).toEqual([1, 1, 2]);
     }),
 );

@@ -10,7 +10,6 @@ import {
 import { ASSIGNABLE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AccountHead,
   ActionRow,
@@ -28,14 +27,13 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { useLiveFollow } from "../../../host/live-follow.js";
-import { useHeld } from "../../../host/use-held.js";
+import { useHeldMembers } from "../../../member-pictures.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
-import { heldMembers, ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
+import { ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -71,10 +69,8 @@ function MemberPage({
   const workspaceId = workspace.id;
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const readerId = account === undefined ? undefined : signedInAccountId(account);
-  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
-
-  const membersHeld = useHeld(useCallback(heldMembers(workspaceId), [workspaceId]));
-  const members = heldValue(membersHeld)?.members;
+  const held = useHeldMembers(workspaceId);
+  const members = held.members;
   const member = members?.find((each) => each.userId === userId);
   const leave = useBackWhenGone(members !== undefined && member === undefined);
   const [asking, setAsking] = useState<Asking | undefined>(undefined);
@@ -88,16 +84,12 @@ function MemberPage({
       <>
         <Stack.Screen options={{ title: NO_BAR_TITLE }} />
         <Screen ground={SCREEN_GROUND.GROUPED}>
-          {members !== undefined ? null : membersHeld.standing === HELD_STANDING.NEVER_FAILED ? (
+          {members !== undefined ? null : held.failed ? (
             <EmptyState
               title={WORKSPACE_READ_FAILED.MEMBERS}
               symbol={GLYPH.FAILED}
               readFailed
-              retry={() =>
-                void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
-                  (cause: unknown) => console.error("Failed to refetch members.", cause),
-                )
-              }
+              retry={held.retry}
             />
           ) : (
             <EmptyState title={loadingWords("the members")} symbol={GLYPH.PERSON} loading />

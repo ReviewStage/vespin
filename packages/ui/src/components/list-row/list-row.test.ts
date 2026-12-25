@@ -642,29 +642,6 @@ test("a row that opens nothing hands its item to its ref", () => {
   expect(row).toBe(container.querySelector("li"));
 });
 
-test("a key pressed on a row reaches its handler", () => {
-  const heard: string[] = [];
-
-  const container = draw(
-    createElement(List, {
-      label: "Members",
-      children: createElement(ListRow, {
-        title: "Ada Lovelace",
-        onPress: () => undefined,
-        onKeyDown: (event) => heard.push(`key ${event.key}`),
-        actions: createElement(IconButton, { icon: glyph(), label: "More for ada" }),
-      }),
-    }),
-  );
-
-  act(() => {
-    button(container, "Ada Lovelace").dispatchEvent(
-      new KeyboardEvent("keydown", { key: "j", bubbles: true }),
-    );
-  });
-  expect(heard).toEqual(["key j"]);
-});
-
 function Folding(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [heard, setHeard] = useState<string[]>([]);
@@ -770,28 +747,6 @@ test("a nested row is read at its level and its place among the rows under the s
     "Second child: level 2, 2 of 2",
     "Other: level 1, 2 of 2",
   ]);
-});
-
-test("a row that opens nothing hears no keys, not even its acts'", () => {
-  const heard: string[] = [];
-
-  const container = draw(
-    createElement(List, {
-      label: "Members",
-      children: createElement(ListRow, {
-        title: "Ada Lovelace",
-        onKeyDown: (event) => heard.push(`key ${event.key}`),
-        actions: createElement(IconButton, { icon: glyph(), label: "More for ada" }),
-      }),
-    }),
-  );
-
-  act(() => {
-    button(container, "More for ada").dispatchEvent(
-      new KeyboardEvent("keydown", { key: "j", bubbles: true }),
-    );
-  });
-  expect(heard).toEqual([]);
 });
 
 test("a row current as the page shown beside the list is announced as the page", () => {
@@ -1045,30 +1000,31 @@ test("acts shown only on hover are still met by Tab after their row, and pressed
   expect(heard).toEqual(["end"]);
 });
 
-test("an app hears whether a row's title is cut short, whenever its box resizes", () => {
-  const heard: boolean[] = [];
+test("a row's title says whether it is cut short, whenever its box resizes", () => {
   const resized = standInResizeObserver();
   let width = 120;
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => width);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
-  draw(
+
+  const container = draw(
     createElement(List, {
       label: "Pull requests",
       children: createElement(ListRow, {
         title: "Draw the sidebar's rows with the shared ListRow",
         onPress: () => undefined,
-        onTitleClipped: (clipped: boolean) => heard.push(clipped),
       }),
     }),
   );
+
+  const title = container.querySelector(".ui-list-row-title");
   act(() => resized());
+  expect(title?.getAttribute("data-overflow")).toBe("false");
   width = 320;
   act(() => resized());
-  expect(heard).toEqual([false, true]);
+  expect(title?.getAttribute("data-overflow")).toBe("true");
 });
 
 test("a title whose own one-line fades its words is not also cut short by the row, so it fades once", () => {
-  const heard: boolean[] = [];
   const resized = standInResizeObserver();
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
     this: HTMLElement,
@@ -1085,14 +1041,15 @@ test("a title whose own one-line fades its words is not also cut short by the ro
       children: createElement(ListRow, {
         title: createElement(OneLine, { words: name, children: name }),
         onPress: () => undefined,
-        onTitleClipped: (clipped: boolean) => heard.push(clipped),
       }),
     }),
   );
 
   act(() => resized());
   expect(container.querySelector(".ui-one-line")?.getAttribute("data-overflow")).toBe("true");
-  expect(heard).toEqual([false]);
+  expect(container.querySelector(".ui-list-row-title")?.getAttribute("data-overflow")).toBe(
+    "false",
+  );
 });
 
 test("a regular row's description says it is cut short once its words run past its box", () => {
@@ -1176,58 +1133,6 @@ test("a row its run's caller draws again with new words under the same key shows
   act(() => write("The agent is writing"));
 
   expect(button(container, "The agent is writing")).toBeDefined();
-});
-
-test("a row that ticks a box is read as a checkbox, checked as its owner holds it, and its press turns it", () => {
-  function Ticks() {
-    const [ticked, setTicked] = useState(false);
-
-    return createElement(
-      List,
-      { label: "Follow-ups" },
-      createElement(ListRow, {
-        title: "Show pending invitations",
-        checked: ticked,
-        onPress: () => setTicked((was) => !was),
-      }),
-    );
-  }
-
-  const container = draw(createElement(Ticks));
-  const row = button(container, "Show pending invitations");
-  expect(row.getAttribute("role")).toBe("checkbox");
-  expect(row.getAttribute("aria-checked")).toBe("false");
-  press(row);
-  expect(row.getAttribute("aria-checked")).toBe("true");
-});
-
-test("a row taken away with the pointer on its press is heard as the pointer leaving it, as a row left is", () => {
-  const heard: boolean[] = [];
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
-  const list = (rows: readonly string[]) =>
-    createElement(
-      List,
-      { label: "Members" },
-      rows.map((name) =>
-        createElement(ListRow, {
-          key: name,
-          title: name,
-          onPress: ignore,
-          onPoint: (over: boolean) => heard.push(over),
-        }),
-      ),
-    );
-
-  act(() => root.render(list(["ada", "grace"])));
-  act(() => {
-    button(container, "ada").dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-  });
-  act(() => root.render(list(["grace"])));
-  expect(heard).toEqual([true, false]);
-  act(() => root.unmount());
 });
 
 interface TwoRuns {

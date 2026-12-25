@@ -38,6 +38,7 @@ import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
+import { Equal } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -379,6 +380,7 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
   readonly instructions?: string | undefined;
   readonly proposal?: string | undefined;
+  readonly privateTo?: readonly string[] | undefined;
 }
 
 export type ManagerMade = { readonly refused: string } | { readonly pending: true };
@@ -394,6 +396,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     sameManagerFace(one.face, other.face) &&
     one.instructions === other.instructions &&
     one.proposal === other.proposal &&
+    Equal.equals(one.privateTo, other.privateTo) &&
     one.repositories.length === other.repositories.length &&
     one.repositories.every((repository, at) => repository === other.repositories[at])
   );
@@ -409,6 +412,7 @@ export function useCreateManager(
 ): (ask: ManagerAsk) => Promise<ManagerMade> {
   const acts = useHostActs();
   const write = useWrite();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
 
   return async (ask) => {
@@ -431,6 +435,7 @@ export function useCreateManager(
       ...(ask.face === undefined ? undefined : { face: ask.face }),
       ...(ask.instructions === undefined ? undefined : { instructions: ask.instructions }),
       ...(ask.proposal === undefined ? undefined : { proposal: ask.proposal }),
+      ...(ask.privateTo === undefined ? undefined : { privateTo: ask.privateTo }),
     };
 
     const create = () =>
@@ -445,6 +450,7 @@ export function useCreateManager(
       () => {
         managerAsked({
           key,
+          accountId,
           workspaceId,
           name: ask.name,
           face: ask.face,

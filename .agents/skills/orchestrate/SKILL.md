@@ -144,7 +144,7 @@ Every brief must contain:
    --hard FETCH_HEAD` before touching the branch again (its clone may track
    no other branch than the one it started on).
 3. **Babysit and merge**: watch CI and review comments on the PR, fix what
-   fails, and merge as root `AGENTS.md`'s "Merging" says. Say which of the
+   fails, and merge with `gh pr merge --auto`. Say which of the
    two applies: merge on green, taking the kickoff as the go (the default),
    or hold for the user's explicit go, for a PR that needs the user's
    attention, saying why: once the PR is open and green, the worker asks the

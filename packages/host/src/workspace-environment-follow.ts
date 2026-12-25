@@ -1,9 +1,10 @@
 import { refusedFacts } from "@repo/features/failure-facts";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   WORKSPACE_ENVIRONMENT_READ,
   type WorkspaceEnvironmentLiveAnswer,
-  workspaceVariablesOfLive,
+  workspaceVariablesOf,
 } from "@repo/features/workspace-environment-live";
 import type {
   WorkspaceEnvironmentAnswer,
@@ -27,7 +28,7 @@ import {
   type AppWorkspaceVariable,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
 import {
   type CarriedWaits,
   carriedWaits,
@@ -91,7 +92,9 @@ function keptVariable({
   return { ...named, secret: named.secret !== false };
 }
 
-function keptEnvironment(store: HeldKeptStore): HeldKept<string, readonly AppWorkspaceVariable[]> {
+function keptEnvironment(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, readonly AppWorkspaceVariable[]> {
   return keptHeld(store, {
     read: "workspaceEnvironment",
     version: 1,
@@ -200,7 +203,12 @@ function followEnvironment(
           first,
           WORKSPACE_ENVIRONMENT_READ.rows,
           (rows, _standing, read) =>
-            row.answer(workspaceVariablesOfLive(rows.variables, read.configs)),
+            row.answer(
+              workspaceVariablesOf(
+                orderedLiveRows(WORKSPACE_ENVIRONMENT_READ.parts.variables, rows.variables),
+                read.configs,
+              ),
+            ),
         ).pipe(
           Effect.as(false),
           Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
@@ -336,10 +344,7 @@ export function workspaceEnvironmentReads(
       tell: dependencies.tell,
       follow: (workspaceId, answers) =>
         followEnvironment(dependencies, workspaceId, answers, stand(workspaceId)),
-      kept:
-        dependencies.held === undefined
-          ? NOT_STORED
-          : keptWhile(keptEnvironment(dependencies.held), dependencies.reachesWorkspace),
+      kept: keptWhile(keptEnvironment(dependencies.held), dependencies.reachesWorkspace),
     });
 
     const carried = (workspaceId: string, until: (rows: readonly EnvironmentRow[]) => boolean) =>

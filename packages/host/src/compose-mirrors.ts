@@ -59,7 +59,7 @@ import type { MirrorPlatformSeam } from "./effect/seams.js";
 import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-concerns.js";
 import type { HostKernel } from "./host-kernel.js";
 import { type KnownHashes, mirrorDeleted, mirrorMatched, mirrorWritten } from "./mirror-disk.js";
-import { type MatchMirror, MirrorMatchFailed } from "./mirror-match-remote.js";
+import { type MatchMirror, type MirrorMatcher, MirrorMatchFailed } from "./mirror-match-remote.js";
 import type { RunMode } from "./run-mode.js";
 
 const SCRIPT_WITHIN = {
@@ -302,7 +302,7 @@ const scripted = (step: MirrorStep, script: string, within: Duration.Duration) =
 export function composeMirrors(
   dependencies: MirrorsDependencies,
 ): Effect.Effect<
-  Composer & { readonly methods: MirrorMethods },
+  Composer & { readonly methods: MirrorMethods; readonly reset: Effect.Effect<void> },
   never,
   Scope.Scope | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > {
@@ -336,7 +336,10 @@ export function composeMirrors(
       );
     };
 
-    const matchMirror = platform.match ?? matchHere;
+    const matcher: MirrorMatcher = platform.matcher ?? {
+      match: matchHere,
+      forget: (root) => Effect.sync(() => knownByWorktree.delete(root)),
+    };
 
     const folderOf = (agentId: string) => path.join(platform.folder, agentId);
     const worktreeOf = (agentId: string) => path.join(folderOf(agentId), WORKTREE_FOLDER);
@@ -373,8 +376,9 @@ export function composeMirrors(
         ),
       );
 
-    const counted = (mirror: Mirror, dropped: MirrorDropped) =>
+    const counted = (agentId: string, mirror: Mirror, dropped: MirrorDropped) =>
       Effect.gen(function* () {
+        if (agentListed(agentId) === undefined) return;
         const last = mirror.counted;
 
         if (last?.step === dropped.step && last.failure === dropped.failure) return;
@@ -450,7 +454,7 @@ export function composeMirrors(
             MIRROR_STEP.MATCH,
             Effect.gen(function* () {
               const asked = yield* Effect.mapError(
-                matchMirror(worktree, listed, files),
+                matcher.match(worktree, listed, files),
                 (failed) =>
                   new MirrorDropped({
                     step: MIRROR_STEP.MATCH,
@@ -589,11 +593,11 @@ export function composeMirrors(
         }),
       );
 
-    const failed = (mirror: Mirror, dropped: MirrorDropped) =>
+    const failed = (agentId: string, mirror: Mirror, dropped: MirrorDropped) =>
       Effect.gen(function* () {
         mirror.failed = dropped;
         yield* told;
-        yield* counted(mirror, dropped);
+        yield* counted(agentId, mirror, dropped);
       });
 
     const attempt = (agentId: string, mirror: Mirror) =>
@@ -605,7 +609,7 @@ export function composeMirrors(
             error instanceof MirrorDropped
               ? Effect.andThen(
                   Effect.annotateCurrentSpan(droppedAttributes(error)),
-                  failed(mirror, error),
+                  failed(agentId, mirror, error),
                 )
               : Effect.void,
           ),
@@ -627,6 +631,7 @@ export function composeMirrors(
 
         if (mirror !== undefined) yield* Deferred.fail(mirror.made, new MirrorGone());
         yield* told;
+        yield* matcher.forget(worktreeOf(agentId));
         yield* ran(platform.removeScript(worktreeOf(agentId)), SCRIPT_WITHIN.LIST);
         yield* Effect.ignore(
           fileSystem.remove(folderOf(agentId), { recursive: true, force: true }),
@@ -652,7 +657,9 @@ export function composeMirrors(
           mirror.prefetching = up;
         }).pipe(
           Effect.as(true),
-          Effect.catchTag("MirrorDropped", (dropped) => Effect.as(counted(mirror, dropped), false)),
+          Effect.catchTag("MirrorDropped", (dropped) =>
+            Effect.as(counted(agentId, mirror, dropped), false),
+          ),
         );
       }).pipe(
         Effect.onExit((exit) =>
@@ -689,7 +696,7 @@ export function composeMirrors(
             code: TUNNEL_CLOSE.NOT_RUNNING,
           });
 
-          return Effect.andThen(failed(mirror, dropped), Effect.fail(dropped));
+          return Effect.andThen(failed(agentId, mirror, dropped), Effect.fail(dropped));
         });
 
         const ended = yield* Effect.exit(
@@ -844,6 +851,17 @@ export function composeMirrors(
       yield* Effect.forkScoped(leftoversChecked);
     });
 
-    return { methods, lifetime };
+    const reset = starting.withPermit(
+      Effect.gen(function* () {
+        const ended = [...mirrors.values()];
+        mirrors.clear();
+        yield* FiberMap.clear(fibers);
+
+        for (const mirror of ended) yield* Deferred.fail(mirror.made, new MirrorGone());
+        yield* told;
+      }),
+    );
+
+    return { methods, lifetime, reset };
   });
 }

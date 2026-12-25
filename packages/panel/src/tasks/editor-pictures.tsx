@@ -71,6 +71,7 @@ import {
   useDescriptionPicturesDoor,
 } from "./description-pictures.js";
 import { documentScrollerOf } from "./document-frame.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
 
 const UPLOAD_WORDS = {
   NOT_A_PICTURE: "This file is not a picture a description can keep.",
@@ -375,6 +376,13 @@ function KeptPicture({
   const [asked, setAsked] = useState(0);
   const captionField = useRef<HTMLTextAreaElement>(null);
   const own = named?.taskId === door.taskId;
+  const ownId = own ? named?.attachmentId : undefined;
+  const [comments] = useMediaCommentCounts([ownId]);
+
+  const enlarge = (id: string, withComments: boolean) => {
+    doors.leave(PICTURE_LEAVE.UP);
+    door.open(id, withComments);
+  };
 
   useLayoutEffect(() => {
     const field = captionField.current;
@@ -398,15 +406,12 @@ function KeptPicture({
         setAsked((was) => was + 1);
       },
     },
-    ...(own && named !== undefined
+    ...(ownId !== undefined
       ? [
           {
             label: TOOL.ENLARGE,
             icon: <Maximize2Icon aria-hidden="true" />,
-            run: () => {
-              doors.leave(PICTURE_LEAVE.UP);
-              door.open(named.attachmentId);
-            },
+            run: () => enlarge(ownId, false),
           },
         ]
       : []),
@@ -427,6 +432,9 @@ function KeptPicture({
         state={named === undefined ? { kind: PICTURE_STATE.MISSING } : state}
         alt={picture.alt}
         caption={undefined}
+        openComments={comments?.open}
+        unreadComments={comments?.unread}
+        onOpenComments={ownId === undefined ? undefined : () => enlarge(ownId, true)}
         captionField={
           picture.title === "" && !captioning ? undefined : (
             <CaptionField

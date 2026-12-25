@@ -10,8 +10,6 @@ type TerminalSocketFrame = { readonly bytes: Uint8Array } | { readonly text: str
 export interface TerminalSocket {
   readonly arrivals: Stream.Stream<TerminalSocketArrival>;
   send(frame: TerminalSocketFrame): Effect.Effect<void>;
-  readonly pause: Effect.Effect<void>;
-  readonly resume: Effect.Effect<void>;
 }
 
 export type TerminalSocketOpening =

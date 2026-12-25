@@ -13,6 +13,7 @@ export interface PickedNativeFile {
 
 declare class NativeInteractionsModule extends NativeModule<NativeInteractionsEvents> {
   lowerKeyboard(): Promise<boolean>;
+  cameraAvailable(): Promise<boolean>;
   pickFiles(allowMultiple: boolean): Promise<readonly PickedNativeFile[]>;
 }
 
@@ -21,6 +22,10 @@ const nativeInteractionsModule =
 
 export function lowerKeyboard(): void {
   void nativeInteractionsModule.lowerKeyboard();
+}
+
+export function cameraAvailable(): Promise<boolean> {
+  return nativeInteractionsModule.cameraAvailable();
 }
 
 export function pickFiles(allowMultiple: boolean): Promise<readonly PickedNativeFile[]> {

@@ -107,6 +107,13 @@ test("nothing on the envelope survives except what the allowlist names", () => {
     at: AT,
     properties: { [PRODUCT_EVENT_PROPERTY.APP_VERSION]: "0.2.0" },
   });
+  expect(
+    productEventFromWire({
+      name: PRODUCT_EVENT.ACCOUNT_SIGN_IN,
+      at: AT,
+      properties: { email: "someone@example.test" },
+    }),
+  ).toEqual({ name: PRODUCT_EVENT.ACCOUNT_SIGN_IN, at: AT, properties: {} });
 });
 
 test("an experiment's switch is counted by its key, on or off, and whose choice it was, an older build's as the account's, and by nothing it does not list", () => {
@@ -337,6 +344,20 @@ test("a kept store's size travels as megabytes on a rung and its evictions as a 
       at: AT,
       properties: { ...size, [PRODUCT_EVENT_PROPERTY.KEPT_MB]: 107_941_888 },
     }),
+    undefined,
+  );
+});
+
+test("a held client switch travels only a rung of how many writes were queued", () => {
+  const held = {
+    name: PRODUCT_EVENT.CLIENT_SWITCH_HELD,
+    at: AT,
+    properties: { [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: 2 },
+  };
+
+  assert.deepEqual(productEventFromWire(held), held);
+  assert.equal(
+    productEventFromWire({ ...held, properties: { [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: 3 } }),
     undefined,
   );
 });

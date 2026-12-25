@@ -3,46 +3,14 @@ import { recordReviewMilestone } from "@repo/database/models/agent-milestones";
 import { hasAgentOnHead, listAgentsOnPullRequest } from "@repo/database/models/agent-store";
 import { REVIEW_STATE } from "@repo/features/agent-wire";
 import type { UnparsedWireValue } from "@repo/wire";
-import { Effect, Predicate, Result, Schema } from "effect";
-import { readDelivery } from "../triggers/trigger-source.js";
+import { Effect, Predicate } from "effect";
+import { decodeGitHubDelivery } from "./github-delivery.js";
+import { GITHUB_WEBHOOK_EVENT } from "./github-webhook-event.js";
 import { GITHUB_REVIEW_STATE } from "./pull-requests.js";
-
-const MILESTONE_EVENT = { REVIEW: "pull_request_review", CHECK_RUN: "check_run" } as const;
 
 const MILESTONE_ACTION = { SUBMITTED: "submitted", CREATED: "created" } as const;
 
 const AGENTS_PER_REVIEW = 10;
-
-const LoginSchema = Schema.Struct({ login: Schema.String });
-
-const ReviewSchema = Schema.Struct({
-  action: Schema.Literal(MILESTONE_ACTION.SUBMITTED),
-  repository: Schema.Struct({ full_name: Schema.String }),
-  sender: LoginSchema,
-  review: Schema.Struct({
-    id: Schema.Number,
-    state: Schema.String,
-    submitted_at: Schema.NullOr(Schema.DateFromString),
-  }),
-  pull_request: Schema.Struct({
-    number: Schema.Int,
-    user: Schema.optionalKey(Schema.NullOr(LoginSchema)),
-  }),
-});
-
-const CheckRunCreatedSchema = Schema.Struct({
-  action: Schema.Literal(MILESTONE_ACTION.CREATED),
-  repository: Schema.Struct({ full_name: Schema.String }),
-  check_run: Schema.Struct({
-    head_sha: Schema.String,
-    check_suite: Schema.optionalKey(
-      Schema.Struct({ head_branch: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
-    ),
-    pull_requests: Schema.Array(
-      Schema.Struct({ head: Schema.optionalKey(Schema.Struct({ ref: Schema.String })) }),
-    ),
-  }),
-});
 
 interface ChecksStarted {
   readonly repository: string;
@@ -50,15 +18,15 @@ interface ChecksStarted {
   readonly sha: string;
 }
 
-export function checksStartedOf(
+export const checksStartedOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   event: string,
   payload: UnparsedWireValue,
-): ChecksStarted | undefined {
-  if (event !== MILESTONE_EVENT.CHECK_RUN) return undefined;
-  const read = readDelivery(CheckRunCreatedSchema, payload);
+): Effect.fn.Return<ChecksStarted | undefined> {
+  if (event !== GITHUB_WEBHOOK_EVENT.CHECK_RUN) return undefined;
+  const read = yield* decodeGitHubDelivery(event, payload);
 
-  if (Result.isFailure(read)) return undefined;
-  const { repository, check_run: run } = read.success;
+  if (read === undefined || read.action !== MILESTONE_ACTION.CREATED) return undefined;
+  const { repository, check_run: run } = read;
 
   const branches = [
     run.check_suite?.head_branch,
@@ -66,7 +34,7 @@ export function checksStartedOf(
   ].filter(Predicate.isString);
 
   return { repository: repository.full_name, branches: [...new Set(branches)], sha: run.head_sha };
-}
+});
 
 export function checksRunAgain({
   repository,
@@ -82,11 +50,13 @@ export const reviewRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
   appLogin: string | undefined,
   now: number,
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
-  if (event !== MILESTONE_EVENT.REVIEW) return;
-  const read = readDelivery(ReviewSchema, payload);
+  if (event !== GITHUB_WEBHOOK_EVENT.PULL_REQUEST_REVIEW) return;
+  const read = yield* decodeGitHubDelivery(event, payload);
 
-  if (Result.isFailure(read)) return;
-  const { repository, sender, review, pull_request: pullRequest } = read.success;
+  if (read === undefined || read.action !== MILESTONE_ACTION.SUBMITTED) return;
+  const { repository, sender, review, pull_request: pullRequest } = read;
+
+  if (sender === undefined || review === undefined) return;
   const state = GITHUB_REVIEW_STATE.get(review.state.toUpperCase());
 
   if (state === undefined || sender.login === pullRequest.user?.login) return;
@@ -108,7 +78,7 @@ export const reviewRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
       by: sender.login,
       review: state,
       reviewId: review.id,
-      at: review.submitted_at ?? new Date(now),
+      at: new Date(review.submitted_at ?? now),
     },
   );
 });

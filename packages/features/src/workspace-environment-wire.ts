@@ -48,17 +48,19 @@ const workspaceVariableSavedSchema = EffectSchema.Struct({
   value: workspaceVariableValueSchema,
 });
 
+export const savedVariablesSchema = EffectSchema.Array(workspaceVariableSavedSchema).check(
+  EffectSchema.isMinLength(1),
+  EffectSchema.isMaxLength(WORKSPACE_ENVIRONMENT_BOUNDS.MAX_SAVED),
+  EffectSchema.makeFilter(
+    (variables: readonly { readonly name: string }[]) =>
+      new Set(variables.map((each) => each.name)).size === variables.length,
+  ),
+);
+
 export const workspaceVariablesSaveRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   secret: EffectSchema.Boolean,
-  variables: EffectSchema.Array(workspaceVariableSavedSchema).check(
-    EffectSchema.isMinLength(1),
-    EffectSchema.isMaxLength(WORKSPACE_ENVIRONMENT_BOUNDS.MAX_SAVED),
-    EffectSchema.makeFilter(
-      (variables: readonly { readonly name: string }[]) =>
-        new Set(variables.map((each) => each.name)).size === variables.length,
-    ),
-  ),
+  variables: savedVariablesSchema,
 });
 
 export type WorkspaceVariablesSaveRequest = typeof workspaceVariablesSaveRequestSchema.Type;

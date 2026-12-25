@@ -15,6 +15,7 @@ import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { answer, CommandFailed, columns, confirmOrYes, note, readSecret } from "../output.js";
 import { askService, session } from "../session.js";
+import { resolveWorkspace } from "../workspace.js";
 
 const planKindOf = (provider: ModelProvider) => HARNESS_SPEC[harnessOfProvider(provider)].plan;
 
@@ -160,6 +161,13 @@ const planFlag = Flag.Boolean("plan").pipe(
   ),
 );
 
+const setPlanFlag = Flag.Boolean("plan").pipe(
+  Flag.withDefault(false),
+  Flag.withDescription(
+    `With ${PROVIDER_KEY_PROVIDER.ANTHROPIC}, your ${PLAN_NAME[PROVIDER_KEY_PROVIDER.ANTHROPIC]} as a setup-token, not an API key; other plans connect in the app's Settings`,
+  ),
+);
+
 const idFlag = Flag.String("id").pipe(
   Flag.optional,
   Flag.withDescription(
@@ -170,7 +178,8 @@ const idFlag = Flag.String("id").pipe(
 const listCommand = Command.make("list", {}, () =>
   Effect.gen(function* () {
     const { hosted } = yield* session;
-    const keys = yield* askService(hosted.account.providerKeys, undefined);
+    const { workspace } = yield* resolveWorkspace;
+    const keys = yield* askService(hosted.account.providerKeys, { workspaceId: workspace.id });
     yield* keysAnswer(keys);
   }),
 ).pipe(
@@ -185,7 +194,7 @@ const listCommand = Command.make("list", {}, () =>
 
 const setCommand = Command.make(
   "set",
-  { provider: providerArgument, plan: planFlag },
+  { provider: providerArgument, plan: setPlanFlag },
   ({ provider, plan }) =>
     Effect.gen(function* () {
       if (plan && planKindOf(provider) === undefined) return yield* noPlan(provider);
@@ -198,6 +207,8 @@ const setCommand = Command.make(
       }
 
       const name = credentialNameOf(provider, plan);
+      const { hosted } = yield* session;
+      const { workspace } = yield* resolveWorkspace;
 
       const key = yield* readSecret(
         plan ? "Paste what claude setup-token printed:" : `Paste your ${name}:`,
@@ -210,9 +221,8 @@ const setCommand = Command.make(
         });
       }
 
-      const { hosted } = yield* session;
-
       const saved = yield* askService(hosted.account.saveProviderKey, {
+        workspaceId: workspace.id,
         provider,
         key,
         ...(plan ? { kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN } : undefined),
@@ -270,8 +280,12 @@ const removeCommand = Command.make(
 
       if (plan && kind === undefined) return yield* noPlan(provider);
       const { hosted } = yield* session;
+      const { workspace } = yield* resolveWorkspace;
       const named = Option.getOrUndefined(id);
-      const before = yield* askService(hosted.account.providerKeys, undefined);
+
+      const before = yield* askService(hosted.account.providerKeys, {
+        workspaceId: workspace.id,
+      });
 
       if (!holds(before, provider, plan, named)) return yield* notHeld(provider, plan, named);
       const subscriptionId = plan ? (named ?? heldIdOf(before, provider, kind)) : named;
@@ -280,6 +294,7 @@ const removeCommand = Command.make(
 
       const removed = yield* askService(hosted.account.removeProviderKey, {
         query: {
+          workspaceId: workspace.id,
           provider,
           ...(plan && kind !== undefined ? { kind } : undefined),
           ...(subscriptionId === undefined ? undefined : { subscriptionId }),
@@ -322,9 +337,11 @@ const forAgentsCommand = Command.make(
 
       if (kind === undefined) return yield* noPlan(provider);
       const { hosted } = yield* session;
+      const { workspace } = yield* resolveWorkspace;
       const named = Option.getOrUndefined(id);
 
       const set = yield* askService(hosted.account.setProviderKeyForAgents, {
+        workspaceId: workspace.id,
         provider,
         kind,
         forAgents: turned === SWITCH.ON,
@@ -354,7 +371,7 @@ const forAgentsCommand = Command.make(
 
 export const keysCommand = Command.make("keys").pipe(
   Command.withDescription(
-    `Your own ${orList(MODEL_PROVIDERS)} keys and plans: list them, set one from stdin, remove one`,
+    `Your own ${orList(MODEL_PROVIDERS)} keys and plans in the workspace: list them, set one from stdin, remove one`,
   ),
   Command.withSubcommands([listCommand, setCommand, removeCommand, forAgentsCommand]),
   Command.withExamples([

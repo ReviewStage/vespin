@@ -13,6 +13,7 @@ import type { ResolvedPos } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Predicate } from "effect";
 import type { EditorBox, EditorFormat, EditorFormatDoors, EditorFormatting } from "./contract.js";
+import { inQuote, toggleQuote } from "./quote-toggle.js";
 import { keymapName, selectionTouchesCell } from "./writing-keys.js";
 
 const MARK_NAMES = {
@@ -101,6 +102,7 @@ function formatOf(editor: Editor): EditorFormat {
     cell: selectionTouchesCell(editor.state),
     marks: WRITING_MARKS.filter((mark) => editor.isActive(MARK_NAMES[mark])),
     block: blocks.size === 1 ? [...blocks][0] : undefined,
+    quoted: inQuote(editor),
     link: linked && Predicate.isString(href) ? href : undefined,
   };
 }
@@ -170,6 +172,9 @@ export function editorFormatting(editor: Editor): EditorFormatting {
     selectionBox: () => selectionBox(editor),
     toggleMark: (mark) => {
       editor.commands.toggleMark(MARK_NAMES[mark]);
+    },
+    toggleQuote: () => {
+      toggleQuote(editor);
     },
     turnInto: (block) => turnInto(editor, block),
     setLink: (href) => setLink(editor, href),

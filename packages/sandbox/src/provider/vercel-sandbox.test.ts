@@ -12,7 +12,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
 import { SANDBOX_STATUS, type SandboxError } from "../vocabulary.js";
-import { cloudSandboxEntries } from "./sandbox-provider.js";
+import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
 
 const NAME = "agent-sandbox-fixture";
 
@@ -481,5 +481,29 @@ it.effect.each([
     const failure = yield* Effect.flip((yield* vercelSandbox).deleteSnapshot("snap_fixture"));
 
     expect(failed(failure)).toEqual(answer);
+  }),
+);
+
+it.effect("files reach a Vercel sandbox staged in an archive only their owner can read", () =>
+  Effect.gen(function* () {
+    const box = runningBox();
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "runCommand").mockRejectedValue(answered(503, "unavailable", "busy"));
+    const staged = vi.spyOn(box, "writeFiles").mockResolvedValue();
+    const removed = vi.spyOn(box.fs, "rm").mockResolvedValue();
+
+    yield* Effect.flip(
+      (yield* vercelSandbox).writeFiles(NAME, [
+        { path: "/tmp/fixture.txt", contents: new TextEncoder().encode("ok"), mode: 0o644 },
+      ]),
+    );
+
+    const [archive] = staged.mock.calls[0]?.[0] ?? [];
+
+    assert.strictEqual(archive?.mode, 0o600);
+    assert.deepEqual(
+      removed.mock.calls.map(([path]) => path),
+      [archive?.path],
+    );
   }),
 );

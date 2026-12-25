@@ -13,7 +13,6 @@ import {
   type ComposerNote,
   type ComposerSend,
   type ComposerStop,
-  type ComposerTalk,
   cn,
   MicrophoneIcon,
   MoreButton,
@@ -289,7 +288,6 @@ function BoxMore({
       </span>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={moreLabel(BOX_WORDS.MORE_THING)}
           menu={menu.drawn}
           groups={[actions]}
@@ -613,9 +611,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   head,
   tools,
   actions,
-  call,
-  talk,
-  dictates = true,
   beforeSend,
   plus = NO_ROWS,
   more = NO_OFFERS,
@@ -630,9 +625,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   head?: ReactNode;
   tools?: ReactNode;
   actions?: ReactNode;
-  call?: ReactNode;
-  talk?: ComposerTalk | undefined;
-  dictates?: boolean | undefined;
   beforeSend?: ReactNode;
   plus?: readonly MenuEntry[] | undefined;
   more?: readonly OverflowOffer[] | undefined;
@@ -647,7 +639,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   const takesFiles = options.takesFiles !== false;
   const openPicker = () => picker.current?.open();
   const dictateStart = useSteadyDoor(dictation.start);
-  const steady = useSteadyDoors({ send, stop, talk });
+  const steady = useSteadyDoors({ send, stop });
   const attach = useSteadyDoor(files.attach);
 
   const offers: readonly OverflowOffer[] = [
@@ -670,21 +662,17 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         ]
       : []),
     ...more,
-    ...(dictates
-      ? [
-          {
-            press: OVERFLOW_PRESS.DICTATE,
-            entries: [
-              {
-                label: BOX_WORDS.DICTATE,
-                icon: <MicrophoneIcon />,
-                disabled: held || module === undefined,
-                onSelect: dictation.start,
-              },
-            ],
-          },
-        ]
-      : []),
+    {
+      press: OVERFLOW_PRESS.DICTATE,
+      entries: [
+        {
+          label: BOX_WORDS.DICTATE,
+          icon: <MicrophoneIcon />,
+          disabled: held || module === undefined,
+          onSelect: dictation.start,
+        },
+      ],
+    },
   ];
 
   return (
@@ -728,10 +716,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         actions={
           <ComposerActions>
             {actions}
-            {dictates ? (
-              <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
-            ) : null}
-            {call}
+            <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
             <BoxMore card={box.frame} offers={offers} />
             {beforeSend}
           </ComposerActions>
@@ -739,7 +724,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         strip={box.dictating ? <DictationStrip dictation={dictation} /> : undefined}
         send={steady.send}
         stop={steady.stop}
-        talk={steady.talk}
         notes={notes?.some((note) => note !== undefined) === true ? notes : [box.note?.note]}
       />
     </PromptInput>

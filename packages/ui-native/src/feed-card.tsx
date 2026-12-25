@@ -84,7 +84,14 @@ import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
 import { AGENT_TILE_LOOK } from "./mark-look.js";
-import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
+import {
+  AgentTile,
+  FailedMark,
+  PRIVATE_WORD,
+  PrivateMark,
+  TaskStatusMark,
+  UnreadDot,
+} from "./marks.js";
 import { useAgeWhile } from "./minute.js";
 import {
   ALWAYS_RESTING,
@@ -116,6 +123,7 @@ import { useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
   GLYPH_GAP,
+  LAYOUT_MARGIN,
   LAYOUT_SIZE,
   MARK_SIZE,
   READING_WIDTH,
@@ -551,8 +559,6 @@ export function FeedList<Entry>({
   swipesOf,
   onRefresh,
   empty,
-  lead,
-  leadShown,
   catchUp,
   failure,
   onAtEnd,
@@ -566,8 +572,6 @@ export function FeedList<Entry>({
   readonly scopes?: ListScopes | undefined;
   readonly order?: ListScopes | undefined;
   readonly notice?: ReactNode | undefined;
-  readonly lead?: ReactNode | undefined;
-  readonly leadShown?: boolean | undefined;
   readonly catchUp?: FeedCatchUp | undefined;
   readonly failure?: FeedReadFailure | undefined;
   readonly keyOf: (entry: Entry) => string;
@@ -722,7 +726,6 @@ export function FeedList<Entry>({
                         (order === undefined ? 0 : 1) +
                         (notice === undefined ? 0 : 1) +
                         (catchUp === undefined ? 0 : 1) +
-                        (leadShown === true ? 1 : 0) +
                         (failed === undefined ? 0 : 1),
                     }
                   : undefined,
@@ -737,7 +740,6 @@ export function FeedList<Entry>({
             {order === undefined ? null : <ScopeRow scopes={order} />}
             {notice === undefined ? null : <FeedRow swipes={NO_SWIPES}>{notice}</FeedRow>}
             {catchUp === undefined ? null : <FeedCatchUpRow catchUp={catchUp} />}
-            {lead === undefined ? null : lead}
             {failed === undefined ? null : <FeedFailedRow failure={failed} />}
             {!shown ? (
               <HStack modifiers={PLAIN_ROW}>
@@ -773,7 +775,12 @@ export type FeedPlaceMark =
       readonly status?: undefined;
       readonly face?: ManagerFaceValue | undefined;
       readonly harness?: ModelProvider | undefined;
+      readonly isPrivate?: boolean | undefined;
     };
+
+function isPrivatePlace(mark: FeedPlaceMark | undefined): boolean {
+  return mark !== undefined && mark.status === undefined && mark.isPrivate === true;
+}
 
 function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
   const size = useScaledSize(MARK_SIZE.GLYPH);
@@ -831,6 +838,7 @@ function FeedContext({
           <Text modifiers={[...muted, lineLimit(large ? CONTEXT_LINES.ACCESSIBILITY : 1)]}>
             {place}
           </Text>
+          {isPrivatePlace(mark) ? <PrivateMark /> : null}
         </HStack>
       )}
     </HStack>
@@ -975,7 +983,6 @@ export interface FeedCardMessage {
   readonly writer: ThreadMessage["writer"];
   readonly at: number;
   readonly words: string;
-  readonly typed?: boolean | undefined;
   readonly media?: readonly ThreadMedia[] | undefined;
   readonly wordPictures?: ThreadMessage["wordPictures"] | undefined;
   readonly wordPicture?: ThreadMessage["wordPicture"] | undefined;
@@ -988,6 +995,28 @@ export interface FeedCardMessage {
   readonly files?: number | undefined;
   readonly continues?: boolean | undefined;
 }
+
+export const FEED_CARD_LOOK = {
+  DIGEST: "digest",
+  THREAD: "thread",
+} as const;
+
+export type FeedCardLook = (typeof FEED_CARD_LOOK)[keyof typeof FEED_CARD_LOOK];
+
+const CARD_SPACING = {
+  [FEED_CARD_LOOK.DIGEST]: {
+    EDGE: SPACE_OFF_GRID.S2_5,
+    UNDER_HEAD: SPACE.S2,
+    WRITER_GAP: SPACE.S2,
+    RUN_GAP: SPACE.S2,
+  },
+  [FEED_CARD_LOOK.THREAD]: {
+    EDGE: SPACE.S4,
+    UNDER_HEAD: SPACE.S4,
+    WRITER_GAP: LAYOUT_SIZE.MESSAGE.WRITER_GAP,
+    RUN_GAP: LAYOUT_SIZE.MESSAGE.RUN_GAP,
+  },
+} as const;
 
 const NO_OPEN_LINK = (): void => undefined;
 
@@ -1025,15 +1054,21 @@ function FeedMessageRow({
   message,
   room,
   drawing,
+  look,
 }: {
   readonly message: FeedCardMessage;
   readonly room: number;
+  readonly look: FeedCardLook;
   readonly drawing: ThreadDrawing;
 }) {
   const colors = useColors();
   const head = message.continues !== true;
   const { writer } = message;
-  const richBody = feedCardMessageHasMedia(message);
+  const inThread = look === FEED_CARD_LOOK.THREAD;
+
+  const richBody =
+    feedCardMessageHasMedia(message) || (inThread && message.words.trim().length > 0);
+
   const body = richBody ? "" : feedCardMessageWords(message.words);
   const files = message.files ?? 0;
 
@@ -1083,7 +1118,7 @@ function FeedMessageRow({
               <MessageBody
                 message={{
                   words: message.words,
-                  typed: message.typed === true,
+                  typed: true,
                   media: message.media ?? NO_MEDIA,
                   wordPictures: message.wordPictures,
                   wordPicture: message.wordPicture,
@@ -1091,6 +1126,7 @@ function FeedMessageRow({
                 }}
                 drawing={drawing}
                 width={room}
+                placed={inThread && writer.agent}
               />
             </PictureOriginProvider>
           </HostedViews>
@@ -1117,7 +1153,11 @@ function FeedMessageRow({
 
   if (!head) {
     return (
-      <HStack alignment="top" spacing={0} modifiers={[padding({ leading: SPACE.S12 })]}>
+      <HStack
+        alignment="top"
+        spacing={0}
+        modifiers={[padding({ leading: LAYOUT_SIZE.MESSAGE.SEAT })]}
+      >
         {content}
       </HStack>
     );
@@ -1155,6 +1195,7 @@ export function FeedCard({
   foot,
   footElsewhere = false,
   onInView,
+  look = FEED_CARD_LOOK.DIGEST,
 }: {
   readonly title: string;
   readonly place: string;
@@ -1178,6 +1219,7 @@ export function FeedCard({
   readonly onOpenThread: () => void;
   readonly foot?: ((boxed: boolean) => ReactNode) | undefined;
   readonly footElsewhere?: boolean | undefined;
+  readonly look?: FeedCardLook | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
 }) {
   const colors = useColors();
@@ -1187,9 +1229,10 @@ export function FeedCard({
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
   const settled = need === undefined ? settledWords : undefined;
-  const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
-  const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
-  const footRoom = Math.max(0, Math.min(windowWidth, READING_WIDTH) - words - inset.margin);
+  const spacing = CARD_SPACING[look];
+  const margin = look === FEED_CARD_LOOK.THREAD ? LAYOUT_MARGIN.NARROW : inset.margin;
+  const words = margin + LAYOUT_SIZE.MESSAGE.SEAT;
+  const footRoom = Math.max(0, Math.min(windowWidth, READING_WIDTH) - words - margin);
   const newest = replies.at(-1) ?? root;
   const shownAt = at ?? newest?.at;
   const time = shownAt === undefined ? null : <RowTime at={shownAt} />;
@@ -1223,6 +1266,7 @@ export function FeedCard({
     unread ? UNREAD_WORDS : undefined,
     need ?? settled,
     place,
+    isPrivatePlace(mark) ? PRIVATE_WORD : undefined,
     newest === undefined ? undefined : `${newest.writer.name}: ${plainWords(newest.words)}`,
     shownAt === undefined ? undefined : sinceHeard(shownAt, heardAt),
   ]);
@@ -1273,15 +1317,15 @@ export function FeedCard({
             spacing={0}
             modifiers={[
               padding({
-                trailing: inset.margin,
-                top: SPACE_OFF_GRID.S2_5,
-                bottom: hasMessages ? SPACE.S2 : SPACE_OFF_GRID.S2_5,
+                trailing: margin,
+                top: spacing.EDGE,
+                bottom: hasMessages ? spacing.UNDER_HEAD : spacing.EDGE,
               }),
               frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
               SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
             ]}
           >
-            <HStack modifiers={[frame({ width: inset.margin, height: MARK_SIZE.ROW_MARK })]}>
+            <HStack modifiers={[frame({ width: margin, height: MARK_SIZE.ROW_MARK })]}>
               <UnreadDot unread={unread} />
             </HStack>
             <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
@@ -1305,41 +1349,46 @@ export function FeedCard({
       {hasMessages ? (
         <VStack
           alignment="leading"
-          spacing={SPACE.S2}
+          spacing={spacing.RUN_GAP}
           modifiers={[
             padding({
-              leading: inset.margin,
-              trailing: inset.margin,
-              bottom: SPACE_OFF_GRID.S2_5,
+              leading: margin,
+              trailing: margin,
+              bottom: spacing.EDGE,
             }),
             frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
           ]}
         >
           {newAboveRoot ? <FeedNewRule unread={unread} /> : null}
           {root === undefined ? null : (
-            <FeedMessageRow message={root} room={footRoom} drawing={drawing} />
+            <FeedMessageRow message={root} room={footRoom} drawing={drawing} look={look} />
           )}
           {hasEarlier ? <EarlierRepliesRow earlier={earlier} /> : null}
-          {replies.map((reply, index) => (
-            <Fragment key={reply.id}>
-              {index === newAt ? <FeedNewRule unread={unread} /> : null}
-              <FeedMessageRow message={reply} room={footRoom} drawing={drawing} />
-            </Fragment>
-          ))}
+          {replies.map((reply, index) => {
+            const leads = index === 0 && (root === undefined || hasEarlier);
+            const lead = leads ? 0 : spacing.WRITER_GAP - spacing.RUN_GAP;
+
+            return (
+              <Fragment key={reply.id}>
+                {index === newAt ? (
+                  <HStack modifiers={[padding({ top: lead })]}>
+                    <FeedNewRule unread={unread} />
+                  </HStack>
+                ) : null}
+                <HStack modifiers={[padding({ top: reply.continues === true ? 0 : lead })]}>
+                  <FeedMessageRow message={reply} room={footRoom} drawing={drawing} look={look} />
+                </HStack>
+              </Fragment>
+            );
+          })}
         </VStack>
       ) : null}
       {footed === undefined || footed === null ? null : (
-        <HStack
-          modifiers={[
-            padding({ leading: words, trailing: inset.margin, bottom: SPACE_OFF_GRID.S2_5 }),
-          ]}
-        >
+        <HStack modifiers={[padding({ leading: words, trailing: margin, bottom: spacing.EDGE })]}>
           <HostedRoom width={footRoom}>{footed}</HostedRoom>
         </HStack>
       )}
-      <Divider
-        modifiers={[foregroundStyle(colors.CHIP_EDGE), padding({ leading: inset.margin })]}
-      />
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE), padding({ leading: margin })]} />
     </VStack>
   );
 }

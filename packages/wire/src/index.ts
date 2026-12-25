@@ -9,16 +9,21 @@ export {
 
 export { COMMAND_PREFIX, type CommandPrefix, CommandPrefixSchema } from "./command-prefix.js";
 
+export { countedNumber, LATEST_INSTANT } from "./counted-number.js";
+
 export {
   GITHUB_HOST,
   GITHUB_REPOSITORY_GRAMMAR,
   GITHUB_REPOSITORY_MAX_CHARS,
   GITHUB_SSO_URL_PATTERN,
+  githubRepositoryFullNameSchema,
   isGithubHost,
   isGithubRepositoryName,
   repositoryParts,
   sameRepository,
 } from "./github-repository.js";
+
+export { HOSTED_API_ERROR, type HostedApiError } from "./hosted-api-error.js";
 
 export {
   HTTP_METHOD,
@@ -55,10 +60,20 @@ export {
   literalsOrNullReadingUnknown,
   literalsReadingUnknown,
   optionalReadingUnknown,
+  type ReadMark,
   type ReadSetPath,
   readingUnknownAs,
+  readMark,
   strictReadSets,
 } from "./lenient-read.js";
+
+export {
+  RUNNER_PROTOCOL,
+  type RunnerHandshake,
+  RunnerHandshakeSchema,
+  type RunnerProtocolRefusal,
+  RunnerProtocolRefusalSchema,
+} from "./runner-protocol.js";
 
 export {
   DEFAULT_SANDBOX_PROVIDER,
@@ -96,6 +111,7 @@ export {
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
+  TURN_UNFINISHED,
   type TurnOpenStatus,
   type TurnOrigin,
   type TurnStatus,
@@ -108,6 +124,8 @@ export {
   ASSISTANT_MESSAGE_METADATA,
   type AssistantMessageMetadata,
   type AutomationLineMetadata,
+  AWAITING_LINE_METADATA,
+  type AwaitingLineMetadata,
   CARRY_ON_REASON,
   type CarryOnLineMetadata,
   type CarryOnReason,
@@ -153,3 +171,7 @@ export {
 } from "./uuid.js";
 
 export { valueKind } from "./value-kind.js";
+
+export { Viewer, viewerUserId } from "./viewer.js";
+
+export { chosenIdSchema, isWireUuid, WIRE_UUID_LENGTH, wireUuidSchema } from "./wire-uuid.js";

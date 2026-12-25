@@ -21,7 +21,6 @@ import {
   inboxItemPutOff,
   inboxSettledStanding,
   isUnread,
-  NEEDS_YOU,
   readersItem,
 } from "./inbox-list-model.js";
 import {
@@ -36,7 +35,11 @@ import {
 } from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "./manager-chat-live.js";
-import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
+import {
+  type ManagerThreadMessage,
+  type ManagerThreadView,
+  threadPinned,
+} from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import { type NewLineMessage, wroteThroughOf } from "./new-line-model.js";
 import type { PlainLinkNames } from "./place-chip-model.js";
@@ -192,6 +195,7 @@ export interface FeedSources<Holder, Item extends InboxRow, Agent extends FeedAg
   readonly readerId: string | undefined;
   readonly now: number;
   readonly managerId?: string | undefined;
+  readonly quietPinned?: boolean;
 }
 
 interface ReminderStanding {
@@ -539,15 +543,6 @@ const FEED_HANDLING_STATUS = {
 
 const FEED_DONE = "Done";
 
-const FEED_OPEN_WORDS = {
-  [FEED_HANDLING.NEEDS_YOU]: NEEDS_YOU.LABEL,
-  [FEED_HANDLING.WAITING]: "Waiting",
-  [FEED_HANDLING.OPEN]: "Open",
-} as const satisfies Record<
-  Exclude<FeedHandling, typeof FEED_HANDLING.HANDLED | typeof FEED_HANDLING.WITHDRAWN>,
-  string
->;
-
 export type FeedHandlingStanding =
   | {
       readonly handling: typeof FEED_HANDLING.NEEDS_YOU | typeof FEED_HANDLING.WAITING;
@@ -682,19 +677,6 @@ function settledMark(status: TaskStatus, settled: string): FeedCardMark<never> {
     settled,
     reason: settled === INBOX_SETTLED_STANDING.ANSWERED ? undefined : settled,
   };
-}
-
-export function feedItemsMark(
-  items: readonly InboxRow[],
-  readerId: string | undefined,
-  now: number,
-): FeedCardMark<never> {
-  const handling = itemsHandling(items, readerId, now);
-  const status = FEED_HANDLING_STATUS[handling.handling];
-
-  return "settled" in handling
-    ? settledMark(status, handling.settled)
-    : { status, label: FEED_OPEN_WORDS[handling.handling] };
 }
 
 export function feedEntryMark<Holder, Item extends InboxRow, Agent extends FeedAgent>(
@@ -936,9 +918,19 @@ function feedFailedAgents<Agent extends FeedAgent>(
   });
 }
 
-export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends FeedAgent>(
-  sources: FeedSources<Holder, Item, Agent>,
-): readonly FeedEntry<Holder, Item, Agent>[] {
+type ThreadSources<Holder, Item extends InboxRow> = Omit<
+  FeedSources<Holder, Item, FeedAgent>,
+  "agents"
+>;
+
+interface ThreadEntries<Holder, Item extends InboxRow> {
+  readonly items: readonly FeedTaskThread<Holder, Item>[];
+  readonly managers: readonly FeedManagerThread<Holder, Item>[];
+}
+
+function threadEntries<Holder, Item extends InboxRow>(
+  sources: ThreadSources<Holder, Item>,
+): ThreadEntries<Holder, Item> {
   const { readerId, now, managerId } = sources;
   const narrowed = (agentId: string) => managerId === undefined || agentId === managerId;
   const threads = sources.threads.filter((thread) => narrowed(thread.agentId));
@@ -958,20 +950,36 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
     }
   }
 
-  const managers = threads.flatMap((thread) => {
-    const asked = asks.get(thread) ?? [];
+  const managers = threads.map((thread) =>
+    managerEntry(
+      thread,
+      (asks.get(thread) ?? []).toSorted((a, b) => a.item.postedAt - b.item.postedAt),
+      readerId,
+      now,
+    ),
+  );
 
-    if (asked.length === 0 && quietThread(thread, readerId)) return [];
+  return { items, managers };
+}
 
-    return [
-      managerEntry(
-        thread,
-        asked.toSorted((a, b) => a.item.postedAt - b.item.postedAt),
-        readerId,
-        now,
-      ),
-    ];
-  });
+export function pinnedFeedEntries<Holder, Item extends InboxRow>(
+  sources: ThreadSources<Holder, Item> & { readonly managerId: string },
+): readonly FeedManagerThread<Holder, Item>[] {
+  return threadEntries(sources).managers;
+}
+
+export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  sources: FeedSources<Holder, Item, Agent>,
+): readonly FeedEntry<Holder, Item, Agent>[] {
+  const { readerId, managerId } = sources;
+  const { items, managers: every } = threadEntries(sources);
+
+  const managers = every.filter(
+    ({ asks, thread }) =>
+      asks.length > 0 ||
+      !quietThread(thread, readerId) ||
+      (sources.quietPinned === true && threadPinned(thread)),
+  );
 
   const failed = managerId === undefined ? feedFailedAgents(sources.agents, readerId) : [];
 

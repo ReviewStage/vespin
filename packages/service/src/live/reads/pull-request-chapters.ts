@@ -1,17 +1,9 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { NEWEST_CLAIM } from "@repo/database/models/pull-request-chapters-store";
-import { agentVisibleTo, workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { pullRequestChapters } from "@repo/database/schemas/pull-request-chapters";
 import { TOPIC } from "@repo/database/sync/notification";
-import {
-  agentSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  memberSync,
-  pullRequestChaptersSync,
-  taskSync,
-} from "@repo/database/sync/tables";
+import { pullRequestChaptersSync } from "@repo/database/sync/tables";
 import type { chapterSchema } from "@repo/features/pull-request-chapters";
 import {
   PULL_REQUEST_CHAPTERS_READ,
@@ -26,6 +18,7 @@ import { reachedRepository } from "../../github/repository-pull-request.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import { wholeParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 const CHAPTERS_COLUMNS = {
   ordered: false,
@@ -43,20 +36,14 @@ const CHAPTERS_COLUMNS = {
 } as const;
 
 export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, {
-  reads: [
-    pullRequestChaptersSync,
-    agentSync,
-    taskSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-  ],
+  scope: { of: LIVE_SCOPE.AGENT, id: "id" },
+  reads: [pullRequestChaptersSync],
   topics: ({ userId, id, workspaceId }) => [
     [TOPIC.WORKSPACE_CHAPTERS, workspaceId],
     [TOPIC.AGENT, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id, number }) => ({
+  statements: ({ id, number }, reached) => ({
     chapters: liveRowsStatement(
       PULL_REQUEST_CHAPTERS_READ.parts.chapters,
       CHAPTERS_COLUMNS,
@@ -75,7 +62,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
             .where(
               and(
                 eq(agentTable.id, id),
-                agentVisibleTo(userId),
+                reached,
                 eq(pullRequestChapters.pullRequestNumber, wholeParam(number)),
               ),
             )
@@ -93,18 +80,19 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
 
     return { workspaceId: agent.organizationId };
   }),
-  beside: ({ params }) => generatorFor(params.userId),
+  beside: ({ params }) => generatorFor(params.userId, params.workspaceId),
 });
 
 export const repositoryPullRequestChaptersRead = bindLiveRead(
   REPOSITORY_PULL_REQUEST_CHAPTERS_READ,
   {
-    reads: [pullRequestChaptersSync, memberSync, githubPersonalTokenSync, githubRepositoryReadSync],
+    scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
+    reads: [pullRequestChaptersSync],
     topics: ({ userId, workspaceId }) => [
       [TOPIC.WORKSPACE_CHAPTERS, workspaceId],
       [TOPIC.ACCOUNT, userId],
     ],
-    statements: ({ userId, workspaceId, fullName, number }) => ({
+    statements: ({ workspaceId, fullName, number }, reached) => ({
       chapters: liveRowsStatement(
         REPOSITORY_PULL_REQUEST_CHAPTERS_READ.parts.chapters,
         CHAPTERS_COLUMNS,
@@ -118,7 +106,7 @@ export const repositoryPullRequestChaptersRead = bindLiveRead(
                   eq(pullRequestChapters.organizationId, workspaceId),
                   eq(pullRequestChapters.repository, fullName),
                   eq(pullRequestChapters.pullRequestNumber, wholeParam(number)),
-                  workspaceReachableBy(userId, workspaceId),
+                  reached,
                 ),
               )
               .orderBy(...NEWEST_CLAIM)
@@ -134,6 +122,6 @@ export const repositoryPullRequestChaptersRead = bindLiveRead(
 
       return { fullName: subject.repository };
     }),
-    beside: ({ params }) => generatorFor(params.userId),
+    beside: ({ params }) => generatorFor(params.userId, params.workspaceId),
   },
 );

@@ -10,10 +10,6 @@ import { matchesTokens } from "@repo/features/search-tokens";
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
-  type Experiment,
-  type ExperimentChoices,
-  experimentOn,
-  isWorkspaceExperiment,
   SETTING_SECTION,
   SETTINGS_PAGE as SETTINGS_VIEW,
   type SettingSection,
@@ -31,17 +27,16 @@ export const SETTINGS_PAGE_LIST = [
   SETTINGS_VIEW.PREFERENCES,
   SETTINGS_VIEW.GIT,
   SETTINGS_VIEW.WORKSPACE,
+  SETTINGS_VIEW.AGENTS,
+  SETTINGS_VIEW.CONNECTED_ACCOUNTS,
   SETTINGS_VIEW.ENVIRONMENT,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.USAGE,
   SETTINGS_VIEW.BILLING,
-  SETTINGS_VIEW.AGENTS,
   SETTINGS_VIEW.HOSTS,
-  SETTINGS_VIEW.CONNECTED_ACCOUNTS,
   SETTINGS_VIEW.MCP,
   SETTINGS_VIEW.SKILLS,
   SETTINGS_VIEW.ABOUT,
-  SETTINGS_VIEW.APPEARANCE,
   SETTINGS_VIEW.THIS_MAC,
   SETTINGS_VIEW.SHORTCUTS,
   SETTINGS_VIEW.EXPERIMENTAL,
@@ -61,7 +56,6 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.MCP]: "MCP and CLI",
   [SETTINGS_VIEW.SKILLS]: "Skills",
   [SETTINGS_VIEW.MEMORY]: "Memory",
-  [SETTINGS_VIEW.APPEARANCE]: "Appearance",
   [SETTINGS_VIEW.THIS_MAC]: "This Mac",
   [SETTINGS_VIEW.EXPERIMENTAL]: "Experimental",
   [SETTINGS_VIEW.ABOUT]: "About",
@@ -69,6 +63,7 @@ export const SETTINGS_PAGE_TITLE = {
 } as const satisfies Record<SettingsView, string>;
 
 const FORMER_TITLE: Partial<Record<SettingsView, string>> = {
+  [SETTINGS_VIEW.PREFERENCES]: "Appearance",
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Connected accounts",
   [SETTINGS_VIEW.MCP]: `${PRODUCT_NAME} MCP & CLI`,
 };
@@ -87,28 +82,8 @@ export const TOUCH_GIT_FIELDS = [
   APP_SETTING_SCHEMA.commitAuthor.field,
 ] as const satisfies readonly AppSettingField[];
 
-const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
-
-export function settingsPageExperimentStands(
-  view: SettingsView,
-  experiments: ExperimentChoices,
-): boolean {
-  const experiment = PAGE_EXPERIMENT[view];
-
-  return experiment === undefined || experimentOn(experiments, experiment);
-}
-
-export function settingsPageWaitsOnWorkspaces(view: SettingsView): boolean {
-  const experiment = PAGE_EXPERIMENT[view];
-
-  return experiment !== undefined && isWorkspaceExperiment(experiment);
-}
-
-export function experimentPages(experiment: Experiment): readonly SettingsView[] {
-  return SETTINGS_PAGE_LIST.filter((view) => PAGE_EXPERIMENT[view] === experiment);
-}
-
 const FOLDED_PAGE = {
+  APPEARANCE: "appearance",
   CLI: "cli",
   CLOUD_SETUP: "cloud-setup",
   INTEGRATIONS: "integrations",
@@ -116,6 +91,7 @@ const FOLDED_PAGE = {
 } as const;
 
 const FOLDED_INTO: ReadonlyMap<string, SettingsView> = new Map([
+  [FOLDED_PAGE.APPEARANCE, SETTINGS_VIEW.PREFERENCES],
   [FOLDED_PAGE.CLI, SETTINGS_VIEW.MCP],
   [FOLDED_PAGE.CLOUD_SETUP, SETTINGS_VIEW.ENVIRONMENT],
   [FOLDED_PAGE.INTEGRATIONS, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
@@ -184,13 +160,12 @@ const GROUP_OF_PAGE = {
   [SETTINGS_VIEW.USAGE]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.BILLING]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.ENVIRONMENT]: SETTINGS_PAGE_GROUP.WORKSPACE,
-  [SETTINGS_VIEW.AGENTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
+  [SETTINGS_VIEW.AGENTS]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.HOSTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
-  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.MCP]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.SKILLS]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.MEMORY]: SETTINGS_PAGE_GROUP.WORKSPACE,
-  [SETTINGS_VIEW.APPEARANCE]: SETTINGS_PAGE_GROUP.THIS_MAC,
   [SETTINGS_VIEW.THIS_MAC]: SETTINGS_PAGE_GROUP.THIS_MAC,
   [SETTINGS_VIEW.EXPERIMENTAL]: SETTINGS_PAGE_GROUP.UNHEADED,
   [SETTINGS_VIEW.ABOUT]: SETTINGS_PAGE_GROUP.THIS_MAC,

@@ -12,6 +12,7 @@ import {
 import type { AutomationChangeParams, AutomationCreateParams } from "./automation-view.js";
 import {
   AUTOMATION_ACTION,
+  AUTOMATION_ACTION_UNREAD,
   AUTOMATION_BOUNDS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -34,7 +35,7 @@ import {
   type ScheduleTrigger,
   scheduleRunsOnce,
 } from "./automation-wire.js";
-import { dateLabel, dateOfWords, dateWall } from "./date-mention.js";
+import { dateOfWords } from "./date-mention.js";
 import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
@@ -118,6 +119,7 @@ export interface AutomationDraft {
   readonly choice: ModelChoice | null;
   readonly archiveSuccessful: boolean;
   readonly disabledServers: readonly string[];
+  readonly unread: boolean;
 }
 
 export interface GitHubTriggerSettings {
@@ -388,17 +390,6 @@ export function withScheduleKind(
   return { ...schedule, kind, date: tomorrow };
 }
 
-export function onceDateOf(words: string, now: Date, zone: string): string | undefined {
-  const span = dateOfWords(words, now.getTime(), zone);
-  const wall = span === undefined ? undefined : dateWall(span, zone);
-
-  return wall?.start.time === undefined && wall?.end === undefined ? wall?.start.day : undefined;
-}
-
-export function onceDateText(date: string): string {
-  return date === "" ? "" : dateLabel({ start: date });
-}
-
 function cronOf(schedule: ScheduleDraft): string {
   const { minute, hour } = schedule;
 
@@ -451,6 +442,7 @@ export function automationDraft(
       choice: null,
       archiveSuccessful: true,
       disabledServers: [],
+      unread: false,
     };
   }
 
@@ -487,6 +479,7 @@ export function automationDraft(
     choice: automation.action.choice ?? null,
     archiveSuccessful: automation.archiveSuccessful ?? false,
     disabledServers: automation.action.disabledServers ?? [],
+    unread: automation.action.kind === AUTOMATION_ACTION_UNREAD,
   };
 }
 
@@ -517,12 +510,15 @@ export function draftProblems(
     `Keep the name under ${AUTOMATION_BOUNDS.MAX_NAME_CHARS} characters.`,
   );
 
-  const prompt = textProblem(
-    draft.prompt,
-    AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
-    "Tell the agent what to do.",
-    `Keep the prompt under ${formatCount(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS)} characters.`,
-  );
+  const prompt =
+    opened?.unread === true
+      ? `This automation uses a setting this version cannot read. Update ${PRODUCT_NAME} to change it.`
+      : textProblem(
+          draft.prompt,
+          AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
+          "Tell the agent what to do.",
+          `Keep the prompt under ${formatCount(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS)} characters.`,
+        );
 
   const read = readSchedule(scheduleOf(draft), now);
 
@@ -666,7 +662,7 @@ export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean
         sameSettings(one.githubSettings, other.githubSettings))) &&
     (one.triggerKind !== AUTOMATION_TRIGGER.INTEGRATION ||
       sameIntegrationTrigger(one.integrationTrigger, other.integrationTrigger)) &&
-    sameScheduleOf(one, other) &&
+    (one.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE || sameScheduleOf(one, other)) &&
     one.repository === other.repository &&
     one.owner === other.owner &&
     one.target === other.target &&

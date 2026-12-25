@@ -1,18 +1,23 @@
 import {
   cancelWorkspaceInvitation,
   createWorkspaceInvitation,
-  INVITATION_STATUS,
+  createWorkspaceInvitations,
+  type InvitationMade,
   type InvitationRow,
+  invitationRoleOf,
+  isPendingInvitation,
   isWorkspaceMemberAddress,
-  listWorkspaceInvitations,
   pendingWorkspaceInvitations,
+  workspaceMemberAddresses,
 } from "@repo/database/models/invitation-store";
 import {
   INVITATION_EXPIRES_IN_MS,
   INVITATION_ROLE,
   invitationAcceptUrl,
   isInvitableEmail,
+  WORKSPACE_INVITE_REFUSAL,
   type WorkspaceInvitation,
+  type WorkspaceInviteRefused,
 } from "@repo/features/workspace-invitation-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { Clock, Effect, Option } from "effect";
@@ -23,6 +28,7 @@ import {
 } from "../events/server-events.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { workspaceInvitationsServed } from "../live/reads/workspace-invitations.js";
 import { readAccountPerson, readAccountPicture } from "./account-person.js";
 import { InvitationMail } from "./invitation-mail.js";
 import { managedWorkspace } from "./workspace-access.js";
@@ -32,49 +38,41 @@ const PENDING_INVITATION_LIMIT = 100;
 
 const INVITER_UNKNOWN = "A teammate";
 
-function invitationRoleOf(role: string | null): WorkspaceInvitation["role"] | undefined {
-  return Object.values(INVITATION_ROLE).find((one) => one === role);
-}
-
 function pendingInvitations(
   invitations: readonly InvitationRow[],
   origin: string,
   now: number,
 ): readonly WorkspaceInvitation[] {
   return invitations
-    .filter((one) => one.status === INVITATION_STATUS.PENDING && one.expiresAt.getTime() > now)
+    .filter((one) => isPendingInvitation(one, now))
     .toSorted((first, second) => first.expiresAt.getTime() - second.expiresAt.getTime())
-    .flatMap((one) => {
-      const role = invitationRoleOf(one.role);
-
-      if (role === undefined) return [];
-
-      return [
-        {
-          id: one.id,
-          email: one.email,
-          role,
-          expiresAt: one.expiresAt.toISOString(),
-          acceptUrl: invitationAcceptUrl(origin, one.id, one.email),
-        },
-      ];
-    });
+    .map((one) => ({
+      id: one.id,
+      email: one.email,
+      role: invitationRoleOf(one.role),
+      expiresAt: one.expiresAt.toISOString(),
+      acceptUrl: invitationAcceptUrl(origin, one.id, one.email),
+    }));
 }
 
 const pendingOf = Effect.fn("web/workspacePendingInvitations")(function* (
-  organizationId: string,
+  userId: string,
+  workspaceId: string,
   origin: string,
 ) {
-  const listed = yield* hostedStoreOrUnavailable(listWorkspaceInvitations(organizationId));
-
-  return pendingInvitations(listed, origin, yield* Clock.currentTimeMillis);
+  return yield* hostedStoreOrUnavailable(
+    workspaceInvitationsServed.read({ userId, input: { workspaceId } }, { origin }),
+  );
 });
 
-const emailInvitation = Effect.fn("web/emailWorkspaceInvitation")(function* (
-  invitation: WorkspaceInvitation,
+const emailInvitations = Effect.fn("web/emailWorkspaceInvitations")(function* (
+  invitations: readonly WorkspaceInvitation[],
   workspace: Workspace,
   inviterId: string,
+  origin: string,
 ) {
+  if (invitations.length === 0) return;
+
   const mail = yield* Effect.serviceOption(InvitationMail);
 
   if (Option.isNone(mail)) return;
@@ -84,26 +82,30 @@ const emailInvitation = Effect.fn("web/emailWorkspaceInvitation")(function* (
     Effect.orElseSucceed(() => undefined),
   );
 
-  const workspacePictureUrl = yield* workspaceMarkUrl(
-    new URL(invitation.acceptUrl).origin,
-    workspace.id,
-  );
+  const workspacePictureUrl = yield* workspaceMarkUrl(origin, workspace.id);
 
   const inviterPictureUrl = yield* readAccountPicture(inviterId).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
 
-  yield* mail.value.send({
-    email: invitation.email,
-    acceptUrl: invitation.acceptUrl,
-    workspaceName: workspace.name,
-    inviterLabel: inviter?.name.trim() || inviter?.email || INVITER_UNKNOWN,
-    role: invitation.role,
-    expiresAt: invitation.expiresAt,
-    ...(workspacePictureUrl !== undefined && { workspacePictureUrl }),
-    ...(inviterPictureUrl !== undefined && { inviterPictureUrl }),
-  });
+  const inviterLabel = inviter?.name.trim() || inviter?.email || INVITER_UNKNOWN;
+
+  yield* Effect.forEach(
+    invitations,
+    (invitation) =>
+      mail.value.send({
+        email: invitation.email,
+        acceptUrl: invitation.acceptUrl,
+        workspaceName: workspace.name,
+        inviterLabel,
+        role: invitation.role,
+        expiresAt: invitation.expiresAt,
+        ...(workspacePictureUrl !== undefined && { workspacePictureUrl }),
+        ...(inviterPictureUrl !== undefined && { inviterPictureUrl }),
+      }),
+    { concurrency: 10, discard: true },
+  );
 });
 
 export const workspaceInvitationsRead = Effect.fn("web/workspaceInvitationsRead")(function* (
@@ -113,7 +115,7 @@ export const workspaceInvitationsRead = Effect.fn("web/workspaceInvitationsRead"
 ) {
   const workspace = yield* managedWorkspace(userId, workspaceId);
 
-  return { invitations: yield* pendingOf(workspace.id, origin) };
+  return { invitations: yield* pendingOf(userId, workspace.id, origin) };
 });
 
 export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
@@ -171,9 +173,98 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
   const [invitation] = pendingInvitations([made], origin, now);
 
   if (invitation === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  yield* emailInvitation(invitation, workspace, userId);
+  yield* emailInvitations([invitation], workspace, userId, new URL(invitation.acceptUrl).origin);
 
   return { invitation };
+});
+
+export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(function* (
+  userId: string,
+  input: {
+    readonly workspaceId: string;
+    readonly emails: readonly string[];
+    readonly role: WorkspaceInvitation["role"];
+  },
+  origin: string,
+) {
+  const workspace = yield* managedWorkspace(userId, input.workspaceId);
+
+  if (input.role === INVITATION_ROLE.ADMIN && workspace.role !== WORKSPACE_ROLE.OWNER) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
+  const now = yield* Clock.currentTimeMillis;
+
+  const pending = yield* hostedStoreOrUnavailable(
+    pendingWorkspaceInvitations(workspace.id, new Date(now)),
+  );
+
+  const pendingEmails = new Set(pending.map((one) => one.email.toLowerCase()));
+
+  const candidates = [
+    ...new Set(
+      input.emails.map((raw) => raw.toLowerCase()).filter((email) => isInvitableEmail(email)),
+    ),
+  ];
+
+  const memberEmails = new Set(
+    yield* hostedStoreOrUnavailable(workspaceMemberAddresses(workspace.id, candidates)),
+  );
+
+  let pendingCount = pending.length;
+  const toCreate: InvitationMade[] = [];
+  const refused: WorkspaceInviteRefused[] = [];
+  const createdAt = new Date(now);
+  const expiresAt = new Date(now + INVITATION_EXPIRES_IN_MS);
+
+  for (const rawEmail of input.emails) {
+    const email = rawEmail.toLowerCase();
+
+    if (!isInvitableEmail(email)) {
+      refused.push({ email, reason: WORKSPACE_INVITE_REFUSAL.INVALID_EMAIL });
+      continue;
+    }
+
+    if (pendingEmails.has(email) || memberEmails.has(email)) {
+      refused.push({ email, reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED });
+      continue;
+    }
+
+    if (pendingCount >= PENDING_INVITATION_LIMIT) {
+      refused.push({ email, reason: WORKSPACE_INVITE_REFUSAL.LIMIT_REACHED });
+      continue;
+    }
+
+    pendingEmails.add(email);
+    pendingCount += 1;
+    toCreate.push({
+      organizationId: workspace.id,
+      email,
+      role: input.role,
+      inviterId: userId,
+      createdAt,
+      expiresAt,
+    });
+  }
+
+  const createdRows = yield* hostedStoreOrUnavailable(createWorkspaceInvitations(toCreate));
+  const invitations = pendingInvitations(createdRows, origin, now);
+
+  if (invitations.length !== createdRows.length) {
+    return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+  }
+
+  for (const invitation of invitations) {
+    yield* recordServerEvent(
+      SERVER_EVENT.WORKSPACE_INVITE_SEND,
+      { userId, workspaceId: workspace.id },
+      { role: invitation.role },
+    );
+  }
+
+  yield* emailInvitations(invitations, workspace, userId, origin);
+
+  return { invitations, refused };
 });
 
 export const workspaceInvitationCancel = Effect.fn("web/workspaceInvitationCancel")(function* (
@@ -183,7 +274,7 @@ export const workspaceInvitationCancel = Effect.fn("web/workspaceInvitationCance
   origin: string,
 ) {
   const workspace = yield* managedWorkspace(userId, workspaceId);
-  const pending = yield* pendingOf(workspace.id, origin);
+  const pending = yield* pendingOf(userId, workspace.id, origin);
 
   if (!pending.some((one) => one.id === invitationId)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -196,5 +287,5 @@ export const workspaceInvitationCancel = Effect.fn("web/workspaceInvitationCance
     { action: SERVER_WORKSPACE_MEMBER_ACTION.INVITE_CANCEL },
   );
 
-  return { invitations: yield* pendingOf(workspace.id, origin) };
+  return { invitations: yield* pendingOf(userId, workspace.id, origin) };
 });

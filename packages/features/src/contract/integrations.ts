@@ -32,6 +32,7 @@ const accountQuery = EffectSchema.StructWithRest(
   EffectSchema.Struct({
     [INTEGRATION_QUERY.CONNECTION]: EffectSchema.optionalKey(EffectSchema.String),
     [INTEGRATION_QUERY.ADD]: EffectSchema.optionalKey(EffectSchema.String),
+    [INTEGRATION_QUERY.WORKSPACE]: EffectSchema.optionalKey(EffectSchema.String),
   }),
   [EffectSchema.Record(EffectSchema.String, EffectSchema.Unknown)],
 );
@@ -44,7 +45,14 @@ const accountInput = EffectSchema.Struct({
 const toolsInput = EffectSchema.Struct({
   provider: EffectSchema.String,
   [INTEGRATION_QUERY.CONNECTION]: EffectSchema.optionalKey(EffectSchema.String),
+  [INTEGRATION_QUERY.WORKSPACE]: EffectSchema.optionalKey(EffectSchema.String),
 });
+
+const workspaceInput = EffectSchema.UndefinedOr(
+  EffectSchema.Struct({
+    [INTEGRATION_QUERY.WORKSPACE]: EffectSchema.optionalKey(EffectSchema.String),
+  }),
+);
 
 const renameInput = EffectSchema.Struct({
   params: providerParams,
@@ -63,12 +71,16 @@ function providerPost(action: string) {
 
 export const integrationsContract = {
   statuses: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS }))
+    .input(workspaceInput)
     .output(EffectSchema.flip(integrationStatusesReadSchema)),
   settle: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(
       openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_SETTLE }),
     )
+    .input(workspaceInput)
     .output(EffectSchema.flip(integrationStatusesReadSchema)),
   github: declaredProcedure
     .meta(

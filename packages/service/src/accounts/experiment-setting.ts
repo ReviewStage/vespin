@@ -21,8 +21,9 @@ export function experimentRead(reach: SettingReach, experiment: Experiment) {
     );
   }
 
-  return Effect.map(readOwnPreferences(accountProcedureSeams(), reach.userId), (snapshot) =>
-    experimentSwitchOn(snapshot.experiments, experiment),
+  return Effect.map(
+    readOwnPreferences(accountProcedureSeams(), reach.userId, reach.workspaceId),
+    (snapshot) => experimentSwitchOn(snapshot.experiments, experiment),
   );
 }
 
@@ -44,6 +45,9 @@ export const experimentWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
   const experiments = Object.fromEntries(experimentFlags(experiment).map((flag) => [flag, on]));
 
   return yield* Effect.asVoid(
-    writeOwnPreferences(accountProcedureSeams(), reach.userId, { experiments }),
+    writeOwnPreferences(accountProcedureSeams(), reach.userId, {
+      workspaceId: reach.workspaceId,
+      experiments,
+    }),
   );
 });

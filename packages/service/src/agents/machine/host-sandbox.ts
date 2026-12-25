@@ -23,6 +23,7 @@ import {
   reopenHostSandboxIdleClaim,
 } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
+import { hostWorkspaceSeed } from "@repo/database/models/host-workspace-seeds";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   queueSandboxRequest,
@@ -41,7 +42,6 @@ import {
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_BOUNDS,
   SANDBOX_REQUEST_KIND,
-  SANDBOX_VM_STATE,
   type SandboxAnswer,
   type SandboxOutcome,
   type SandboxRequest,
@@ -108,6 +108,16 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import {
+  hostVmAnswer,
+  isGone,
+  PROVIDER_ANSWER,
+  type ProviderAnswer,
+  SANDBOX_KNOWN,
+  type SandboxState,
+  STORED_HOST_SANDBOX,
+  sandboxState,
+} from "./sandbox-state.js";
 
 const HOST_SANDBOX = {
   POLL: Duration.millis(250),
@@ -130,6 +140,7 @@ const SAID = {
   OFFLINE: "the machine is offline",
   NO_ANSWER: "the machine did not answer in time",
   NOT_YET: "the machine cannot do this yet",
+  IMAGE_DOWNLOADING: "the machine is still downloading the agent image",
   FAILED: "the machine could not do it",
   AMISS: "the machine answered amiss",
   STORE: "the host sandboxes could not be read",
@@ -241,6 +252,7 @@ interface HostSandboxCreate extends SandboxCreate {
 }
 
 export interface HostSandboxService extends SandboxService {
+  readonly pinnedImage: Effect.Effect<Option.Option<string>>;
   readonly create: (ask: HostSandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly ownDriveStands: (name: string) => Effect.Effect<boolean, SandboxError>;
   readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
@@ -288,19 +300,35 @@ function seedOf(drive: HostSandboxCreate["drive"]): SandboxSeed | undefined {
   return { base: drive.fork.base, mountPath: drive.at };
 }
 
-function pinnedDigestOf(pinned: string): string | undefined {
+function pinnedDigestOf(file: string): Option.Option<string> {
+  const pinned = file.trim();
   const at = pinned.lastIndexOf("@");
+  const digest = pinned.slice(at + 1);
 
-  if (pinned.slice(0, at) !== SANDBOX_IMAGE_REPOSITORY) return undefined;
+  if (pinned.slice(0, at) !== SANDBOX_IMAGE_REPOSITORY) return Option.none();
 
-  return pinned.slice(at + 1);
+  return IMAGE_DIGEST.test(digest) && digest !== PLACEHOLDER_DIGEST
+    ? Option.some(digest)
+    : Option.none();
 }
 
 function runningOf(row: HostSandboxRow): string {
   return row.session ?? String(row.startedAt.getTime());
 }
 
-function listedOf(row: HostSandboxRow, running: boolean): ListedSandbox {
+const hostState = (row: HostSandboxRow, answer: ProviderAnswer): SandboxState =>
+  sandboxState(answer, STORED_HOST_SANDBOX[row.desiredState]);
+
+const stateAfterRefresh = (
+  read: HostSandboxRow,
+  now: HostSandboxRow,
+  state: SandboxState,
+): SandboxState =>
+  now.desiredState === read.desiredState ? state : hostState(now, PROVIDER_ANSWER.UNREAD);
+
+function listedOf(row: HostSandboxRow, state: SandboxState): ListedSandbox {
+  const running = state.kind === SANDBOX_KNOWN.UP;
+
   return {
     name: row.name,
     status: running ? SANDBOX_STATUS.RUNNING : SANDBOX_STATUS.STOPPED,
@@ -443,9 +471,9 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
   const ring = (call: SandboxCall): Effect.Effect<KeyRing, SandboxUnavailable> =>
     Effect.suspend(() => {
-      const parsed = keys === undefined ? undefined : parseKeyRing(keys);
+      const parsed = parseKeyRing(keys);
 
-      return parsed === undefined || Result.isFailure(parsed)
+      return Result.isFailure(parsed)
         ? Effect.fail(unavailable(call, SAID.NO_RING))
         : Effect.succeed(parsed.success);
     });
@@ -555,6 +583,14 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
         if (read.outcome === SANDBOX_OUTCOME.MISSING) return yield* new SandboxGone({ call });
 
         if (read.outcome === SANDBOX_OUTCOME.FAILED) {
+          if (read.code === SANDBOX_FAILURE_CODE.IMAGE_DOWNLOADING) {
+            return yield* new SandboxUnavailable({
+              call,
+              detail: SAID.IMAGE_DOWNLOADING,
+              imageDownloading: true,
+            });
+          }
+
           const delay = RESUME_SETTLE.DELAYS[attempt];
 
           if (
@@ -627,6 +663,8 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow } =
     hostChannel(needs);
+
+  const pinnedImage = Effect.map(Effect.option(needs.image), Option.flatMap(pinnedDigestOf));
 
   const startedAs = (
     call: SandboxCall,
@@ -747,14 +785,19 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       yield* stored(call)(markHostSandboxWanted(name, HOST_SANDBOX_STATE.DELETED));
     });
 
-  const listedPutAway = (row: HostSandboxRow) =>
-    asked(SANDBOX_CALL.GET, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} }).pipe(
-      Effect.map((read) =>
-        read.state === SANDBOX_VM_STATE.MISSING
-          ? undefined
-          : listedOf(row, read.state === SANDBOX_VM_STATE.RUNNING),
-      ),
-      Effect.catchTag("SandboxUnavailable", () => Effect.succeed(listedOf(row, false))),
+  const stateRead = (call: SandboxCall, row: HostSandboxRow) =>
+    asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} }).pipe(
+      Effect.map((read) => ({
+        state: hostState(row, hostVmAnswer(read.state, runningOf(row))),
+        session: read.session,
+      })),
+      Effect.catchTag("SandboxUnavailable", (failure) => {
+        const state = hostState(row, PROVIDER_ANSWER.UNREAD);
+
+        return state.kind === SANDBOX_KNOWN.UNKNOWN
+          ? Effect.fail(failure)
+          : Effect.succeed({ state, session: undefined });
+      }),
     );
 
   const listed = (name: string) =>
@@ -765,24 +808,22 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         return undefined;
       }
 
-      if (row.value.desiredState === HOST_SANDBOX_STATE.STOPPED) {
-        return yield* listedPutAway(row.value);
+      const { state, session } = yield* stateRead(SANDBOX_CALL.GET, row.value);
+
+      if (isGone(state)) return undefined;
+
+      if (
+        state.kind !== SANDBOX_KNOWN.UP ||
+        row.value.desiredState === HOST_SANDBOX_STATE.STOPPED
+      ) {
+        return listedOf(row.value, state);
       }
 
-      const read = yield* asked(SANDBOX_CALL.GET, row.value, {
-        kind: SANDBOX_REQUEST_KIND.GET,
-        args: {},
-      });
-
-      if (read.state === SANDBOX_VM_STATE.MISSING) return undefined;
-
-      if (read.state !== SANDBOX_VM_STATE.RUNNING) return listedOf(row.value, false);
-
-      const now = yield* refreshed(SANDBOX_CALL.GET, row.value, read.session);
+      const now = yield* refreshed(SANDBOX_CALL.GET, row.value, session);
 
       if (Option.isNone(now)) return undefined;
 
-      return listedOf(now.value, now.value.desiredState === HOST_SANDBOX_STATE.RUNNING);
+      return listedOf(now.value, stateAfterRefresh(row.value, now.value, state));
     });
 
   const created = (call: SandboxCall, ask: HostSandboxCreate) =>
@@ -807,7 +848,20 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       if (Option.isNone(agent)) return yield* Effect.fail(unavailable(call, SAID.NO_AGENT));
 
-      return yield* madeFor(call, ask, { ...agent.value, kind: HOST_SANDBOX_KIND.AGENT }, seed);
+      const { userId, deviceId, organizationId } = agent.value;
+
+      const ready =
+        organizationId === null
+          ? Option.none()
+          : yield* stored(call)(hostWorkspaceSeed({ userId, deviceId, organizationId }));
+
+      return yield* madeFor(
+        call,
+        ask,
+        { ...agent.value, kind: HOST_SANDBOX_KIND.AGENT },
+        seed,
+        Option.getOrUndefined(ready)?.imageDigest ?? undefined,
+      );
     });
 
   const madeFor = (
@@ -817,20 +871,19 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     },
     owner: HostOwner,
     seed: SandboxSeed | undefined,
+    readyImage: string | undefined,
   ) =>
     Effect.gen(function* () {
-      const pinned = yield* Effect.mapError(needs.image, () => unavailable(call, SAID.NO_IMAGE));
-      const image = pinnedDigestOf(pinned.trim());
+      const pinned = yield* pinnedImage;
 
-      if (image === undefined || !IMAGE_DIGEST.test(image) || image === PLACEHOLDER_DIGEST) {
-        return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
-      }
+      if (Option.isNone(pinned)) return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
 
       const { userId, deviceId, organizationId, kind } = owner;
       yield* ring(call);
       const machine = yield* standing(call, userId, deviceId);
 
       const seeded = machine.seeds ? seed : undefined;
+      const image = machine.seeds ? (readyImage ?? pinned.value) : pinned.value;
       const vcpus = ask.vcpus ?? HOST_SANDBOX.DEFAULT_VCPUS;
       const now = new Date(yield* Clock.currentTimeMillis);
       const user = ask.user ?? DEFAULT_USER;
@@ -920,19 +973,19 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         return yield* Effect.fail(unavailable(call, SAID.CREATING, true));
       }
 
-      const read = yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
+      const { state, session } = yield* stateRead(call, row);
 
-      if (read.state === SANDBOX_VM_STATE.MISSING) return Option.none<OpenedSandbox>();
+      if (isGone(state)) return Option.none<OpenedSandbox>();
 
       if (row.desiredState === HOST_SANDBOX_STATE.CREATING) return yield* deletedFirst(call, row);
 
-      if (read.state !== SANDBOX_VM_STATE.RUNNING) return yield* wokenOrGone(call, row);
+      if (state.kind !== SANDBOX_KNOWN.UP) return yield* wokenOrGone(call, row);
 
-      const now = yield* refreshed(call, row, read.session);
+      const now = yield* refreshed(call, row, session);
 
       if (Option.isNone(now)) return yield* deletedFirst(call, row);
 
-      if (now.value.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+      if (stateAfterRefresh(row, now.value, state).kind === SANDBOX_KNOWN.UP) {
         return Option.some(openedOf(now.value));
       }
 
@@ -1098,6 +1151,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       snapshotEventual: false,
       sizes: false,
       pause: true,
+      pauseKeepsMemory: false,
       stdin: false,
       volumes: false,
     },
@@ -1165,6 +1219,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         });
       }),
     writeFiles: (target, files) => written(target, files),
+    stageFiles: (target, files) => Effect.as(written(target, files), ":"),
     readFile: (target, path, maxBytes) =>
       Effect.map(
         ran(target, {
@@ -1188,6 +1243,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     deleteSnapshot: () =>
       Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     touch: (name, bound = {}) => touched(name, bound),
+    pinnedImage,
     seedBuilderOpened: ({ name, base, ...owner }) =>
       Effect.map(
         madeFor(
@@ -1201,6 +1257,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
           },
           { ...owner, kind: HOST_SANDBOX_KIND.WORKSPACE_SOURCE },
           { base, mountPath: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
+          undefined,
         ),
         openedOf,
       ),

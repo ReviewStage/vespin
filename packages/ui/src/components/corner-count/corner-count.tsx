@@ -121,8 +121,10 @@ export function PictureCommentCount({
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
+  const align = place === PICTURE_COMMENT_MARK_PLACE.OVERHANG ? "" : " align-top";
+
   return (
-    <span className="ui-picture-comment-count relative inline-flex max-w-full">
+    <span className={`ui-picture-comment-count relative inline-flex max-w-full${align}`}>
       {children}
       <PictureCommentMark count={count} unread={unread} place={place} onPress={onPress} />
     </span>

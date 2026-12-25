@@ -1,4 +1,4 @@
-import type { WireRecord, WireValue } from "@repo/wire";
+import type { WireRecord } from "@repo/wire";
 import { Effect } from "effect";
 import type { GatewayMethodTable } from "./methods.js";
 import {
@@ -11,11 +11,13 @@ import {
   UnknownMethodRefusal,
 } from "./protocol.js";
 
-export type GatewayCallResult =
-  | { ok: true; result: WireValue | undefined }
-  | { ok: false; error: GatewayError };
+export type GatewayCallResult = { ok: true; result: unknown } | { ok: false; error: GatewayError };
 
-export type GatewayEventListener = (payload: WireValue) => void;
+export interface GatewayEvent {
+  readonly payload: unknown;
+}
+
+export type GatewayEventListener = (event: GatewayEvent) => void;
 
 export interface GatewayClient {
   call(method: GatewayMethod, params?: WireRecord): Effect.Effect<GatewayCallResult>;
@@ -23,7 +25,7 @@ export interface GatewayClient {
 }
 
 export interface GatewayHost extends GatewayClient {
-  emit(kind: GatewayEventKind, payload: WireValue): void;
+  emit<Payload>(kind: GatewayEventKind, payload: Payload): void;
 }
 
 export interface GatewayHostOptions {
@@ -75,7 +77,7 @@ export function gatewayHost(options: GatewayHostOptions): GatewayHost {
       };
     },
     emit: (kind, payload) => {
-      for (const listener of [...(listeners.get(kind) ?? [])]) listener(payload);
+      for (const listener of [...(listeners.get(kind) ?? [])]) listener({ payload });
     },
   };
 }

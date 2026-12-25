@@ -3,6 +3,7 @@ import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import {
   PULL_REQUEST_MARK_QUEUED,
   type PullRequestMarkState,
+  pullRequestMarkLabel,
   pullRequestMarkState,
 } from "@repo/features/pull-request-model";
 import {
@@ -26,14 +27,6 @@ const SEAT_CLASS = {
   [TASK_AGENTS_MARK_SIZE.SMALL]: "size-ui-12 [--ui-working-mark-size:var(--spacing-ui-12)]",
   [TASK_AGENTS_MARK_SIZE.MEDIUM]: "size-ui-16 [--ui-working-mark-size:var(--spacing-ui-16)]",
 } as const satisfies Record<TaskAgentsMarkSize, string>;
-
-const PULL_REQUEST_WORDS = {
-  [PULL_REQUEST_STATE.OPEN]: "Pull request open",
-  [PULL_REQUEST_STATE.DRAFT]: "Pull request draft",
-  [PULL_REQUEST_STATE.MERGED]: "Pull request merged",
-  [PULL_REQUEST_STATE.CLOSED]: "Pull request closed",
-  [PULL_REQUEST_MARK_QUEUED]: "Pull request queued",
-} as const satisfies Record<PullRequestMarkState, string>;
 
 const PULL_REQUEST_INK = {
   [PULL_REQUEST_STATE.OPEN]: "text-complete",
@@ -85,7 +78,7 @@ function AgentsStatusMark({
           className={seat}
           data-task-agents={status.kind}
           role="img"
-          aria-label={PULL_REQUEST_WORDS[state]}
+          aria-label={`Pull request ${pullRequestMarkLabel(status.pullRequest).toLowerCase()}`}
         >
           <Glyph className={`size-full ${PULL_REQUEST_INK[state]}`} aria-hidden="true" />
         </span>

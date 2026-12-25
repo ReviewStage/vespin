@@ -3,7 +3,6 @@ import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wi
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
   CHAT_EDIT_WORDS,
@@ -44,7 +43,6 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   ScrollView,
-  type ScrollViewInstance,
   StyleSheet,
   View,
 } from "react-native";
@@ -170,6 +168,8 @@ import {
   type TranscriptPlace,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
+import { REVEAL_POSITION, useTranscriptScroll } from "./transcript-scroll.js";
+import { ANCHOR_REACH, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
@@ -193,8 +193,6 @@ const SIDE_EDGES = ["left", "right"] as const;
 const NO_EDGES = [] as const;
 
 const LIST_HOLDS = { ROWS: "rows", EMPTY: "empty" } as const;
-
-const ANCHOR_REACH = 48;
 
 const CALL_STANDING_HEARD = {
   [CALL_STANDING.RUNNING]: "Working",
@@ -692,11 +690,9 @@ function ChannelSaid({
                       <Markdown
                         words={piece.text}
                         look={MARKDOWN_LOOK.CONVERSATION}
-                        typed={!sender.manager}
-                        quoteLines
+                        typed
                         linkCards
                         repository={drawing.repository}
-                        linkStanding={drawing.linkStanding}
                         onOpenLink={drawing.onOpenLink}
                         width={width}
                         wordPictures={item.wordPictures}
@@ -924,7 +920,6 @@ function SentQuotes({
           <Markdown
             words={sent.words}
             repository={drawing.repository}
-            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={width}
           />
@@ -936,7 +931,6 @@ function SentQuotes({
           <Markdown
             words={sent.note}
             repository={drawing.repository}
-            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={width}
           />
@@ -1550,7 +1544,6 @@ function OpeningCard({
             words={item.drawn ?? item.words}
             typed
             repository={drawing.repository}
-            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={rowWidth(drawing.column) - SPACE.S6}
             wordPictures={item.wordPictures}
@@ -1703,7 +1696,6 @@ export interface TranscriptWriters {
 
 interface RowDrawing {
   readonly repository: string | null | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   readonly column: number;
   readonly onOpenLink: (address: string) => void;
   readonly onToggle: (item: TranscriptItem) => void;
@@ -2080,7 +2072,7 @@ function SaidTime({ stamp }: { readonly stamp: string }) {
   return <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{stamp}</Text>;
 }
 
-const NO_FACES: MessageFaces = { manager: undefined };
+const NO_FACES: MessageFaces = { manager: undefined, picture: undefined };
 
 type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 
@@ -2207,7 +2199,6 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                   words={words}
                   typed
                   repository={drawing.repository}
-                  linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
                   width={bubbleWordsWidth(drawing.column)}
                   wordPictures={item.wordPictures}
@@ -2297,7 +2288,6 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
                     repository={drawing.repository}
-                    linkStanding={drawing.linkStanding}
                     onOpenLink={drawing.onOpenLink}
                     width={width}
                     wordPictures={item.wordPictures}
@@ -2454,7 +2444,6 @@ function RowBody({
                   words={item.words}
                   quoteLines
                   repository={drawing.repository}
-                  linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
                   width={rowWidthOf(item, drawing)}
                 />
@@ -2881,10 +2870,6 @@ function useRowDrawing(
   }, [kept, column, placeCall, onPickReaction, onHoldReaction, letGo]);
 }
 
-type OpenedRow =
-  | { readonly key: string; readonly at: number }
-  | { readonly key: string; readonly revealed: true };
-
 export type TranscriptReveal =
   | { readonly callId: string; readonly serial: number }
   | { readonly messageId: string; readonly serial: number };
@@ -2972,8 +2957,6 @@ const REVEAL_SETTLE_MS = 600;
 
 const OPEN_AT_REVEAL = { viewOffset: 0 } as const;
 
-const REVEAL_POSITION = 0.35;
-
 export function AgentTranscript({
   items,
   head,
@@ -2989,10 +2972,16 @@ export function AgentTranscript({
   ...drawing
 }: AgentTranscriptProps) {
   const askingId = asking?.messageId;
-  const askingNow = useRef(askingId);
-  useEffect(() => {
-    askingNow.current = askingId;
-  }, [askingId]);
+
+  const askIndex = useMemo(
+    () => (askingId === undefined ? undefined : items.findIndex((item) => asksAt(item, askingId))),
+    [askingId, items],
+  );
+
+  const askIndexNow = useRef(askIndex);
+  useLayoutEffect(() => {
+    askIndexNow.current = askIndex;
+  }, [askIndex]);
   const [askShown, setAskShown] = useState(true);
   const colors = useColors();
   const sidesInset = useStackSideInset();
@@ -3037,25 +3026,20 @@ export function AgentTranscript({
   useEffect(() => {
     itemsNow.current = items;
   }, [items]);
-  const opened = useRef<OpenedRow | undefined>(undefined);
-  const scrolledTo = useRef(0);
+  const keys = useMemo(() => items.map(itemKey), [items]);
   const endsAt = useRef(Number.POSITIVE_INFINITY);
-  const anchored = useRef(reveal === undefined);
-  const [followsEnd, setFollowing] = useState(reveal === undefined);
-  const holding = useRef(false);
 
-  const setAnchored = useCallback((atEnd: boolean) => {
-    anchored.current = atEnd;
-    setFollowing(atEnd);
-  }, []);
-
-  const holdEnd = useCallback(() => {
-    if (!anchored.current) return;
-    // SAFETY: FlashList's native scroll ref is the mounted React Native ScrollView's instance (`CompatScroller` names its component type).
-    const scroller = list.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined;
-
-    scroller?.scrollToEnd({ animated: false });
-  }, []);
+  const {
+    followsEnd,
+    isFollowingEnd,
+    scrolledTo,
+    intend,
+    holdEnd,
+    holdRow,
+    keepPlace,
+    rowTop,
+    toLatest,
+  } = useTranscriptScroll({ list, keys, opensAtEnd: reveal === undefined, reduceMotion });
 
   const [away, setAway] = useState(false);
   const [reached, setReached] = useState(false);
@@ -3098,25 +3082,7 @@ export function AgentTranscript({
     [focusSentTo],
   );
 
-  const rowTop = useCallback((key: string) => {
-    const index = itemsNow.current.findIndex((item) => itemKey(item) === key);
-    const layout = index < 0 ? undefined : list.current?.getLayout(index);
-    const first = list.current?.getFirstItemOffset();
-
-    return layout === undefined || first === undefined ? undefined : layout.y + first;
-  }, []);
-
-  const letGo = useCallback(
-    (item: TranscriptItem) => {
-      setAnchored(false);
-      holding.current = true;
-      const key = itemKey(item);
-      const top = rowTop(key);
-
-      opened.current = top === undefined ? undefined : { key, at: top - scrolledTo.current };
-    },
-    [rowTop, setAnchored],
-  );
+  const letGo = useCallback((item: TranscriptItem) => holdRow(itemKey(item)), [holdRow]);
 
   const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
 
@@ -3154,10 +3120,11 @@ export function AgentTranscript({
   }, [foot]);
 
   const askBounds = useCallback(() => {
-    if (askingNow.current === undefined) return undefined;
+    const at = askIndexNow.current;
 
-    const at = itemsNow.current.findIndex((item) => asksAt(item, askingNow.current));
-    const layout = at < 0 ? undefined : list.current?.getLayout(at);
+    if (at === undefined || at < 0) return undefined;
+
+    const layout = list.current?.getLayout(at);
     const first = list.current?.getFirstItemOffset();
     const window = list.current?.getWindowSize().height;
 
@@ -3171,39 +3138,26 @@ export function AgentTranscript({
     const below = bounds === undefined ? undefined : bounds.bottom - scrolledTo.current;
 
     setAskShown(
-      askingNow.current === undefined ||
+      askIndexNow.current === undefined ||
         (bounds !== undefined &&
           below !== undefined &&
           below > ASK_SEEN_REACH &&
           below < bounds.window - footNow.current + ASK_SEEN_REACH),
     );
-  }, [askBounds]);
+  }, [askBounds, scrolledTo]);
 
-  useOwnSend(items, sending, () => {
-    opened.current = undefined;
-    holding.current = false;
-    setAnchored(true);
-    list.current?.scrollToEnd({ animated: !reduceMotion });
-  });
+  useOwnSend(items, sending, toLatest);
 
-  const jumpToLatest = useCallback(() => {
-    opened.current = undefined;
-    holding.current = false;
-    setAnchored(true);
-    list.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [reduceMotion, setAnchored]);
-
-  const keys = useMemo(() => items.map(itemKey), [items]);
   const landedBelowReader = useLandedBelow(keys, away);
 
   const offerLatest = useOfferLatest();
 
   useEffect(() => {
     if (offerLatest === undefined || !away) return;
-    offerLatest({ onPress: jumpToLatest, count: landedBelowReader });
+    offerLatest({ onPress: toLatest, count: landedBelowReader });
 
     return () => offerLatest(undefined);
-  }, [offerLatest, away, jumpToLatest, landedBelowReader]);
+  }, [offerLatest, away, toLatest, landedBelowReader]);
 
   const offerAsk = useOfferAsk();
   const askGlyph = asking?.head.glyph;
@@ -3221,11 +3175,11 @@ export function AgentTranscript({
       onPress: () => {
         const bounds = askBounds();
 
-        if (bounds === undefined) return;
+        const row = bounds === undefined ? undefined : itemsNow.current[bounds.at];
+
+        if (bounds === undefined || row === undefined) return;
         const fits = bounds.height < bounds.window - footNow.current - ASK_SEEN_REACH;
-        opened.current = undefined;
-        holding.current = true;
-        setAnchored(false);
+        intend({ kind: SCROLL_EVENT.ROW_HELD, key: itemKey(row), at: undefined });
         void list.current?.scrollToIndex({
           index: bounds.at,
           viewPosition: fits ? 0 : 1,
@@ -3236,62 +3190,22 @@ export function AgentTranscript({
     });
 
     return () => offerAsk(undefined);
-  }, [offerAsk, askingId, askGlyph, askWords, askShown, reduceMotion, setAnchored, askBounds]);
+  }, [offerAsk, askingId, askGlyph, askWords, askShown, reduceMotion, intend, askBounds]);
 
   useEffect(() => {
     lookForAsk();
   }, [askingId, items, lookForAsk]);
 
-  const releaseGone = useCallback(() => {
-    const held = opened.current;
-
-    if (held === undefined || itemsNow.current.some((item) => itemKey(item) === held.key)) return;
-    opened.current = undefined;
-    holding.current = false;
-  }, []);
-
-  useEffect(() => {
-    releaseGone();
-  }, [items, releaseGone]);
-
-  const revealedAt = useCallback((key: string) => {
-    const index = itemsNow.current.findIndex((item) => itemKey(item) === key);
-    const height = index < 0 ? undefined : list.current?.getLayout(index)?.height;
-    const windowHeight = list.current?.getWindowSize().height;
-
-    return height === undefined || windowHeight === undefined
-      ? undefined
-      : (windowHeight - height) * REVEAL_POSITION;
-  }, []);
-
-  const holdOpened = useCallback(() => {
-    const held = opened.current;
-    const top = held === undefined ? undefined : rowTop(held.key);
-    const at = held === undefined ? undefined : "at" in held ? held.at : revealedAt(held.key);
-
-    if (held === undefined || top === undefined || at === undefined) {
-      releaseGone();
-
-      return;
-    }
-
-    list.current?.scrollToOffset({ offset: top - at, animated: false });
-  }, [rowTop, revealedAt, releaseGone]);
-
   const onContentSize = useCallback(() => {
-    if (anchored.current) holdEnd();
-    else holdOpened();
-
+    keepPlace();
     setPlaced(hasRows);
     lookForAsk();
-  }, [holdEnd, holdOpened, hasRows, lookForAsk]);
+  }, [keepPlace, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
-    opened.current = undefined;
-    holding.current = false;
-    setAnchored(false);
+    intend({ kind: SCROLL_EVENT.READER_DRAGGED });
     setReached(true);
-  }, [setAnchored]);
+  }, [intend]);
 
   const olderNow = useRef(older);
   useEffect(() => {
@@ -3306,26 +3220,29 @@ export function AgentTranscript({
       lookForAsk();
       const pages = olderNow.current;
 
-      if (anchored.current || pages === undefined || pages.reading || pages.failed) return;
+      if (isFollowingEnd() || pages === undefined || pages.reading || pages.failed) return;
 
       if (event.nativeEvent.contentOffset.y < OLDER_REACH) pages.onRead();
     },
-    [lookForAsk],
+    [lookForAsk, isFollowingEnd, scrolledTo],
   );
 
   const onScrollSettled = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (holding.current) return;
-      setAnchored(fromEnd(event.nativeEvent) < ANCHOR_REACH);
+      intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: fromEnd(event.nativeEvent) });
     },
-    [setAnchored],
+    [intend],
   );
 
   const onDragEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if ((event.nativeEvent.velocity?.y ?? 0) === 0) onScrollSettled(event);
+      intend({
+        kind: SCROLL_EVENT.READER_LET_GO,
+        fromEnd: fromEnd(event.nativeEvent),
+        coasting: (event.nativeEvent.velocity?.y ?? 0) !== 0,
+      });
     },
-    [onScrollSettled],
+    [intend],
   );
 
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
@@ -3344,8 +3261,6 @@ export function AgentTranscript({
     const row = itemsNow.current[index];
 
     if (row === undefined) return;
-    opened.current = { key: itemKey(row), revealed: true };
-    setAnchored(false);
     const top = rowTop(itemKey(row));
     const layout = list.current?.getLayout(index);
     const height = layout?.isHeightMeasured === true ? layout.height : undefined;
@@ -3363,10 +3278,12 @@ export function AgentTranscript({
       top >= from &&
       top + height <= from + view - footNow.current;
 
-    if (wholeAtEnd) {
-      holding.current = false;
-      setAnchored(true);
-    } else if (index < newest) holding.current = true;
+    intend({
+      kind: SCROLL_EVENT.ROW_REVEALED,
+      key: itemKey(row),
+      beforeNewest: index < newest,
+      wholeAtEnd,
+    });
 
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
@@ -3389,7 +3306,7 @@ export function AgentTranscript({
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setAnchored]);
+  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, intend]);
 
   return (
     <SafeAreaView

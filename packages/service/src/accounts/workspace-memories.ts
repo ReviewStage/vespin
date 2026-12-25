@@ -1,4 +1,4 @@
-import { readVisibleAgent } from "@repo/database/models/agent-store";
+import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type MemoryRecallTally,
   tallyMemoryRecalls,
@@ -26,12 +26,14 @@ import {
   type WorkspaceStoreEffect,
   workspaceOf,
 } from "@repo/database/models/workspace-store";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { looksLikeCredential } from "@repo/features/credential-shape";
 import type { MemorySaveAnswer, MemorySummary } from "@repo/features/memory-wire";
 import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceRole } from "@repo/features/workspace-wire";
 import { Effect, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT, SERVER_MEMORY_KEEPER } from "../events/server-events.js";
+import { workspaceMemoriesServed } from "../live/reads/workspace-memories.js";
 
 export const WORKSPACE_MEMORY = {
   READ: "read",
@@ -198,9 +200,11 @@ export function readWorkspaceMemories(
     const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
-    const stored = yield* listMemories(workspaceId, scope);
 
-    const memories = yield* summariesFor(userId, workspaceId, managesAs(role.value), stored);
+    const memories = yield* workspaceMemoriesServed.read({
+      userId,
+      input: { workspaceId, scope },
+    });
 
     return { kind: WORKSPACE_MEMORY.READ, memories } as const;
   });
@@ -222,12 +226,10 @@ export function forgetWorkspaceMemory(
     if (forgot.outcome === MEMORY_FORGET.NOT_PERMITTED)
       return { kind: WORKSPACE_MEMORY.NOT_PERMITTED } as const;
 
-    const memories = yield* summariesFor(
+    const memories = yield* workspaceMemoriesServed.read({
       userId,
-      workspaceId,
-      manages,
-      yield* listMemories(workspaceId, scope),
-    );
+      input: { workspaceId, scope },
+    });
 
     return {
       kind: WORKSPACE_MEMORY.READ,
@@ -426,6 +428,22 @@ export function listWorkspaceMemoriesSince(
 
 export function managerMemories(managerId: string): MemoryScope {
   return { kind: MEMORY_SCOPE.WORKSPACE_AND_MANAGER, managerId };
+}
+
+export function memoryManagerOf(
+  agent: Pick<Agent, "id" | "kind" | "privateManagerId">,
+): string | undefined {
+  if (agent.privateManagerId !== null) return agent.privateManagerId;
+
+  return agent.kind === AGENT_KIND.MANAGER ? agent.id : undefined;
+}
+
+export function memoriesRecalledBy(
+  agent: Pick<Agent, "id" | "kind" | "privateManagerId">,
+): MemoryScope {
+  const managerId = memoryManagerOf(agent);
+
+  return managerId === undefined ? WORKSPACE_MEMORIES : managerMemories(managerId);
 }
 
 export function correctionScope(

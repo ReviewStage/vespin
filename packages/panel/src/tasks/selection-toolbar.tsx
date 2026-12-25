@@ -38,6 +38,7 @@ function sameFormat(a: EditorFormat | undefined, b: EditorFormat): boolean {
     a.code === b.code &&
     a.cell === b.cell &&
     a.block === b.block &&
+    a.quoted === b.quoted &&
     a.link === b.link &&
     a.marks.length === b.marks.length &&
     a.marks.every((mark, at) => mark === b.marks[at])
@@ -177,6 +178,11 @@ export function useSelectionToolbar({
         ref={toolbar}
         marks={format.marks}
         onMark={mark}
+        quote={
+          format.cell
+            ? undefined
+            : { pressed: format.quoted, onToggle: () => editor.current?.toggleQuote() }
+        }
         turnInto={blocks && !format.cell ? { current: format.block, onTurn: turn } : undefined}
         onComment={onComment}
       />

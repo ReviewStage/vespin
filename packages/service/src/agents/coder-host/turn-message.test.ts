@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  readAccountPreferences,
-  writeAccountPreferences,
-} from "@repo/database/models/account-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readMemberPreferences, writeMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
@@ -191,7 +189,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const { agent } = opened;
         const now = new Date(yield* Clock.currentTimeMillis);
 
-        yield* writeManagerChatMessage(opened.userId, {
+        yield* writeManagerChatMessage(yield* memberDb(opened.userId), {
           agentId: agent.id,
           id: "p1",
           clientKey: randomUUID(),
@@ -440,7 +438,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
 
   const heldNow = (agent: Agent) =>
     Effect.gen(function* () {
-      const preferences = yield* readAccountPreferences(agent.userId);
+      const preferences = yield* readMemberPreferences(agent.userId, agent.organizationId);
 
       const held: PromptHeld = {
         rules: yield* pinnedMemoriesOf(agent),
@@ -484,7 +482,9 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const opening = yield* typed({}, true, yield* heldNow(agent));
         expect(opening.text ?? "").not.toContain(STYLE_CHANGED);
 
-        yield* writeAccountPreferences(userId, { workingStyle: WORKING_STYLE.BALANCED });
+        yield* writeMemberPreferences(userId, agent.organizationId, {
+          workingStyle: WORKING_STYLE.BALANCED,
+        });
 
         const changed = yield* typed(opening.handed);
         expect(changed.text ?? "").toContain(STYLE_CHANGED);
@@ -574,7 +574,9 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
     {
       name: "a working style",
       change: (agent: Agent) =>
-        writeAccountPreferences(agent.userId, { workingStyle: WORKING_STYLE.BALANCED }),
+        writeMemberPreferences(agent.userId, agent.organizationId, {
+          workingStyle: WORKING_STYLE.BALANCED,
+        }),
       told: [expect.stringContaining(BALANCED_LINE)],
     },
   ];

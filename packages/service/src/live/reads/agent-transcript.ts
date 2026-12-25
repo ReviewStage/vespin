@@ -3,7 +3,6 @@ import { queryBuilder } from "@repo/database/core/query";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
-import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
@@ -19,14 +18,9 @@ import {
   agentDelegationSync,
   agentMessageReactionSync,
   agentQueueSync,
-  agentSync,
   conversationsSync,
   deviceAgentLineSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  memberSync,
   messagesSync,
-  taskSync,
   turnsSync,
   userSync,
   voiceCallSync,
@@ -43,7 +37,7 @@ import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { LIVE_POLL } from "@repo/features/live-wire";
 import { TRANSCRIPT_WINDOW } from "@repo/features/transcript-window";
 import { readEither } from "@repo/wire/effect";
-import { and, desc, eq, exists, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result } from "effect";
 import { reachedAgentById } from "../../agents/agent-reach.js";
@@ -64,6 +58,7 @@ import {
   ownOrder,
   WATCHED_LOOK,
 } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 import { countAnswerBytes, countAnswerWait } from "../transcript-metrics.js";
 
 const asNumber = (value: SQL): SQL<number> => sql<number>`(${value})::float8`;
@@ -74,6 +69,11 @@ const TURN_CHANGED = sql`greatest(
   coalesce(${turns.settledAt}, ${turns.queuedAt}),
   coalesce(${turns.cancelRequestedAt}, ${turns.queuedAt})
 )`;
+
+const REACTIONS_FINGERPRINT = sql<string>`md5(string_agg(
+  ${agentMessageReaction.lineId} || '|' || ${agentMessageReaction.reactorAgentId} || '|' || ${agentMessageReaction.kind},
+  ',' order by ${agentMessageReaction.lineId} collate "C", ${agentMessageReaction.reactorAgentId}, ${agentMessageReaction.kind} collate "C"
+))`;
 
 const STOPPED = sql<number>`count(${turns.cancelRequestedAt})::int`;
 
@@ -260,32 +260,15 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
   );
 }
 
-function agentFollowedBy(ownerId: string, parentConversationId: string, readerId: string): SQL {
-  return exists(
-    queryBuilder
-      .select({ one: agentTable.id })
-      .from(agentTable)
-      .where(
-        and(
-          eq(agentTable.conversationId, parentConversationId),
-          eq(agentTable.userId, ownerId),
-          agentVisibleTo(readerId),
-        ),
-      ),
-  );
-}
-
 interface TranscriptParams {
   readonly ownerId: string;
   readonly conversationId: string;
   readonly parentConversationId: string;
-  readonly userId: string;
 }
 
-function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
+function transcriptStatements(params: TranscriptParams, reached: SQL, past?: MessageCursor) {
   const { ownerId: userId, conversationId, parentConversationId } = params;
   const target = { userId, conversationId };
-  const reached = agentFollowedBy(userId, parentConversationId, params.userId);
 
   const written = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.messages,
@@ -488,23 +471,30 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
     {
       ordered: false,
       columns: {
-        lineId: agentMessageReaction.lineId,
-        reactorAgentId: agentMessageReaction.reactorAgentId,
-        kind: agentMessageReaction.kind,
+        lineId: REACTIONS_FINGERPRINT,
+        reactorAgentId: sql<string>`''`,
+        kind: sql<string>`''`,
       },
     },
     (selection) =>
       queryBuilder
         .select(selection)
         .from(agentMessageReaction)
-        .innerJoin(agentTable, eq(agentTable.id, agentMessageReaction.senderAgentId))
+        .innerJoin(
+          agentTable,
+          or(
+            eq(agentTable.id, agentMessageReaction.senderAgentId),
+            eq(agentTable.id, agentMessageReaction.reactorAgentId),
+          ),
+        )
         .where(
           and(
             eq(agentTable.conversationId, conversationId),
             eq(agentTable.userId, userId),
             reached,
           ),
-        ),
+        )
+        .having(sql`count(*) > 0`),
   );
 
   return {
@@ -558,17 +548,13 @@ function workerMoving(
 }
 
 export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
+  scope: { of: LIVE_SCOPE.AGENT, id: "agentId" },
   reads: [
     messagesSync,
     conversationsSync,
     turnsSync,
     agentDelegationSync,
     userSync,
-    agentSync,
-    taskSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
     agentQueueSync,
     deviceAgentLineSync,
     agentBootSync,
@@ -586,8 +572,8 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
       [TOPIC.ACCOUNT, userId],
     ];
   },
-  statements: (params, past) =>
-    transcriptStatements(params, past === undefined ? undefined : cursorOfWire(past)),
+  statements: (params, reached, past) =>
+    transcriptStatements(params, reached, past === undefined ? undefined : cursorOfWire(past)),
   cursor: {
     parts: ["window", "windowParts"],
     moving: {

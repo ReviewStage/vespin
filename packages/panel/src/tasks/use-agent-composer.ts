@@ -20,8 +20,8 @@ import {
   messageAttachmentsSchema,
 } from "@repo/features/agent-wire";
 import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
+import { retryOfLine } from "@repo/features/refused-line-retry";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { STATUS_TONE } from "@repo/ui";
@@ -30,12 +30,11 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentActAnswer } from "../act.js";
+import { uploadPreviewUrl } from "../attachment-upload.js";
 import {
   DRAFT_PLACE,
-  type Draft,
   type DraftPlace,
   EMPTY_DRAFT,
-  sentDraft,
   useDraftBeside,
   useDraftWords,
 } from "../composer-drafts.js";
@@ -46,7 +45,13 @@ import { closesComposer, SENT_LINE_STATE, type SentLine } from "./agent-model.js
 import type { BoxWords } from "./box-words.js";
 import { sameNotes, sameSet, useKept } from "./kept-draws.js";
 import type { LinkedSendAsk } from "./linked-send-ask.js";
-import { type BoxHeld, type HeldUpdate, heldUpdateOver, putBackRefused } from "./refused-send.js";
+import {
+  type BoxHeld,
+  type HeldUpdate,
+  heldUpdateOver,
+  joinedAhead,
+  putBackRefused,
+} from "./refused-send.js";
 
 type OutgoingMessage = Omit<AgentMessageParams, "agentId"> & { readonly showLinked?: true };
 
@@ -117,7 +122,9 @@ function cutFrom(
 }
 
 export function fileUrl(file: MessageAttachment): string {
-  return isUploadedAttachment(file) ? "" : `data:${file.mediaType};base64,${file.data}`;
+  return isUploadedAttachment(file)
+    ? uploadPreviewUrl(file)
+    : `data:${file.mediaType};base64,${file.data}`;
 }
 
 function filesHeld(
@@ -171,23 +178,13 @@ function lineOf(
     state,
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
-    ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
-    ...(message.refused !== undefined && "rewound" in message.refused
-      ? { rewound: true }
-      : undefined),
   };
 }
 
-function carried(lines: readonly SentLine[], box: Draft): Draft {
-  const refused = lines.filter((line) => line.state !== SENT_LINE_STATE.PENDING);
-
-  return {
-    ...EMPTY_DRAFT,
-    text: [...refused.map((line) => line.text), box.text]
-      .filter((text) => text !== "")
-      .join("\n\n"),
-    attachments: [...refused.flatMap((line) => line.attachments), ...box.attachments],
-  };
+function carried(lines: readonly SentLine[], box: BoxHeld): BoxHeld {
+  return lines
+    .filter((line) => line.state !== SENT_LINE_STATE.PENDING)
+    .reduceRight<BoxHeld>((now, line) => joinedAhead(line, now), box);
 }
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
@@ -207,7 +204,7 @@ export function agentDraftPlace(
 
 export interface HeldComposer extends AgentComposerControl {
   readonly heldNow: () => BoxHeld;
-  readonly sentHeld: () => ComposerDraftClear | undefined;
+  readonly sentHeld: () => void;
   readonly unsent: () => {
     readonly words: string;
     readonly attachments: readonly MessageAttachment[];
@@ -221,7 +218,6 @@ export interface HeldComposer extends AgentComposerControl {
     attachments?: readonly MessageAttachment[],
     unheard?: (went: UnheardWords) => void,
     showLinked?: true,
-    clearsDraft?: ComposerDraftClear,
     settled?: (taken: boolean) => void,
   ) => void;
   readonly editing: string | undefined;
@@ -348,12 +344,11 @@ export function useAgentComposer(input: {
     if (mounted.current && now.agentId === agentId && now.shown !== false) return;
     const { onOpen } = now;
     toast({
-      replayUnmasked: true,
       words: NOT_DELIVERED_TOAST,
       tone: STATUS_TONE.DANGER,
       failure: { surface: FAILURE_SURFACE.AGENT_SEND, cause: answer, about: { agentId } },
       ...(onOpen !== undefined && {
-        action: { label: OPEN_WORD, onPress: onOpen, replayUnmasked: true },
+        action: { label: OPEN_WORD, onPress: onOpen },
       }),
     });
   };
@@ -367,14 +362,15 @@ export function useAgentComposer(input: {
     readonly comment?: MessageComment | undefined;
     readonly unheard?: ((went: UnheardWords) => void) | undefined;
     readonly showLinked?: true | undefined;
-    readonly clearsDraft?: ComposerDraftClear | undefined;
     readonly settled?: ((taken: boolean) => void) | undefined;
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
+      const url = fileUrl(file);
 
       if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
-      else keepPictureRead(queryClient, agentId, id, fileUrl(file));
+
+      if (url !== "") keepPictureRead(queryClient, agentId, id, url);
 
       return id;
     });
@@ -392,7 +388,6 @@ export function useAgentComposer(input: {
         steers: line.steers,
         ...(line.showLinked === undefined ? undefined : { showLinked: line.showLinked }),
         ...(line.comment === undefined ? undefined : { comment: line.comment }),
-        ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
         ...(taskId === null ? undefined : { taskId }),
         ...(line.rewinds === undefined ? undefined : { rewinds: { messageId: line.rewinds } }),
       })
@@ -453,19 +448,20 @@ export function useAgentComposer(input: {
     const steers = input.running === true;
 
     if (linkAsk === undefined || !linkAsk.needed(text)) {
-      deliver({ clientKey, text, attachments, steers, clearsDraft: sentDraft(place) });
+      kept.update(() => EMPTY_DRAFT);
+      deliver({ clientKey, text, attachments, steers });
 
       return;
     }
 
     void linkAsk.ask(text).then((shown) => {
       if (shown === undefined || !mounted.current || kept.now().text.trim() !== text) return;
+      kept.update(() => EMPTY_DRAFT);
       deliver({
         clientKey,
         text,
         attachments,
         steers,
-        clearsDraft: sentDraft(place),
         ...(shown ? { showLinked: true } : undefined),
       });
     });
@@ -545,36 +541,27 @@ export function useAgentComposer(input: {
 
   const resend = (id: string) => {
     const line = wholeLine(id);
+    const message = sending.find((each) => each.id === id);
 
-    if (line === undefined) return;
+    if (line === undefined || message === undefined) return;
 
-    if (line.rewinds !== undefined && line.rewound !== true) {
+    const { rewinds, ...retried } = retryOfLine(
+      { ...message, attachments: line.attachments },
+      { running: input.running === true },
+    );
+
+    if (rewinds !== undefined) {
       setHeld((was) => ({
         ...was,
         rewoundAt: Date.now(),
-        cut: cutFrom(messages, line.rewinds ?? ""),
+        cut: cutFrom(messages, rewinds.messageId),
       }));
     }
 
-    deliver({
-      clientKey: line.clientKey,
-      text: line.text,
-      attachments: line.attachments,
-      steers: line.rewinds === undefined && input.running === true,
-      comment: line.comment,
-      clearsDraft: line.clearsDraft,
-      ...(line.rewinds === undefined || line.rewound === true
-        ? undefined
-        : { rewinds: line.rewinds }),
-    });
+    deliver({ ...retried, attachments: line.attachments, rewinds: rewinds?.messageId });
   };
 
-  const handBack = (line: SentLine) =>
-    kept.update((draft) => ({
-      ...draft,
-      text: [line.text, draft.text].filter((text) => text !== "").join("\n\n"),
-      attachments: [...line.attachments, ...draft.attachments],
-    }));
+  const handBack = (line: SentLine) => updateHeld((now) => joinedAhead(line, now));
 
   const dropLine = (id: string) => {
     const line = refusedLine(id);
@@ -624,7 +611,7 @@ export function useAgentComposer(input: {
     {
       held: heldDrawn,
       heldNow: () => (closed === undefined ? kept.now() : EMPTY_DRAFT),
-      sentHeld: () => sentDraft(place, (was) => ({ ...was, text: "", attachments: [] })),
+      sentHeld: () => kept.update((was) => ({ ...was, text: "", attachments: [] })),
       updateHeld,
       sending: false,
       note: closed === undefined ? (held.revertFailed?.note ?? remediedNote) : undefined,
@@ -648,7 +635,6 @@ export function useAgentComposer(input: {
         attachments = NO_FILES,
         unheard = undefined,
         showLinked = undefined,
-        clearsDraft = undefined,
         settled = undefined,
       ) => {
         if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) {
@@ -663,7 +649,6 @@ export function useAgentComposer(input: {
           attachments,
           steers: input.running === true,
           unheard,
-          clearsDraft,
           settled,
           ...(showLinked === undefined ? undefined : { showLinked }),
         });

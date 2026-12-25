@@ -15,7 +15,7 @@ import {
   Tooltip,
   useMinute,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useId, useRef, useState } from "react";
 import {
   CONTEXT_LEVEL,
@@ -104,7 +104,7 @@ function ContextBody({
       </Facts>
       {payer === undefined ? null : (
         <p className="m-0 flex min-w-0 items-center text-caption-inline text-muted-foreground">
-          {payer}
+          <ReplayPrivate>{payer}</ReplayPrivate>
         </p>
       )}
     </>
@@ -138,9 +138,7 @@ function ContextPopover({
       onDismiss={onClose}
       onLeave={onLeave}
     >
-      <ReplayUnmask>
-        <ContextBody context={context} brief={brief} payer={payer} />
-      </ReplayUnmask>
+      <ContextBody context={context} brief={brief} payer={payer} />
     </PopoverPanel>
   );
 }

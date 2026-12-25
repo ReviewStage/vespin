@@ -44,12 +44,20 @@ const LIFTED: ReadonlySet<ResetCreditOutcome> = new Set([
 
 const consumed = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   ring: KeyRing,
   subscriptionId: string,
   idempotencyKey: string,
   creditId: string | undefined,
 ) {
-  const access = yield* refreshChatGptAccess(userId, ring, undefined, subscriptionId, true);
+  const access = yield* refreshChatGptAccess(
+    userId,
+    workspaceId,
+    ring,
+    undefined,
+    subscriptionId,
+    true,
+  );
 
   if (access.outcome !== CHATGPT_ACCESS.READY) return Option.none<ResetCreditOutcome>();
   const client = yield* HttpClient.HttpClient;
@@ -82,12 +90,13 @@ const consumed = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   ring: KeyRing,
   subscriptionId: string,
   idempotencyKey: string,
 ) {
   const plans = yield* hostedStoreOrUnavailable(
-    listProviderKeyRows(userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
+    listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
   );
 
   const plan = plans.find((row) => row.id === subscriptionId);
@@ -95,7 +104,15 @@ export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (plan === undefined) return Option.none<ResetCreditOutcome>();
   const savedBy = yield* DateTime.nowAsDate;
   const soonest = plan.resetCredits?.credits?.[0]?.id;
-  const outcome = yield* consumed(userId, ring, subscriptionId, idempotencyKey, soonest);
+
+  const outcome = yield* consumed(
+    userId,
+    plan.organizationId,
+    ring,
+    subscriptionId,
+    idempotencyKey,
+    soonest,
+  );
 
   if (Option.isNone(outcome)) return outcome;
 
@@ -107,16 +124,16 @@ export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(
-    setPlanStatus(
+    setPlanStatus({
       userId,
-      PROVIDER_KEY_PROVIDER.OPENAI,
-      PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-      PROVIDER_KEY_STATUS.VERIFIED,
-      undefined,
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      limitResetsAt: undefined,
       savedBy,
       now,
       subscriptionId,
-    ),
+    }),
   );
   yield* readWithinWait(rereadPlanUsage(userId, ring, plan));
   const released = yield* hostedStoreOrUnavailable(releasePlanWaitedTurns(userId, now));

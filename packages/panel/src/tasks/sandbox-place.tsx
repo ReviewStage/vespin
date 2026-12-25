@@ -3,10 +3,10 @@ import {
   SANDBOX_STATE,
   type SandboxState,
 } from "@repo/features/agent-sandbox-wire";
-import { STATUS_TONE, StatusGlyph, type StatusTone, StatusWords } from "@repo/ui";
+import { STATUS_TONE, StatusGlyph, type StatusTone, StatusWords, useMinute } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { Clock, Duration, Effect } from "effect";
-import { useEffect, useReducer } from "react";
+import { useEffect, useState } from "react";
 import { rendererFork } from "../renderer-runtime.js";
 import { sandboxStandingAt, sandboxStandingEdge } from "./sandbox-standing.js";
 
@@ -23,15 +23,15 @@ const STATE_TONE = {
 } as const satisfies Record<SandboxState, StatusTone>;
 
 export function useSandboxState(sandbox: AgentSandbox | undefined): SandboxState {
-  const [, redraw] = useReducer((count: number) => count + 1, 0);
-  const now = Date.now();
+  const [passed, setPassed] = useState(0);
+  const now = Math.max(useMinute(), passed);
   const edge = sandboxStandingEdge(sandbox, now);
   useEffect(() => {
     if (edge === undefined) return undefined;
 
     const until: Effect.Effect<void> = Effect.flatMap(Clock.currentTimeMillis, (at) =>
       at >= edge
-        ? Effect.sync(redraw)
+        ? Effect.sync(() => setPassed(edge))
         : Effect.andThen(
             Effect.sleep(Duration.millis(edge - at)),
             Effect.suspend(() => until),

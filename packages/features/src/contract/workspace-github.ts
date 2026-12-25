@@ -6,6 +6,8 @@ import { HOSTED_API_ERROR } from "../service-wire.js";
 import {
   workspaceAnswerSchema,
   workspaceGithubConnectAnswerSchema,
+  workspaceGithubMoveAnswerSchema,
+  workspaceGithubMoveRequestSchema,
   workspaceGithubRequestSchema,
 } from "../workspace-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
@@ -27,4 +29,10 @@ export const workspaceGithubContract = {
     )
     .input(EffectSchema.Unknown)
     .output(EffectSchema.flip(workspaceAnswerSchema)),
+  move: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
+    .meta(bodyCap(BODY_BYTES))
+    .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE }))
+    .input(exactInput(workspaceGithubMoveRequestSchema))
+    .output(EffectSchema.flip(workspaceGithubMoveAnswerSchema)),
 };

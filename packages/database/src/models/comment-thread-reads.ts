@@ -8,10 +8,10 @@ import { and, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { findRow } from "../core/rows.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface CommentThreadReadMark {
@@ -40,12 +40,6 @@ export function openUnreadFor(readerId: string): SQL {
   return sql`(${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN} and (${READER_MARKED_UNREAD} or exists (select 1 from ${descriptionComment} where ${descriptionComment.threadId} = ${descriptionCommentThread.id} and ${descriptionComment.kind} = ${DESCRIPTION_COMMENT_ENTRY.COMMENT} and ${descriptionComment.createdAt} > ${READER_READ_THROUGH} and not (${descriptionComment.actor} = ${DESCRIPTION_COMMENT_ACTOR.MEMBER} and ${descriptionComment.userId} is not distinct from ${readerId}))))`;
 }
 
-const MarkRowSchema = Schema.Struct({
-  readThrough: Schema.NullOr(InstantColumnSchema),
-  markedUnread: Schema.Boolean,
-  txid: Schema.String,
-});
-
 const MarkRequestSchema = Schema.Struct({
   userId: Schema.String,
   threadId: Schema.String,
@@ -62,9 +56,8 @@ const MARK_RETURNING = {
 
 const READ_THROUGH_KEPT = sql`greatest(${commentThreadRead.readThrough}, excluded.read_through)`;
 
-const markLooked = SqlSchema.findOne({
+const markLooked = findRow({
   Request: Schema.Struct({ ...MarkRequestSchema.fields, opened: Schema.Boolean }),
-  Result: MarkRowSchema,
   execute: ({ userId, threadId, now, opened }) =>
     Database.use((db) =>
       db
@@ -81,9 +74,8 @@ const markLooked = SqlSchema.findOne({
     ),
 });
 
-const markUnread = SqlSchema.findOne({
+const markUnread = findRow({
   Request: MarkRequestSchema,
-  Result: MarkRowSchema,
   execute: ({ userId, threadId }) =>
     Database.use((db) =>
       db

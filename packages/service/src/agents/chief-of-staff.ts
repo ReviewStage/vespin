@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -67,12 +67,13 @@ const CHECK_IN = {
   NAME: CHECK_IN_NAME,
   CRON: SCHEDULE_PRESET.WEEKDAYS,
   FALLBACK_ZONE: "UTC",
-  PROMPT: [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE, ...CHECK_IN_LEARNING_LINES].join("\n"),
+  PROMPT: [...CHECK_IN_INTRO_LINES, ...CHECK_IN_LEARNING_LINES].join("\n"),
 } as const;
 
 const PREVIOUS_CHECK_IN_PROMPTS: ReadonlySet<string> = new Set([
   CHECK_IN_INTRO_LINES.join("\n"),
   [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE].join("\n"),
+  [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE, ...CHECK_IN_LEARNING_LINES].join("\n"),
 ]);
 
 export function resolvedChiefOfStaffCheckInPrompt(
@@ -115,7 +116,7 @@ function madeOn(
 
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
-    const preferences = yield* readAccountPreferences(membership.userId);
+    const preferences = yield* readMemberPreferences(membership.userId, membership.workspaceId);
 
     if (
       preferences?.preferences.setupFinished !== true &&
@@ -124,8 +125,13 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
       return Option.none<string>();
     }
 
-    const keys = yield* listAccountProviderKeyRows(membership.userId);
-    const unconnected = yield* unconnectedProviders(membership.userId, keys);
+    const keys = yield* listAccountProviderKeyRows(membership.userId, membership.workspaceId);
+
+    const unconnected = yield* unconnectedProviders(
+      membership.userId,
+      membership.workspaceId,
+      keys,
+    );
 
     const connected = new Set<string>(
       Object.values(MODEL_PROVIDER).filter((provider) => !unconnected.has(provider)),
@@ -169,8 +175,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
     nextRunAt: Result.getOrNull(readSchedule(trigger, now)),
     webhookSecretHash: null,
     scope: AUTOMATION_SCOPE.PERSONAL,
-    targetKind: AUTOMATION_TARGET.SAME_AGENT,
-    targetAgentId: agentId,
+    target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId },
     preset: CHECK_IN_PRESET,
   });
 

@@ -15,9 +15,9 @@ function openedRow(
   row: ProviderKeyRow,
   ring: Redacted.Redacted | undefined,
 ): Redacted.Redacted | undefined {
-  const parsed = ring === undefined ? undefined : parseKeyRing(ring);
+  const parsed = parseKeyRing(ring);
 
-  if (parsed === undefined || Result.isFailure(parsed)) return undefined;
+  if (Result.isFailure(parsed)) return undefined;
   const owner = { userId, provider: row.provider, kind: PROVIDER_KEY_KIND.API_KEY };
   const opened = openProviderKey(parsed.success, owner, row);
 
@@ -26,11 +26,12 @@ function openedRow(
 
 export function ownKeysOf(
   userId: string,
+  workspaceId: string,
   preferred: ModelApiProvider,
   environment: AccountKeyEnvironment,
 ): TaskStoreEffect<readonly OwnKey[]> {
   return Effect.gen(function* () {
-    const rows = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY);
+    const rows = yield* listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.API_KEY);
 
     const order = [preferred, ...MODEL_API_PROVIDERS.filter((other) => other !== preferred)];
 
@@ -58,8 +59,9 @@ export function ownKeysOf(
 
 export function ownKeyOf(
   userId: string,
+  workspaceId: string,
   preferred: ModelApiProvider,
   environment: AccountKeyEnvironment,
 ): TaskStoreEffect<OwnKey | undefined> {
-  return Effect.map(ownKeysOf(userId, preferred, environment), (keys) => keys[0]);
+  return Effect.map(ownKeysOf(userId, workspaceId, preferred, environment), (keys) => keys[0]);
 }

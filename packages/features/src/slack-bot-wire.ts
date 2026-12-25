@@ -46,6 +46,31 @@ const slackListedChannelSchema = EffectSchema.Struct({
   member: EffectSchema.Boolean,
 });
 
+export const workspaceSlackBotChannelsAnswerSchema = EffectSchema.Struct({
+  channels: EffectSchema.Array(
+    EffectSchema.Struct({
+      id: EffectSchema.String,
+      name: EffectSchema.String,
+      private: EffectSchema.Boolean,
+      joined: EffectSchema.Boolean,
+    }),
+  ),
+});
+
+export type WorkspaceSlackBotChannels = typeof workspaceSlackBotChannelsAnswerSchema.Type;
+
+export function slackChannelNamed<Channel extends { readonly id: string; readonly name: string }>(
+  channels: readonly Channel[],
+  named: string,
+): Channel | undefined {
+  const name = named.replace(/^#/u, "").toLowerCase();
+
+  return (
+    channels.find((channel) => channel.id.toLowerCase() === name) ??
+    channels.find((channel) => channel.name.toLowerCase() === name)
+  );
+}
+
 export const workspaceSlackBotAnswerSchema = EffectSchema.Struct({
   configured: EffectSchema.Boolean,
   team: EffectSchema.optionalKey(slackTeamSchema),

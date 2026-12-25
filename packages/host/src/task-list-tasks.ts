@@ -48,6 +48,8 @@ interface ArchivedSummaries {
 
 export interface TaskListTasks {
   readonly plans: () => readonly TaskSummary[];
+  readonly livePlans: () => readonly PlanRow[];
+  readonly liveSummarized: (rows: readonly PlanRow[]) => void;
   readonly apartSummarized: (keys: readonly string[]) => void;
   readonly taskAgents: () => readonly ListedAgent[];
   readonly taskAgentPins: () => readonly TaskAgentPin[];
@@ -221,6 +223,10 @@ export function taskListTasks(
       return summarized.list;
     };
 
+    const liveSummarized = (rows: readonly PlanRow[]) => {
+      for (const row of rows) summaryOf(row);
+    };
+
     const apartSummarized = (keys: readonly string[]) => {
       for (const key of keys) {
         const row = apart.row(key);
@@ -231,6 +237,8 @@ export function taskListTasks(
 
     return {
       plans: summariesNow,
+      livePlans: ordered,
+      liveSummarized,
       apartSummarized,
       taskAgents: yield* listedOf(listed, (row) => row.listed),
       taskAgentPins: yield* listedOf(pins, (row) => row.pin),

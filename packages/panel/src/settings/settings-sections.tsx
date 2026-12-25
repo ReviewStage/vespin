@@ -19,7 +19,7 @@ import {
   FILES_CHANGED_GROUP_TITLE,
   WRITING_GROUP_TITLE,
 } from "@repo/settings/shortcuts";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import type { SettingsSearchEntry, SettingsSearchInput } from "../settings-search.js";
 import { CUSTOM_MCP_WORDS } from "./custom-mcp-form.js";
@@ -146,12 +146,10 @@ export const SECTION = {
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
-  APPEARANCE_GROUP: "appearance-group",
   INTEGRATIONS_GROUP: "integrations-group",
   CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
   INTEGRATION_ACCOUNTS: "integration-accounts",
   ABOUT_UPDATES: "about-updates",
-  ABOUT_DEVELOPER: "about-developer",
   SHORTCUTS_GROUP: "shortcuts-group",
   SHORTCUTS_WRITING: "shortcuts-writing",
   SHORTCUTS_FILES_CHANGED: "shortcuts-files-changed",
@@ -422,10 +420,6 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.PAGE,
     head: MEMORY_GROUP.OTHER,
   },
-  [SECTION.APPEARANCE_GROUP]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
-  },
   [SECTION.EXPERIMENTS_WORKSPACE]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.EXPERIMENTAL,
@@ -446,11 +440,6 @@ const SETTINGS_SECTIONS = {
   [SECTION.ABOUT_UPDATES]: {
     found: SECTION_FOUND.PAGE,
     head: "Updates",
-  },
-  [SECTION.ABOUT_DEVELOPER]: {
-    found: SECTION_FOUND.ROWS,
-    rows: SECTION_ROWS.SCHEMA,
-    head: "Developer",
   },
   [SECTION.SHORTCUTS_GROUP]: {
     found: SECTION_FOUND.ROWS,
@@ -501,7 +490,7 @@ function drawnWords(words: SectionWords): ReactNode {
   return (
     <>
       {words.text.slice(0, words.maskedFrom)}
-      <ReplayMask>{words.text.slice(words.maskedFrom)}</ReplayMask>
+      <ReplayPrivate>{words.text.slice(words.maskedFrom)}</ReplayPrivate>
     </>
   );
 }

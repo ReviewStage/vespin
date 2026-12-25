@@ -110,8 +110,6 @@ export * from "./components/code-card/code-editor.js";
 
 export * from "./components/code-card/code-preview.js";
 
-export * from "./components/code-card/file-code-card.js";
-
 export * from "./components/collection-page/collection-page.js";
 
 export * from "./components/combobox/combobox.js";
@@ -128,6 +126,8 @@ export * from "./components/comment/comment-quote.js";
 
 export * from "./components/comment/media-comment-surface.js";
 
+export * from "./components/comment/media-comment-thumb.js";
+
 export * from "./components/composer-frame/composer-body.js";
 
 export * from "./components/composer-frame/composer-foot.js";
@@ -135,6 +135,8 @@ export * from "./components/composer-frame/composer-foot.js";
 export * from "./components/composer-frame/composer-frame.js";
 
 export * from "./components/confirm-dialog/confirm-dialog.js";
+
+export * from "./components/connect-form/connect-form.js";
 
 export * from "./components/context-lines/context-lines.js";
 
@@ -145,6 +147,8 @@ export * from "./components/copy-field/copy-field.js";
 export * from "./components/corner-count/corner-count.js";
 
 export * from "./components/count-figure/count-figure.js";
+
+export * from "./components/date-picker/date-picker.js";
 
 export * from "./components/date-range-picker/date-range-picker.js";
 
@@ -266,8 +270,6 @@ export * from "./components/mac-app-card/mac-app-card.js";
 
 export * from "./components/mac-download-link/mac-download-link.js";
 
-export * from "./components/machine-card/machine-card.js";
-
 export * from "./components/mark-strip/mark-strip.js";
 
 export type { WordsMark } from "./components/marked-words/marked-words.js";
@@ -325,6 +327,8 @@ export * from "./components/nav-item/nav-item.js";
 export * from "./components/new-above/new-above.js";
 
 export * from "./components/note-line/note-line.js";
+
+export * from "./components/number-input/number-input.js";
 
 export * from "./components/one-line/one-line.js";
 
@@ -434,19 +438,23 @@ export * from "./components/search-match/search-match.js";
 
 export * from "./components/searchable-menu/menu-note-row.js";
 
+export * from "./components/searchable-menu/search-picker.js";
+
 export * from "./components/searchable-menu/searchable-menu.js";
 
 export * from "./components/secret-field/secret-field.js";
+
+export * from "./components/select/select.js";
 
 export * from "./components/selection/selection-bar.js";
 
 export * from "./components/selection/selection-menu.js";
 
-export * from "./components/selection/selection-picker.js";
-
 export * from "./components/selection/selection-region.js";
 
 export * from "./components/selection/selection-toolbar.js";
+
+export * from "./components/separator/separator.js";
 
 export * from "./components/session-line/session-line.js";
 
@@ -467,6 +475,8 @@ export * from "./components/settings-section/settings-section.js";
 export * from "./components/setup-card/setup-card.js";
 
 export * from "./components/setup-change-card/setup-change-card.js";
+
+export * from "./components/share-picker/share-picker.js";
 
 export * from "./components/shortcut/shortcut.js";
 
@@ -516,6 +526,8 @@ export * from "./components/task-row/task-row.js";
 
 export * from "./components/text/text.js";
 
+export { TextAreaFrame } from "./components/text-area/text-area.js";
+
 export * from "./components/text-button/text-button.js";
 
 export * from "./components/text-field/text-field.js";
@@ -524,6 +536,8 @@ export * from "./components/text-link/outside-link.js";
 
 export * from "./components/text-link/text-link.js";
 
+export * from "./components/text-popover/text-popover.js";
+
 export * from "./components/thumb-strip/thumb-strip.js";
 
 export * from "./components/tile-column/tile-column.js";
@@ -531,6 +545,8 @@ export * from "./components/tile-column/tile-column.js";
 export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
+
+export * from "./components/time-picker/time-picker.js";
 
 export * from "./components/timeline/timeline.js";
 
@@ -549,6 +565,10 @@ export * from "./components/tooltip/hint.js";
 export * from "./components/tooltip/tooltip.js";
 
 export * from "./components/transcript-rail/transcript-rail.js";
+
+export * from "./components/tray-card/tray-card.js";
+
+export * from "./components/trend-badge/trend-badge.js";
 
 export * from "./components/turn-end/turn-end.js";
 
@@ -589,6 +609,8 @@ export * from "./face/glyphs.js";
 export * from "./icons/lucide-glyphs.js";
 
 export * from "./join-refs.js";
+
+export * from "./keyboard-modality.js";
 
 export * from "./marks/firing-glyph.js";
 

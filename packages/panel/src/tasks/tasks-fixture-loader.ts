@@ -1,7 +1,7 @@
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActCall, PortActKind, PortActPayload } from "@repo/host/contract";
 import type { AgentChoices, StagedThreadMark } from "@repo/host/fixture-inbox";
-import { applyFixtureStage } from "@repo/host/fixture-stage";
+import { applyFixtureStage, fixtureStageTasksView } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useEffect, useState } from "react";
@@ -25,6 +25,8 @@ type TasksFixture = {
   | "fixturePlace"
   | "fixtureOpensTasks"
 >;
+
+const NO_LANDINGS: ReadonlySet<never> = new Set();
 
 const readMarks = new Map<string, boolean>();
 
@@ -102,7 +104,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     return next;
   };
 
-  const fixtureTasksView: TasksFixture["fixtureTasksView"] = (run) => {
+  const unstagedTasksView: TasksFixture["fixtureTasksView"] = (run) => {
     const view = tasks.fixtureTasksView(run);
 
     if (view === undefined) return undefined;
@@ -118,12 +120,18 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     return chosenView(livedIn.livedInTasksView(run.profile, staged));
   };
 
+  const fixtureTasksView: TasksFixture["fixtureTasksView"] = (run) => {
+    const view = unstagedTasksView(run);
+
+    return view === undefined ? undefined : fixtureStageTasksView(run, view);
+  };
+
   return {
     fixtureSidePanel: tasks.fixtureSidePanel,
     fixtureColumnTab: tasks.fixtureColumnTab,
     fixturePlace: tasks.fixturePlace,
     fixtureOpensTasks: (run) =>
-      tasks.fixtureOpensTasks(run) || (run.fixtureMode && livedIn.isLivedIn(run.profile)),
+      tasks.fixtureOpensTasks(run) || (run.fixtureMode && livedIn.drawsCast(run.profile)),
     fixtureTasksView,
     fixtureActAnswer: (run, kind, payload) => {
       const staged =
@@ -144,7 +152,6 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
           kind === ACT_KIND.AGENTS_CHAT_EDIT ||
           kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE ||
           kind === ACT_KIND.AGENTS_INBOX_SEARCH ||
-          kind === ACT_KIND.AGENTS_INBOX_RANK_NOW ||
           kind === ACT_KIND.AGENTS_INBOX_CLOSE ||
           kind === ACT_KIND.AGENTS_INBOX_ANSWER ||
           kind === ACT_KIND.AGENTS_INBOX_TAKE_BACK ||
@@ -164,14 +171,17 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
         inbox.threadMarksAppState(
           inbox.inboxReadMarksAppState(
             livedIn.livedInAppState(
-              inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+              inbox.managerChatThreadsAppState(
+                inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+                NO_LANDINGS,
+              ),
             ),
             readMarks,
           ),
           threadMarks,
         ),
       ),
-    fixtureReader: (run) => inbox.inboxReader(run.profile),
+    fixtureReader: (run) => livedIn.livedInReader(run.profile) ?? inbox.inboxReader(run.profile),
   };
 }
 

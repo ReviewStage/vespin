@@ -41,6 +41,7 @@ import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/messag
 import { type InboxThreadHeld, useInboxThread, useThreadMedia } from "../inbox/use-inbox.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useOpenLink } from "../open-link.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
@@ -105,6 +106,7 @@ function ManagerAskContext({
             <Markdown
               key={`words-${String(index)}`}
               words={piece.text}
+              typed
               repository={repository}
               onOpenLink={onOpenLink}
             />
@@ -216,6 +218,7 @@ function InboxAskContext({
         {shown.words === "" ? null : (
           <Markdown
             words={shown.words}
+            typed
             repository={repository}
             onOpenLink={onOpenLink}
             wordPicture={parts.wordPicture}
@@ -294,16 +297,18 @@ function PageAskTrayLoaded({
     );
 
   return (
-    <DockedTray
-      words={TRAY_WORDS}
-      place={{ label: asker, face, harness }}
-      summary={storedTitle(item.title)}
-      open={open}
-      onOpenChange={setOpen}
-      context={context}
-    >
-      <InboxItemBox listed={listed} readerId={readerId} agentName={asker} inCard />
-    </DockedTray>
+    <LinkWorkspace id={workspaceId}>
+      <DockedTray
+        words={TRAY_WORDS}
+        place={{ label: asker, face, harness }}
+        summary={storedTitle(item.title)}
+        open={open}
+        onOpenChange={setOpen}
+        context={context}
+      >
+        <InboxItemBox listed={listed} readerId={readerId} agentName={asker} inCard />
+      </DockedTray>
+    </LinkWorkspace>
   );
 }
 

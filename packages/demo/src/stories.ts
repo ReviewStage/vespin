@@ -12,7 +12,9 @@ import {
   type ManagerFace,
 } from "@repo/features/manager-face";
 import { TASK_PRIORITY, TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
+import { livedInId } from "./ids.js";
 import type { LivedInPersonKey } from "./people.js";
+import { PICTURE_COMMENTS, PICTURE_COMMENTS_PULL_REQUEST } from "./picture-comments.js";
 import { LIVED_IN_PICTURE } from "./pictures.js";
 import { LIVED_IN_REPOSITORY } from "./workspace.js";
 
@@ -26,6 +28,7 @@ interface ThreadLine {
   readonly from?: LivedInPersonKey;
   readonly options?: readonly string[];
   readonly recommended?: string;
+  readonly steps?: readonly string[];
   readonly files?: readonly { readonly id: string; readonly name: string }[];
 }
 
@@ -122,10 +125,6 @@ export const LIVED_IN_MANAGER_KEY = {
   FEEDBACK: "feedback",
 } as const;
 
-export function livedInId(series: number, n: number): string {
-  return `4d1e7a0${series}-5c3b-4e2a-9f1d-${n.toString(16).padStart(12, "0")}`;
-}
-
 export function livedInManagerId(spec: ManagerSpec): string {
   return livedInId(1, 0x10 + spec.n);
 }
@@ -195,6 +194,20 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
                 files: [
                   { id: LIVED_IN_PICTURE.SEARCH_BEFORE, name: "search-before.webp" },
                   { id: LIVED_IN_PICTURE.SEARCH_AFTER, name: "search-after.webp" },
+                ],
+              },
+            ],
+          },
+          {
+            title: "Try the v0.64.0 build on your Mac",
+            thread: [
+              {
+                ago: 14 * MINUTE,
+                text: "The signed v0.64.0 build is on the draft release. Three things need a person at a Mac before I tag it.",
+                steps: [
+                  "Install the v0.64.0 DMG from the draft release",
+                  "Search for a message, and open it from ⌘K",
+                  "Drag a region on a picture and leave a comment on it",
                 ],
               },
             ],
@@ -918,6 +931,30 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           },
         },
       },
+      {
+        n: 19,
+        task: {
+          name: "Inbox answers from the keyboard",
+          status: TASK_STATUS.DONE,
+          priority: TASK_PRIORITY.MEDIUM,
+          assignee: "DEAN",
+          createdAgo: 6 * DAY,
+          updatedAgo: DAY,
+          description: "## Goal\n\n- Pick an ask's option with 1 to 9 and send it with Return.",
+        },
+      },
+      {
+        n: 20,
+        task: {
+          name: "Later for Inbox items",
+          status: TASK_STATUS.DONE,
+          priority: TASK_PRIORITY.MEDIUM,
+          assignee: "CHARLES",
+          createdAgo: 8 * DAY,
+          updatedAgo: 2 * DAY,
+          description: "## Goal\n\n- Put an Inbox item off until a time you pick.",
+        },
+      },
     ],
     asks: [
       {
@@ -1538,7 +1575,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
     ],
   },
   {
-    n: 33,
+    n: PICTURE_COMMENTS.STORY,
     task: {
       name: "Picture comments",
       status: TASK_STATUS.IN_PROGRESS,
@@ -1550,30 +1587,30 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
         "## Goal\n\n- Comment on any picture: a screenshot an agent showed, a page, or a picture in a chat.",
     },
     agent: {
-      title: "Comment on any picture",
+      title: PICTURE_COMMENTS.AGENT_TITLE,
       status: AGENT_STATUS.COMPLETED,
       startedBy: "DEAN",
       startedAgo: 3 * HOUR,
       pullRequest: {
-        number: 15190,
-        title: "feat(panel,host): comment on any picture",
+        number: PICTURE_COMMENTS_PULL_REQUEST.number,
+        title: PICTURE_COMMENTS_PULL_REQUEST.title,
         checks: CHECK_SUMMARY.PASSING,
-        additions: 312,
-        deletions: 40,
-        changedFiles: 14,
+        additions: PICTURE_COMMENTS_PULL_REQUEST.additions,
+        deletions: PICTURE_COMMENTS_PULL_REQUEST.deletions,
+        changedFiles: PICTURE_COMMENTS_PULL_REQUEST.files.length,
       },
       transcript: {
         brief:
           "Let members comment on any picture, not only pages: drag a region and start a thread on it.",
         search: [
-          'rg -n "commentThreadsOf" packages/panel/src/comments',
+          'rg -n "useCommentThreads" packages/panel/src/comments',
           "Find how page comments load",
-          "packages/panel/src/comments/use-comment-threads.ts:14:export function commentThreadsOf(pageId: string) {",
+          "packages/panel/src/comments/use-comment-threads.ts:4:export function useCommentThreads(pageId: string) {",
         ],
         finding:
           "Threads are keyed by page today. Keying them by attachment as well lets the media viewer reuse the same region picker and thread pane.",
         test: [
-          "pnpm exec vitest run packages/panel/src/comments",
+          PICTURE_COMMENTS.TEST_COMMAND,
           "Run the comment tests",
           "Test Files  8 passed (8)\n     Tests  97 passed (97)",
         ],

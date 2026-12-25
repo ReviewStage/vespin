@@ -18,8 +18,8 @@ import { setStringAsync } from "expo-clipboard";
 import { useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
-import { useFollowedAgent } from "./use-agent.js";
 
 const QUERY_ROOT = {
   PORTS: "agent-ports",
@@ -27,7 +27,7 @@ const QUERY_ROOT = {
 } as const;
 
 export function useAgentHasPorts(agentId: string): boolean {
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
 
   return agent !== undefined && agent.machine !== AGENT_MACHINE.DEVICE;
 }

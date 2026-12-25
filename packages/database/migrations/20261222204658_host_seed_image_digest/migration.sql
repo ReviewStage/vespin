@@ -1,0 +1,1 @@
+ALTER TABLE "host_workspace_seed" ADD COLUMN "image_digest" text;

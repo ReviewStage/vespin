@@ -153,7 +153,7 @@ function SkillMenu({
     commands.length === 0
       ? [{ options: skills }]
       : [
-          { label: GROUP_LABEL.COMMANDS, replayUnmasked: true, options: commands },
+          { label: GROUP_LABEL.COMMANDS, options: commands },
           ...(skills.length === 0 ? [] : [{ label: GROUP_LABEL.SKILLS, options: skills }]),
         ];
 

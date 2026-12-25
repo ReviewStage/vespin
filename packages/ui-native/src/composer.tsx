@@ -66,7 +66,7 @@ import {
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
-import { dictationWave, dropPictures } from "./interactions.js";
+import { dictationWave, dropPictures, type TakeDroppedPictures } from "./interactions.js";
 import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import type { NativeBareHighlight } from "./pill-field-native.js";
@@ -199,10 +199,6 @@ export type ComposerMenu = {
   readonly switches?: BarMenu["choices"] | undefined;
 };
 
-export function wordsHandedBack(words: string, typed: string): string {
-  return typed.trim() === "" ? words : `${words}\n${typed}`;
-}
-
 export interface ComposerPills {
   readonly field: RefObject<PillFieldHandle | null>;
   readonly onAtWord: (word: CaretAtWord | undefined) => void;
@@ -239,7 +235,6 @@ type ComposerProps = {
   readonly sendHeld?: boolean | undefined;
   readonly sendAs?: ComposerSendAs | undefined;
   readonly sendLabel?: string | undefined;
-  readonly onAdd?: (() => void) | undefined;
   readonly addMenu?: ComposerMenu | undefined;
   readonly call?: ComposerCall | undefined;
   readonly onStop?: (() => void) | undefined;
@@ -251,7 +246,7 @@ type ComposerProps = {
   readonly editable?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly sendAsk?: number | undefined;
-  readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
+  readonly onDropPictures?: TakeDroppedPictures | undefined;
   readonly onLongPaste?: ((words: string) => boolean) | undefined;
   readonly tools?: ReactNode;
   readonly trailing?: ReactNode;
@@ -750,37 +745,12 @@ const ADD_TEST_ID = "composer-add";
 
 function AddPress({
   menu,
-  onAdd,
   testId = ADD_TEST_ID,
 }: {
   readonly menu?: ComposerMenu | undefined;
-  readonly onAdd?: (() => void) | undefined;
   readonly testId?: string | undefined;
 }) {
-  const colors = useColors();
-  const addSize = useScaledSize(MARK_SIZE.ACTION_GLYPH);
-
-  if (menu !== undefined) return <AddMenu menu={menu} testId={testId} />;
-
-  if (onAdd === undefined) return null;
-
-  return (
-    <Button
-      onPress={onAdd}
-      modifiers={[
-        buttonStyle("borderless"),
-        accessibilityLabel(ADD_LABEL),
-        accessibilityIdentifier(testId),
-      ]}
-    >
-      <Image
-        {...glyphImage(GLYPH.ADD)}
-        size={addSize}
-        color={colors.TEXT}
-        modifiers={PRESS_FRAME}
-      />
-    </Button>
-  );
+  return menu === undefined ? null : <AddMenu menu={menu} testId={testId} />;
 }
 
 interface ComposerParts {
@@ -889,7 +859,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 
   const pill = standsAsPill(props.look);
   const apart = pillStandsApart({ pill, oneLine, focused, words });
-  const leads = pill && !apart && (props.addMenu !== undefined || props.onAdd !== undefined);
+  const leads = pill && !apart && props.addMenu !== undefined;
 
   const focusChanged = (now: boolean) => {
     setFocused(now);
@@ -1035,7 +1005,7 @@ function ComposerRow({
   readonly props: ComposerProps;
   readonly parts: ComposerParts;
 }) {
-  const { addMenu, onAdd, tools, trailing, testIds, dictation } = props;
+  const { addMenu, tools, trailing, testIds, dictation } = props;
   const [widths, setWidths] = useState<RowWidths>(UNMEASURED);
   const scale = useTextScale();
 
@@ -1052,7 +1022,7 @@ function ComposerRow({
   const start = (
     <HStack spacing={TOOL_SPACING}>
       <HStack modifiers={[onGeometryChange(({ width }) => measured("add")(width))]}>
-        <AddPress menu={addMenu} onAdd={onAdd} testId={testIds?.add} />
+        <AddPress menu={addMenu} testId={testIds?.add} />
       </HStack>
       <CapsuleScroll onWhole={measured("capsules")}>{tools}</CapsuleScroll>
     </HStack>
@@ -1197,9 +1167,7 @@ function FieldLine({
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
   const motion = useComposerMotion(parts.apart);
 
-  const add = pill ? (
-    <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
-  ) : null;
+  const add = pill ? <AddPress menu={props.addMenu} testId={props.testIds?.add} /> : null;
 
   const end = pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null;
 

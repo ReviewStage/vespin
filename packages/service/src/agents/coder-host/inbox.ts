@@ -1,8 +1,10 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
+import { isManagerMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
 import {
@@ -71,7 +73,6 @@ import {
 } from "../../core.js";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { inboxRerankArmed } from "../../inbox/inbox-rerank.js";
 import {
   agentInboxItemOfKey,
   agentInboxItems,
@@ -97,7 +98,7 @@ import { refreshLiveActivitiesAfterResponse } from "../../push/live-activities.j
 import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
+import { type AgentViewer, agentViewer, answerableAgentIds } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
 import type { WorkCause } from "./from-message.js";
@@ -389,6 +390,8 @@ export const INBOX_REFUSAL = {
   NOT_YOUR_MEMBER:
     "Not posted: you are your member's Chief of Staff, which no one else sees, so you ask only them; " +
     `leave to out, or name them. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
+  NOT_MANAGER_MEMBER:
+    "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
   UNAVAILABLE: "Not done: the service could not reach its store.",
 } as const;
@@ -515,12 +518,23 @@ const OPTION_FILE_REFUSALS: SandboxImageRefusals = {
   UNREADABLE: "Not posted: an option's media file could not be read from your sandbox:",
 };
 
-export const UNNAMED_WRITER = "someone";
+const UNNAMED_WRITER = "someone";
+
+interface InboxWriter {
+  readonly name: string;
+  readonly userId?: string;
+}
+
+export function memberWriterOf(message: InboxMessage): InboxWriter {
+  if (message.slackAuthor !== undefined) return { name: message.slackAuthor.name };
+
+  return message.member ?? { name: UNNAMED_WRITER };
+}
 
 function writerOf(message: InboxMessage, own: boolean): string {
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) return own ? "you" : "agent";
 
-  return message.member?.name ?? UNNAMED_WRITER;
+  return memberWriterOf(message).name;
 }
 
 function askLineOf(ask: InboxReadAsk): AgentAskLine {
@@ -543,9 +557,11 @@ function answersLineOf(answers: InboxAnswers): Omit<InboxAnswers, "ask"> {
 }
 
 export function threadLineOf(message: InboxMessage, from: string): AgentThreadLine {
+  const { userId } = memberWriterOf(message);
+
   return {
     from,
-    ...(message.member === undefined ? undefined : { fromUserId: message.member.userId }),
+    ...(userId === undefined ? undefined : { fromUserId: userId }),
     text: message.text,
     ...(message.files === undefined
       ? undefined
@@ -1070,7 +1086,7 @@ function keptOptionPage(
   never,
   DatabaseServices
 > {
-  return readPageById(agent.userId, pageId, version).pipe(
+  return Effect.flatMap(memberDb(agent.userId), (db) => readPageById(db, pageId, version)).pipe(
     Effect.map((found) => {
       if (Option.isNone(found)) return Result.fail(INBOX_REFUSAL.NO_PAGE);
       const { workspaceId, home, page } = found.value;
@@ -1181,7 +1197,29 @@ function placeOf(
   post: UnkeyedPost,
   key: string | undefined,
 ): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
-  return Effect.map(placeNamed(agent, post, key), (place) => servedPlace(agent, place));
+  return Effect.flatMap(placeNamed(agent, post, key), (place) =>
+    membersPlace(agent, servedPlace(agent, place)),
+  );
+}
+
+function membersPlace(
+  agent: ThreadPoster,
+  place: Result.Result<ThreadPlace, string>,
+): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
+  const addresseeId = Result.isSuccess(place) ? place.success.addresseeId : undefined;
+
+  if (addresseeId === undefined) return Effect.succeed(place);
+
+  return Effect.gen(function* () {
+    const viewer = yield* selfViewer(agent);
+
+    if (Option.isNone(viewer) || !viewer.value.side.onPrivateSide) return place;
+    const { privateManagerId } = viewer.value.side;
+
+    return privateManagerId !== null && (yield* isManagerMember(addresseeId, privateManagerId))
+      ? place
+      : Result.fail(INBOX_REFUSAL.NOT_MANAGER_MEMBER);
+  });
 }
 
 function placeNamed(
@@ -1351,15 +1389,6 @@ function postReady(
       }),
     );
 
-    const waitsOn = item.waitsOn?.userId;
-
-    if (waitsOn !== undefined && item.status === INBOX_STATUS.OPEN) {
-      yield* afterResponse(
-        "a member's Inbox re-rank",
-        inboxRerankArmed({ userId: waitsOn, workspaceId: agent.organizationId }),
-      );
-    }
-
     yield* Effect.forEach(
       replaced,
       (settled) =>
@@ -1491,18 +1520,13 @@ function orUnavailable<A>(
   );
 }
 
-const selfReach = (agent: ThreadPoster) =>
-  Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentAnswerReach));
+const selfViewer = (agent: ThreadPoster) =>
+  Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentViewer));
 
-const answersAgent = (agent: ThreadPoster, reach: AnswerReach, agentId: string) =>
-  Effect.gen(function* () {
-    if (agentId === agent.agentId) return true;
-    const other = yield* readVisibleAgent(agent.userId, agentId);
-
-    if (Option.isNone(other)) return false;
-
-    return (yield* answerableAgents(reach, agent.userId, [other.value])).length > 0;
-  });
+const answersAgent = (viewer: AgentViewer, agentId: string) =>
+  agentId === viewer.agentId
+    ? Effect.succeed(true)
+    : Effect.map(answerableAgentIds(viewer, [agentId]), (answered) => answered.has(agentId));
 
 function listedOf(read: readonly InboxItem[], agent: ThreadPoster): InboxListResult {
   return { status: ACTION_RESULT_STATUS.ACCEPTED, threads: rowsOf(read, agent.agentId) };
@@ -1516,7 +1540,6 @@ export function listThreads(
 
   if (Result.isFailure(asked)) return Effect.succeed(inboxRejected(INBOX_REFUSAL.UNREADABLE_LIST));
   const { of, status } = asked.success;
-  const reader = { userId: agent.userId, workspaceId: agent.organizationId };
 
   return orUnavailable(
     Effect.gen(function* () {
@@ -1524,10 +1547,10 @@ export function listThreads(
         return listedOf(yield* agentInboxItems(agent, status), agent);
       }
 
-      const reach = yield* selfReach(agent);
+      const viewer = yield* selfViewer(agent);
 
-      if (Option.isNone(reach)) return listedOf([], agent);
-      const reached = { ...reader, posters: reach.value };
+      if (Option.isNone(viewer)) return listedOf([], agent);
+      const reached = { workspaceId: agent.organizationId, viewer: viewer.value };
 
       if ("agentId" in of)
         return listedOf(yield* agentReachedInboxItems(reached, of, status), agent);
@@ -1567,25 +1590,28 @@ export function readThread(
 
   return orUnavailable(
     Effect.gen(function* () {
-      const home = yield* readInboxItemHome(agent.userId, threadId);
+      const home = yield* readInboxItemHome(yield* memberDb(agent.userId), threadId);
 
       if (Option.isNone(home) || home.value.workspaceId !== agent.organizationId) {
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
       }
 
       const [stored, page] = yield* Effect.all(
-        [readInboxItem(agent.userId, threadId), inboxThreadPage(agent.userId, threadId, before)],
+        [
+          readInboxItem(yield* memberDb(agent.userId), threadId),
+          inboxThreadPage(yield* memberDb(agent.userId), threadId, before),
+        ],
         { concurrency: 2 },
       );
 
       if (Option.isNone(stored) || Option.isNone(page))
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
 
-      const reach = yield* selfReach(agent);
+      const viewer = yield* selfViewer(agent);
 
       if (
-        Option.isNone(reach) ||
-        !(yield* answersAgent(agent, reach.value, stored.value.item.agentId))
+        Option.isNone(viewer) ||
+        !(yield* answersAgent(viewer.value, stored.value.item.agentId))
       ) {
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
       }

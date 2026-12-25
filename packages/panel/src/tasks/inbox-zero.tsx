@@ -53,7 +53,6 @@ export function InboxZero({
     <EmptyState
       icon={<GLYPH.DONE />}
       title={hadCards ? INBOX_ZERO_WORDS.TITLE : undefined}
-      replayUnmasked
       action={
         toFeed === undefined
           ? undefined

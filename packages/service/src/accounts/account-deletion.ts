@@ -11,7 +11,7 @@ import { HostedEnvironment } from "../environment.js";
 import { revokeIntegrationGrants } from "../integrations/integration-connect.js";
 import {
   type IntegrationConnectionRow,
-  readIntegrationConnections,
+  readEveryWorkspaceIntegrationConnection,
 } from "../integrations/integration-store.js";
 import { forgetPosthogPersonEffect } from "../providers/posthog.js";
 import { readAccountPerson } from "./account-person.js";
@@ -52,7 +52,7 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
     yield* retireSessions(retiring, yield* standingSessionsOf(userId));
     yield* accountHostVmsDeleted(userId);
     yield* forgetAnalytics(userId);
-    const grants = yield* readIntegrationConnections(userId);
+    const grants = yield* readEveryWorkspaceIntegrationConnection(userId);
     const signIns = yield* (yield* SignInRevocation).grantsOf(userId);
     const schedules = yield* accountScheduledAutomations(userId);
     const email = (yield* readAccountPerson(userId))?.email;

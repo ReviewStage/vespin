@@ -8,7 +8,6 @@ import { plainWords } from "@repo/features/plain-words";
 import { heldValue } from "@repo/host/held-read";
 import { CAPTION_CHIPS_PLACE, CaptionChips } from "@repo/ui";
 import { CornerUpLeftIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { managerChatQuery, managerChatThreadQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -121,7 +120,7 @@ function FromOwnMessage({
     <CaptionChips
       place={CAPTION_CHIPS_PLACE.HEADS_THREAD}
       glyph={<CornerUpLeftIcon />}
-      lead={<ReplayUnmask>{FROM_LEAD_WORDS}</ReplayUnmask>}
+      lead={FROM_LEAD_WORDS}
       data-thread-from-message=""
     >
       {chip}

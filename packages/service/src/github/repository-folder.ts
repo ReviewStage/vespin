@@ -1,5 +1,5 @@
 import type { GitHubFailure } from "@repo/github";
-import { repositoryParts } from "@repo/wire";
+import { HTTP_STATUS, repositoryParts } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import { type GitHubBearer, githubRead, readOptional } from "./github-app.js";
 import { repositorySegments } from "./repository-file.js";
@@ -45,7 +45,23 @@ export type RepositoryFolder =
 
 const NO_FOLDER: RepositoryFolder = { found: false };
 
+const NO_COMMITS: RepositoryFolder = { found: true, entries: [], truncated: false };
+
 const UNPROCESSABLE = 422;
+
+function folderOf(answer: typeof TreeSchema.Type): RepositoryFolder {
+  return {
+    found: true,
+    entries: answer.tree.map((entry) => ({
+      name: entry.path,
+      type: entry.type,
+      ...(entry.mode === LINK_MODE ? { link: true as const } : undefined),
+      ...(entry.size === undefined ? undefined : { size: entry.size }),
+    })),
+    truncated: answer.truncated,
+    ...(answer.sha === undefined ? undefined : { sha: answer.sha }),
+  };
+}
 
 export function readRepositoryFolder(
   bearer: GitHubBearer,
@@ -57,7 +73,7 @@ export function readRepositoryFolder(
   return Effect.gen(function* () {
     if (path !== "" && repositorySegments(path) === undefined) return NO_FOLDER;
 
-    const read = yield* readOptional(
+    return yield* readOptional(
       githubRead(
         bearer.client.request("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {
           ...repositoryParts(repository.fullName),
@@ -67,26 +83,16 @@ export function readRepositoryFolder(
         TreeSchema,
       ),
     ).pipe(
-      Effect.catchTag("GitHubRejected", (rejected) =>
-        rejected.status === UNPROCESSABLE
-          ? Effect.succeed(Option.none<typeof TreeSchema.Type>())
-          : Effect.fail(rejected),
-      ),
+      Effect.map((read) => (Option.isNone(read) ? NO_FOLDER : folderOf(read.value))),
+      Effect.catchTag("GitHubRejected", (rejected) => {
+        if (rejected.status === UNPROCESSABLE) return Effect.succeed(NO_FOLDER);
+
+        if (rejected.status === HTTP_STATUS.CONFLICT) {
+          return Effect.succeed(path === "" ? NO_COMMITS : NO_FOLDER);
+        }
+
+        return Effect.fail(rejected);
+      }),
     );
-
-    if (Option.isNone(read)) return NO_FOLDER;
-    const answer = read.value;
-
-    return {
-      found: true,
-      entries: answer.tree.map((entry) => ({
-        name: entry.path,
-        type: entry.type,
-        ...(entry.mode === LINK_MODE ? { link: true as const } : undefined),
-        ...(entry.size === undefined ? undefined : { size: entry.size }),
-      })),
-      truncated: answer.truncated,
-      ...(answer.sha === undefined ? undefined : { sha: answer.sha }),
-    } satisfies RepositoryFolder;
   });
 }

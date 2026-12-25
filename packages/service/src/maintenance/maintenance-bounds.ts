@@ -6,6 +6,10 @@ export const MAINTENANCE_RECONCILE_PATH = "/api/maintenance/reconcile";
 
 export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives";
 
+export const WORKSPACE_DRIVE_RECONCILE = {
+  ACTIVE_WITHIN: Duration.days(14),
+} as const;
+
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
 export const MAINTENANCE_TRANSCRIPT_SECRET_SCRUB_PATH = "/api/maintenance/transcript-secret-scrub";
@@ -59,6 +63,17 @@ export const CONFLICTING_PULL_REQUEST_SWEEP = {
 
 export const CRON_ENVIRONMENT = {
   CRON_SECRET: "CRON_SECRET",
+} as const;
+
+export const CRON_JOB = {
+  SWEEP: "maintenance-sweep",
+  RECONCILE: "maintenance-reconcile",
+  WORKSPACE_DRIVES: "workspace-drives",
+  RED_PULL_REQUESTS: "red-pull-requests",
+  PROVIDER_KEYS_REWRAP: "provider-keys-rewrap",
+  TRANSCRIPT_SECRET_SCRUB: "transcript-secret-scrub",
+  ORPHANED_DRIVES: "orphaned-drives",
+  ORPHANED_SNAPSHOTS: "orphaned-snapshots",
 } as const;
 
 export const MAINTENANCE_SWEEP = {

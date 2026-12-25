@@ -18,7 +18,7 @@ const NOT_PERMITTED_WORDS = {
     "Only the workspace's owners and admins set and delete its environment variables.",
 } as const;
 
-const variableName = (name: string) =>
+export const variableName = (name: string) =>
   isVariableName(name)
     ? Effect.succeed(name)
     : Effect.fail(
@@ -28,19 +28,19 @@ const variableName = (name: string) =>
         }),
       );
 
-const NAME_ARGUMENT = Argument.String("name").pipe(
+export const NAME_ARGUMENT = Argument.String("name").pipe(
   Argument.withDescription("The variable's name, such as DATABASE_URL"),
 );
 
-function namesAnswer(
-  workspaceId: string,
+export function namesAnswer(
+  holder: { readonly workspaceId: string } | { readonly agentId: string },
   found: WorkspaceEnvironmentAnswer,
   said: readonly string[],
 ) {
   const variables = found.variables.map(({ name, updatedAt }) => ({ name, updatedAt }));
 
   return answer({
-    json: { workspaceId, variables },
+    json: { ...holder, variables },
     lines: [
       ...said,
       ...(variables.length === 0
@@ -62,7 +62,7 @@ const listCommand = Command.make("list", {}, () =>
       workspaceId: workspace.id,
     });
 
-    yield* namesAnswer(workspace.id, found, []);
+    yield* namesAnswer({ workspaceId: workspace.id }, found, []);
   }),
 ).pipe(
   Command.withDescription(
@@ -85,7 +85,7 @@ const setCommand = Command.make("set", { name: NAME_ARGUMENT }, ({ name }) =>
       NOT_PERMITTED_WORDS,
     );
 
-    yield* namesAnswer(workspace.id, found, [`Set ${checked}.`]);
+    yield* namesAnswer({ workspaceId: workspace.id }, found, [`Set ${checked}.`]);
   }),
 ).pipe(
   Command.withDescription(
@@ -131,7 +131,7 @@ const deleteCommand = Command.make(
         NOT_PERMITTED_WORDS,
       );
 
-      yield* namesAnswer(workspace.id, found, [`Deleted ${checked}.`]);
+      yield* namesAnswer({ workspaceId: workspace.id }, found, [`Deleted ${checked}.`]);
     }),
 ).pipe(
   Command.withDescription("Delete a variable; cloud agents started from then on are not handed it"),

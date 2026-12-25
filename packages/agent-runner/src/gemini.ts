@@ -25,6 +25,7 @@ import {
   Struct,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { withFiledAnswers } from "./agy-answers.js";
 import { writeAgyContext } from "./agy-context.js";
 import { agyInstallScript } from "./agy-install.js";
 import {
@@ -67,6 +68,7 @@ import {
   detailOf,
   ended,
   forwardLines,
+  INSTRUCTIONS_OPENING,
   LOOP_SIGNAL,
   type Heard as LoopHeard,
   merged,
@@ -407,12 +409,14 @@ const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
 
 interface Seen {
   readonly context: LaunchContext<GeminiConfig>;
+  readonly home: string;
   readonly signals: Queue.Queue<Signal>;
   readonly approvals: Approvals;
   readonly rules: PermissionRules;
   readonly allowedForAgent: Map<string, Set<string>>;
   posting: boolean;
   replayedMember: boolean;
+  replayedInstructions: boolean;
   heard: Heard | undefined;
 }
 
@@ -642,6 +646,16 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   if (!seen.posting) {
     if (Option.isSome(heard) && heard.value.sessionUpdate === GEMINI_UPDATE.USER_MESSAGE_CHUNK) {
       seen.replayedMember = true;
+
+      const text = Option.match(decodeChunkText(heard.value.content), {
+        onSome: (chunk) => chunk.text,
+        onNone: () => "",
+      });
+
+      if (text.startsWith(INSTRUCTIONS_OPENING)) {
+        const current = withInstructions(seen.context.config.instructions ?? "", "");
+        seen.replayedInstructions = text.startsWith(current);
+      }
     }
 
     return Effect.void;
@@ -650,7 +664,12 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   return Effect.gen(function* () {
     if (seen.heard !== undefined)
       hear(seen.heard, notification.params.update, yield* monotonicMillis);
-    yield* seen.context.sink.emit(notification);
+    const { sessionId, update: told } = notification.params;
+
+    yield* seen.context.sink.emit({
+      ...notification,
+      params: { sessionId, update: yield* withFiledAnswers(seen.home, told) },
+    });
   });
 }
 
@@ -1438,6 +1457,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
 
   const seen: Seen = {
     context,
+    home,
     signals,
     approvals,
     rules: {
@@ -1450,6 +1470,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     allowedForAgent,
     posting: false,
     replayedMember: false,
+    replayedInstructions: false,
     heard: undefined,
   };
 
@@ -1630,7 +1651,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     effort: config.effort,
     modelId: "",
     configOptions: opened.session.configOptions,
-    instructionsDue: opened.session.made || !seen.replayedMember,
+    instructionsDue: opened.session.made || !seen.replayedInstructions,
     conversed: !opened.session.made && seen.replayedMember,
     accepted: new Set(),
     open: false,

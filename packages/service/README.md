@@ -12,14 +12,7 @@ packages the service builds on for its own use only.
 
 ## Documentation
 
-- [Auth](docs/auth.md): sign-in, bearer resolution, and the admin resource
-- [Accounts](docs/accounts.md): accounts, workspaces, preferences, provider keys, dictation, models, and push notifications
-- [Tasks](docs/tasks.md): tasks, chapters, the hosted conversation store, and sync
-- [Agents](docs/agents.md): the agent service and the routes its runners call
-- [Automations](docs/automations.md): saved agent starts fired by schedules and events
-- [MCP servers](docs/mcp.md): the member MCP server and outside MCP clients
-- [Integrations](docs/integrations.md): the MCP integrations agents use and how their connectors are set up
-- [GitHub App](docs/github-app.md): Sign in with GitHub, installations, tokens, and webhooks
-- [Slack bot](docs/slack-bot.md): the Slack app that messages workspace members
-- [Sentry integration](docs/sentry-integration.md): Sentry events that fire automations
-- [Maintenance](docs/maintenance.md): the scheduled sweep and maintenance routes
+- [Constraints](docs/constraints.md): what no type, lint, or test holds; read
+  before changing sign-in, tokens, sandboxes, billing, webhooks, or stored data
+- [Setting up a deployment](docs/setup.md): the key ring, the GitHub, Slack, and
+  Sentry apps, and the integration connectors

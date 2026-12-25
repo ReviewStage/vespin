@@ -8,12 +8,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import {
   PagePlaceMentions,
   SharedMentionsProvider,
   TaskMentions,
   type TaskMentionsValue,
+  useMentionDoors,
   useTaskMentions,
 } from "./task-mentions.js";
 
@@ -131,4 +133,36 @@ test("a page opened in a task keeps the mentions of the task around it", () => {
   );
 
   expect(seen).toBe(AROUND);
+});
+
+test("words drawn outside any task, as on a person's page, look their links up in the page's workspace", () => {
+  const following = taskListFollowing();
+  let workspace: string | undefined;
+
+  function Words(): null {
+    workspace = useMentionDoors().place.workspace;
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  unmount = () => act(() => root.unmount());
+
+  act(() =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: following.collections,
+          children: createElement(LinkWorkspaceProvider, {
+            value: WORKSPACE.slug,
+            children: createElement(Words),
+          }),
+        }),
+      ),
+    ),
+  );
+
+  expect(workspace).toBe(WORKSPACE.slug);
 });

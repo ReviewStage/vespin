@@ -9,6 +9,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   pastedKeyFits,
+  pastedKeyHint,
   providerKeySaveRequestSchema,
   validatePastedKey,
 } from "./provider-key-wire.js";
@@ -16,7 +17,8 @@ import {
 const SYNTHETIC_CLAUDE_SETUP_TOKEN = "sk-ant-oat01-fixture-setup-token-0000000000000000wxyz";
 const SYNTHETIC_ANTHROPIC_API_KEY = "sk-ant-api03-fixture-api-key-00000000000000000000wxyz";
 const SYNTHETIC_OPENAI_API_KEY = "sk-proj-fixture-api-key-00000000000000000000abcd";
-const SYNTHETIC_CURSOR_API_KEY = "crsr_fixture-api-key-00000000000000000000000mnop";
+const SYNTHETIC_CURSOR_API_KEY = "grok_fixture-api-key-00000000000000000000000mnop";
+const SYNTHETIC_LEGACY_CURSOR_API_KEY = "crsr_fixture-api-key-00000000000000000000000mnop";
 const SYNTHETIC_GOOGLE_API_KEY = "AIzaFixtureKey00000000001";
 
 const ESC = String.fromCharCode(0x1b);
@@ -165,19 +167,26 @@ it("classifies too_short, too_long, client_format_check, and wrong_kind mix-ups"
     },
   });
 
-  const cursorInSetupToken = validatePastedKey(SYNTHETIC_CURSOR_API_KEY, {
-    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-  });
+  for (const cursorKey of [SYNTHETIC_CURSOR_API_KEY, SYNTHETIC_LEGACY_CURSOR_API_KEY]) {
+    const cursorInSetupToken = validatePastedKey(cursorKey, {
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    });
 
-  expect(cursorInSetupToken).toEqual({
-    ok: false,
-    reason: PASTED_KEY_REJECTION.WRONG_KIND,
-    detected: {
-      provider: PROVIDER_KEY_PROVIDER.CURSOR,
-      kind: PROVIDER_KEY_KIND.API_KEY,
-    },
-  });
+    expect(cursorInSetupToken).toEqual({
+      ok: false,
+      reason: PASTED_KEY_REJECTION.WRONG_KIND,
+      detected: {
+        provider: PROVIDER_KEY_PROVIDER.CURSOR,
+        kind: PROVIDER_KEY_KIND.API_KEY,
+      },
+    });
+  }
+});
+
+it("hints a Cursor key by its prefix and last four characters", () => {
+  expect(pastedKeyHint(SYNTHETIC_CURSOR_API_KEY)).toBe("grok_…mnop");
+  expect(pastedKeyHint(SYNTHETIC_LEGACY_CURSOR_API_KEY)).toBe("crsr_…mnop");
 });
 
 it("gives actionable copy for credential mix-ups", () => {

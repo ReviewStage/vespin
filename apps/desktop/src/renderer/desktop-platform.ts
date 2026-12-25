@@ -1,3 +1,4 @@
+import { productEventFromWire } from "@repo/features/analytics";
 import { pageFrameUrl } from "@repo/features/page-frame";
 import { ACT_KIND } from "@repo/host/acts";
 import { DROPPED_FILES_GLOBAL, type DroppedFiles } from "@repo/host/dropped-files";
@@ -5,7 +6,8 @@ import { askAct, pressAct, tellAct } from "@repo/panel/act";
 import { appBridge } from "@repo/panel/app-bridge";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import { openBrowserLiveOverPort } from "@repo/panel/browser-live-port";
-import { applySessionReplay } from "./session-replay";
+import { MAC_PERMISSION } from "@repo/settings/mac-permissions";
+import { desktopReplay } from "./session-replay";
 
 const unsaved = { page: false, descriptionWords: false };
 
@@ -41,16 +43,23 @@ export const DESKTOP_PLATFORM: AppPlatform = {
   menuOffers: (commands) => tellAct(ACT_KIND.WINDOW_MENU_OFFERS, { commands }),
   handoff: (activity) => tellAct(ACT_KIND.WINDOW_HANDOFF, { activity }),
   voiceCall: (call) => tellAct(ACT_KIND.WINDOW_VOICE_CALL, { call }),
+  openScreenRecordingSettings: () =>
+    tellAct(ACT_KIND.PERMISSION_GUIDE_OPEN, { permission: MAC_PERMISSION.SCREEN_RECORDING }),
+  askForNotifications: () => pressAct(ACT_KIND.NOTIFICATIONS_REQUEST),
   pageFrameUrl,
   assetBase: () => new URL(".", document.baseURI).href,
   onMenuCommand: (listener) => appBridge().onMenuCommand(listener),
   onSwipeCommand: (listener) => appBridge().onSwipeCommand(listener),
-  recordSurfaceEvent: (name, properties) => appBridge().recordSurfaceEvent(name, properties),
+  recordSurfaceEvent: (name, properties) => {
+    const event = productEventFromWire({ name, at: Date.now(), properties });
+
+    if (event !== undefined) desktopReplay.capture(event);
+  },
   openGitHub: (url) => pressAct(ACT_KIND.GITHUB_OPEN, { url }),
   openWeb: (url) => pressAct(ACT_KIND.WEB_OPEN, { url }),
   adminDashboard: () => ({ open: () => pressAct(ACT_KIND.ADMIN_OPEN) }),
   openBrowserLive: openBrowserLiveOverPort,
-  applySessionReplay,
+  applySessionReplay: desktopReplay.apply,
   captureScreen: (rect) => askAct(ACT_KIND.WINDOW_CAPTURE_SCREEN, { rect }),
   readDroppedFile,
   unsavedWork: (ask) => {

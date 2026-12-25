@@ -20,11 +20,9 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminDayQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminDayQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -273,9 +271,8 @@ export function DayScreen({
     onBack: () => void;
     onOpenAccount: (id: string) => void;
   }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
   const query = dayReadQuery(day, hideAdmins);
-  const read = useQuery({ ...adminDayQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminDayQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.DASHBOARD, onBack };

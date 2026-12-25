@@ -25,6 +25,7 @@ import {
   workspaceSlugProblemOf,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND, WORKSPACE_SLUG_REFUSAL } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION, type SettingsSubPage } from "@repo/settings/settings-views";
 import {
@@ -73,7 +74,7 @@ import { ACTOR_KIND, memberActor, ROLE_WORDS, SOMEONE_REASON } from "@repo/ui/ac
 import { CONFIRM_STAGE, neverBusyAct } from "@repo/ui/confirm-state";
 import { CrownIcon, GLYPH, ShieldIcon, UserIcon, UserRoundIcon } from "@repo/ui/icons";
 import { inputProblem } from "@repo/ui/reported-failure";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -89,10 +90,9 @@ import { TILE_SIZE, useWorkspaceTileUrl, WorkspaceTile } from "../desktop/worksp
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import {
   automationsQuery,
+  useLiveRead,
   workspaceInvitationsQuery,
-  workspaceInvitationsRetryMutation,
   workspaceMembersQuery,
-  workspaceMembersRetryMutation,
 } from "../live-reads.js";
 import { memberRows } from "../member-rows.js";
 import { useOpenPerson } from "../person-door.js";
@@ -135,7 +135,6 @@ function transferAsk(workspace: Workspace, heir: string | undefined): TransferAs
       verb: TRANSFER_WORDS.VERB,
       running: TRANSFER_WORDS.RUNNING,
       loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-      replayUnmasked: true,
       titleReplayMasked: true,
     },
   };
@@ -190,17 +189,17 @@ type ListRead<Item> =
   | undefined;
 
 function useMembersRead(workspace: Workspace) {
-  const members = useQuery(workspaceMembersQuery(workspace.id));
-  const { mutate } = useMutation(workspaceMembersRetryMutation());
+  const { held, retry } = useLiveRead(workspaceMembersQuery(workspace.id));
+  const members = heldValue(held);
 
   const read: ListRead<WorkspaceMember> =
-    members.data !== undefined
-      ? { items: members.data.members }
-      : members.isError
-        ? { failed: WORKSPACE_READ_FAILED.MEMBERS, error: members.error }
+    members !== undefined
+      ? { items: members.members }
+      : held.standing === HELD_STANDING.NEVER_FAILED
+        ? { failed: WORKSPACE_READ_FAILED.MEMBERS, error: held }
         : undefined;
 
-  return { read, retry: () => mutate({ workspaceId: workspace.id }) };
+  return { read, retry };
 }
 
 function MemberRow({
@@ -233,9 +232,9 @@ function MemberRow({
   const answered = () => ANSWER_ACCEPTED;
 
   const remove = useConfirmDialog(
-    { subject: may.remove, surfaceOpen: true },
     neverBusyAct(() => sendWorkspaceMemberRemove({ workspaceId, userId })),
     confirmFailure(FAILURE_SURFACE.WORKSPACE_MEMBER_REMOVE, { workspaceId }),
+    { subject: may.remove },
   );
 
   const makeOwnerAct = useConfirmAct(transferring, {
@@ -245,9 +244,9 @@ function MemberRow({
   });
 
   const makeOwner = useConfirmDialog(
-    { subject: may.transfer, surfaceOpen: true },
     makeOwnerAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_TRANSFER, { workspaceId }),
+    { subject: may.transfer },
   );
 
   const giveRole = (role: WorkspaceInvitation["role"]) => {
@@ -315,14 +314,14 @@ function MemberRow({
         actions={[profileActs, roleActs, removeActs]}
         row={{
           leading: (
-            <ReplayMask>
+            <ReplayPrivate>
               <ActorMark actor={memberActor(member, readerId)} size={ACTOR_SIZE.CARD} />
-            </ReplayMask>
+            </ReplayPrivate>
           ),
           label: <PersonName name={member.name} you={userId === readerId} />,
           description: (
             <OneLine hint={wholeWordsHint(member.email)}>
-              <ReplayMask>{member.email}</ReplayMask>
+              <ReplayPrivate>{member.email}</ReplayPrivate>
             </OneLine>
           ),
           error: replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_MEMBER)),
@@ -339,7 +338,6 @@ function MemberRow({
           verb: MEMBER_WORDS.REMOVE_VERB,
           running: MEMBER_WORDS.REMOVE_RUNNING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       />
@@ -386,11 +384,7 @@ function MemberLeave({
     failed: refusedWith,
   });
 
-  const leave = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    leaveAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_LEAVE),
-  );
+  const leave = useConfirmDialog(leaveAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_LEAVE));
 
   const ownAutomations = useOwnAutomations(workspaceId, leave.stage !== CONFIRM_STAGE.RESTING);
 
@@ -422,6 +416,8 @@ function MemberLeave({
           title: LEAVE_WORDS.QUESTION(workspace.name),
           body: LEAVE_WORDS.LINE,
           verb: LEAVE_WORDS.VERB(workspace.name),
+          titleReplayMasked: true,
+          verbReplayMasked: true,
           running: LEAVE_WORDS.RUNNING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
         }}
@@ -465,11 +461,11 @@ function HeirChip({
           aria-label={`${TRANSFER_WORDS.NEW_OWNER}: ${chosen.name}`}
           {...menu.trigger()}
         >
-          <ReplayMask>
+          <ReplayPrivate>
             <ActorMark actor={memberActor(chosen, undefined)} size={ACTOR_SIZE.INLINE} />
-          </ReplayMask>
+          </ReplayPrivate>
           <ChipName>
-            <ReplayMask>{chosen.name}</ReplayMask>
+            <ReplayPrivate>{chosen.name}</ReplayPrivate>
           </ChipName>
         </Chip>
       </div>
@@ -527,9 +523,9 @@ function OwnerLeave({
   });
 
   const transfer = useConfirmDialog(
-    { subject: heir !== undefined, surfaceOpen: true },
     transferAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_TRANSFER),
+    { subject: heir !== undefined },
   );
 
   return (
@@ -601,11 +597,7 @@ function WorkspaceDelete({
     failed: refusedWith,
   });
 
-  const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    deleteAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_DELETE),
-  );
+  const removal = useConfirmDialog(deleteAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_DELETE));
 
   return (
     <>
@@ -631,7 +623,6 @@ function WorkspaceDelete({
           verb: DELETE_WORDS.VERB,
           running: DELETE_WORDS.RUNNING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       >
@@ -769,9 +760,8 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
   );
 
   const copy = useCopyToast();
-  const invitations = useQuery(workspaceInvitationsQuery(workspaceId));
-  const retry = useMutation(workspaceInvitationsRetryMutation());
-  const pending = invitations.data;
+  const { held, retry } = useLiveRead(workspaceInvitationsQuery(workspaceId));
+  const pending = heldValue(held);
 
   const cancel = (invitationId: string) =>
     sendWorkspaceInvitationCancel({ workspaceId, invitationId });
@@ -779,24 +769,21 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
   const [canceling, setCanceling] = useState<WorkspaceInvitation>();
 
   const cancellation = useConfirmDialog(
-    {
-      subject: canceling !== undefined && (pending ?? []).some((one) => one.id === canceling.id),
-      surfaceOpen: true,
-    },
     neverBusyAct(() => {
       if (canceling !== undefined) cancel(canceling.id);
     }),
     confirmFailure(FAILURE_SURFACE.WORKSPACE_INVITATION_CANCEL),
+    { subject: canceling !== undefined && (pending ?? []).some((one) => one.id === canceling.id) },
   );
 
   return (
     <>
-      {invitations.isError ? (
+      {held.standing === HELD_STANDING.NEVER_FAILED ? (
         <ReadFailed
           line={WORKSPACE_READ_FAILED.INVITATIONS}
           surface={FAILURE_SURFACE.WORKSPACE_INVITATIONS_READ}
-          error={invitations.error}
-          onRetry={() => retry.mutate({ workspaceId })}
+          error={held}
+          onRetry={retry}
         />
       ) : pending === undefined ? (
         <SettingsRowsSkeleton
@@ -827,13 +814,13 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
             leading: <ActorMark actor={INVITED_ACTOR} size={ACTOR_SIZE.CARD} />,
             label: (
               <OneLine hint={wholeWordsHint(one.email)}>
-                <ReplayMask>{one.email}</ReplayMask>
+                <ReplayPrivate>{one.email}</ReplayPrivate>
               </OneLine>
             ),
             description: (
               <>
                 {INVITATION_WORDS.INVITED_AS(ROLE_WORDS[one.role])}, expires{" "}
-                <ReplayMask>{dayText(Date.parse(one.expiresAt))}</ReplayMask>
+                <ReplayPrivate>{dayText(Date.parse(one.expiresAt))}</ReplayPrivate>
               </>
             ),
             control: (
@@ -857,7 +844,6 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
           verb: INVITATION_WORDS.CANCEL,
           running: INVITATION_WORDS.CANCEL_RUNNING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
           bodyReplayMasked: true,
         }}
       />
@@ -894,9 +880,9 @@ function useSlugDialog(workspace: Workspace): SlugAsk {
   const shown = problem === undefined ? undefined : WORKSPACE_SLUG_REFUSAL[problem];
 
   const confirm = useConfirmDialog(
-    { subject: workspace.role === WORKSPACE_ROLE.OWNER, surfaceOpen: true },
     neverBusyAct(() => sendWorkspaceSlugSet({ workspaceId, slug })),
     confirmFailure(FAILURE_SURFACE.WORKSPACE_WRITE, { workspaceId }),
+    { subject: workspace.role === WORKSPACE_ROLE.OWNER },
   );
 
   const form = useFormDialog(confirm, problem === undefined && slug !== standing);
@@ -905,7 +891,6 @@ function useSlugDialog(workspace: Workspace): SlugAsk {
     <Dialog
       open={form.open}
       title={SLUG_WORDS.CHANGE}
-      replayUnmasked
       busy={form.settling}
       initialFocus={field}
       onDismiss={form.dismiss}
@@ -921,19 +906,12 @@ function useSlugDialog(workspace: Workspace): SlugAsk {
         />
       }
     >
-      <FormField
-        label="URL path"
-        description={
-          <>
-            {LINK_HOME.HOST}/<ReplayMask>{slug}</ReplayMask>
-          </>
-        }
-        error={inputProblem(shown)}
-      >
+      <FormField label="URL path" error={inputProblem(shown)}>
         {(control) => (
           <TextField
             ref={field}
             field={control}
+            prefix={`${LINK_HOME.HOST}/`}
             autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
             spellCheck={false}
             autoCorrect={false}
@@ -986,11 +964,9 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
     failed: refusedWith,
   });
 
-  const remove = useConfirmDialog(
-    { subject: manages && set, surfaceOpen: true },
-    removeAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_WRITE),
-  );
+  const remove = useConfirmDialog(removeAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_WRITE), {
+    subject: manages && set,
+  });
 
   const end = ({ value: name }: InlineEditEnd) => {
     rename.end(name === workspace.name ? undefined : name);
@@ -1054,12 +1030,12 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
               uploading={uploading}
             />
           ) : (
-            <ReplayMask>
+            <ReplayPrivate>
               <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />
-            </ReplayMask>
+            </ReplayPrivate>
           ),
           label: (
-            <ReplayMask>
+            <ReplayPrivate>
               <RenamableName
                 value={rename.asked ?? workspace.name}
                 label="Workspace name"
@@ -1068,7 +1044,7 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
                 maxLength={WORKSPACE_BOUNDS.MAX_NAME_CHARS}
                 onEnd={end}
               />
-            </ReplayMask>
+            </ReplayPrivate>
           ),
           description: workspaceSharedWords(workspace.memberCount, workspace.personal === true),
           error: replayMaskedError(
@@ -1084,7 +1060,6 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
         confirm={remove}
         question={{
           title: PHOTO_WORDS.DELETE_QUESTION(workspace.name),
-          replayUnmasked: true,
           titleReplayMasked: true,
           body: PHOTO_WORDS.DELETE_BODY,
           verb: PHOTO_WORDS.DELETE,

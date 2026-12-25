@@ -33,16 +33,13 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 export interface AutomationsRead<Rows> {
   readonly rows: Rows | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
-}
-
-function retryLost(cause: unknown): void {
-  console.error("Failed to refetch automations.", cause);
 }
 
 export function useWorkspaceAutomations(
@@ -58,7 +55,7 @@ export function useWorkspaceAutomations(
   const retry = useCallback(() => {
     if (workspaceId === undefined) return;
     acts[ACT_KIND.AUTOMATIONS_RETRY]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id: workspaceId }).catch(
-      retryLost,
+      logRefused("Reading the automations again"),
     );
   }, [acts, workspaceId]);
 
@@ -78,7 +75,7 @@ export function useAutomationRuns(
   const retry = useCallback(() => {
     if (automationId === undefined) return;
     acts[ACT_KIND.AUTOMATIONS_RETRY]({ kind: AUTOMATION_FOLLOW.RUNS, id: automationId }).catch(
-      retryLost,
+      logRefused("Reading the automations again"),
     );
   }, [acts, automationId]);
 
@@ -179,7 +176,7 @@ export function useWorkspaceRuns(
     acts[ACT_KIND.AUTOMATIONS_RETRY]({
       kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS,
       id: workspaceId,
-    }).catch(retryLost);
+    }).catch(logRefused("Reading the automations again"));
   }, [acts, workspaceId]);
 
   return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };

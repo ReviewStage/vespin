@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { createAgent } from "@repo/database/models/agent-store";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
-import { createTask, updateTask } from "@repo/database/models/task-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -19,6 +19,7 @@ import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openChiefOfStaff,
@@ -26,6 +27,7 @@ import {
   openWorkspace,
   startTask,
   takeChatLine,
+  updateTask,
 } from "@repo/database/testing";
 import { ACCOUNT_INBOX_REPOSITORYLESS } from "@repo/features/account-inbox-wire";
 import {
@@ -162,12 +164,14 @@ const answerDone = (
   files?: readonly AgentAttachment[],
 ) =>
   Effect.map(
-    answerInboxAsk(userId, item.id, {
-      answers: { ask: openAskOf(item), reply: INBOX_REPLY.DONE },
-      text: "",
-      clientKey,
-      files,
-    }),
+    Effect.flatMap(memberDb(userId), (db) =>
+      answerInboxAsk(db, item.id, {
+        answers: { ask: openAskOf(item), reply: INBOX_REPLY.DONE },
+        text: "",
+        clientKey,
+        files,
+      }),
+    ),
     Option.flatMap(({ item: answered, outcome, txid }) =>
       outcome === INBOX_ASK_ANSWER.TAKEN
         ? Option.some<InboxItemWritten>(txid === undefined ? answered : { ...answered, txid })
@@ -283,7 +287,6 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
         settledSince: String(settledSince),
         recent: "",
         threadsPaged: "",
-        ranked: "",
       }),
     );
 
@@ -387,19 +390,27 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* openWorkspace(outsider);
         const posted = yield* post(agent);
 
-        assert.deepEqual(Option.getOrThrow(yield* readInboxItemHome(teammate, posted.id)), {
-          agentId: agent.agentId,
-          taskId: null,
-          workspaceId,
-        });
+        assert.deepEqual(
+          Option.getOrThrow(yield* readInboxItemHome(yield* memberDb(teammate), posted.id)),
+          {
+            agentId: agent.agentId,
+            taskId: null,
+            workspaceId,
+          },
+        );
         assert.equal(posted.waitsOn?.userId, userId);
         assert.deepEqual(
-          (yield* memberAgentInboxItems(teammate, agent.agentId)).map((item) => item.id),
+          (yield* memberAgentInboxItems(yield* memberDb(teammate), agent.agentId)).map(
+            (item) => item.id,
+          ),
           [posted.id],
         );
-        assert.ok(Option.isNone(yield* readInboxItem(outsider, posted.id)));
-        assert.ok(Option.isNone(yield* readInboxItemHome(outsider, posted.id)));
-        assert.deepEqual(yield* memberAgentInboxItems(outsider, agent.agentId), []);
+        assert.ok(Option.isNone(yield* readInboxItem(yield* memberDb(outsider), posted.id)));
+        assert.ok(Option.isNone(yield* readInboxItemHome(yield* memberDb(outsider), posted.id)));
+        assert.deepEqual(
+          yield* memberAgentInboxItems(yield* memberDb(outsider), agent.agentId),
+          [],
+        );
         assert.deepEqual(yield* accountItemIdsOf(teammate, 0, 0), {
           stamps: [posted.id],
           items: [posted.id],
@@ -410,6 +421,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.deepEqual(
           waiting.items.map(({ id, taskId, waitsOn }) => ({ id, taskId, waitsOn })),
           [{ id: posted.id, taskId: null, waitsOn: userId }],
+        );
+        assert.equal(
+          yield* inboxWaitingCount(yield* memberDb(userId), 0),
+          1,
+          "a push's badge counts it too",
         );
       }),
   );
@@ -429,8 +445,8 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const seen = (reader: string) =>
           Effect.gen(function* () {
             return {
-              item: Option.isSome(yield* readInboxItem(reader, posted.id)),
-              agent: (yield* memberAgentInboxItems(reader, agent.agentId)).length,
+              item: Option.isSome(yield* readInboxItem(yield* memberDb(reader), posted.id)),
+              agent: (yield* memberAgentInboxItems(yield* memberDb(reader), agent.agentId)).length,
               account: (yield* accountItemIdsOf(reader, 0, 0)).items.length,
             };
           });
@@ -479,7 +495,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* TestClock.adjust(Duration.seconds(1));
         assert.ok(
           Option.isSome(
-            yield* postInboxMessage(teammate, open.id, {
+            yield* postInboxMessage(yield* memberDb(teammate), open.id, {
               text: "Here is the trace.",
               clientKey: randomUUID(),
               files: [attached("trace.txt", "text/plain", TRACE)],
@@ -505,13 +521,19 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
               return inboxOfLiveRows(yield* Schema.decodeUnknownEffect(TASK_INBOX_READ.rows)(rows));
             });
 
-          assert.deepEqual(yield* liveOf(plan), yield* taskInboxItems(reader, agent.taskId ?? ""));
+          assert.deepEqual(
+            yield* liveOf(plan),
+            yield* taskInboxItems(yield* memberDb(reader), agent.taskId ?? ""),
+          );
         }
 
-        const read = yield* taskInboxItems(teammate, agent.taskId ?? "");
+        const read = yield* taskInboxItems(yield* memberDb(teammate), agent.taskId ?? "");
         const openOf = (items: typeof read) => items.find((item) => item.id === open.id);
         assert.equal(openOf(read)?.unread, false, "the teammate wrote on it last");
-        assert.equal(openOf(yield* taskInboxItems(agent.userId, agent.taskId ?? ""))?.unread, true);
+        assert.equal(
+          openOf(yield* taskInboxItems(yield* memberDb(agent.userId), agent.taskId ?? ""))?.unread,
+          true,
+        );
         assert.deepEqual(
           openOf(read)?.thread?.map((message) => [message.text, message.files?.length]),
           [
@@ -586,7 +608,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
               ),
             ).find((item) => item.id === posted.id);
 
-            const held = (yield* taskInboxItems(reader, agent.taskId ?? "")).find(
+            const held = (yield* taskInboxItems(yield* memberDb(reader), agent.taskId ?? "")).find(
               (item) => item.id === posted.id,
             );
 
@@ -619,7 +641,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           { ...SETTINGS, key: "release-notes" },
         );
 
-        const managerItems = yield* memberAgentInboxItems(agent.userId, manager);
+        const managerItems = yield* memberAgentInboxItems(yield* memberDb(agent.userId), manager);
         assert.deepEqual(managerItems.find((item) => item.id === asked.id)?.fromMessage, {
           agentId: manager,
           chatId: "c3c3c3c3",
@@ -649,7 +671,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
             .set({ updatedAt: new Date(TIED_AT) })
             .where(inArray(inboxItem.id, [first.id, second.id])),
         );
-        assert.ok(yield* markInboxItemRead(onTask.agent.userId, first.id));
+        assert.ok(yield* markInboxItemRead(yield* memberDb(onTask.agent.userId), first.id));
         const shelved = yield* startTask(onTask.agent.userId, { name: "Billing export" });
 
         const shelvedAgent = yield* createAgent(onTask.agent.userId, {
@@ -674,7 +696,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const owner = onTask.agent.userId;
 
         for (const reader of [owner, ofRun.userId, teammate, outsider]) {
-          const held = yield* accountInboxPast(reader, INBOX_CURSOR_START);
+          const held = yield* accountInboxPast(yield* memberDb(reader), INBOX_CURSOR_START);
           const live = yield* liveAnswerOf(reader, held.readAt);
           assert.deepEqual({ ...live, cursor: held.cursor }, held);
         }
@@ -688,14 +710,17 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           shelvedRead.items.some((item) => item.taskId === shelved.id),
           "its item waits like any other",
         );
-        const read = yield* accountInboxPast(teammate, INBOX_CURSOR_START);
+        const read = yield* accountInboxPast(yield* memberDb(teammate), INBOX_CURSOR_START);
         assert.equal(read.items.length + (read.taskless?.length ?? 0), 4);
 
         const unreadOf = (answer: typeof read) =>
           answer.items.find((item) => item.id === first.id)?.unread;
 
         assert.equal(unreadOf(read), true, "the teammate has not read it");
-        assert.equal(unreadOf(yield* accountInboxPast(owner, INBOX_CURSOR_START)), false);
+        assert.equal(
+          unreadOf(yield* accountInboxPast(yield* memberDb(owner), INBOX_CURSOR_START)),
+          false,
+        );
       }),
   );
 
@@ -725,12 +750,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* closeInboxItem(agent, "closed", "Did it myself.");
         yield* TestClock.adjust(Duration.hours(2));
         const now = yield* Clock.currentTimeMillis;
-        assert.ok(yield* remindInboxItem(reader, later.id, new Date(now + hour)));
-        assert.ok(yield* remindInboxItem(reader, due.id, new Date(now - hour)));
+        assert.ok(yield* remindInboxItem(yield* memberDb(reader), later.id, new Date(now + hour)));
+        assert.ok(yield* remindInboxItem(yield* memberDb(reader), due.id, new Date(now - hour)));
 
         const setAside = (itemId: string) =>
           Effect.gen(function* () {
-            const read = Option.getOrThrow(yield* readInboxItem(reader, itemId));
+            const read = Option.getOrThrow(yield* readInboxItem(yield* memberDb(reader), itemId));
             const subject = { kind: LATER_SUBJECT.MESSAGE, messageId: openAskOf(read.item) };
             yield* putLaterItem(reader, subject, null);
           });
@@ -738,27 +763,38 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* setAside(aside.id);
         yield* setAside(theirs.id);
 
-        const waitsThread = Option.getOrThrow(yield* readInboxItem(reader, waits.id)).item;
+        const waitsThread = Option.getOrThrow(
+          yield* readInboxItem(yield* memberDb(reader), waits.id),
+        ).item;
+
         const plain = waitsThread.thread?.find((each) => each.ask === undefined)?.id ?? "";
         yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: plain }, null);
 
         const setAsideFor = (userId: string) =>
           Effect.map(
-            readInboxItem(userId, aside.id),
+            Effect.flatMap(memberDb(userId), (db) => readInboxItem(db, aside.id)),
             (read) => Option.getOrThrow(read).item.setAside,
           );
 
-        const counted = inboxRowsOf(yield* taskInboxItems(reader, agent.taskId)).filter((item) =>
-          waitsOnReaderNow(item, reader, now),
-        ).length;
+        const counted = inboxRowsOf(
+          yield* taskInboxItems(yield* memberDb(reader), agent.taskId),
+        ).filter((item) => waitsOnReaderNow(item, reader, now)).length;
 
         assert.equal(yield* setAsideFor(reader), true, "the reader's own set-aside");
         assert.equal(yield* setAsideFor(teammate), undefined, "never another's");
-        assert.equal(yield* inboxWaitingCount(reader, now), 2, "the service's count");
+        assert.equal(
+          yield* inboxWaitingCount(yield* memberDb(reader), now),
+          2,
+          "the service's count",
+        );
         assert.equal(counted, 2, "the reader's count");
-        assert.equal(yield* inboxWaitingCount(teammate, now), 1, "the teammate's own ask");
+        assert.equal(
+          yield* inboxWaitingCount(yield* memberDb(teammate), now),
+          1,
+          "the teammate's own ask",
+        );
 
-        const readerTasks = yield* accountInboxTasks(reader);
+        const readerTasks = yield* accountInboxTasks(yield* memberDb(reader));
         const taskSummary = readerTasks.find((each) => each.taskId === agent.taskId);
         assert.equal(
           taskSummary?.toDo,
@@ -767,15 +803,18 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         );
 
         const listedFor = (userId: string, itemId: string) =>
-          Effect.map(accountWaitingItems(userId), (items) =>
-            items.some((each) => each.id === itemId),
+          Effect.map(
+            Effect.flatMap(memberDb(userId), (db) => accountWaitingItems(db)),
+            (items) => items.some((each) => each.id === itemId),
           );
 
         assert.equal(yield* listedFor(reader, aside.id), false, "off the reader's waiting list");
         assert.equal(yield* listedFor(teammate, aside.id), true, "still on the teammate's");
         assert.equal(yield* listedFor(reader, notice.id), false, "notice off the waiting list");
         assert.equal(
-          (yield* accountWaitingStamps(reader)).some((each) => each.id === notice.id),
+          (yield* accountWaitingStamps(yield* memberDb(reader))).some(
+            (each) => each.id === notice.id,
+          ),
           false,
           "notice off the waiting stamps",
         );
@@ -814,13 +853,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           key: "other-notice",
         });
         assert.equal(
-          yield* inboxWaitingCount(reader, now),
+          yield* inboxWaitingCount(yield* memberDb(reader), now),
           2,
           "a notice in another workspace never inflates the account waiting count",
         );
         yield* post(secondAgent, { ...SETTINGS, key: "other-ask" });
         assert.equal(
-          yield* inboxWaitingCount(reader, now),
+          yield* inboxWaitingCount(yield* memberDb(reader), now),
           3,
           "an open ask in another workspace still counts across workspaces",
         );
@@ -841,7 +880,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const [soon, later] = [now + 60 * 60_000, now + 2 * 60 * 60_000];
 
         const threadOf = (itemId: string) =>
-          Effect.map(readInboxItem(reader, itemId), (read) => Option.getOrThrow(read).item);
+          Effect.map(
+            Effect.flatMap(memberDb(reader), (db) => readInboxItem(db, itemId)),
+            (read) => Option.getOrThrow(read).item,
+          );
 
         const askedItem = yield* threadOf(asked.id);
         const ask = openAskOf(askedItem);
@@ -849,11 +891,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const plainFirst = (yield* threadOf(plain.id)).thread?.[0]?.id ?? "";
 
         const remindedOn = (itemId: string) =>
-          Effect.map(readInboxItem(reader, itemId), (read) => {
-            const { item } = Option.getOrThrow(read);
+          Effect.map(
+            Effect.flatMap(memberDb(reader), (db) => readInboxItem(db, itemId)),
+            (read) => {
+              const { item } = Option.getOrThrow(read);
 
-            return [item.remindAt, item.remindMessageId, item.setAside];
-          });
+              return [item.remindAt, item.remindMessageId, item.setAside];
+            },
+          );
 
         const landed = Effect.map(listLaterItems(reader), (items) =>
           items
@@ -866,15 +911,15 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         );
 
         const listening = yield* (yield* SyncListener).listen;
-        yield* remindInboxItem(reader, asked.id, new Date(later));
+        yield* remindInboxItem(yield* memberDb(reader), asked.id, new Date(later));
         const remindedHeard = yield* changesSent(listening);
         const onAsk = yield* remindedOn(asked.id);
-        yield* remindInboxItem(reader, asked.id, new Date(soon), first);
+        yield* remindInboxItem(yield* memberDb(reader), asked.id, new Date(soon), first);
         const onNamed = yield* remindedOn(asked.id);
-        yield* remindInboxItem(reader, plain.id, new Date(later));
+        yield* remindInboxItem(yield* memberDb(reader), plain.id, new Date(later));
         const standing = yield* landed;
-        yield* remindInboxItem(reader, asked.id, null);
-        yield* remindInboxItem(reader, plain.id, null, null, new Date(later));
+        yield* remindInboxItem(yield* memberDb(reader), asked.id, null);
+        yield* remindInboxItem(yield* memberDb(reader), plain.id, null, null, new Date(later));
 
         assert.ok(
           wakes(remindedHeard, taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "" })),
@@ -907,7 +952,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
 
         yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, null);
         const setAside = yield* remindedOn(asked.id);
-        yield* remindInboxItem(reader, asked.id, new Date(later), first);
+        yield* remindInboxItem(yield* memberDb(reader), asked.id, new Date(later), first);
 
         assert.deepEqual(setAside, [undefined, undefined, true]);
         assert.deepEqual(
@@ -929,7 +974,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const notice = { title: "Deploy finished", body: "The deploy to staging finished." };
         yield* post(agent, { ...notice, key: "asked" });
         const posted = yield* post(agent, { ...SETTINGS, key: "asked" });
-        const item = Option.getOrThrow(yield* readInboxItem(reader, posted.id)).item;
+
+        const item = Option.getOrThrow(
+          yield* readInboxItem(yield* memberDb(reader), posted.id),
+        ).item;
+
         const ask = openAskOf(item);
         const plain = item.thread?.find((message) => message.id !== ask)?.id ?? "";
         const now = yield* Clock.currentTimeMillis;
@@ -959,7 +1008,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const settled = yield* post(agent, { ...SETTINGS, key: "settled" });
 
         const settledAsk = openAskOf(
-          Option.getOrThrow(yield* readInboxItem(reader, settled.id)).item,
+          Option.getOrThrow(yield* readInboxItem(yield* memberDb(reader), settled.id)).item,
         );
 
         yield* putLaterItem(
@@ -995,7 +1044,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const elsewhere = { ...posted, thread: [] };
         assert.ok(Option.isNone(yield* answerDone(teammate, elsewhere, randomUUID(), files)));
         assert.equal(
-          answeringOf(Option.getOrThrow(yield* readInboxItem(teammate, id)).item),
+          answeringOf(Option.getOrThrow(yield* readInboxItem(yield* memberDb(teammate), id)).item),
           undefined,
         );
 
@@ -1015,13 +1064,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.ok(trace && shot);
 
         for (const reader of [agent.userId, teammate]) {
-          const read = Option.getOrThrow(yield* readInboxItem(reader, id)).item;
+          const read = Option.getOrThrow(yield* readInboxItem(yield* memberDb(reader), id)).item;
           assert.deepEqual(answeringOf(read)?.files, kept);
 
           const found: Option.Option<{
             readonly contentType: string;
             readonly body: AttachmentBody;
-          }> = yield* readInboxAttachment(reader, id, trace.attachmentId);
+          }> = yield* readInboxAttachment(yield* memberDb(reader), id, trace.attachmentId);
 
           const served: { readonly contentType: string; readonly body: AttachmentBody } =
             Option.getOrThrow(found);
@@ -1030,7 +1079,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           assert.deepEqual(new Uint8Array(blobs.bytesOf(served.body)), TRACE);
         }
 
-        assert.ok(Option.isNone(yield* readInboxAttachment(outsider, id, shot.attachmentId)));
+        assert.ok(
+          Option.isNone(
+            yield* readInboxAttachment(yield* memberDb(outsider), id, shot.attachmentId),
+          ),
+        );
       }),
   );
 
@@ -1045,15 +1098,23 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.ok(Option.isNone(yield* answerDone(other, posted)));
         const key = randomUUID();
         assert.ok(Option.isSome(yield* answerDone(agent.userId, posted, key)));
-        assert.ok(Option.isNone(yield* withdrawInboxAnswer(agent.userId, id, randomUUID())));
-        const reopened = Option.getOrThrow(yield* withdrawInboxAnswer(agent.userId, id, key));
+        assert.ok(
+          Option.isNone(
+            yield* withdrawInboxAnswer(yield* memberDb(agent.userId), id, randomUUID()),
+          ),
+        );
+
+        const reopened = Option.getOrThrow(
+          yield* withdrawInboxAnswer(yield* memberDb(agent.userId), id, key),
+        );
+
         assert.equal(reopened.status, INBOX_STATUS.OPEN);
         yield* closeInboxItem(agent, SETTINGS.key, "Did it myself.");
         assert.ok(
           Option.isNone(yield* answerDone(agent.userId, reopened)),
           "a closed item takes no answer",
         );
-        assert.deepEqual(yield* taskInboxItems(other, agent.taskId), []);
+        assert.deepEqual(yield* taskInboxItems(yield* memberDb(other), agent.taskId), []);
       }),
   );
 
@@ -1069,39 +1130,40 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const { id } = posted;
 
         assert.deepEqual(
-          (yield* taskInboxItems(teammate, agent.taskId)).map((each) => each.id),
+          (yield* taskInboxItems(yield* memberDb(teammate), agent.taskId)).map((each) => each.id),
           [id],
         );
-        assert.ok(Option.isSome(yield* readInboxItem(teammate, id)));
+        assert.ok(Option.isSome(yield* readInboxItem(yield* memberDb(teammate), id)));
         const key = randomUUID();
         assert.equal(
           Option.getOrUndefined(yield* answerDone(teammate, posted, key))?.status,
           INBOX_STATUS.ANSWERED,
         );
         assert.equal(
-          Option.getOrUndefined(yield* withdrawInboxAnswer(teammate, id, key))?.status,
+          Option.getOrUndefined(yield* withdrawInboxAnswer(yield* memberDb(teammate), id, key))
+            ?.status,
           INBOX_STATUS.OPEN,
         );
 
         const posted2 = yield* post(agent, { ...SETTINGS, key: "still-open" });
         assert.deepEqual(
-          (yield* accountWaitingItems(teammate)).map((each) => each.id).sort(),
+          (yield* accountWaitingItems(yield* memberDb(teammate))).map((each) => each.id).sort(),
           [id, posted2.id].sort(),
         );
         assert.deepEqual(
-          (yield* accountWaitingItems(teammate)).map((each) => each.startedBy),
+          (yield* accountWaitingItems(yield* memberDb(teammate))).map((each) => each.startedBy),
           [agent.userId, agent.userId],
           "the teammate's read names who started the agent, whom it asks",
         );
         assert.deepEqual(
-          (yield* accountInboxTasks(teammate)).map((each) => each.taskId),
+          (yield* accountInboxTasks(yield* memberDb(teammate))).map((each) => each.taskId),
           [agent.taskId],
         );
-        assert.deepEqual(yield* accountWaitingItems(stranger), []);
-        assert.deepEqual(yield* accountInboxTasks(stranger), []);
+        assert.deepEqual(yield* accountWaitingItems(yield* memberDb(stranger)), []);
+        assert.deepEqual(yield* accountInboxTasks(yield* memberDb(stranger)), []);
 
-        assert.deepEqual(yield* taskInboxItems(stranger, agent.taskId), []);
-        assert.ok(Option.isNone(yield* readInboxItem(stranger, id)));
+        assert.deepEqual(yield* taskInboxItems(yield* memberDb(stranger), agent.taskId), []);
+        assert.ok(Option.isNone(yield* readInboxItem(yield* memberDb(stranger), id)));
         assert.ok(Option.isNone(yield* answerDone(stranger, posted)));
       }),
   );
@@ -1165,14 +1227,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
 
         const seen = (userId: string) =>
           Effect.gen(function* () {
-            const account = yield* accountInboxPast(userId, INBOX_CURSOR_START);
+            const account = yield* accountInboxPast(yield* memberDb(userId), INBOX_CURSOR_START);
 
             return {
-              item: Option.isSome(yield* readInboxItem(userId, posted.id)),
-              task: (yield* taskInboxItems(userId, task.id)).length,
-              agent: (yield* memberAgentInboxItems(userId, agent.agentId)).length,
+              item: Option.isSome(yield* readInboxItem(yield* memberDb(userId), posted.id)),
+              task: (yield* taskInboxItems(yield* memberDb(userId), task.id)).length,
+              agent: (yield* memberAgentInboxItems(yield* memberDb(userId), agent.agentId)).length,
               account: account.items.length + account.tasks.length,
-              stamps: (yield* accountWaitingStamps(userId)).length,
+              stamps: (yield* accountWaitingStamps(yield* memberDb(userId))).length,
             };
           });
 
@@ -1211,7 +1273,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
             yield* post(agent, { ...notice, key });
             yield* TestClock.adjust(Duration.seconds(1));
             const posted = yield* agentInboxItemOfKey(agent, key);
-            const read = yield* readInboxItem(agent.userId, Option.getOrThrow(posted).id);
+
+            const read = yield* readInboxItem(
+              yield* memberDb(agent.userId),
+              Option.getOrThrow(posted).id,
+            );
+
             const { item } = Option.getOrThrow(read);
             yield* TestClock.adjust(Duration.seconds(1));
             const now = yield* Clock.currentTimeMillis;
@@ -1244,11 +1311,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
             },
             (item) =>
               Effect.map(
-                postInboxMessage(agent.userId, item.id, {
-                  text: "Thanks.",
-                  clientKey: randomUUID(),
-                  ...(revision ? { revision: item.revision } : undefined),
-                }),
+                Effect.flatMap(memberDb(agent.userId), (db) =>
+                  postInboxMessage(db, item.id, {
+                    text: "Thanks.",
+                    clientKey: randomUUID(),
+                    ...(revision ? { revision: item.revision } : undefined),
+                  }),
+                ),
                 Option.map((messaged) => messaged.item),
               ),
           );
@@ -1256,7 +1325,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const acknowledged = yield* drawnAndWritten(
           "acknowledged",
           (item, now) => acknowledgedNow(item, reader, now),
-          (item) => acknowledgeInboxItem(agent.userId, item.id, item.revision, randomUUID()),
+          (item) =>
+            Effect.flatMap(memberDb(agent.userId), (db) =>
+              acknowledgeInboxItem(db, item.id, item.revision, randomUUID()),
+            ),
         );
 
         const repliedPlain = yield* replied("replied", false);
@@ -1344,7 +1416,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
 
         const unreadOf = (reader: string, itemId: string) =>
           Effect.map(
-            taskInboxItems(reader, agent.taskId),
+            Effect.flatMap(memberDb(reader), (db) => taskInboxItems(db, agent.taskId)),
             (items) => items.find((item) => item.id === itemId)?.unread,
           );
 
@@ -1356,7 +1428,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
         yield* TestClock.adjust(Duration.seconds(1));
         assert.ok(
           Option.isSome(
-            yield* postInboxMessage(teammate, withdrawn.id, {
+            yield* postInboxMessage(yield* memberDb(teammate), withdrawn.id, {
               text: "It came back on the release branch.",
               clientKey: randomUUID(),
             }),
@@ -1414,7 +1486,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
 
         const asked = Result.getOrThrow(yield* postInboxThread(agent, asking, [picture]));
 
-        const read = Option.getOrThrow(yield* readInboxItem(agent.userId, asked.id)).item;
+        const read = Option.getOrThrow(
+          yield* readInboxItem(yield* memberDb(agent.userId), asked.id),
+        ).item;
+
         const [message] = read.thread ?? [];
         const inline = /^The release notes are drafted\.\n\n!\[Notes\]\((\S+)\)\n\nShip it\?$/u;
         const address = inline.exec(message?.text ?? "")?.[1] ?? "";
@@ -1469,7 +1544,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
         const db = yield* Database;
         yield* db.insert(inboxMessageAlias).values({ twinId, messageId: openAskOf(asked) });
 
-        const answered = yield* answerInboxAsk(agent.userId, asked.id, {
+        const answered = yield* answerInboxAsk(yield* memberDb(agent.userId), asked.id, {
           answers: { ask: twinId, reply: INBOX_REPLY.DONE },
           text: "",
           clientKey: randomUUID(),
@@ -1498,7 +1573,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
 
         assert.deepEqual(kept, [{ id: twinId, chatId: null }]);
 
-        const answered = yield* answerInboxAsk(agent.userId, asked.id, {
+        const answered = yield* answerInboxAsk(yield* memberDb(agent.userId), asked.id, {
           answers: { ask: twinId, reply: INBOX_REPLY.DONE },
           text: "",
           clientKey: randomUUID(),
@@ -1514,13 +1589,29 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
       const posted = yield* post(agent);
 
       const reply = (text: string) =>
-        postInboxMessage(agent.userId, posted.id, { text, clientKey: randomUUID() });
+        Effect.flatMap(memberDb(agent.userId), (db) =>
+          postInboxMessage(db, posted.id, { text, clientKey: randomUUID() }),
+        );
 
       yield* reply("Done.");
-      const first = yield* agentInboxPast(agent.userId, agent.agentId, INBOX_CURSOR_START);
-      const standing = cursorOf(yield* memberAgentInboxStamps(agent.userId, agent.agentId));
+
+      const first = yield* agentInboxPast(
+        yield* memberDb(agent.userId),
+        agent.agentId,
+        INBOX_CURSOR_START,
+      );
+
+      const standing = cursorOf(
+        yield* memberAgentInboxStamps(yield* memberDb(agent.userId), agent.agentId),
+      );
+
       yield* reply("Turned it on for release branches too.");
-      const held = yield* agentInboxPast(agent.userId, agent.agentId, first.cursor);
+
+      const held = yield* agentInboxPast(
+        yield* memberDb(agent.userId),
+        agent.agentId,
+        first.cursor,
+      );
 
       assert.deepEqual(
         { standing, moved: held.cursor !== first.cursor },
@@ -1539,17 +1630,20 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
 
         const reply = (text: string, clientKey: string) =>
           Effect.map(
-            postInboxMessage(agent.userId, posted.id, { text, clientKey }),
+            Effect.flatMap(memberDb(agent.userId), (db) =>
+              postInboxMessage(db, posted.id, { text, clientKey }),
+            ),
             (written) => Option.getOrThrow(written).item.touched ?? -1,
           );
 
         const first = yield* reply("Done.", randomUUID());
         const second = yield* reply("Turned it on for release branches too.", lastKey);
-        yield* withdrawInboxMessage(agent.userId, posted.id, lastKey);
+        yield* withdrawInboxMessage(yield* memberDb(agent.userId), posted.id, lastKey);
 
-        const stored = (yield* memberAgentInboxItems(agent.userId, agent.agentId)).find(
-          (item) => item.id === posted.id,
-        );
+        const stored = (yield* memberAgentInboxItems(
+          yield* memberDb(agent.userId),
+          agent.agentId,
+        )).find((item) => item.id === posted.id);
 
         const withdrawn = stored?.touched ?? -1;
 

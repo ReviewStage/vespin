@@ -15,6 +15,7 @@ import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
+import { TURN_STATUS } from "@repo/wire";
 import { asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
@@ -31,6 +32,7 @@ import {
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import {
+  createTask,
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
@@ -48,18 +50,8 @@ import {
   readApproval,
   recordApprovalAsked,
 } from "../agent-approvals.js";
-import {
-  type BrowserTabAction,
-  listBrowserTabs,
-  readBrowserTab,
-  upsertBrowserTab,
-} from "../agent-browser-tabs.js";
-import {
-  followAgent,
-  listAgentFollowers,
-  setAgentFollowerMachines,
-  unfollowAgent,
-} from "../agent-follower-store.js";
+import { type BrowserTabAction, readBrowserTab, upsertBrowserTab } from "../agent-browser-tabs.js";
+import { followAgent, setAgentFollowerMachines, unfollowAgent } from "../agent-follower-store.js";
 import {
   readAgentPullRequests,
   readTaskPullRequests,
@@ -75,6 +67,7 @@ import { recordAgentSandboxOpen, runningAgentSandboxesOf } from "../agent-sandbo
 import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import {
   type Agent,
+  ARCHIVED_AGENTS,
   archiveAgent,
   createAgent,
   deleteAgent,
@@ -93,7 +86,6 @@ import {
   readNativeHanded,
   readRunnerTokenConversation,
   readVisibleAgent,
-  readVisibleAgentHome,
   readVisibleAgentWorkspace,
   recordAgentNativeSession,
   recordAgentRunnerToken,
@@ -111,7 +103,7 @@ import {
 } from "../chief-of-staff-rounds.js";
 import { registerDevice } from "../device-store.js";
 import { stampMessaged } from "../presence-store.js";
-import { createTask } from "../task-store.js";
+import { releaseConversationWaitedTurns } from "../turn-state.js";
 import {
   deleteVoiceCall,
   insertVoiceCall,
@@ -330,18 +322,10 @@ it.layer(getTestDB())(
               assert.deepEqual(
                 [
                   yield* readVisibleAgentWorkspace(teammate, first.agentId),
-                  yield* readVisibleAgentHome(teammate, first.agentId),
                   yield* readVisibleAgent(outsider, first.agentId),
                   yield* readVisibleAgentWorkspace(outsider, first.agentId),
-                  yield* readVisibleAgentHome(outsider, first.agentId),
                 ],
-                [
-                  Option.some(workspace),
-                  Option.some({ kind: AGENT_KIND.CODER, workspaceId: workspace }),
-                  Option.none(),
-                  Option.none(),
-                  Option.none(),
-                ],
+                [Option.some(workspace), Option.none(), Option.none()],
               );
             }),
         );
@@ -440,10 +424,6 @@ it.layer(getTestDB())(
                     found(yield* readVisibleAgent(dean, chief.id)),
                     found(yield* readAgent(dean, chief.id)),
                   ],
-                  kind: [
-                    yield* readVisibleAgentHome(ada, chief.id),
-                    yield* readVisibleAgentHome(dean, chief.id),
-                  ],
                   listed: [yield* listedBy(ada), yield* listedBy(dean)],
                   byPrefix: [
                     (yield* listVisibleAgentsByIdPrefix(ada, workspace, prefix, 5)).length,
@@ -457,10 +437,6 @@ it.layer(getTestDB())(
                 },
                 {
                   read: [Option.some(chief.id), Option.none(), Option.none()],
-                  kind: [
-                    Option.some({ kind: AGENT_KIND.MANAGER, workspaceId: workspace }),
-                    Option.none(),
-                  ],
                   listed: [[chief.id], []],
                   byPrefix: [1, 0],
                   messageable: [Option.some(chief.id), Option.none(), Option.none()],
@@ -594,11 +570,20 @@ it.layer(getTestDB())(
               assert.deepEqual(
                 ids(
                   yield* listWorkspaceAgents(teammate, workspace, {
-                    includeArchived: true,
+                    archived: ARCHIVED_AGENTS.INCLUDE,
                     limit: 10,
                   }),
                 ),
                 [newest.agentId, archived.agentId, web.agentId, oldest.agentId],
+              );
+              assert.deepEqual(
+                ids(
+                  yield* listWorkspaceAgents(teammate, workspace, {
+                    archived: ARCHIVED_AGENTS.ONLY,
+                    limit: 10,
+                  }),
+                ),
+                [archived.agentId],
               );
               assert.deepEqual(ids(yield* listWorkspaceAgents(starter, workspace, { limit: 2 })), [
                 newest.agentId,
@@ -625,7 +610,7 @@ it.layer(getTestDB())(
                 ids(
                   yield* listWorkspaceAgents(starter, workspace, {
                     taskId: invitations.id,
-                    includeArchived: true,
+                    archived: ARCHIVED_AGENTS.INCLUDE,
                     limit: 10,
                   }),
                 ),
@@ -658,7 +643,7 @@ it.layer(getTestDB())(
               assert.equal((yield* taskNamesOf(outsider, [invitations.id])).size, 0);
               assert.deepEqual(
                 yield* listWorkspaceAgents(outsider, workspace, {
-                  includeArchived: true,
+                  archived: ARCHIVED_AGENTS.INCLUDE,
                   limit: 10,
                 }),
                 [],
@@ -1145,6 +1130,33 @@ it.layer(getTestDB())(
           ]);
         }),
       );
+
+      it.effect("another account never releases an agent's turn from its usage limit's wait", () =>
+        Effect.gen(function* () {
+          const { outsider, target, turnId } = yield* openRunningAgent;
+          const at = new Date(yield* Clock.currentTimeMillis);
+          const waitsUntil = new Date(at.getTime() + 3_600_000);
+
+          yield* Database.use((db) =>
+            db
+              .update(turns)
+              .set({ status: TURN_STATUS.PAUSED, waitsUntil })
+              .where(eq(turns.id, turnId)),
+          );
+
+          assert.deepEqual(
+            yield* releaseConversationWaitedTurns({ ...target, userId: outsider }, at),
+            [],
+          );
+
+          const released = yield* releaseConversationWaitedTurns(target, at);
+
+          assert.deepEqual(
+            released.map((turn) => turn.turnId),
+            [turnId],
+          );
+        }),
+      );
     });
 
     describe("an agent's Browser tabs", () => {
@@ -1175,9 +1187,8 @@ it.layer(getTestDB())(
         yield* openWorkspace(outsider);
         const started = yield* createTask(starter, { organizationId: workspace, name: "Checkout" });
         const agent = yield* startAgent(starter, started.id);
-        const other = yield* startAgent(starter, started.id);
 
-        return { starter, teammate, outsider, taskId: started.id, agent, other };
+        return { starter, teammate, outsider, taskId: started.id, agent };
       });
 
       const action = (
@@ -1193,35 +1204,16 @@ it.layer(getTestDB())(
       });
 
       it.effect(
-        "a task's tabs are listed to the members who reach it, each with the agent whose browser holds it, and to no one else",
+        "a task's tab is read by a member who reaches it, with the agent whose browser holds it, and by no one else",
         () =>
           Effect.gen(function* () {
-            const { starter, teammate, outsider, taskId, agent, other } = yield* openTask;
+            const { starter, teammate, outsider, taskId, agent } = yield* openTask;
 
             const coders = yield* upsertBrowserTab(
               action(agent.conversationId, "target-1", "http://localhost:3000/"),
             );
 
-            yield* TestClock.adjust("1 second");
-
-            const others = yield* upsertBrowserTab(
-              action(other.conversationId, "target-1", "https://docs.test/"),
-            );
-
-            for (const member of [starter, teammate]) {
-              const listed = Option.getOrThrow(yield* listBrowserTabs(member, { taskId }));
-              assert.deepEqual(
-                listed.map(({ tab, agent: holder }) => [tab.id, holder.id]),
-                [
-                  [coders.id, agent.id],
-                  [others.id, other.id],
-                ],
-              );
-            }
-
-            assert.ok(Option.isNone(yield* listBrowserTabs(outsider, { taskId })));
             assert.ok(Option.isNone(yield* readBrowserTab(outsider, { taskId }, coders.id)));
-            assert.ok(Option.isNone(yield* listBrowserTabs(starter, { taskId: randomUUID() })));
             const read = Option.getOrThrow(yield* readBrowserTab(teammate, { taskId }, coders.id));
             assert.deepEqual(read.agent, {
               id: agent.id,
@@ -1246,11 +1238,7 @@ it.layer(getTestDB())(
 
             const place = { agentId: agent.id };
 
-            assert.deepEqual(
-              Option.getOrThrow(yield* listBrowserTabs(starter, place)).map(({ tab }) => tab.id),
-              [tab.id],
-            );
-            assert.ok(Option.isNone(yield* listBrowserTabs(teammate, place)));
+            assert.ok(Option.isSome(yield* readBrowserTab(starter, place, tab.id)));
             assert.ok(Option.isNone(yield* readBrowserTab(teammate, place, tab.id)));
           }),
       );
@@ -1283,20 +1271,11 @@ it.layer(getTestDB())(
         return { charles, dean, mallory, workspace, managerId };
       });
 
-      const followersOf = (userId: string, agentId: string) =>
-        Effect.map(listAgentFollowers(userId, agentId), (read) =>
-          Object.fromEntries(
-            Option.getOrElse(read, () => assert.fail("the Manager was not reached")).map(
-              (follower) => [follower.userId, follower.machines],
-            ),
-          ),
-        );
-
       it.effect(
-        "an account outside the Manager's workspace reads no followers and writes none, and no outsider follows",
+        "an account outside the Manager's workspace writes no followers, and no outsider follows",
         () =>
           Effect.gen(function* () {
-            const { charles, dean, mallory, workspace, managerId } = yield* openWorkspaces;
+            const { charles, dean, mallory, managerId } = yield* openWorkspaces;
             yield* followAgent(charles, { agentId: managerId, followerId: dean, machines: true });
 
             const outsiderAdds = yield* followAgent(mallory, {
@@ -1311,17 +1290,28 @@ it.layer(getTestDB())(
               machines: true,
             });
 
-            assert.deepEqual(yield* listAgentFollowers(mallory, managerId), Option.none());
             assert.deepEqual([outsiderAdds, outsiderAdded], [Option.none(), Option.none()]);
             assert.deepEqual(yield* unfollowAgent(mallory, managerId, dean), Option.none());
             assert.deepEqual(
               yield* setAgentFollowerMachines(mallory, managerId, true),
               Option.none(),
             );
-
-            yield* leaveWorkspace(workspace, dean);
-            assert.deepEqual(yield* followersOf(charles, managerId), { [charles]: true });
           }),
+      );
+
+      it.effect("a member adds no teammate to their Chief of Staff", () =>
+        Effect.gen(function* () {
+          const { charles, dean, workspace } = yield* openWorkspaces;
+          const chief = yield* openChiefOfStaff(charles, workspace);
+
+          const added = yield* followAgent(charles, {
+            agentId: chief.id,
+            followerId: dean,
+            machines: false,
+          });
+
+          assert.deepEqual(added, Option.none());
+        }),
       );
     });
 
@@ -1642,6 +1632,7 @@ it.layer(getTestDB())(
             const deansChief = yield* openChiefOfStaff(dean, workspace);
             const manager = yield* openManagerAgent(ada, workspace);
             const due = new Date("2026-12-14T13:00:00Z");
+            yield* TestClock.adjust("1 second");
             yield* stampMessaged(ada);
 
             const kept = (userId: string, agentId: string) =>

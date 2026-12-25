@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
+  AUTOMATION_ACTION_UNREAD,
   AUTOMATION_SCOPE,
   AUTOMATION_TRIGGER,
   type AutomationRunSummary,
@@ -406,14 +407,30 @@ const updateCommand = Command.make(
 
       const { hosted } = yield* session;
 
-      const action =
+      const standing =
         Option.isSome(words) || Option.isSome(choice)
-          ? {
-              ...(yield* askService(hosted.automations.read, { id: automation })).automation.action,
+          ? (yield* askService(hosted.automations.read, { id: automation })).automation.action
+          : undefined;
+
+      if (standing?.kind === AUTOMATION_ACTION_UNREAD) {
+        return yield* Effect.fail(
+          new CommandFailed({
+            exit: CLI_EXIT.REFUSED,
+            message:
+              "This automation uses a setting this version cannot read. Update the CLI to change it.",
+          }),
+        );
+      }
+
+      const action =
+        standing === undefined
+          ? undefined
+          : {
+              ...standing,
+              kind: AUTOMATION_ACTION.AGENT,
               ...(Option.isSome(words) ? { prompt: words.value } : undefined),
               ...(Option.isSome(choice) ? { choice: choice.value } : undefined),
-            }
-          : undefined;
+            };
 
       const body = {
         ...(Option.isSome(name) ? { name: name.value } : undefined),

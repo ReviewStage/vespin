@@ -11,12 +11,18 @@ import {
 import { Database } from "@repo/database/core/query";
 import {
   type Agent,
+  archiveAgent,
   createAgent,
+  latestTurnOf,
   readAgentRouting,
   recordAgentNativeSession,
   runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
+import {
+  deviceAgentLinesWaiting,
+  settleDeviceAgentLine,
+} from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import {
   type KeyRing,
@@ -36,7 +42,11 @@ import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-voc
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
-import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_AGENT_LINE_KIND,
+  DEVICE_CAPABILITY,
+  deviceAgentLaunchSecretsSchema,
+} from "@repo/features/device-agent-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -47,7 +57,7 @@ import { SANDBOX_PROVIDER, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, eq, isNull } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
@@ -55,6 +65,7 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../../environme
 import { AfterResponse } from "../../http/after-response.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { instructionsHolding } from "../../testing/runner-rig.js";
 import {
   launchRead,
@@ -63,10 +74,14 @@ import {
   runnerSandboxApi,
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
+import { claimedDeviceAgentLine } from "../device-agent.js";
+import { discardedOrLogged } from "../device-discard.js";
+import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
 import { geminiSessions } from "./gemini-sessions.js";
+import { textOf } from "./runner-message.js";
 import { RUNNER_ENDED, runnerEnded } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -98,19 +113,8 @@ interface Credentials {
 const AGY_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(KEK),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 function ring(): KeyRing {
@@ -179,19 +183,21 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
         "1.5.21",
       );
 
-      yield* saveProviderKey(
+      yield* saveProviderKey({
         userId,
-        PROVIDER_KEY_PROVIDER.GOOGLE,
-        PROVIDER_KEY_KIND.GEMINI_PLAN,
+        workspaceId: started.value.agent.organizationId,
+        provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+        kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
         sealed,
-        "Google AI",
-        null,
-        new Date(0),
-      );
+        hint: "Google AI",
+        fastAccess: null,
+        now: new Date(0),
+      });
 
       if (credentials.plan === "refused") {
         yield* setProviderKeyStatus(
           userId,
+          started.value.agent.organizationId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           sealed.sealedKey,
           PROVIDER_KEY_STATUS.INVALID,
@@ -207,15 +213,16 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
     };
 
     if (credentials.key === true) {
-      yield* saveProviderKey(
+      yield* saveProviderKey({
         userId,
-        owner.provider,
-        owner.kind,
-        sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
-        "gemi…-key",
-        null,
-        new Date(0),
-      );
+        workspaceId: started.value.agent.organizationId,
+        provider: owner.provider,
+        kind: owner.kind,
+        sealed: sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
+        hint: "gemi…-key",
+        fastAccess: null,
+        now: new Date(0),
+      });
     }
 
     return { userId, agent: started.value.agent };
@@ -517,7 +524,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
-    "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out and nothing is launched",
+    "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out, or as missing a plan where none is connected, and nothing is launched",
     () =>
       Effect.gen(function* () {
         const outcomeOf = (credentials: Credentials, onHostVm = false) =>
@@ -553,6 +560,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           PLAN_REFUSAL.SIGNED_OUT,
           0,
         ]);
+        assert.deepEqual(yield* outcomeOf({}), [SESSION_SEND_OUTCOME.FAILED, PLAN_REFUSAL.NONE, 0]);
       }),
   );
 
@@ -605,10 +613,16 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         yield* runnerTook(agent.id);
 
-        const [plan] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        const [plan] = yield* listProviderKeyRows(
+          userId,
+          agent.organizationId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
         assert.ok(plan !== undefined);
         yield* setProviderKeyStatus(
           userId,
+          agent.organizationId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           plan.sealedKey,
           PROVIDER_KEY_STATUS.INELIGIBLE,
@@ -621,6 +635,226 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           [sent.outcome, sent.outcome === SESSION_SEND_OUTCOME.FAILED && sent.planRefusal],
           [SESSION_SEND_OUTCOME.FAILED, PLAN_REFUSAL.INELIGIBLE],
         );
+      }),
+  );
+
+  it.effect(
+    "a Gemini device agent whose folder was discarded replays on its next message instead of resuming the deleted on-disk session",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const task = yield* startTask(userId, { name: "Device discard replay" });
+        const deviceId = randomUUID();
+        yield* registerDevice(userId, {
+          id: deviceId,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          agyExecutable: "/usr/local/bin/agy",
+          capabilities: [DEVICE_CAPABILITY.DISCARD, DEVICE_CAPABILITY.PERMISSION_MODES],
+        });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: "device-gemini-discard",
+          model: "google/gemini-4-neon",
+          effort: "xhigh",
+          descriptionSnapshot: "# Device discard replay\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.GEMINI,
+          payer: AGENT_PAYER.API_KEY,
+          permissionMode: AGENT_PERMISSION_MODE.AUTO,
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId,
+        });
+
+        assert.ok(Option.isSome(started));
+        const { agent } = started.value;
+
+        const owner = {
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+        };
+
+        yield* saveProviderKey({
+          userId,
+          workspaceId: agent.organizationId,
+          provider: owner.provider,
+          kind: owner.kind,
+          sealed: sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
+          hint: "gemi…-key",
+          fastAccess: null,
+          now: new Date(0),
+        });
+
+        const api = runnerSandboxApi();
+        const envLayer = Layer.succeed(HostedEnvironment, NO_KEYS);
+        const http = Layer.merge(api.sandboxLayer, fakeHttpClientLayer(api.respond));
+
+        const deviceServices = Layer.mergeAll(
+          http,
+          agentMachinesLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(
+            Layer.provide(Layer.merge(http, envLayer)),
+          ),
+          GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
+          envLayer,
+          Layer.succeed(AgentImage, { ...fixtureAgentImage() }),
+        );
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(deviceServices),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "First device turn."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const waitingFirst = yield* deviceAgentLinesWaiting(userId, deviceId);
+
+        const firstLaunch = waitingFirst.find(
+          (line) => line.agentId === agent.id && line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
+        );
+
+        assert.ok(firstLaunch !== undefined);
+
+        assert.ok(
+          Option.isSome(
+            yield* claimedDeviceAgentLine(userId, deviceId, firstLaunch.id).pipe(
+              Effect.provide(deviceServices),
+            ),
+          ),
+        );
+
+        assert.ok(Option.isSome(yield* settleDeviceAgentLine(userId, deviceId, firstLaunch.id, 0)));
+        yield* turnsSettled(agent.conversationId);
+        assert.equal(yield* recordAgentNativeSession(userId, agent.id, AGY_SESSION), true);
+
+        const followUpKey = randomUUID();
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+        yield* writer.writeAwaitingLine(
+          { userId, conversationId: agent.conversationId },
+          {
+            text: "Follow-up before archive.",
+            clientKey: followUpKey,
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+          },
+          Effect.succeed(true),
+        );
+
+        const beforeDiscard = yield* sessions.send(opened.sessionId, {
+          conversationId: agent.conversationId,
+          turn: "typed" as const,
+          message: "Follow-up before archive.",
+          lineId: sentLineId(followUpKey),
+        });
+
+        assert.equal(beforeDiscard.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        const waitingSecond = yield* deviceAgentLinesWaiting(userId, deviceId);
+
+        const secondLaunch = waitingSecond.find(
+          (line) => line.agentId === agent.id && line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
+        );
+
+        assert.ok(secondLaunch !== undefined);
+
+        const claimedSecond = Option.getOrThrow(
+          yield* claimedDeviceAgentLine(userId, deviceId, secondLaunch.id).pipe(
+            Effect.provide(deviceServices),
+          ),
+        );
+
+        assert.ok("secrets" in claimedSecond);
+
+        const secondSecrets = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(
+          claimedSecond.secrets,
+        );
+
+        assert.equal(
+          readGeminiConfig(JSON.parse(secondSecrets.stdin.trim().split("\n")[0] ?? "")).session,
+          AGY_SESSION,
+        );
+
+        assert.ok(
+          Option.isSome(yield* settleDeviceAgentLine(userId, deviceId, secondLaunch.id, 0)),
+        );
+
+        const followUpTurn = yield* latestTurnOf(userId, agent.conversationId);
+        assert.ok(followUpTurn !== undefined);
+
+        const taken = yield* writer.takeAwaitingLine(
+          { userId, conversationId: agent.conversationId },
+          { clientId: sentLineId(followUpKey), turnId: followUpTurn.id },
+        );
+
+        assert.ok(Result.isSuccess(taken));
+        yield* turnsSettled(agent.conversationId);
+
+        yield* archiveAgent(userId, agent.id, true);
+        assert.equal(yield* discardedOrLogged(agent), true);
+
+        const waitingDiscard = yield* deviceAgentLinesWaiting(userId, deviceId);
+
+        const discardLine = waitingDiscard.find(
+          (line) => line.agentId === agent.id && line.kind === DEVICE_AGENT_LINE_KIND.DISCARD,
+        );
+
+        assert.ok(discardLine !== undefined);
+
+        assert.ok(
+          Option.isSome(
+            yield* claimedDeviceAgentLine(userId, deviceId, discardLine.id).pipe(
+              Effect.provide(deviceServices),
+            ),
+          ),
+        );
+
+        assert.ok(Option.isSome(yield* settleDeviceAgentLine(userId, deviceId, discardLine.id, 0)));
+
+        yield* archiveAgent(userId, agent.id, false);
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Second device turn after discard."),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const waitingAfter = yield* deviceAgentLinesWaiting(userId, deviceId);
+
+        const relaunch = waitingAfter.find(
+          (line) => line.agentId === agent.id && line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
+        );
+
+        assert.ok(relaunch !== undefined);
+        assert.notEqual(relaunch.id, secondLaunch.id);
+
+        const claimed = Option.getOrThrow(
+          yield* claimedDeviceAgentLine(userId, deviceId, relaunch.id).pipe(
+            Effect.provide(deviceServices),
+          ),
+        );
+
+        assert.ok("secrets" in claimed);
+
+        const relaunchSecrets = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(
+          claimed.secrets,
+        );
+
+        const stdinLines = relaunchSecrets.stdin.trim().split("\n");
+        const config = readGeminiConfig(JSON.parse(stdinLines[0] ?? ""));
+        const inputs = pulledInputLines(stdinLines.slice(1));
+        const message = inputs.find((input) => input.type === INPUT_LINE.MESSAGE);
+
+        assert.equal(config.session, undefined);
+        assert.ok(message !== undefined);
+        const body = textOf(message.content);
+
+        assert.ok(body.includes("Your session was opened afresh on this same conversation"), body);
+        assert.ok(body.includes("Follow-up before archive."), body);
+        assert.ok(body.includes("Second device turn after discard."), body);
       }),
   );
 });

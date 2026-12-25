@@ -3,6 +3,7 @@ import { LINK_PREVIEW_REFUSAL, type LinkPreviewAnswer } from "@repo/features/lin
 import { Cache, Duration, Effect, Exit, Option, Semaphore } from "effect";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
+import { askedIntegrationOwner } from "../integrations/integration-owner.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { webPageAddressOf } from "./link-address.js";
 import { readConnectionPreview, readThroughOwnConnections } from "./link-connection-read.js";
@@ -85,9 +86,14 @@ export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
       url.hash = "";
       const route = linkPreviewRouteOf(url.href);
 
-      if (route !== undefined) {
+      const owner =
+        route === undefined
+          ? undefined
+          : yield* Effect.option(askedIntegrationOwner(context.userId, input.workspaceId));
+
+      if (route !== undefined && owner !== undefined && Option.isSome(owner)) {
         const own = yield* withinDeadline(
-          readConnectionPreview(context.userId, input.url, route, readThroughOwnConnections),
+          readConnectionPreview(owner.value, input.url, route, readThroughOwnConnections),
           connectionReads,
         );
 

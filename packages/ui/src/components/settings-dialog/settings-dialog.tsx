@@ -115,7 +115,6 @@ export function SettingsDialog<Id extends string>({
       open={open}
       size={DIALOG_SIZE.SECTIONS}
       labelledBy={titleId}
-      replayUnmasked
       onDismiss={onDismiss}
       onExited={onExited}
     >
@@ -127,7 +126,6 @@ export function SettingsDialog<Id extends string>({
             start={TOOLBAR_INSET.COLUMN}
             end={TOOLBAR_INSET.COLUMN}
             title={<ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>}
-            titleReplayUnmasked={!titleReplayMasked}
             actions={close}
           />
         </div>
@@ -148,7 +146,6 @@ export function SettingsDialog<Id extends string>({
               </ReplayWords>
             }
             title={shown?.title ?? ""}
-            titleReplayUnmasked
             actions={close}
           />
         </div>

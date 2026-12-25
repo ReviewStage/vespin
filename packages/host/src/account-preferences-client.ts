@@ -10,20 +10,13 @@ import {
   experimentChoicesFrom,
   NO_EXPERIMENTS,
 } from "@repo/settings";
-import {
-  isRecord,
-  isWireNumber,
-  type UnparsedWireValue,
-  unparsedWire,
-  type WireBoundaryInput,
-} from "@repo/wire";
+import { isRecord, type UnparsedWireValue, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { Effect, type Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 
 export interface AccountPreferencesAnswer {
   preferences: AccountPreferences;
-  hasStoredSnapshot: boolean;
   experiments: ExperimentChoices;
 }
 
@@ -38,11 +31,6 @@ function accountPreferencesAnswerFromWire(
   value: UnparsedWireValue,
 ): AccountPreferencesAnswer | undefined {
   if (!isRecord(value)) return undefined;
-  const preferences = accountPreferencesFromParts(value);
-
-  if (preferences === undefined) return undefined;
-
-  if (value.updatedAt !== undefined && !isWireNumber(value.updatedAt)) return undefined;
 
   const experiments =
     value.experiments === undefined ? NO_EXPERIMENTS : experimentChoicesFrom(value.experiments);
@@ -50,8 +38,7 @@ function accountPreferencesAnswerFromWire(
   if (experiments === undefined) return undefined;
 
   return {
-    preferences,
-    hasStoredSnapshot: value.updatedAt !== undefined,
+    preferences: accountPreferencesFromParts(value),
     experiments,
   };
 }
@@ -74,8 +61,13 @@ export class AccountPreferencesClient {
     this.#client = options.httpClient ?? FetchHttpClient.layer;
   }
 
-  readPreferences(): Effect.Effect<AccountPreferencesAnswer | undefined> {
-    return hostedCall(this.#hosted.account.preferences, undefined).pipe(
+  readPreferences(
+    workspaceId: string | undefined,
+  ): Effect.Effect<AccountPreferencesAnswer | undefined> {
+    return hostedCall(
+      this.#hosted.account.preferences,
+      workspaceId === undefined ? undefined : { workspaceId },
+    ).pipe(
       Effect.map((answer) => ("failure" in answer ? undefined : answerOf(answer))),
       Effect.provide(this.#client),
     );
@@ -83,9 +75,13 @@ export class AccountPreferencesClient {
 
   writePreferences(
     preferences: AccountPreferences,
+    workspaceId: string | undefined,
   ): Effect.Effect<AccountPreferencesAnswer | undefined> {
     return this.#over(
-      askHosted(this.#hosted.account.writePreferences, accountPreferencesParts(preferences)),
+      askHosted(this.#hosted.account.writePreferences, {
+        ...(workspaceId === undefined ? undefined : { workspaceId }),
+        ...accountPreferencesParts(preferences),
+      }),
     );
   }
 

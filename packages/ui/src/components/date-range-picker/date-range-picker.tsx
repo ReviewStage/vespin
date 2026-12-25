@@ -9,7 +9,6 @@ import {
 import { formatDayRange } from "@repo/features/time-format";
 import { type ReactNode, useRef, useState } from "react";
 import { BackIcon, ForwardIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import {
   AnchoredPopover,
   POPOVER_ALIGN,
@@ -145,44 +144,42 @@ function RangePopover<Value extends string>({
           if (!(left instanceof Node && state.box.current?.contains(left))) state.shut();
         }}
       >
-        <ReplayUnmask>
-          <Inline gap={GAP.BLOCK} align={ALIGN.START}>
-            <ChoiceList
-              legend={WORDS.PRESETS}
-              options={options}
-              value={chosen === undefined ? [] : [chosen]}
-              look={CHOICE_LOOK.ROWS}
-              density={CHOICE_DENSITY.COMPACT}
-              onChange={(picked) => {
-                if (cleared !== undefined && picked[0] === cleared.value) {
-                  state.choose(undefined);
+        <Inline gap={GAP.BLOCK} align={ALIGN.START}>
+          <ChoiceList
+            legend={WORDS.PRESETS}
+            options={options}
+            value={chosen === undefined ? [] : [chosen]}
+            look={CHOICE_LOOK.ROWS}
+            density={CHOICE_DENSITY.COMPACT}
+            onChange={(picked) => {
+              if (cleared !== undefined && picked[0] === cleared.value) {
+                state.choose(undefined);
 
-                  return;
-                }
+                return;
+              }
 
-                const named = presets.find((each) => each.value === picked[0]);
+              const named = presets.find((each) => each.value === picked[0]);
 
-                if (named !== undefined) state.choose(named.range);
-              }}
+              if (named !== undefined) state.choose(named.range);
+            }}
+          />
+          <Stack gap={GAP.TIGHT}>
+            <Calendar
+              month={state.month}
+              today={today}
+              start={state.pending ?? value?.from}
+              end={state.pending === undefined ? value?.to : undefined}
+              latest={today}
+              onPick={state.pick}
+              onShowMonth={state.setMonth}
             />
-            <Stack gap={GAP.TIGHT}>
-              <Calendar
-                month={state.month}
-                today={today}
-                start={state.pending ?? value?.from}
-                end={state.pending === undefined ? value?.to : undefined}
-                latest={today}
-                onPick={state.pick}
-                onShowMonth={state.setMonth}
-              />
-              {note === undefined ? null : (
-                <p className={NOTE} aria-live="polite">
-                  {note}
-                </p>
-              )}
-            </Stack>
-          </Inline>
-        </ReplayUnmask>
+            {note === undefined ? null : (
+              <p className={NOTE} aria-live="polite">
+                {note}
+              </p>
+            )}
+          </Stack>
+        </Inline>
       </PopoverPanel>
     </AnchoredPopover>
   );

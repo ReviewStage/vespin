@@ -20,6 +20,7 @@ import { DAY_MS } from "../core.js";
 import { isAdminRole } from "./admin-access.js";
 import { meaningfulActions } from "./admin-activity-queries.js";
 import { ADMIN_DAY_ACCOUNTS_LIMIT, type AdminDaySource } from "./admin-day.js";
+import { readAdminDayHostedSource } from "./admin-day-hosted-queries.js";
 import { dayStart } from "./admin-metrics.js";
 import { dailyCountRows, findDailyCounts } from "./admin-overview-queries.js";
 import {
@@ -28,7 +29,6 @@ import {
   AdminMetricsScopeSchema,
   AggregateColumnSchema,
   keptByScope,
-  readAdminDayHostedSource,
 } from "./admin-queries.js";
 
 const DAY_ACCOUNT_COUNTS = Object.values(DAY_ACCOUNT_COUNT);

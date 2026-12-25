@@ -1,6 +1,14 @@
-import { literalsReadingUnknown, WireValueSchema } from "@repo/wire";
+import {
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  WireValueSchema,
+} from "@repo/wire";
+import { agentServerNamed, agentServerNameSchema } from "@repo/wire/agents";
 import { verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema } from "effect";
+
+export { agentServerNamed, agentServerNameSchema };
 
 export const INTEGRATION_PROVIDER = {
   EXECUTOR: "executor",
@@ -169,16 +177,6 @@ export const integrationConnectionNameSchema = EffectSchema.String.check(
   EffectSchema.isPattern(CONNECTION_NAME_PATTERN),
 );
 
-const AGENT_SERVER_NAME_PATTERN = /^[a-z](?:[a-z0-9-]*[a-z0-9])?$/u;
-
-export const agentServerNameSchema = EffectSchema.String.check(
-  EffectSchema.isPattern(AGENT_SERVER_NAME_PATTERN),
-);
-
-export function agentServerNamed(name: string): boolean {
-  return AGENT_SERVER_NAME_PATTERN.test(name);
-}
-
 export function integrationConnectionOf(
   name: string,
 ): { readonly provider: IntegrationProvider; readonly place: number } | undefined {
@@ -257,6 +255,7 @@ const integrationStatusSchema = literalsReadingUnknown(
 export const INTEGRATION_QUERY = {
   CONNECTION: "connection",
   ADD: "add",
+  WORKSPACE: "workspaceId",
 } as const;
 
 export const INTEGRATION_ADD_ACCOUNT = "true";
@@ -266,6 +265,7 @@ export const INTEGRATION_ACCOUNTS_MAX = 5;
 export interface IntegrationAccountTarget {
   readonly connection?: string | undefined;
   readonly add?: boolean | undefined;
+  readonly workspaceId?: string | undefined;
 }
 
 function accountQuery(target: IntegrationAccountTarget = {}) {
@@ -274,6 +274,9 @@ function accountQuery(target: IntegrationAccountTarget = {}) {
       ? { [INTEGRATION_QUERY.CONNECTION]: target.connection }
       : undefined),
     ...(target.add === true ? { [INTEGRATION_QUERY.ADD]: INTEGRATION_ADD_ACCOUNT } : undefined),
+    ...(target.workspaceId !== undefined
+      ? { [INTEGRATION_QUERY.WORKSPACE]: target.workspaceId }
+      : undefined),
   };
 }
 
@@ -376,7 +379,12 @@ export const integrationRenameRequestSchema = EffectSchema.Struct({
 const writtenTxid = EffectSchema.optionalKey(EffectSchema.String);
 
 export const integrationAccountAnswerSchema = EffectSchema.Struct({
-  account: integrationAccountSchema,
+  account: optionalReadingUnknown(
+    EffectSchema.Struct({
+      ...integrationAccountSchema.fields,
+      provider: itemKind(integrationProviderSchema),
+    }),
+  ),
   txid: writtenTxid,
 });
 

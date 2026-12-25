@@ -15,11 +15,18 @@ const RecordedMessageSchema = Schema.Struct({
 
 export type RecordedMessage = typeof RecordedMessageSchema.Type;
 
-const RecordedLineSchema = Schema.Struct({
-  phase: Schema.String,
-  direction: Schema.Literals(["client", "server"]),
-  message: RecordedMessageSchema,
-});
+const RecordedLineSchema = Schema.Union([
+  Schema.Struct({
+    phase: Schema.String,
+    direction: Schema.Literals(["client", "server"]),
+    message: RecordedMessageSchema,
+  }),
+  Schema.Struct({
+    phase: Schema.String,
+    direction: Schema.Literal("runner"),
+    message: Schema.Record(Schema.String, Schema.Json),
+  }),
+]);
 
 const decodeRecordedLine = Schema.decodeUnknownSync(Schema.fromJsonString(RecordedLineSchema));
 const decodeReceived = Schema.decodeUnknownOption(Schema.fromJsonString(RecordedMessageSchema));
@@ -33,11 +40,13 @@ export interface Exchange {
   readonly reply: readonly RecordedMessage[];
   readonly holdAnswer?: Effect.Effect<void>;
   readonly beforeReply?: (process: Spawned) => Effect.Effect<void>;
+  readonly afterAnswer?: readonly RecordedMessage[];
 }
 
 export interface Script {
   readonly exchanges: readonly Exchange[];
   readonly goal?: Schema.Json;
+  readonly stderr?: string;
   readonly exitWith?: string;
 }
 
@@ -52,25 +61,63 @@ export interface Spawned {
   ended: boolean;
 }
 
-const RECORDING = new URL("./app-server.jsonl", import.meta.url);
+const RECORDING = {
+  APP_SERVER: "app-server.jsonl",
+  CODEX: "codex.jsonl",
+} as const;
+
+type Recording = (typeof RECORDING)[keyof typeof RECORDING];
 
 const GOAL_GET = "thread/goal/get";
 
-export function recordedExchanges(phase: string): readonly Exchange[] {
-  const exchanges: { method: string; reply: RecordedMessage[] }[] = [];
-  const lines = readFileSync(RECORDING, "utf8").split("\n");
+function recordedLines(recording: Recording, phase: string) {
+  return readFileSync(new URL(`./${recording}`, import.meta.url), "utf8")
+    .split("\n")
+    .filter((text) => text !== "")
+    .map((text) => decodeRecordedLine(text))
+    .filter((line) => line.phase === phase);
+}
 
-  for (const line of lines.filter((text) => text !== "").map((text) => decodeRecordedLine(text))) {
-    if (line.phase !== phase) continue;
+export function recordedExchanges(
+  phase: string,
+  recording: Recording = RECORDING.APP_SERVER,
+): readonly Exchange[] {
+  const exchanges: {
+    method: string;
+    reply: RecordedMessage[];
+    afterAnswer?: RecordedMessage[];
+  }[] = [];
 
-    if (line.direction === "client") {
-      exchanges.push({ method: line.message.method ?? "", reply: [] });
-    } else {
-      exchanges.at(-1)?.reply.push(line.message);
+  for (const line of recordedLines(recording, phase)) {
+    const exchange = exchanges.at(-1);
+
+    if (line.direction === "server") {
+      (exchange?.afterAnswer ?? exchange?.reply)?.push(line.message);
+    } else if (line.direction === "client" && line.message.method !== undefined) {
+      exchanges.push({ method: line.message.method, reply: [] });
+    } else if (line.direction === "client" && exchange !== undefined) {
+      exchange.afterAnswer = [];
     }
   }
 
   return exchanges;
+}
+
+export function recordedCodexSession(phase: string) {
+  const lines = recordedLines(RECORDING.CODEX, phase);
+
+  return {
+    exchanges: recordedExchanges(phase, RECORDING.CODEX),
+    sent: lines.flatMap((line) => (line.direction === "client" ? [line.message] : [])),
+    posted: lines.flatMap((line): readonly Schema.Json[] => {
+      if (line.direction === "runner") return [line.message];
+      const { direction, message } = line;
+
+      return direction === "server" && message.method !== undefined && message.id === undefined
+        ? [message]
+        : [];
+    }),
+  };
 }
 
 export function received<M extends RequestMethod>(
@@ -191,12 +238,24 @@ export function fakeAppServer(scripts: readonly Script[]) {
             }
           }
 
+          if (exchange.afterAnswer !== undefined) {
+            record.received.push(yield* Queue.take(record.answers));
+
+            for (const { line } of replyLines(exchange.afterAnswer, message)) {
+              yield* Queue.offer(stdout, encoder.encode(`${line}\n`));
+            }
+          }
+
           if (next === script.exchanges.length && script.exitWith !== undefined) {
             yield* Queue.offer(stderr, encoder.encode(script.exitWith));
             yield* Queue.end(stderr);
             yield* Queue.end(stdout);
           }
         });
+
+      if (script.stderr !== undefined) {
+        yield* Queue.offer(stderr, encoder.encode(script.stderr));
+      }
 
       if (script.exchanges.length === 0 && script.exitWith !== undefined) {
         yield* Queue.offer(stderr, encoder.encode(script.exitWith));

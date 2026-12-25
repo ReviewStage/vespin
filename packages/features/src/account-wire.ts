@@ -49,7 +49,12 @@ export const accountPreferencesAnswerSchema = EffectSchema.Struct({
 
 export type AccountPreferencesAnswerWire = typeof accountPreferencesAnswerSchema.Type;
 
+export const accountPreferencesReadSchema = EffectSchema.UndefinedOr(
+  EffectSchema.Struct({ workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString) }),
+);
+
 export const accountPreferencesWriteSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   preferences: EffectSchema.optionalKey(EffectSchema.Unknown),
   ...OWN_PART_FIELDS,
   experiments: EffectSchema.optionalKey(EffectSchema.Unknown),

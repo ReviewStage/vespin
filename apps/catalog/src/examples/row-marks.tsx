@@ -4,6 +4,7 @@ import {
   DeveloperMark,
   DraftMark,
   NotDeliveredMark,
+  PrivateMark,
   ROW_MARK,
   RowMark,
   Tooltip,
@@ -40,6 +41,11 @@ function RowMarks(): React.JSX.Element {
       <CatalogSection id="row-mark-developer" title="Developer">
         <div className="catalog-frame">
           <DeveloperMark />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="row-mark-private" title="Private">
+        <div className="catalog-frame">
+          <PrivateMark />
         </div>
       </CatalogSection>
       <CatalogSection id="row-mark-unread" title="Unread, and read">

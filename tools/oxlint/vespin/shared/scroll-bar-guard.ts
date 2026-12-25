@@ -1,7 +1,5 @@
 import { repositoryPathOf } from "./repository-path.ts";
 
-export const SCROLL_BAR_GUARD_RULE = "vespin/scroll-names-bar";
-
 export const SWIFT_UI_MODULE = "@expo/ui/swift-ui";
 
 export const SCROLL_VIEW = "ScrollView";

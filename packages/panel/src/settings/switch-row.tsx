@@ -15,7 +15,7 @@ import { type RowChange, useSettledWrite } from "./row-write.js";
 export function SwitchRow({
   label,
   switchLabel = label,
-  labelReplayUnmasked = false,
+  labelReplayMasked = false,
   mark,
   detail,
   checked,
@@ -31,7 +31,7 @@ export function SwitchRow({
 }: RowChange<boolean> & {
   label: string;
   switchLabel?: string | undefined;
-  labelReplayUnmasked?: boolean | undefined;
+  labelReplayMasked?: boolean | undefined;
   mark?: React.ReactNode;
   detail?: React.ReactNode;
   checked: boolean;
@@ -51,7 +51,7 @@ export function SwitchRow({
     <SettingsRow
       label={
         <>
-          <ReplayWords unmasked={labelReplayUnmasked}>{label}</ReplayWords>
+          <ReplayWords masked={labelReplayMasked}>{label}</ReplayWords>
           {mark === undefined ? null : <> {mark}</>}
         </>
       }

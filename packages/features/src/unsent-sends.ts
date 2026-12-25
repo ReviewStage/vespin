@@ -21,6 +21,7 @@ interface QueuedInboxSendInput {
   readonly itemId: string;
   readonly taskId: string | null;
   readonly text: string;
+  readonly attachments?: readonly unknown[] | undefined;
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
   readonly at: number;
@@ -124,7 +125,7 @@ function queuedSendOf(entry: QueuedSendInput): UnsentSend {
     text: entry.text,
     ...(entry.answers === undefined ? undefined : { answers: entry.answers }),
     ...(entry.revision === undefined ? undefined : { revision: entry.revision }),
-    files: 0,
+    files: entry.attachments?.length ?? 0,
     filesLost: false,
     at: entry.at,
   };
@@ -184,7 +185,7 @@ function failedFromRefused(
     text: entry.text,
     ...(entry.answers === undefined ? undefined : { answers: entry.answers }),
     ...(entry.revision === undefined ? undefined : { revision: entry.revision }),
-    files: 0,
+    files: entry.attachments?.length ?? 0,
     filesLost: false,
     at: entry.at,
     why,

@@ -17,7 +17,14 @@ import {
   type StandingPullRequest,
 } from "@repo/features/link-standing-model";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { CHECK_SUMMARY_WORDS, REVIEW_WORDS } from "@repo/features/pull-request-model";
+import {
+  CHECK_SUMMARY_WORDS,
+  PULL_REQUEST_TONE,
+  type PullRequestMarked,
+  pullRequestMarkLabel,
+  pullRequestMarkState,
+  REVIEW_WORDS,
+} from "@repo/features/pull-request-model";
 import {
   CheckGlyph,
   GAP,
@@ -28,20 +35,18 @@ import {
   HoverCardRow,
   HoverCardRule,
   Inline,
-  STATUS_TONE,
-  type StatusTone,
   TIME_LOOK,
   Time,
   useMinute,
 } from "@repo/ui";
 import { ACTOR_SIZE, ActorMark, ActorRef, PROVENANCE_VERB, ProvenanceRow } from "../actor-ref.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
-import { pullRequestNumberLabel, pullRequestStateLabel } from "./agent-model.js";
+import { pullRequestNumberLabel } from "./agent-model.js";
 import { LinesChanged } from "./agent-published.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { PullRequestBranches } from "./pull-request-branches.js";
 import { PullRequestLabels } from "./pull-request-labels.js";
-import { PULL_REQUEST_TONE, PullRequestMark } from "./pull-request-mark.js";
+import { PullRequestMark } from "./pull-request-mark.js";
 import { useNamer } from "./pull-request-people.js";
 import type { HeldPeople } from "./use-agents.js";
 import { usePlaceStanding } from "./use-link-standing.js";
@@ -64,13 +69,9 @@ const SEPARATOR = " · ";
 
 const REVIEWERS_LABEL = "Reviewers";
 
-export interface CardedPullRequest {
-  readonly number: number;
+export interface CardedPullRequest extends PullRequestMarked {
   readonly title: string;
-  readonly state: PullRequestState;
-  readonly queued?: true;
   readonly url?: string | undefined;
-  readonly checks?: CheckSummary | undefined;
 }
 
 export interface PullRequestAgent {
@@ -105,10 +106,6 @@ function pullRequestKey(pullRequest: CardedPullRequest): string {
     pullRequest.url === undefined ? undefined : pullRequestAddressOf(pullRequest.url)?.repository;
 
   return `${repository ?? ""}${pullRequestNumberLabel(pullRequest)}`;
-}
-
-function standingTone(pullRequest: CardedPullRequest): StatusTone {
-  return pullRequest.queued === true ? STATUS_TONE.ATTENTION : PULL_REQUEST_TONE[pullRequest.state];
 }
 
 function ChecksRow({ pullRequest }: { pullRequest: CardedPullRequest }): React.JSX.Element | null {
@@ -274,12 +271,11 @@ export function PullRequestCard({
   const labels = given.labels ?? read?.labels ?? [];
   const opener = given.opener ?? standing?.opener;
   const listed = reviewers ?? [];
-  const marked = { ...pullRequest, checks: pullRequest.checks ?? CHECK_SUMMARY.NONE };
 
   return (
     <HoverCard data-pull-request-card="">
       <HoverCardHead
-        glyph={<PullRequestMark pullRequest={marked} />}
+        glyph={<PullRequestMark pullRequest={pullRequest} />}
         name={pullRequest.title}
         sub={
           <span>
@@ -287,8 +283,8 @@ export function PullRequestCard({
             {headAge(pullRequest, when)}
           </span>
         }
-        corner={pullRequestStateLabel(pullRequest)}
-        cornerTone={standingTone(pullRequest)}
+        corner={pullRequestMarkLabel(pullRequest)}
+        cornerTone={PULL_REQUEST_TONE[pullRequestMarkState(pullRequest)]}
       />
       <ChecksRow pullRequest={pullRequest} />
       <BranchRow branches={branches} lines={lines} />

@@ -1,9 +1,11 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, fillAgentTitle } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { type AgentWithoutText, fillAgentTitle } from "@repo/database/models/agent-store";
 import {
   listMessagesPast,
   listRecentMessages,
   listTurnOpeners,
+  readRecords,
   turnsBefore,
 } from "@repo/database/models/message-reads";
 import { nameUntitledTask, retitleTaskIf } from "@repo/database/models/task-store";
@@ -229,10 +231,13 @@ function turnsNoticed(
   );
 
   return Effect.map(
-    listTurnOpeners(target.userId, target.conversationId, tools, [...new Set(turnIds)]),
+    Effect.flatMap(
+      listTurnOpeners(target.userId, target.conversationId, tools, [...new Set(turnIds)]),
+      readRecords,
+    ),
     (openers) =>
       new Set(
-        (openers.ok ? openers.value : []).flatMap((opener) =>
+        openers.flatMap((opener) =>
           opener.turnId === undefined || saidByDeveloper(opener.message) ? [] : [opener.turnId],
         ),
       ),
@@ -262,8 +267,8 @@ function conversationExchange(
       AGENT_TITLE.RECENT_MESSAGES,
     );
 
-    const first = opening.read.ok ? opening.read.value[0] : undefined;
-    const newest = recent.ok ? recent.value : [];
+    const [first] = yield* readRecords(opening.read);
+    const newest = yield* readRecords(recent);
     const said = newest.findLast((record) => saidByDeveloper(record.message));
     const answered = answerToDeveloper(newest, yield* turnsNoticed(target, tools, newest));
     const opened = saidByDeveloper(first?.message) ? first : undefined;
@@ -342,7 +347,7 @@ function titleOfConversation(
   });
 }
 
-function autoTaskStandingName(agent: Agent): string | undefined {
+function autoTaskStandingName(agent: AgentWithoutText): string | undefined {
   const taskName = agent.automationOrigin?.taskName;
 
   if (taskName === undefined || agent.automationRunId === null || agent.taskId === null) {
@@ -354,7 +359,7 @@ function autoTaskStandingName(agent: Agent): string | undefined {
 
 function titledWithTask(
   userId: string,
-  agent: Agent,
+  agent: AgentWithoutText,
   title: string,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   const written = Effect.gen(function* () {
@@ -364,9 +369,9 @@ function titledWithTask(
       const standing = autoTaskStandingName(agent);
 
       if (standing !== undefined) {
-        yield* retitleTaskIf(userId, agent.taskId, standing, title);
+        yield* retitleTaskIf(yield* memberDb(userId), agent.taskId, standing, title);
       } else {
-        yield* nameUntitledTask(userId, agent.taskId, title);
+        yield* nameUntitledTask(yield* memberDb(userId), agent.taskId, title);
       }
     }
 
@@ -388,7 +393,7 @@ export function titleInboxThread(
 export function titleAgent(
   model: LanguageModel | undefined,
   target: ConversationTarget,
-  agent: Agent,
+  agent: AgentWithoutText,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     if (agent.title !== null) return;

@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type CarriedOrigin,
@@ -10,7 +11,7 @@ import {
   type TurnLine,
 } from "@repo/database/models/from-message";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
-import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { latestTurnOf } from "@repo/database/models/message-reads";
 import {
   linkOrigins,
   type NewOrigin,
@@ -83,15 +84,9 @@ const inheritedOf = (agent: { readonly id: string }): CauseEffect<readonly Cause
     })),
   );
 
-const latestTurnOf = (agent: TurnHolder) =>
-  Effect.map(
-    latestTurnsOf(agent.userId, [agent.conversationId]),
-    (turns) => turns.get(agent.conversationId)?.id ?? null,
-  );
-
 const carriedOrInheritedOf = (agent: TurnHolder): CauseEffect<readonly CauseOrigin[]> =>
   Effect.gen(function* () {
-    const turnId = yield* latestTurnOf(agent);
+    const turnId = (yield* latestTurnOf(agent.userId, agent.conversationId))?.id ?? null;
 
     const carried =
       turnId === null
@@ -222,7 +217,11 @@ export function causeOfCall(
 
 const threadMemberLine = (manager: Agent, threadTs: string): CauseEffect<Option.Option<TurnLine>> =>
   Effect.gen(function* () {
-    const parent = yield* readManagerChatMessage(manager.userId, manager.id, threadTs);
+    const parent = yield* readManagerChatMessage(
+      yield* memberDb(manager.userId),
+      manager.id,
+      threadTs,
+    );
 
     if (Option.isNone(parent)) return Option.none();
 
@@ -232,7 +231,11 @@ const threadMemberLine = (manager: Agent, threadTs: string): CauseEffect<Option.
 
     if (parent.value.threadRoot === null) return Option.none();
 
-    const root = yield* readManagerChatMessage(manager.userId, manager.id, parent.value.threadRoot);
+    const root = yield* readManagerChatMessage(
+      yield* memberDb(manager.userId),
+      manager.id,
+      parent.value.threadRoot,
+    );
 
     if (Option.isSome(root) && root.value.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
       return Option.some({ chatId: root.value.id, requesterUserId: root.value.authorUserId });

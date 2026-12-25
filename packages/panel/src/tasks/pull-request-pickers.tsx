@@ -1,4 +1,3 @@
-import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type {
   AgentReviewOptions,
   GitHubPerson,
@@ -36,17 +35,12 @@ import {
   type SameValue,
 } from "@repo/ui/pending-values";
 import { useDisclosure } from "@repo/ui/use-disclosure";
-import { useMutation } from "@tanstack/react-query";
 import { PlusIcon, UsersRoundIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { type ActionSearch, ActionSearchMenu } from "../desktop/action-search-menu.js";
-import {
-  repositoryPullRequestPartRetryMutation,
-  repositoryReviewOptionsQuery,
-  useHeld,
-} from "../live-reads.js";
+import { repositoryReviewOptionsQuery, useLiveRead } from "../live-reads.js";
 import { usePendingNow } from "../pending-clock.js";
 import { useNamer } from "./pull-request-people.js";
 import { writeScopeOf } from "./pull-request-source.js";
@@ -92,9 +86,11 @@ export interface ReviewOptions {
 export function useReviewOptions(pullRequest: RepositoryPullRequestParams): ReviewOptions {
   const scope = writeScopeOf(pullRequest);
   const [asked, setAsked] = useState<string | undefined>(undefined);
-  const [retrying, setRetrying] = useState(false);
-  const held = useHeld(repositoryReviewOptionsQuery(asked === scope ? pullRequest : undefined));
-  const { mutateAsync: retry } = useMutation(repositoryPullRequestPartRetryMutation());
+
+  const { held, retry, retrying } = useLiveRead(
+    repositoryReviewOptionsQuery(asked === scope ? pullRequest : undefined),
+  );
+
   const answer = heldValue(held);
 
   const read: OptionsRead =
@@ -109,12 +105,8 @@ export function useReviewOptions(pullRequest: RepositoryPullRequestParams): Revi
   const ask = useCallback(() => {
     if (asked !== scope) return setAsked(scope);
 
-    if (read.kind !== OPTIONS.FAILED) return;
-    setRetrying(true);
-    void retry({ part: PULL_REQUEST_PART.REVIEW_OPTIONS, ...pullRequest })
-      .catch(() => undefined)
-      .finally(() => setRetrying(false));
-  }, [scope, pullRequest, asked, read.kind, retry]);
+    if (read.kind === OPTIONS.FAILED) void retry();
+  }, [scope, asked, read.kind, retry]);
 
   return { read, ask };
 }

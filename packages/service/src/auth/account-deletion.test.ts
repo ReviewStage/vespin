@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "@repo/database/github-installation-vocabulary";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { createTask } from "@repo/database/models/task-store";
+import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
@@ -16,9 +17,12 @@ import { automation } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations } from "@repo/database/schemas/storage";
 import {
+  createTask,
   DEVICE_LAYOUT,
+  joinManager,
   openAgentOnOwnTask,
   openMigratedPglite,
+  openPrivateManager,
   openTaskAgent,
   sqlClientOverPglite,
 } from "@repo/database/testing";
@@ -359,6 +363,44 @@ it.effect(
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
         assert.deepEqual(route.sandboxes.state.deletedVolumes.toSorted(), left.toSorted());
         assert.deepEqual([...route.sandboxes.state.volumes], [sharedDrive]);
+      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "deleting the account that owns a private Manager hands it to its next member, transcript and all",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+        Effect.promise(() => opened.close()),
+      );
+
+      yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const route = yield* openAuthRoute(client);
+        const ada = yield* route.signUp("ada");
+        const grace = yield* route.signUp("grace");
+        const { shared } = yield* openWorkspaces(route, ada.id, grace.id);
+        const manager = yield* openPrivateManager(ada.id, shared);
+        yield* joinManager(manager.id, grace.id);
+
+        const deleted = yield* route.post("delete-user", {}, ada.cookie);
+        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+
+        const kept = yield* db
+          .select({ agent: agentTable.userId, conversation: conversations.userId })
+          .from(agentTable)
+          .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+          .where(eq(agentTable.id, manager.id));
+
+        assert.deepEqual(kept, [{ agent: grace.id, conversation: grace.id }]);
+        const said = yield* queryManagerChat(yield* memberDb(grace.id), manager.id, { limit: 5 });
+        assert.deepEqual(
+          said.map(({ text }) => text),
+          [
+            "ada left, so grace now owns this Manager, and it runs on their subscriptions and API keys.",
+          ],
+        );
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),
 );

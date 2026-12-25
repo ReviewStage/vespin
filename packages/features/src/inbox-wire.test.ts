@@ -7,8 +7,12 @@ import {
   ALL_STEPS,
   allStepsTicked,
   answerWithBox,
+  draftHoldsPicks,
   EMPTY_INBOX_DRAFT,
+  type FoldableDraft,
+  foldedDraft,
   type InboxDraft,
+  inboxItemReply,
   inboxMissing,
   inboxThreadSend,
   withAllSteps,
@@ -26,6 +30,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxAnswers,
+  type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
   inboxAnswerMessage,
@@ -172,6 +177,36 @@ test("an option pressed while the box starts a new thread sends only the pick an
     text: "",
     attachments: [],
     answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Payroll"] },
+  });
+});
+
+test("a reply to an item awaiting approval carries its revision, and a reply to an open ask does not", () => {
+  const awaiting: InboxItem = {
+    id: ASK_ID,
+    agentId: ASK_ID,
+    key: "release",
+    revision: 7,
+    version: 9,
+    title: "Release notes",
+    needsReply: false,
+    status: INBOX_STATUS.OPEN,
+    thread: [said(1)],
+    postedAt: 1,
+    updatedAt: 1,
+  };
+
+  const asking = { ...awaiting, thread: [{ ...said(1), id: ASK_ID, ask: DECIDE }] };
+  const noted = { ...EMPTY_INBOX_DRAFT, note: "Approved." };
+
+  expect(inboxItemReply(awaiting, noted, undefined)).toEqual({
+    text: "Approved.",
+    attachments: [],
+    revision: 7,
+  });
+  expect(inboxItemReply(asking, noted, undefined)).toEqual({
+    text: "Approved.",
+    attachments: [],
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
   });
 });
 
@@ -324,6 +359,22 @@ test("a thread started with no subject keeps its pictures and mentions as chips 
   ).toEqual([
     { kind: START_TITLE_PIECE.FILE, name: "Picture 2", file: "Picture 2", mediaType: "image/png" },
   ]);
+});
+
+test("a thread's start title keeps a file's name whole when it holds Markdown characters, in words as in chips", () => {
+  for (const [text, title, name] of [
+    ["**See** [File: a*b~c.pdf] now", "See a*b~c.pdf now", "a*b~c.pdf"],
+    ["[File: _draft_.md]", "_draft_.md", "_draft_.md"],
+    ["[File: # plan.md] rename", "# plan.md rename", "# plan.md"],
+  ] as const) {
+    expect(inboxStartTitle({ text })).toBe(title);
+    expect(inboxStartTitlePieces({ text })).toContainEqual({
+      kind: START_TITLE_PIECE.FILE,
+      name,
+      file: name,
+      mediaType: undefined,
+    });
+  }
 });
 
 test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip, cut, beside its file's whole name", () => {
@@ -563,4 +614,86 @@ test("a released build decodes an option carrying a page on no task, the piece a
   });
 
   expect(read).toEqual({ label: "This one", media: [{ type: INBOX_OPTION_MEDIA.AGENT_PAGE }] });
+});
+
+test("draftHoldsPicks ignores blank form values and recognizes real picks", () => {
+  expect(draftHoldsPicks({ choices: [], values: [] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "" }] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "   " }] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "us-east" }] })).toBe(
+    true,
+  );
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Retries", value: 0 }] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Confirm", value: false }] })).toBe(true);
+  expect(draftHoldsPicks({ choices: ["Ship"], values: [] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [], steps: [0] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [], press: INBOX_REPLY.APPROVED })).toBe(true);
+});
+
+test("foldedDraft keeps existing picks, takes incoming picks over empty or blank ones, and joins text and attachments", () => {
+  const one = { name: "a.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "YQ==" } as const;
+  const other = { name: "b.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "Yg==" } as const;
+
+  const empty: FoldableDraft = { text: "", attachments: [], choices: [], values: [] };
+
+  const bothPicks = foldedDraft(
+    {
+      ...empty,
+      text: "thread note",
+      attachments: [one],
+      choices: ["Keep"],
+      revision: 2,
+    },
+    {
+      ...empty,
+      text: "ask note",
+      attachments: [other],
+      choices: ["Incoming"],
+      revision: 3,
+    },
+  );
+
+  expect(bothPicks).toEqual({
+    text: "thread note\nask note",
+    attachments: [one, other],
+    choices: ["Keep"],
+    values: [],
+    revision: 2,
+  });
+
+  const onlyWasPicks = foldedDraft(
+    { ...empty, text: "thread note", choices: ["Keep"], revision: 2 },
+    { ...empty, text: "ask note", values: [{ label: "Reason", value: "   " }], revision: 3 },
+  );
+
+  expect(onlyWasPicks).toEqual({
+    text: "thread note\nask note",
+    attachments: [],
+    choices: ["Keep"],
+    values: [],
+    revision: 2,
+  });
+
+  const onlyLeftPicks = foldedDraft(
+    { ...empty, text: "", values: [{ label: "Reason", value: "   " }], revision: 2 },
+    {
+      ...empty,
+      text: "ask note",
+      attachments: [other],
+      choices: ["Incoming"],
+      steps: [1],
+      press: INBOX_REPLY.CHOSE,
+      revision: 3,
+    },
+  );
+
+  expect(onlyLeftPicks).toEqual({
+    text: "ask note",
+    attachments: [other],
+    choices: ["Incoming"],
+    values: [],
+    steps: [1],
+    press: INBOX_REPLY.CHOSE,
+    revision: 3,
+  });
 });

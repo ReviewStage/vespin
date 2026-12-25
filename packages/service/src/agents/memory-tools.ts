@@ -12,7 +12,6 @@ import {
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { dateTimeSchema } from "@repo/features/date-mention";
 import { MEMORY_BOUNDS, type MemorySummary, memoryIdSchema } from "@repo/features/memory-wire";
 import { describeWire } from "@repo/wire/effect";
@@ -22,6 +21,8 @@ import {
   forgetWorkspaceMemory,
   listWorkspaceMemoriesSince,
   managerMemories,
+  memoriesRecalledBy,
+  memoryManagerOf,
   readWorkspaceMemories,
   saveWorkspaceMemory,
   searchWorkspaceMemories,
@@ -37,6 +38,7 @@ import {
 } from "../events/server-events.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type AgentCall, callerAgent, callerUserId, callerWorkspace } from "./agent-tools.js";
+import { onPrivateSide } from "./answer-reach.js";
 import {
   forgetProvenance,
   type MemoryProvenance,
@@ -50,6 +52,7 @@ export interface MemoryCall {
   readonly userId: string;
   readonly source?: MemorySource;
   readonly managerId?: string;
+  readonly privateManagerId?: string;
 }
 
 const SAVE_MEMORY_SCOPE = {
@@ -159,9 +162,17 @@ const MEMORY_REFUSAL = {
   UNAVAILABLE: "Memory is unavailable right now; carry on without it.",
 } as const;
 
-const SAVE_MEMORY_WORDS =
+const SHARED_WITH_WORKSPACE =
   "Keep a fact or convention for the workspace's later work, in any repository. Every member " +
-  "of the workspace shares what you keep: a decision the team settled, how the team builds, " +
+  "of the workspace shares what you keep: ";
+
+const SHARED_WITH_PRIVATE_MANAGER =
+  "Keep a fact or convention for your private Manager's later work, in any repository. Its " +
+  "members and the agents on its tasks share what you keep, and no one else; you correct and " +
+  "forget only memories kept there: ";
+
+const SAVE_MEMORY_WORDS =
+  "a decision the team settled, how the team builds, " +
   "tests, or ships, a constraint someone stated, or a fact you confirmed in the code that a " +
   "later agent would otherwise have to rediscover. Keep only what was settled, will still " +
   "hold next time, and helps the team, never a guess, an idea still being weighed, this task's own " +
@@ -179,17 +190,31 @@ const SAVE_MEMORY_WORDS =
 
 export const SAVE_MEMORY_TOOL = {
   name: AGENT_TOOL.SAVE_MEMORY,
-  description: SAVE_MEMORY_WORDS,
+  description: SHARED_WITH_WORKSPACE + SAVE_MEMORY_WORDS,
   inputSchema: AGENT_REMEMBER_INPUT,
 } as const;
 
 const MANAGER_SAVE_MEMORY_TOOL = {
   name: AGENT_TOOL.SAVE_MEMORY,
-  description: SAVE_MEMORY_WORDS,
+  description: SHARED_WITH_WORKSPACE + SAVE_MEMORY_WORDS,
   inputSchema: MANAGER_REMEMBER_INPUT,
 } as const;
 
-export function saveMemoryToolOf(manager: boolean) {
+const PRIVATE_SAVE_MEMORY_TOOL = {
+  name: AGENT_TOOL.SAVE_MEMORY,
+  description: SHARED_WITH_PRIVATE_MANAGER + SAVE_MEMORY_WORDS,
+  inputSchema: AGENT_REMEMBER_INPUT,
+} as const;
+
+export function saveMemoryToolOf({
+  manager,
+  privateSide,
+}: {
+  readonly manager: boolean;
+  readonly privateSide: boolean;
+}) {
+  if (privateSide) return PRIVATE_SAVE_MEMORY_TOOL;
+
   return manager ? MANAGER_SAVE_MEMORY_TOOL : SAVE_MEMORY_TOOL;
 }
 
@@ -237,11 +262,25 @@ function rejected(reason: string): WireRecord {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
+function privateMemories(managerId: string): MemoryKeepScope {
+  return { kind: MEMORY_SCOPE.MANAGER, managerId };
+}
+
+function forgetScope(call: MemoryCall): MemoryScope {
+  return call.privateManagerId === undefined
+    ? recallScope(call)
+    : privateMemories(call.privateManagerId);
+}
+
 function recallScope(call: MemoryCall): MemoryScope {
   return call.managerId === undefined ? WORKSPACE_MEMORIES : managerMemories(call.managerId);
 }
 
 function keepScope(call: MemoryCall, replaces: string | undefined, scope: string | undefined) {
+  if (call.privateManagerId !== undefined) {
+    return Effect.succeed(privateMemories(call.privateManagerId));
+  }
+
   if (call.managerId === undefined) return Effect.succeed<MemoryKeepScope>(WORKSPACE_MEMORIES);
 
   const chosen: MemoryKeepScope =
@@ -476,7 +515,7 @@ function runForget(
 
   return orUnavailable(
     Effect.gen(function* () {
-      const answer = yield* forgetWorkspaceMemory(userId, workspaceId, memoryId, recallScope(call));
+      const answer = yield* forgetWorkspaceMemory(userId, workspaceId, memoryId, forgetScope(call));
 
       switch (answer.kind) {
         case WORKSPACE_MEMORY.NOT_MEMBER:
@@ -496,6 +535,19 @@ function runForget(
   );
 }
 
+function memoryHolderOf(
+  agent: Agent | undefined,
+): Pick<MemoryCall, "managerId" | "privateManagerId"> {
+  if (agent === undefined) return {};
+  const managerId = memoryManagerOf(agent);
+  const { privateManagerId } = agent;
+
+  return {
+    ...(managerId === undefined ? undefined : { managerId }),
+    ...(privateManagerId === null ? undefined : { privateManagerId }),
+  };
+}
+
 function agentMemory(
   call: AgentCall,
   run: (memory: MemoryCall) => Effect.Effect<WireRecord, never, DatabaseServices>,
@@ -512,11 +564,15 @@ function agentMemory(
 
       if (Option.isNone(workspace)) return rejected(MEMORY_REFUSAL.UNAVAILABLE);
 
+      if (agent !== undefined && onPrivateSide(agent) && agent.privateManagerId === null) {
+        return rejected(MEMORY_REFUSAL.UNAVAILABLE);
+      }
+
       return yield* run({
         workspaceId: workspace.value,
         userId,
         ...(read === undefined ? undefined : { source: read.source }),
-        ...(agent?.kind === AGENT_KIND.MANAGER ? { managerId: agent.id } : undefined),
+        ...memoryHolderOf(agent),
       });
     }),
   );
@@ -529,13 +585,8 @@ const unguarded = (agent: Agent): Effect.Effect<MemoryProvenance, never, never> 
   Effect.succeed({ refusal: undefined, source: { agentId: agent.id, messageId: null } });
 
 const touchesPinned = (agent: Agent, replaces: string, text: string) =>
-  Effect.map(
-    listPinnedMemories(
-      agent.organizationId,
-      agent.kind === AGENT_KIND.MANAGER ? managerMemories(agent.id) : WORKSPACE_MEMORIES,
-    ),
-    (pinned) =>
-      pinned.some((kept) => kept.id === replaces.toLowerCase() || sameMemoryWords(kept.text, text)),
+  Effect.map(listPinnedMemories(agent.organizationId, memoriesRecalledBy(agent)), (pinned) =>
+    pinned.some((kept) => kept.id === replaces.toLowerCase() || sameMemoryWords(kept.text, text)),
   );
 
 const saveProvenance =

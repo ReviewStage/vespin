@@ -23,6 +23,23 @@ const pageHtmlSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(PAGE_BOUNDS.MAX_HTML_CHARS),
 );
 
+export const PAGE_FILE_EXTENSION = ".html";
+
+const PAGE_FILE_FALLBACK = "page";
+
+const PAGE_SLUG_CHARS = 60;
+
+const NOT_SLUG = /[^a-z0-9]+/gu;
+
+const EDGE_DASHES = /^-+|-+$/gu;
+
+export function pageFileStem(title: string): string {
+  return (
+    title.toLowerCase().replace(NOT_SLUG, "-").slice(0, PAGE_SLUG_CHARS).replace(EDGE_DASHES, "") ||
+    PAGE_FILE_FALLBACK
+  );
+}
+
 export const pageVersionNumberSchema = EffectSchema.Int.check(
   EffectSchema.isGreaterThanOrEqualTo(1),
 );

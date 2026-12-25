@@ -19,6 +19,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import {
   ORIGIN_KIND,
   ORIGIN_LINK_HOW,
@@ -89,22 +90,6 @@ const TurnRequestSchema = Schema.Struct({ ...CallerSchema.fields, turnId: Schema
 
 const NamedRequestSchema = Schema.Struct({ ...CallerSchema.fields, chatId: Schema.String });
 
-const LineRowSchema = Schema.Struct({
-  chatId: Schema.String,
-  requesterUserId: Schema.NullOr(Schema.String),
-  requesterName: Schema.String,
-});
-
-const CarriedRowSchema = Schema.Struct({
-  lineId: Schema.String,
-  originId: Schema.String,
-  managerId: Schema.NullOr(Schema.String),
-  chatId: Schema.NullOr(Schema.String),
-  automationRunId: Schema.NullOr(Schema.String),
-  requesterUserId: Schema.NullOr(Schema.String),
-  requesterName: Schema.NullOr(Schema.String),
-});
-
 const carriedOrigin = sql`carried.origin_id`;
 
 const fromManager = alias(agentTable, "from_manager");
@@ -167,9 +152,8 @@ const lineRequesterUserId = sql<
 
 const lineRequesterName = sql<string>`coalesce(${inboxMessage.slackAuthor} ->> 'name', ${inboxMessage.authorName}, '')`;
 
-const findNamedLine = SqlSchema.findOneOption({
+const findNamedLine = findRowOption({
   Request: NamedRequestSchema,
-  Result: LineRowSchema,
   execute: (request) =>
     Database.use((db) =>
       db
@@ -191,9 +175,8 @@ const findNamedLine = SqlSchema.findOneOption({
     ),
 });
 
-const findNamedCarried = SqlSchema.findOneOption({
+const findNamedCarried = findRowOption({
   Request: NamedRequestSchema,
-  Result: CarriedRowSchema,
   execute: (request) =>
     Database.use((db) =>
       db
@@ -220,9 +203,8 @@ const findNamedCarried = SqlSchema.findOneOption({
     ),
 });
 
-const findTurnLines = SqlSchema.findAll({
+const findTurnLines = findRows({
   Request: TurnRequestSchema,
-  Result: LineRowSchema,
   execute: (request) =>
     Database.use((db) =>
       db
@@ -238,9 +220,8 @@ const findTurnLines = SqlSchema.findAll({
     ),
 });
 
-const findTurnCarried = SqlSchema.findAll({
+const findTurnCarried = findRows({
   Request: TurnRequestSchema,
-  Result: CarriedRowSchema,
   execute: (request) =>
     Database.use((db) =>
       db
@@ -255,8 +236,8 @@ const findTurnCarried = SqlSchema.findAll({
 });
 
 function requestersOf(
-  lines: readonly (typeof LineRowSchema.Type)[],
-  carried: readonly (typeof CarriedRowSchema.Type)[],
+  lines: readonly RowOf<typeof findNamedLine>[],
+  carried: readonly RowOf<typeof findNamedCarried>[],
 ): readonly string[] {
   const members = new Map<string, string>();
   const guests = new Set<string>();
@@ -275,7 +256,7 @@ function requestersOf(
   return [...members.values(), ...guests];
 }
 
-function carriedOf(carried: readonly (typeof CarriedRowSchema.Type)[]): readonly CarriedOrigin[] {
+function carriedOf(carried: readonly RowOf<typeof findNamedCarried>[]): readonly CarriedOrigin[] {
   const byId = new Map(
     carried.map((each) => [
       each.originId,
@@ -295,8 +276,8 @@ function carriedOf(carried: readonly (typeof CarriedRowSchema.Type)[]): readonly
 }
 
 function hasMultipleCauses(
-  lines: readonly (typeof LineRowSchema.Type)[],
-  carried: readonly (typeof CarriedRowSchema.Type)[],
+  lines: readonly RowOf<typeof findNamedLine>[],
+  carried: readonly RowOf<typeof findNamedCarried>[],
   uniqueCarried: readonly CarriedOrigin[],
 ): boolean {
   if (lines.length > 1) return true;
@@ -317,7 +298,7 @@ function hasMultipleCauses(
   return false;
 }
 
-function turnLine(line: typeof LineRowSchema.Type): TurnLine {
+function turnLine(line: RowOf<typeof findNamedLine>): TurnLine {
   return { chatId: line.chatId, requesterUserId: line.requesterUserId };
 }
 

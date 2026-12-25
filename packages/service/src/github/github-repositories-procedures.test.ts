@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
+import { GITHUB_ACCOUNT_TYPE } from "@repo/database/github-installation-vocabulary";
+import {
+  addWorkspaceTokenRepositories,
+  listWorkspaceTokenRepositories,
+} from "@repo/database/models/workspace-token-repository-store";
 import { user } from "@repo/database/schemas/auth";
+import { workspaceUncheckedAppRepository } from "@repo/database/schemas/workspace-unchecked-app-repository";
 import {
   getTestDB,
   joinWorkspace,
@@ -24,6 +29,7 @@ import {
 } from "@repo/features/github-repositories-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { TASK_FILE_REFUSAL, TASK_TREE_ENTRY } from "@repo/features/task-wire";
+import type { WorkspaceAppRepositoriesRequest } from "@repo/features/workspace-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { recordingHttpClient } from "@repo/wire/testing";
@@ -44,7 +50,8 @@ import {
   openTokenMember,
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
-import type { GitHubApp } from "./github-app.js";
+import { GitHubApp } from "./github-app.js";
+import { linkInstallation } from "./github-installations.js";
 import { githubProcedures } from "./github-procedures.js";
 import { type PullRequestLinks, pullRequestLinksLayer } from "./pull-request-links.js";
 
@@ -439,13 +446,22 @@ it.layer(getTestDB())("the repositories route", (it) => {
   );
 
   it.effect(
-    "the desktop's client reads through the route with no task: the listing, a folder, a file, a repository out of reach as unreachable, and nothing from a workspace it is not in",
+    "the desktop's client reads through the route with no task: the listing, a folder, a file, a repository out of reach as unreachable, one with no commits as an empty folder, and nothing from a workspace it is not in",
     () =>
       Effect.gen(function* () {
         const head = "c".repeat(40);
 
         const github = githubReaching(
-          [{ id: 7901, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
+          [
+            {
+              id: 7901,
+              login: "acme",
+              repositories: [
+                { owner: "acme", name: "relay" },
+                { owner: "acme", name: "unborn" },
+              ],
+            },
+          ],
           undefined,
           {},
           (sent) => {
@@ -456,6 +472,10 @@ it.layer(getTestDB())("the repositories route", (it) => {
                 tree: [{ path: "invite.ts", type: "blob" }],
                 truncated: false,
               });
+            }
+
+            if (path === "/repos/acme/unborn/git/trees/main%3A") {
+              return Response.json({ message: "Git Repository is empty." }, { status: 409 });
             }
 
             if (path === "/repos/acme/relay/git/ref/heads%2Fmain") {
@@ -522,6 +542,13 @@ it.layer(getTestDB())("the repositories route", (it) => {
           ),
         );
 
+        const unborn = yield* asked(
+          desktop.readRepositoryTree(
+            { workspaceId: workspace, repository: "acme/unborn" },
+            { path: "", recursive: true },
+          ),
+        );
+
         const stranger = yield* asked(
           desktopOf(other).readRepositorySkills({
             workspaceId: workspace,
@@ -540,7 +567,7 @@ it.layer(getTestDB())("the repositories route", (it) => {
           repositories.ok
             ? repositories.answer.repositories.map((listed) => listed.fullName)
             : repositories,
-          ["acme/relay"],
+          ["acme/relay", "acme/unborn"],
         );
         assert.deepEqual(folder, {
           folder: {
@@ -563,6 +590,15 @@ it.layer(getTestDB())("the repositories route", (it) => {
           },
         });
         assert.deepEqual(unreached, { refusal: TASK_FILE_REFUSAL.NOT_REACHABLE });
+        assert.deepEqual(unborn, {
+          folder: {
+            path: "",
+            repository: "acme/unborn",
+            branch: "main",
+            entries: [],
+            truncated: false,
+          },
+        });
         assert.equal(stranger, undefined);
         assert.equal(strangerFile, undefined);
         assert.deepEqual(
@@ -572,6 +608,7 @@ it.layer(getTestDB())("the repositories route", (it) => {
             `GET /api/github/repositories/tree?workspaceId=${workspace}&repository=acme%2Frelay&path=src`,
             `GET /api/github/repositories/file?workspaceId=${workspace}&repository=acme%2Frelay&path=src%2Finvite.ts&first=2&last=2`,
             `GET /api/github/repositories/tree?workspaceId=${workspace}&repository=acme%2Fledger`,
+            `GET /api/github/repositories/tree?workspaceId=${workspace}&repository=acme%2Funborn&recursive=1`,
             `GET /api/github/repositories/skills?workspaceId=${workspace}&repository=acme%2Frelay&installed=1`,
             `GET /api/github/repositories/file?workspaceId=${workspace}&repository=acme%2Frelay&path=src%2Finvite.ts&first=2&last=2`,
           ],
@@ -796,6 +833,109 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "several names in one change add each the member's own token may push to and skip the rest, a plain member may not remove another's, and its adder removes them",
+    () =>
+      Effect.gen(function* () {
+        const github = tokenGitHub(7341);
+        const { bearers, member, other, workspace } = yield* openTokenWorkspace(github, 7341);
+
+        const ask = (userId: string, added: boolean) =>
+          answer(
+            bearers,
+            github,
+            new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES_SET, ORIGIN), {
+              method: "PUT",
+              headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+              body: JSON.stringify({
+                workspaceId: workspace,
+                repositories: ["Octo-Member/side", "octo-member/fork", "acme/relay"],
+                added,
+              }),
+            }),
+          );
+
+        const names = (answered: Answer) =>
+          readOf(workspaceTokenRepositoriesAnswerSchema, answered).repositories.map((one) => [
+            one.fullName,
+            one.addedBy,
+          ]);
+
+        assert.deepEqual(names(yield* ask(member, true)), [["octo-member/side", member]]);
+        assert.deepEqual(
+          yield* ask(other, false),
+          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+        );
+        assert.deepEqual(names(yield* ask(member, false)), []);
+      }),
+  );
+
+  it.effect("one change adds a repository and removes another", () =>
+    Effect.gen(function* () {
+      const github = tokenGitHub(7343);
+      const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7343);
+      yield* addWorkspaceTokenRepositories(member, workspace, ["octo-member/kept"], new Date(1));
+
+      const answered = yield* answer(
+        bearers,
+        github,
+        new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES_SET, ORIGIN), {
+          method: "PUT",
+          headers: { authorization: `Bearer ${member}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            workspaceId: workspace,
+            repositories: ["octo-member/side"],
+            added: true,
+            alsoRemoved: ["Octo-Member/kept"],
+          }),
+        }),
+      );
+
+      expect(
+        readOf(workspaceTokenRepositoriesAnswerSchema, answered).repositories.map(
+          (one) => one.fullName,
+        ),
+      ).toEqual(["octo-member/side"]);
+    }),
+  );
+
+  it.effect("a removal of several names that fails on one removes none", () =>
+    Effect.gen(function* () {
+      const github = tokenGitHub(7342);
+      const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7342);
+      const sql = yield* SqlClient.SqlClient;
+      const repositories = ["octo-member/side", "octo-member/kept"];
+      yield* addWorkspaceTokenRepositories(member, workspace, repositories, new Date(1));
+
+      yield* sql.unsafe(`CREATE FUNCTION removal_lost() RETURNS trigger AS $$
+        BEGIN
+          IF OLD.repository = 'octo-member/side' THEN RAISE EXCEPTION 'the removal was lost'; END IF;
+          RETURN OLD;
+        END;
+        $$ LANGUAGE plpgsql`);
+      yield* sql.unsafe(
+        "CREATE TRIGGER removal_lost BEFORE DELETE ON workspace_token_repository FOR EACH ROW EXECUTE FUNCTION removal_lost()",
+      );
+
+      const refused = yield* answer(
+        bearers,
+        github,
+        new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES_SET, ORIGIN), {
+          method: "PUT",
+          headers: { authorization: `Bearer ${member}`, "content-type": "application/json" },
+          body: JSON.stringify({ workspaceId: workspace, repositories, added: false }),
+        }),
+      );
+
+      yield* sql.unsafe("DROP TRIGGER removal_lost ON workspace_token_repository");
+
+      const kept = yield* listWorkspaceTokenRepositories(member, workspace);
+
+      assert.equal(refused.status, HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE);
+      assert.deepEqual(kept.map((row) => row.repository).sort(), [...repositories].sort());
+    }),
+  );
 });
 
 const askAppRepository = (
@@ -815,7 +955,132 @@ const askAppRepository = (
     }),
   );
 
+const APP_GRANTS = ["relay", "ledger", "Atlas"].map((name) => ({ owner: "acme", name }));
+
+const appRepositoryNames = (repositories: readonly GitHubRepository[] | undefined) =>
+  (repositories ?? []).map((one) => one.fullName).toSorted();
+
+const LATER_GRANTS = [...APP_GRANTS, { owner: "acme", name: "brand-new" }];
+
+const granting = (installationId: number, repositories: InstallationFixture["repositories"]) =>
+  githubReaching([{ id: installationId, login: "acme", repositories }], GITHUB_APP_WITH_TOKENS);
+
+const installationRow = (installationId: number) => ({
+  installationId,
+  accountId: 50_000 + installationId,
+  accountLogin: "acme",
+});
+
+const openBearer = Effect.map(openGithubUser(), (owner) => ({
+  owner,
+  bearers: new Map([[`Bearer ${owner}`, owner]]),
+}));
+
+const readRepositories = (
+  bearers: ReadonlyMap<string, string>,
+  github: FakeGitHub,
+  userId: string,
+  workspaceId: string,
+) =>
+  answer(
+    bearers,
+    github,
+    new Request(
+      new URL(`${HOSTED_SERVICE_PATH.GITHUB_REPOSITORIES}?workspaceId=${workspaceId}`, ORIGIN),
+      { headers: { authorization: `Bearer ${userId}` } },
+    ),
+  ).pipe(Effect.map(listed));
+
 it.layer(getTestDB())("the App repositories route", (it) => {
+  it.effect(
+    "a new installation starts with nothing checked, one write checks every repository named and unchecks others, and one GitHub adds later stays unchecked",
+    () =>
+      Effect.gen(function* () {
+        const { owner, bearers } = yield* openBearer;
+        const github = granting(7341, APP_GRANTS);
+        const workspace = yield* openWorkspace(owner);
+
+        yield* linkInstallation(workspace, {
+          ...installationRow(7341),
+          accountType: GITHUB_ACCOUNT_TYPE.ORGANIZATION,
+          suspended: false,
+        });
+
+        const before = yield* readRepositories(bearers, github, owner, workspace);
+
+        const set = (change: Omit<WorkspaceAppRepositoriesRequest, "workspaceId">) =>
+          answer(
+            bearers,
+            github,
+            new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES_SET, ORIGIN), {
+              method: "PUT",
+              headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
+              body: JSON.stringify({ workspaceId: workspace, ...change }),
+            }),
+          ).pipe(Effect.map(listed));
+
+        const some = yield* set({ repositories: ["ACME/relay", "acme/ledger"], checked: true });
+
+        const moved = yield* set({
+          repositories: ["acme/atlas"],
+          checked: true,
+          alsoUnchecked: ["acme/Relay"],
+        });
+
+        const grown = granting(7341, LATER_GRANTS);
+        const later = yield* readRepositories(bearers, grown, owner, workspace);
+
+        expect(
+          [before, some, moved, later].map((one) => [
+            appRepositoryNames(one.repositories),
+            appRepositoryNames(one.unchecked),
+          ]),
+        ).toEqual([
+          [[], ["acme/Atlas", "acme/ledger", "acme/relay"]],
+          [["acme/ledger", "acme/relay"], ["acme/Atlas"]],
+          [["acme/Atlas", "acme/ledger"], ["acme/relay"]],
+          [
+            ["acme/Atlas", "acme/ledger"],
+            ["acme/brand-new", "acme/relay"],
+          ],
+        ]);
+      }),
+  );
+
+  it.effect(
+    "an installation from before repositories were chosen keeps every one but those unchecked, whether a task or the list reads it first, and one GitHub adds later stays unchecked",
+    () =>
+      Effect.gen(function* () {
+        const { owner, bearers } = yield* openBearer;
+        const github = granting(7351, APP_GRANTS);
+        const workspace = yield* openInstallationWorkspace(owner, installationRow(7351));
+
+        yield* Database.use((db) =>
+          db.insert(workspaceUncheckedAppRepository).values({
+            organizationId: workspace,
+            repository: "Acme/Ledger",
+            uncheckedByUserId: owner,
+            uncheckedAt: new Date(1),
+          }),
+        );
+
+        const reached = yield* Effect.gen(function* () {
+          const app = yield* GitHubApp;
+
+          return yield* Effect.forEach(["acme/relay", "acme/ledger"], (name) =>
+            app.repositoryReach(workspace, name, undefined),
+          );
+        }).pipe(Effect.provide(github.layer));
+
+        const grown = granting(7351, LATER_GRANTS);
+        const later = yield* readRepositories(bearers, grown, owner, workspace);
+
+        expect(reached.map(Result.isSuccess)).toEqual([true, false]);
+        expect(appRepositoryNames(later.repositories)).toEqual(["acme/Atlas", "acme/relay"]);
+        expect(appRepositoryNames(later.unchecked)).toEqual(["acme/brand-new", "acme/ledger"]);
+      }),
+  );
+
   it.effect(
     "a workspace's owner unchecks one of the App's repositories, which the listing moves out of those a task may start on, a plain member may not, a name the App does not list is not found, and a check moves it back",
     () =>

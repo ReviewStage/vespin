@@ -152,6 +152,19 @@ export function isDemoRefusal(cause: unknown): boolean {
   return cause instanceof DemoRefusal;
 }
 
+export function toastFailure({
+  words,
+  ...failure
+}: ShownFailure & {
+  readonly words: string;
+}): void {
+  showToast({
+    words,
+    tone: STATUS_TONE.DANGER,
+    failure,
+  });
+}
+
 export function toastActFailure(failure: ShownFailure): void {
   if (isDemoRefusal(failure.cause)) {
     inviteFromDemo();
@@ -159,11 +172,7 @@ export function toastActFailure(failure: ShownFailure): void {
     return;
   }
 
-  showToast({
-    words: actFailureWords(failure.cause),
-    tone: STATUS_TONE.DANGER,
-    failure,
-  });
+  toastFailure({ ...failure, words: actFailureWords(failure.cause) });
 }
 
 export function pressAct<Kind extends PortActKind>(

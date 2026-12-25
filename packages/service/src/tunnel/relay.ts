@@ -18,7 +18,7 @@ import type { PortProxyRefused } from "../agents/sandbox-port-proxy.js";
 import type { SandboxOpen } from "../agents/terminal/agent-sandbox.js";
 import { EXCESS_KEYS } from "../core.js";
 import { jsonOf } from "../http/http-effect.js";
-import type { RelaySocket } from "../terminal/relay.js";
+import type { RelaySocket } from "../http/relay-socket.js";
 import { TUNNEL_BRIDGE_WORD, type TunnelBridge } from "./bridge.js";
 import { MIRROR_BRIDGE_STEP, type MirrorBridgeStep } from "./mirror-bridge.js";
 

@@ -1,7 +1,5 @@
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { SUPPORTED_MODELS } from "./supported-models.js";
-
-const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
+import { GEMINI_EFFORTS, SUPPORTED_MODELS } from "./supported-models.js";
 
 const GEMINI_FALLBACK_EFFORT: ReadonlyMap<string, string> = new Map([
   ["google/gemini-4-neon", "high"],

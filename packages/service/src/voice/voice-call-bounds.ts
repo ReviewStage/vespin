@@ -18,3 +18,11 @@ export const VOICE_CALL_LEASE = {
   FAILED_AGAIN: Duration.seconds(1),
   UNAVAILABLE_DELIVERIES: 60,
 } as const;
+
+export const VOICE_CALL_LIMIT = {
+  IDLE: Duration.minutes(5),
+  LONGEST: Duration.minutes(60),
+  WARN_AHEAD: Duration.minutes(2),
+  WARNING:
+    "This call ends automatically in two minutes. Tell the caller so now, in one short sentence.",
+} as const;

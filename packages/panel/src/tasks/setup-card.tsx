@@ -35,6 +35,7 @@ import {
   type SetupPress,
   setupManagerFace,
   setupManagerId,
+  setupManagerPrivate,
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
@@ -66,7 +67,7 @@ import {
   SetupCard,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
@@ -89,6 +90,7 @@ import {
 import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
 import { useOpenSkillFile } from "./open-skill-file.js";
+import { PrivateName } from "./private-name.js";
 import {
   type InstalledSkillChip,
   installedSkillChips,
@@ -302,13 +304,13 @@ function TitleWords({ card }: { card: SetupCardView }): ReactNode {
   const { named, title } = card;
   const at = named === undefined ? -1 : title.indexOf(named.name);
 
-  if (named === undefined || at === -1) return title;
+  if (named === undefined || at === -1) return <ReplayPrivate>{title}</ReplayPrivate>;
 
   return (
     <>
-      {title.slice(0, at)}
+      <ReplayPrivate>{title.slice(0, at)}</ReplayPrivate>
       <NamedChip named={named} />
-      {title.slice(at + named.name.length)}
+      <ReplayPrivate>{title.slice(at + named.name.length)}</ReplayPrivate>
     </>
   );
 }
@@ -318,7 +320,10 @@ function InstallTitle({ lead, install }: { lead: string; install: SkillInstallCa
 
   return (
     <>
-      {lead} {linkChip(install.href, install.repository, doors) ?? install.repository}
+      {lead}{" "}
+      {linkChip(install.href, install.repository, doors) ?? (
+        <ReplayPrivate>{install.repository}</ReplayPrivate>
+      )}
     </>
   );
 }
@@ -333,7 +338,7 @@ function InstalledChip({
   const openSkillFile = useOpenSkillFile();
   const { installed } = chip;
 
-  if (installed === undefined) return chip.name;
+  if (installed === undefined) return <ReplayPrivate>{chip.name}</ReplayPrivate>;
 
   return (
     <SkillRef
@@ -358,7 +363,8 @@ function InstalledNames({ installed }: { installed: InstalledSkills }): ReactNod
   const listed = useQuery(installedSkillsQuery(workspaceId)).data;
   const chips = installedSkillChips(install, listed);
 
-  if (!chips.some((chip) => chip.installed !== undefined)) return install.skills.join(", ");
+  if (!chips.some((chip) => chip.installed !== undefined))
+    return <ReplayPrivate>{install.skills.join(", ")}</ReplayPrivate>;
 
   return chips.map((chip, at) => (
     <Fragment key={chip.name}>
@@ -407,21 +413,25 @@ function SetupCardDrawn({
             <InstallTitle lead={install.lead} install={install} />
           ) : installed !== undefined ? (
             <InstallTitle lead={installed.install.installedLead} install={installed.install} />
+          ) : setupManagerPrivate(card) ? (
+            <PrivateName isPrivate>
+              <ReplayPrivate>{card.title}</ReplayPrivate>
+            </PrivateName>
           ) : card.account === undefined ? (
             <TitleWords card={card} />
           ) : (
             <>
-              <TitleWords card={card} /> · <ReplayWords masked>{card.account}</ReplayWords>
+              <TitleWords card={card} /> · <ReplayPrivate>{card.account}</ReplayPrivate>
             </>
           )
         }
         description={
           install !== undefined ? (
-            install.detail
+            <ReplayPrivate>{install.detail}</ReplayPrivate>
           ) : installed !== undefined ? (
             <InstalledNames installed={installed} />
           ) : (
-            card.detail
+            <ReplayPrivate>{card.detail}</ReplayPrivate>
           )
         }
         descriptionWraps={install !== undefined || installed !== undefined}

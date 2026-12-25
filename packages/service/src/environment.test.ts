@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import {
+  KEY_RING_FAULT,
+  PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
+} from "@repo/database/models/provider-key-seal";
 import { ConfigProvider, Effect, Layer, Logger, Redacted } from "effect";
 import { test } from "vitest";
 import {
@@ -45,6 +49,31 @@ test("a blank secret, empty or spaces alone, reads as unset", async () => {
   }
 });
 
+test("a malformed or duplicated key ring is logged by its fault, never its value, and an unset or readable one is not", async () => {
+  const key = Buffer.alloc(32, 7).toString("base64");
+
+  for (const [ring, fault] of [
+    [undefined, undefined],
+    [`1:${key}`, undefined],
+    ["1:not-a-32-byte-key", KEY_RING_FAULT.MALFORMED],
+    [`1:${key},1:${key}`, KEY_RING_FAULT.DUPLICATE],
+  ] as const) {
+    const logged: string[] = [];
+    await environmentOver({ [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: ring }, logged);
+
+    assert.deepEqual(
+      logged,
+      fault === undefined
+        ? []
+        : [
+            JSON.stringify([
+              `${PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS} cannot be read: ${fault}`,
+            ]),
+          ],
+    );
+  }
+});
+
 test("a Preview's stand-in API keys are read on a Preview alone, and production and a local run read none and stand off Preview, set or not", async () => {
   const standIns = {
     PREVIEW_ANTHROPIC_API_KEY: "sk-ant-preview-stand-in-1111",
@@ -68,5 +97,27 @@ test("a Preview's stand-in API keys are read on a Preview alone, and production 
     const elsewhere = await environmentOver({ ...standIns, VERCEL_ENV: deployment });
     assert.deepEqual(elsewhere.previewApiKeys, {}, String(deployment));
     assert.equal(elsewhere.onPreview, false, String(deployment));
+  }
+});
+
+test("the deployment's origin is the named one, else production's own host in production, else the deployment's host", async () => {
+  const hosts = {
+    APP_DEPLOYMENT_ORIGIN: undefined,
+    VERCEL_PROJECT_PRODUCTION_URL: "app.test",
+    VERCEL_URL: "build.app.test",
+  };
+
+  for (const [variables, origin] of [
+    [
+      { APP_DEPLOYMENT_ORIGIN: " http://named.test ", VERCEL_ENV: "production" },
+      "http://named.test",
+    ],
+    [{ APP_DEPLOYMENT_ORIGIN: " ", VERCEL_ENV: "production" }, "https://app.test"],
+    [{ VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "" }, "https://build.app.test"],
+    [{ VERCEL_ENV: "preview" }, "https://build.app.test"],
+    [{ VERCEL_ENV: undefined, VERCEL_URL: undefined }, undefined],
+  ] as const) {
+    const environment = await environmentOver({ ...hosts, ...variables });
+    assert.equal(environment.deploymentOrigin, origin, JSON.stringify(variables));
   }
 });

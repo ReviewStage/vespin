@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
+import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import {
   CONNECTION_PREVIEW_PROVIDER,
   type ConnectionPreviewProvider,
@@ -11,12 +12,16 @@ import {
   type LinkPreview,
   type LinkPreviewAnswer,
 } from "@repo/features/link-preview-wire";
+import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import type { WireRecord, WireValue } from "@repo/wire";
-import { Duration, Effect, Option, Result, Schema } from "effect";
+import { type Cause, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import type { GitHubApp } from "../github/github-app.js";
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
-import { readIntegrationConnections } from "../integrations/integration-store.js";
+import {
+  type IntegrationOwner,
+  readIntegrationConnections,
+} from "../integrations/integration-store.js";
 import { grantAccessToken, memberIntegrationGrant } from "../integrations/integration-token.js";
 import { INTEGRATION, integrationDialect } from "../integrations/integrations.js";
 import { bearerCredential, readMcpTool, toolResultJson } from "../integrations/mcp-tools.js";
@@ -29,7 +34,7 @@ export type ConnectionReadServices =
   | HttpClient.HttpClient;
 
 export type ConnectionToolRead<R> = <A>(
-  userId: string,
+  owner: IntegrationOwner,
   provider: ConnectionPreviewProvider,
   tool: string,
   input: WireRecord,
@@ -201,13 +206,13 @@ const PREVIEW_OF = {
 >;
 
 const toolThroughConnection = Effect.fnUntraced(function* (
-  userId: string,
+  owner: IntegrationOwner,
   provider: ConnectionPreviewProvider,
   connection: { readonly connectionName: string; readonly connectSubject: string },
   tool: string,
   input: WireRecord,
 ) {
-  const grant = yield* memberIntegrationGrant({ provider, ...connection }, userId);
+  const grant = yield* memberIntegrationGrant({ provider, ...connection }, owner);
 
   if (Result.isFailure(grant)) return undefined;
   const token = yield* grantAccessToken(grant.success, { fresh: false });
@@ -224,25 +229,34 @@ const toolThroughConnection = Effect.fnUntraced(function* (
   );
 });
 
+function unreadLogged(what: string, cause: Cause.Cause<unknown>): Effect.Effect<undefined> {
+  return Effect.as(
+    Effect.logWarning(`a link was not read through ${what}: ${causeKind(cause)}`),
+    undefined,
+  );
+}
+
 export function readThroughOwnConnections<A>(
-  userId: string,
+  owner: IntegrationOwner,
   provider: ConnectionPreviewProvider,
   tool: string,
   input: WireRecord,
   accept: (result: WireValue) => A | undefined,
 ): Effect.Effect<A | undefined, never, ConnectionReadServices> {
-  return Effect.gen(function* () {
-    const rows = yield* readIntegrationConnections(userId);
+  const readOwn = Effect.gen(function* () {
+    const rows = yield* readIntegrationConnections(owner);
 
     const own = rows.filter(
       (row) => row.provider === provider && row.status === INTEGRATION_ROW_STATUS.CONNECTED,
     );
 
     for (const row of own) {
-      const result = yield* toolThroughConnection(userId, provider, row, tool, input).pipe(
-        Effect.timeoutOption(CONNECTION_READ.ATTEMPT_DEADLINE),
-        Effect.map(Option.getOrUndefined),
-        Effect.catchCause(() => Effect.succeed(undefined)),
+      const result = yield* catchAllButInterrupt(
+        toolThroughConnection(owner, provider, row, tool, input).pipe(
+          Effect.timeoutOption(CONNECTION_READ.ATTEMPT_DEADLINE),
+          Effect.map(Option.getOrUndefined),
+        ),
+        (cause) => unreadLogged(`a ${INTEGRATION_NAME[provider]} connection`, cause),
       );
 
       const read = result === undefined ? undefined : accept(result);
@@ -251,20 +265,24 @@ export function readThroughOwnConnections<A>(
     }
 
     return undefined;
-  }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
+  });
+
+  return catchAllButInterrupt(readOwn, (cause) =>
+    unreadLogged(`the ${INTEGRATION_NAME[provider]} connections`, cause),
+  );
 }
 
 export const readConnectionPreview = /* @__PURE__ */ Effect.fn("web/connectionPreview")(function* <
   R,
 >(
-  userId: string,
+  owner: IntegrationOwner,
   href: string,
   route: LinkPreviewRoute,
   read: ConnectionToolRead<R>,
 ): Effect.fn.Return<LinkPreviewAnswer, never, R> {
   const tool = PREVIEW_TOOL[route.provider];
 
-  const preview = yield* read(userId, route.provider, tool.NAME, tool.INPUT(route.ref), (result) =>
+  const preview = yield* read(owner, route.provider, tool.NAME, tool.INPUT(route.ref), (result) =>
     PREVIEW_OF[route.provider](href, route, result),
   );
 

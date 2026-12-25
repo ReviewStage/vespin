@@ -552,7 +552,7 @@ const continueCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Continue an agent as a new one on its task, handed its brief and transcript, as the app's Continue does; the agent is stopped, and the new one runs as you, on your own plan. --at forks it at a message instead, and it goes on",
+    "Continue an agent as a new one on its task, handed its brief and transcript, as the app's Continue does; the agent is stopped and archived (one in a device's folder is only stopped), and the new one runs as you, on your own plan. --at forks it at a message instead, and it goes on",
   ),
   Command.withExamples([
     {
@@ -596,6 +596,7 @@ const viewCommand = Command.make("view", { agent: agentArgument }, ({ agent: id 
         `${agent.title ?? agent.model}`,
         ...columns([
           ["Status", agent.status],
+          ...(agent.isPrivate === true ? [["Visibility", "private"]] : []),
           ["Model", `${agent.model} (${agent.effort})`],
           ["Repository", agent.repository ?? "none"],
           ["Sandbox branch", agent.branch ?? "none"],
@@ -771,7 +772,7 @@ const sendCommand = Command.make(
         const answered = yield* askService(
           hosted.messages.queue,
           { params: { id }, body: { change: QUEUE_CHANGE.ADD, id: messageId, text } },
-          HOSTED_DEADLINE.USUAL,
+          HOSTED_DEADLINE.STEER,
           QUEUE_REFUSAL_WORDS,
         );
 

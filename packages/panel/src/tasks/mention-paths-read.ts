@@ -6,16 +6,16 @@ import {
 } from "@repo/features/mention-offer";
 import { TASK_TREE_ENTRY, type TaskTreeAnswer } from "@repo/features/task-wire";
 import type { RepositoryReadPlace } from "@repo/host/app-state";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useQueries } from "@tanstack/react-query";
 import { Array as Arr } from "effect";
 import { useMemo } from "react";
 import {
   repositoryListsQuery,
-  repositoryListsRetryMutation,
   repositoryPathsQuery,
-  repositoryPathsRetryMutation,
   repositoryReadPlace,
-  repositoryScope,
+  retryLiveRead,
+  useLiveRead,
 } from "../live-reads.js";
 
 export interface MentionPathsPlace {
@@ -135,14 +135,12 @@ export function useMentionPathsRead(place: MentionPathsPlace, open: boolean): Me
   const { taskId, workspace, workspaceId, repository } = place;
   const every = taskId === undefined && place.everyRepository && workspaceId !== undefined;
 
-  const listing = useQuery({
+  const { held: listing, retry: retryListing } = useLiveRead({
     ...repositoryListsQuery(every ? workspaceId : undefined),
     enabled: open && every,
   });
 
-  const retryListing = useMutation(repositoryListsRetryMutation());
-  const retryPaths = useMutation(repositoryPathsRetryMutation());
-  const listedRepositories = listing.data?.repositories;
+  const listedRepositories = heldValue(listing)?.repositories;
 
   const reads = useMemo(
     () =>
@@ -163,16 +161,16 @@ export function useMentionPathsRead(place: MentionPathsPlace, open: boolean): Me
     [workspace, repository, every, reads, answers],
   );
 
-  const listingFailed = every && listing.isError;
-  const listingReading = every && listedRepositories === undefined && !listing.isError;
+  const listingFailed = every && listing.standing === HELD_STANDING.NEVER_FAILED;
+  const listingReading = every && listing.standing === HELD_STANDING.NEVER;
 
   const retry = (): void => {
-    if (listingFailed && workspaceId !== undefined) {
-      retryListing.mutate(repositoryScope(workspaceId));
-    }
+    if (listingFailed) void retryListing();
 
     reads.forEach((read, at) => {
-      if (answers[at] === PATHS_READ.FAILED) retryPaths.mutate(read.place);
+      if (answers[at] === PATHS_READ.FAILED) {
+        void retryLiveRead(repositoryPathsQuery(read.place)).catch(() => undefined);
+      }
     });
   };
 

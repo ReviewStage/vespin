@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readQueuedFile } from "@repo/database/models/agent-queue-store";
 import { hasRepository } from "@repo/database/models/agent-store";
 import { readServedConversationPicture } from "@repo/database/models/conversation-pictures";
@@ -126,7 +127,9 @@ const inboxAttachmentEndpoint = /* @__PURE__ */ Effect.fn("web/inboxAttachmentEn
   const userId = yield* resolvedUserId(seams, request);
 
   const found = yield* hostedStoreOrUnavailable(
-    readServedInboxAttachment(userId, itemId, attachmentId, playableVideoOf(request)),
+    Effect.flatMap(memberDb(userId), (db) =>
+      readServedInboxAttachment(db, itemId, attachmentId, playableVideoOf(request)),
+    ),
   );
 
   if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

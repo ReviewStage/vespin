@@ -1,8 +1,9 @@
 import { pinStampsAfter } from "./pin-order.js";
 import { markedAs, type ReadMark } from "./read-mark.js";
-import type { TaskPriority, TaskSummary } from "./task-wire.js";
+import type { TaskPriority, TaskStatus, TaskSummary } from "./task-wire.js";
 
 export const TASK_HELD = {
+  STATUS: "status",
   PRIORITY: "priority",
   ASSIGNEE: "assignee",
   PIN: "pin",
@@ -17,6 +18,7 @@ interface HeldAssignee {
 }
 
 export type TaskHeldWrite =
+  | { readonly kind: typeof TASK_HELD.STATUS; readonly status: TaskStatus }
   | { readonly kind: typeof TASK_HELD.PRIORITY; readonly priority: TaskPriority }
   | { readonly kind: typeof TASK_HELD.ASSIGNEE; readonly assignee: HeldAssignee | null }
   | { readonly kind: typeof TASK_HELD.PIN; readonly pinned: boolean; readonly at: number }
@@ -28,6 +30,8 @@ export const NO_HELD_TASK_WRITES: HeldTaskWrites = new Map();
 
 function withWrite(task: TaskSummary, write: TaskHeldWrite): TaskSummary {
   switch (write.kind) {
+    case TASK_HELD.STATUS:
+      return { ...task, status: write.status };
     case TASK_HELD.PRIORITY:
       return { ...task, priority: write.priority };
     case TASK_HELD.ASSIGNEE: {

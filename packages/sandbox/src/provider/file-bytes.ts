@@ -1,20 +1,26 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { createGzip } from "node:zlib";
-import type { ProviderInstance } from "computesdk";
+import type { CommandResult, ProviderInstance } from "computesdk";
 import { pack } from "tar-stream";
 import type { SandboxFileBytes } from "../compute-sandbox.js";
 import type { SandboxFile } from "../vocabulary.js";
 
 const UPLOAD_TEMP_PREFIX = "/tmp/.vespin-files-";
 
-const ARCHIVE_FILENAME = "archive.tgz.b64";
+const ARCHIVE_SUFFIX = ".tgz.b64";
+
+const ARCHIVE_MODE = 0o600;
 
 const SHARED_UMASK = "0022";
 
 const COMMAND_TIMEOUT_MS = 180_000;
 
-const MISSING_FILE_PATTERN = /no such file or directory/iu;
+const READ_CHUNK_BYTES = 512 * 1024;
+
+const MISSING_FILE_PATTERN = /no such file/iu;
+
+const FILE_SIZE_PATTERN = /^\d+$/u;
 
 interface TarFileEntry {
   readonly name: string;
@@ -87,13 +93,34 @@ async function packTarGz(entries: readonly TarFileEntry[]): Promise<Buffer> {
   return collected;
 }
 
-async function cleanupStaging(
+interface StagedArchive {
+  readonly path: string;
+  readonly landing: string;
+}
+
+async function archiveStaged(
   instance: ProviderInstance,
-  tempDir: string,
-  tempPath: string,
-): Promise<void> {
-  await instance.filesystem.remove(tempPath).catch(() => undefined);
-  await instance.filesystem.remove(tempDir).catch(() => undefined);
+  entries: readonly TarFileEntry[],
+  directory: string,
+  signal: AbortSignal,
+): Promise<StagedArchive> {
+  signal.throwIfAborted();
+  const encoded = (await packTarGz(entries)).toString("base64");
+  const path = `${UPLOAD_TEMP_PREFIX}${randomUUID()}${ARCHIVE_SUFFIX}`;
+
+  try {
+    signal.throwIfAborted();
+    await instance.filesystem.writeFile(path, encoded, { mode: ARCHIVE_MODE });
+    signal.throwIfAborted();
+  } catch (cause) {
+    await instance.filesystem.remove(path).catch(() => undefined);
+    throw cause;
+  }
+
+  return {
+    path,
+    landing: `f=${shellWord(path)}; trap 'rm -f -- "$f"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${shellWord(directory)}`,
+  };
 }
 
 async function extractBatch(
@@ -102,40 +129,10 @@ async function extractBatch(
   directory: string,
   signal: AbortSignal,
 ): Promise<void> {
-  signal.throwIfAborted();
-  const encoded = (await packTarGz(entries)).toString("base64");
-  const tempDir = `${UPLOAD_TEMP_PREFIX}${randomUUID()}`;
-  const tempPath = `${tempDir}/${ARCHIVE_FILENAME}`;
-  const quotedTempDir = shellWord(tempDir);
-  const quotedTempPath = shellWord(tempPath);
-  const quotedDir = shellWord(directory);
+  const { path, landing } = await archiveStaged(instance, entries, directory, signal);
 
   try {
-    signal.throwIfAborted();
-
-    const prepared = await instance.runCommand(`mkdir -m 0700 -- ${quotedTempDir}`, {
-      timeout: COMMAND_TIMEOUT_MS,
-    });
-
-    if (prepared.exitCode !== 0) {
-      const detail = prepared.stderr.trim();
-
-      throw new Error(
-        detail === ""
-          ? `failed to prepare upload directory (exit ${prepared.exitCode})`
-          : `failed to prepare upload directory (exit ${prepared.exitCode}): ${detail}`,
-      );
-    }
-
-    signal.throwIfAborted();
-    await instance.filesystem.writeFile(tempPath, encoded);
-
-    signal.throwIfAborted();
-
-    const result = await instance.runCommand(
-      `d=${quotedTempDir}; f=${quotedTempPath}; trap 'rm -rf -- "$d"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${quotedDir}`,
-      { timeout: COMMAND_TIMEOUT_MS },
-    );
+    const result = await instance.runCommand(landing, { timeout: COMMAND_TIMEOUT_MS });
 
     if (result.exitCode !== 0) {
       const detail = result.stderr.trim();
@@ -147,24 +144,16 @@ async function extractBatch(
       );
     }
   } catch (cause) {
-    await cleanupStaging(instance, tempDir, tempPath);
+    await instance.filesystem.remove(path).catch(() => undefined);
     throw cause;
   }
 }
 
-async function writeComputeFiles(
-  instance: ProviderInstance,
-  files: readonly SandboxFile[],
-  signal: AbortSignal,
-): Promise<void> {
-  const unique = lastOfEachPath(files);
-
-  if (unique.length === 0) return;
-
+function entriesOf(files: readonly SandboxFile[]) {
   const absolute: TarFileEntry[] = [];
   const relative: TarFileEntry[] = [];
 
-  for (const file of unique) {
+  for (const file of lastOfEachPath(files)) {
     const path = normalizedPath(file.path);
 
     if (path.startsWith("/")) {
@@ -178,17 +167,79 @@ async function writeComputeFiles(
     }
   }
 
+  return { absolute, relative };
+}
+
+async function stageComputeFiles(
+  instance: ProviderInstance,
+  files: readonly SandboxFile[],
+  signal: AbortSignal,
+): Promise<string> {
+  const { absolute, relative } = entriesOf(files);
+  const [stray] = relative;
+
+  if (stray !== undefined) throw new Error(`cannot stage a relative path: ${stray.name}`);
+
+  return (await archiveStaged(instance, absolute, "/", signal)).landing;
+}
+
+async function writeComputeFiles(
+  instance: ProviderInstance,
+  files: readonly SandboxFile[],
+  signal: AbortSignal,
+): Promise<void> {
+  const { absolute, relative } = entriesOf(files);
+
   if (absolute.length > 0) await extractBatch(instance, absolute, "/", signal);
 
   if (relative.length > 0) await extractBatch(instance, relative, ".", signal);
 }
 
-function readProducerCommand(maxBytes: number): string {
-  if (maxBytes === Number.POSITIVE_INFINITY) return 'cat -- "$p"';
+function byteLimit(maxBytes: number): number {
+  if (maxBytes === Number.POSITIVE_INFINITY) return maxBytes;
 
-  const limit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0;
+  return Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0;
+}
 
-  return `head -c ${limit} -- "$p"`;
+function firstChunkScript(path: string, maxBytes: number): string {
+  return [
+    "LC_ALL=C",
+    "export LC_ALL",
+    `p=${shellWord(path)}`,
+    'if [ -d "$p" ]; then printf "is a directory: %s\\n" "$p" >&2; exit 1; fi',
+    'size=$(wc -c < "$p") || exit 1',
+    "size=$(($size))",
+    `count=${maxBytes}`,
+    'if [ "$size" -lt "$count" ]; then count=$size; fi',
+    'printf "%s\\n" "$size"',
+    'if [ "$count" -gt 0 ]; then head -c "$count" < "$p" | base64; fi',
+  ].join("\n");
+}
+
+function laterChunkScript(path: string, offset: number, byteCount: number): string {
+  return `tail -c +${offset + 1} < ${shellWord(path)} | head -c ${byteCount} | base64`;
+}
+
+function readFailure(result: CommandResult): Error {
+  const detail = result.stderr.trim();
+
+  return new Error(
+    detail === ""
+      ? `failed to read file (exit ${result.exitCode})`
+      : `failed to read file (exit ${result.exitCode}): ${detail}`,
+  );
+}
+
+function decodedChunk(encoded: string, expectedBytes: number): Buffer {
+  const chunk = Buffer.from(encoded, "base64");
+
+  if (chunk.byteLength !== expectedBytes) {
+    throw new Error(
+      `failed to read file: got ${chunk.byteLength} of the ${expectedBytes} bytes asked for`,
+    );
+  }
+
+  return chunk;
 }
 
 async function readComputeFile(
@@ -198,38 +249,48 @@ async function readComputeFile(
   signal: AbortSignal,
 ): Promise<Uint8Array | undefined> {
   signal.throwIfAborted();
-  const quotedPath = shellWord(path);
-  const producer = readProducerCommand(maxBytes);
+  const limit = byteLimit(maxBytes);
 
-  const script = [
-    "LC_ALL=C",
-    "export LC_ALL",
-    `p=${quotedPath}`,
-    'if [ -d "$p" ]; then printf "is a directory: %s\\n" "$p" >&2; exit 1; fi',
-    "exec 3>&1",
-    `hs=$( { { ${producer}; printf '%s' $? >&4; } | base64 >&3; } 4>&1 )`,
-    "bs=$?",
-    '[ "$hs" = 0 ] && [ "$bs" = 0 ]',
-  ].join("\n");
+  const first = await instance.runCommand(
+    firstChunkScript(path, Math.min(READ_CHUNK_BYTES, limit)),
+    { timeout: COMMAND_TIMEOUT_MS },
+  );
 
-  const result = await instance.runCommand(script, { timeout: COMMAND_TIMEOUT_MS });
+  if (first.exitCode !== 0) {
+    if (MISSING_FILE_PATTERN.test(first.stderr)) return undefined;
 
-  if (result.exitCode !== 0) {
-    if (MISSING_FILE_PATTERN.test(result.stderr)) return undefined;
-
-    const detail = result.stderr.trim();
-
-    throw new Error(
-      detail === ""
-        ? `failed to read file (exit ${result.exitCode})`
-        : `failed to read file (exit ${result.exitCode}): ${detail}`,
-    );
+    throw readFailure(first);
   }
 
-  return new Uint8Array(Buffer.from(result.stdout, "base64"));
+  const sizeEnd = first.stdout.indexOf("\n");
+  const size = first.stdout.slice(0, Math.max(0, sizeEnd));
+
+  if (!FILE_SIZE_PATTERN.test(size)) throw new Error("failed to read file: its size is missing");
+
+  const expected = Math.min(Number(size), limit);
+
+  const chunks = [
+    decodedChunk(first.stdout.slice(sizeEnd + 1), Math.min(READ_CHUNK_BYTES, expected)),
+  ];
+
+  for (let offset = READ_CHUNK_BYTES; offset < expected; offset += READ_CHUNK_BYTES) {
+    signal.throwIfAborted();
+    const byteCount = Math.min(READ_CHUNK_BYTES, expected - offset);
+
+    const next = await instance.runCommand(laterChunkScript(path, offset, byteCount), {
+      timeout: COMMAND_TIMEOUT_MS,
+    });
+
+    if (next.exitCode !== 0) throw readFailure(next);
+
+    chunks.push(decodedChunk(next.stdout, byteCount));
+  }
+
+  return new Uint8Array(Buffer.concat(chunks, expected));
 }
 
 export const COMPUTE_FILE_BYTES: SandboxFileBytes = {
   write: writeComputeFiles,
+  stage: stageComputeFiles,
   read: readComputeFile,
 };

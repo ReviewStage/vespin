@@ -4,9 +4,9 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
-import { createTask } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   openAgentOnOwnTask,
   openManagerAgent,
@@ -193,7 +193,7 @@ it.layer(getTestDB())("a sandbox's git credential helper asking the service", (i
   );
 
   it.effect.each(Object.values(BOX_AGENT))(
-    "answers a %s's git read helper with a workspace-wide token that can only read contents, and its default ask with one that can write",
+    "answers a %s's git read helper with a token on every checked repository that can only read contents, and its default ask with one that can write",
     (kind) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -226,10 +226,10 @@ it.layer(getTestDB())("a sandbox's git credential helper asking the service", (i
             read: 200,
             readPassword: true,
             readPermissions: { contents: "read" },
-            readRepositories: undefined,
+            readRepositories: ["Relay", "api"],
             written: 200,
             writesContents: "write",
-            writeRepositories: undefined,
+            writeRepositories: ["Relay", "api"],
           });
         }),
       ),

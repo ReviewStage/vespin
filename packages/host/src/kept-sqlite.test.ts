@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
@@ -969,6 +969,44 @@ it.effect(
         moved: false,
         held: true,
         rotatedAway: undefined,
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "a collection written more than 1,000 times keeps its newest 1,000 log rows and every kept row",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const rows = rowsOf(DRAWN, 1_005, 8);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* storeAt(file);
+
+          const synced = yield* syncedCollection(
+            (row: Row) => row.id,
+            keptCollectionsOver(store).keep(DRAWN),
+          );
+
+          for (const [id, row] of rows) synced.patch(new Map([[id, row]]), []);
+          yield* Effect.promise(() => synced.collection.stateWhenReady());
+        }),
+      );
+
+      const logged = yield* Effect.promise(async () => {
+        const raw = nodeSqlitePrimitives(file);
+        const [log] = await raw.all("SELECT COUNT(*) AS count FROM applied_tx", []);
+        await raw.close();
+
+        return log?.count;
+      });
+
+      const reopened = yield* storeAt(file);
+
+      expect({ logged, kept: yield* drawnFrom(reopened, DRAWN) }).toEqual({
+        logged: 1_000,
+        kept: [...rows.keys()].sort(),
       });
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );

@@ -1,13 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 
 export const ROOT_FOLDER = "vespin-host";
-
-const STAMP = "2026-01-01T00:00:00Z";
-
-const GNU_TAR = process.platform === DEVICE_PLATFORM.DARWIN ? "gtar" : "tar";
 
 export interface ReleaseSources {
   readonly daemon: string;
@@ -33,22 +27,4 @@ export function stagedRelease(root: string, sources: ReleaseSources): void {
     copyFileSync(sources[file.from], join(root, file.to));
     chmodSync(join(root, file.to), file.mode);
   }
-}
-
-export function packedRelease(staging: string, tarball: string): void {
-  execFileSync(GNU_TAR, [
-    "--create",
-    "--gzip",
-    "--file",
-    tarball,
-    "--directory",
-    staging,
-    "--owner=0",
-    "--group=0",
-    "--numeric-owner",
-    "--mode=go-w,a-s",
-    "--sort=name",
-    `--mtime=${STAMP}`,
-    ROOT_FOLDER,
-  ]);
 }

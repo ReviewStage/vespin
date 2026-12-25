@@ -41,7 +41,7 @@ import {
 } from "../use-app-state.js";
 import { LINKED_PREVIEW, useChipPreview } from "./message-preview-read.js";
 
-function useAgentReach(agentId: string | undefined): ChipReach {
+function useAgentRead(agentId: string | undefined) {
   const row = useTaskListRow(useTaskListCollections().agents, agentId);
   const listing = useAppStateSlice(selectAgentsListed);
   const pending = useAgentPending(agentId);
@@ -54,14 +54,45 @@ function useAgentReach(agentId: string | undefined): ChipReach {
     !pending;
 
   const held = useHeld(shownAgentQuery(unlisted ? agentId : undefined));
+  const found = heldValue(held);
 
-  if (agentId === undefined) return CHIP_REACH.OPEN;
+  return {
+    agent: row ?? found,
+    reach: agentChipReach({
+      listed: row !== undefined,
+      found: found !== undefined,
+      gone: held.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(held.cause),
+    }),
+  };
+}
 
-  return agentChipReach({
-    listed: row !== undefined,
-    found: heldValue(held) !== undefined,
-    gone: held.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(held.cause),
-  });
+function useAgentReach(agentId: string | undefined): ChipReach {
+  const { reach } = useAgentRead(agentId);
+
+  return agentId === undefined ? CHIP_REACH.OPEN : reach;
+}
+
+export const AGENT_ABSENCE = {
+  ARCHIVED: "archived",
+  OTHER_TASK: "other-task",
+  UNREACHABLE: "unreachable",
+} as const;
+
+export type AgentAbsence = (typeof AGENT_ABSENCE)[keyof typeof AGENT_ABSENCE];
+
+export function useAgentAbsence(
+  agentId: string,
+  taskId: string | undefined,
+): AgentAbsence | undefined {
+  const { agent, reach } = useAgentRead(agentId);
+
+  if (reach === CHIP_REACH.CLOSED) return AGENT_ABSENCE.UNREACHABLE;
+
+  if (agent === undefined) return undefined;
+
+  if (agent.archivedAt !== undefined) return AGENT_ABSENCE.ARCHIVED;
+
+  return taskId === undefined || agent.taskId === taskId ? undefined : AGENT_ABSENCE.OTHER_TASK;
 }
 
 const QUOTE_OF_PREVIEW = {

@@ -1,6 +1,4 @@
 import { liveStatementOf } from "@repo/database/core/live-statement";
-import type { StoreFailure } from "@repo/database/core/query";
-import { readTaskHeader } from "@repo/database/models/task-store";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -11,61 +9,58 @@ import {
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
+  managerMemberSync,
   memberSync,
   taskSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { TASK_INBOX_READ } from "@repo/features/inbox-live";
-import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   taskInboxDeltaStatements,
   taskInboxLiveStatements,
-  taskInboxLost,
   taskInboxWithheld,
 } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
-export const ITEM_GATES = [memberSync, githubPersonalTokenSync, githubRepositoryReadSync] as const;
+export const ITEM_GATES = [
+  memberSync,
+  managerMemberSync,
+  githubPersonalTokenSync,
+  githubRepositoryReadSync,
+] as const;
 
-export const SCOPE_INBOX_READS = [
-  inboxItemSync,
+export const INBOX_THREAD_TABLES = [
   inboxMessageSync,
   inboxItemReadSync,
   laterItemSync,
   attachmentSync,
+  userSync,
+] as const;
+
+export const SCOPE_INBOX_READS = [
+  inboxItemSync,
   taskSync,
   agentSync,
-  userSync,
+  ...INBOX_THREAD_TABLES,
   ...ITEM_GATES,
 ] as const;
 
-function found<A, R>(read: Effect.Effect<Option.Option<A>, StoreFailure, R>) {
-  return Effect.flatMap(hostedStoreOrUnavailable(read), (row) =>
-    Option.isNone(row) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
-  );
-}
-
 export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
-  reads: SCOPE_INBOX_READS,
+  scope: { of: LIVE_SCOPE.TASK_ITEMS, within: { of: LIVE_SCOPE.TASK, id: "id" } },
+  reads: [...INBOX_THREAD_TABLES, ...ITEM_GATES],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id }) => taskInboxLiveStatements({ userId }, id),
-  admit: ({ userId, id }) => found(readTaskHeader(userId, id)),
+  statements: ({ userId, id }, reached) => taskInboxLiveStatements({ userId }, id, reached),
   delta: {
-    whole: [],
     anyTopic: [memberSync],
     own: { items: inboxItemSync },
-    withheld: ({ userId }, moved) => ({
-      items: liveStatementOf(taskInboxWithheld(userId, moved)),
+    withheld: (_params, moved, reached) => ({
+      items: liveStatementOf(taskInboxWithheld(moved, reached)),
     }),
-    lost: (_params, moved) => {
-      const lost = taskInboxLost(moved);
-
-      return lost === undefined ? undefined : liveStatementOf(lost);
-    },
-    statements: ({ userId, id }, moved) => taskInboxDeltaStatements({ userId }, id, moved),
+    statements: ({ userId, id }, moved, reached) =>
+      taskInboxDeltaStatements({ userId }, id, moved, reached),
   },
 });

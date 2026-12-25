@@ -4,8 +4,6 @@ import { fileURLToPath } from "node:url";
 
 import { Schema } from "effect";
 
-export const SANDBOX_DELETE_GUARD_RULE = "vespin/sandbox-delete-in-one-place";
-
 const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const NonEmpty = Schema.NonEmptyString;
@@ -31,11 +29,5 @@ export function isExemptFile(file: string): boolean {
     ) ||
     /\.test\.[cm]?[jt]sx?$/u.test(file) ||
     /(?:^|\/)(?:tests|testing)\//u.test(file)
-  );
-}
-
-export function namesSandboxDelete(text: string): boolean {
-  return (
-    text.includes("@repo/sandbox") || [...DELETE_HELPERS].some((helper) => text.includes(helper))
   );
 }

@@ -1,15 +1,25 @@
-import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { fixedBearer, HOSTED_SERVICE_PATH } from "@repo/features";
 import { CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
-import { type LiveSocketAsk, liveSocketAskSchema } from "@repo/features/live-wire";
+import { LIVE_READ_HOLD, type LiveSocketAsk, liveSocketAskSchema } from "@repo/features/live-wire";
 import type {
   OpenTerminalSocket,
   TerminalSocketArrival,
   TerminalSocketOpening,
 } from "@repo/features/relay-socket";
-import { type Cause, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
+import {
+  type Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Latch,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 import { liveSocketClient } from "./live-socket.js";
 
 const SERVICE = "https://app.test";
@@ -37,8 +47,6 @@ const scriptedSocket = Effect.gen(function* () {
               ),
             )
           : Effect.void,
-      pause: Effect.void,
-      resume: Effect.void,
     },
   };
 
@@ -56,12 +64,14 @@ const scriptedSocket = Effect.gen(function* () {
 type Scripted = Effect.Success<typeof scriptedSocket>;
 
 const scriptedRelay = Effect.gen(function* () {
+  const gate = yield* Latch.make(true);
   const opened = yield* Queue.unbounded<Scripted>();
   const addresses: string[] = [];
 
   const open: OpenTerminalSocket = (url, headers) =>
     Effect.gen(function* () {
       addresses.push(`${url} ${headers.authorization ?? ""}`);
+      yield* gate.await;
       const scripted = yield* scriptedSocket;
       yield* Effect.addFinalizer(() =>
         Effect.andThen(
@@ -76,7 +86,7 @@ const scriptedRelay = Effect.gen(function* () {
       return scripted.opening;
     });
 
-  return { open, opened: Queue.take(opened), addresses };
+  return { open, opened: Queue.take(opened), addresses, gate };
 });
 
 function scriptedHttp() {
@@ -121,44 +131,82 @@ it.effect(
       Effect.gen(function* () {
         const { relay, http, client, poll } = yield* subject;
 
-        assert.deepEqual(yield* Fiber.join(yield* poll), { status: 200, text: HTTP_BODY });
+        expect(yield* Fiber.join(yield* poll)).toStrictEqual({ status: 200, text: HTTP_BODY });
         const socket = yield* relay.opened;
-        assert.deepEqual(relay.addresses, [
+        expect(relay.addresses).toStrictEqual([
           `wss://app.test/api/live/socket?vespin-client=desktop%2F0.30.0&vespin-api-version=${HOSTED_API_VERSION} Bearer token-1`,
         ]);
         yield* socket.reading;
 
         const polled = yield* poll;
         const ask = yield* socket.asked;
-        assert.equal(ask.path, "/api/live/tasks?userId=user-1&poll=true&after=d1");
+        expect(ask.path).toBe("/api/live/tasks?userId=user-1&poll=true&after=d1");
         yield* socket.answer(ask.id, 200, JSON.stringify({ rows: [] }));
-        assert.deepEqual(yield* Fiber.join(polled), {
+        expect(yield* Fiber.join(polled)).toStrictEqual({
           status: 200,
           text: JSON.stringify({ rows: [] }),
         });
 
         const wrote = yield* client.execute(HttpClientRequest.put(INBOX_READ));
-        assert.equal(wrote.status, 200);
-        assert.deepEqual(
-          http.asked,
-          [`GET ${TASKS_POLL}`, `PUT ${INBOX_READ}`],
-          "a write never rides the socket",
-        );
+        expect(wrote.status).toBe(200);
+        expect(http.asked, "a write never rides the socket").toStrictEqual([
+          `GET ${TASKS_POLL}`,
+          `PUT ${INBOX_READ}`,
+        ]);
 
         const refused = yield* poll;
         const stale = yield* socket.asked;
         yield* socket.answer(stale.id, 401, JSON.stringify({ error: "invalid-token" }));
-        assert.deepEqual(yield* Fiber.join(refused), { status: 200, text: HTTP_BODY });
-        assert.deepEqual(http.asked, [
+        expect(yield* Fiber.join(refused)).toStrictEqual({ status: 200, text: HTTP_BODY });
+        expect(http.asked).toStrictEqual([
           `GET ${TASKS_POLL}`,
           `PUT ${INBOX_READ}`,
           `GET ${TASKS_POLL}`,
         ]);
-        assert.equal(
-          socket.state.closed,
-          true,
-          "the socket whose credential was refused is closed",
-        );
+        expect(socket.state.closed, "the socket whose credential was refused is closed").toBe(true);
+      }),
+    ),
+);
+
+it.effect(
+  "a rotating socket keeps answering live reads until its replacement opens, and one too old to answer is not asked",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, http, poll } = yield* subject;
+        const overSocket = { status: 200, text: "{}" };
+
+        yield* Fiber.join(yield* poll);
+        const first = yield* relay.opened;
+        yield* first.reading;
+        expect(http.asked.length).toBe(1);
+
+        yield* TestClock.adjust("725 seconds");
+        yield* relay.gate.close;
+
+        for (let asks = 0; asks < 2; asks++) {
+          const polled = yield* poll;
+          const ask = yield* first.asked;
+          yield* first.answer(ask.id, 200, "{}");
+          expect(yield* Fiber.join(polled)).toStrictEqual(overSocket);
+        }
+
+        yield* relay.gate.open;
+        const second = yield* relay.opened;
+        yield* second.reading;
+
+        const polled = yield* poll;
+        const ask = yield* second.asked;
+        yield* second.answer(ask.id, 200, "{}");
+        expect(yield* Fiber.join(polled)).toStrictEqual(overSocket);
+        expect(http.asked.length, "no read went over HTTP while the socket rotated").toBe(1);
+
+        expect(first.state.closed).toBe(false);
+        yield* TestClock.adjust(Duration.sum(LIVE_READ_HOLD, Duration.seconds(15)));
+        expect(first.state.closed, "the rotated socket is closed once drained").toBe(true);
+
+        yield* TestClock.adjust("800 seconds");
+        expect(yield* Fiber.join(yield* poll)).toStrictEqual({ status: 200, text: HTTP_BODY });
       }),
     ),
 );

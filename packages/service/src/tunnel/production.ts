@@ -8,6 +8,7 @@ import { sessionPlacedSandbox } from "../agents/sandbox-placement.js";
 import { proxySocket } from "../agents/sandbox-port-proxy.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
+import type { HostedEnvironment } from "../environment.js";
 import { voiceSocket } from "../http/socket.js";
 import {
   startTunnelBridge,
@@ -21,6 +22,7 @@ export type TunnelServices =
   | DatabaseServices
   | HttpClient.HttpClient
   | AgentImage
+  | HostedEnvironment
   | SandboxRegistry;
 
 export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, TunnelServices> =

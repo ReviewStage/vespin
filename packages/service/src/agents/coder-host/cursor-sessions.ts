@@ -35,7 +35,10 @@ function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
 }
 
 const selectionOf = Effect.fnUntraced(function* (agent: Agent) {
-  const cursorModels = yield* (yield* CursorModelCatalog).forAccount(agent.userId);
+  const cursorModels = yield* (yield* CursorModelCatalog).forAccount(
+    agent.userId,
+    agent.organizationId,
+  );
 
   const selection = cursorModelSelectionOf(
     cursorModels,

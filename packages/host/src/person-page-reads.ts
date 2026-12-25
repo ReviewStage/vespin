@@ -9,7 +9,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { Data, Schema } from "effect";
 import type { AppPersonPage } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 
 export class PersonMachinesKey extends Data.Class<{
   readonly workspaceId: string;
@@ -44,36 +44,32 @@ export function keptPersonMachines({
   store,
   readerId,
 }: PersonKeeping): HeldKeeping<PersonMachinesKey, readonly WorkspaceMachine[]> {
-  return store === undefined
-    ? NOT_STORED
-    : keptHeld(store, {
-        read: "person-machines",
-        version: 1,
-        entries: KEPT_PEOPLE,
-        keyOf: ({ workspaceId, userId }: PersonMachinesKey) =>
-          JSON.stringify([readerId() ?? "", workspaceId, userId]),
-        schema: workspaceMachinesAnswerSchema.fields.machines,
-        keptOf: withoutUsage,
-        rowsOf: withoutUsage,
-      });
+  return keptHeld(store, {
+    read: "person-machines",
+    version: 1,
+    entries: KEPT_PEOPLE,
+    keyOf: ({ workspaceId, userId }: PersonMachinesKey) =>
+      JSON.stringify([readerId() ?? "", workspaceId, userId]),
+    schema: workspaceMachinesAnswerSchema.fields.machines,
+    keptOf: withoutUsage,
+    rowsOf: withoutUsage,
+  });
 }
 
 export function keptPersonPages({
   store,
   readerId,
 }: PersonKeeping): HeldKeeping<PersonPageKey, AppPersonPage> {
-  return store === undefined
-    ? NOT_STORED
-    : keptHeld(store, {
-        read: "person-page",
-        version: 1,
-        entries: KEPT_PEOPLE,
-        keyOf: ({ workspaceId, personId }: PersonPageKey) =>
-          JSON.stringify([readerId() ?? "", workspaceId, personId]),
-        schema: personPageSchema,
-        keptOf: (page: AppPersonPage) => page,
-        rowsOf: (page): AppPersonPage => page,
-      });
+  return keptHeld(store, {
+    read: "person-page",
+    version: 1,
+    entries: KEPT_PEOPLE,
+    keyOf: ({ workspaceId, personId }: PersonPageKey) =>
+      JSON.stringify([readerId() ?? "", workspaceId, personId]),
+    schema: personPageSchema,
+    keptOf: (page: AppPersonPage) => page,
+    rowsOf: (page): AppPersonPage => page,
+  });
 }
 
 type PersonTask = TaskListLiveRows["tasks"][number];

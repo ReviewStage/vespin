@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useCallback, useMemo } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
-import { railSwitcher } from "./stack-bar-menu.js";
+import { nativeSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
 
 const SETTINGS = "Settings";
@@ -127,7 +127,7 @@ export function useRailSwitcher(switcher: SwitcherProps | undefined): ReactEleme
   const attention = useColors().ATTENTION;
 
   return useMemo(
-    () => (rail && switcher !== undefined ? railSwitcher(switcher, attention) : null),
+    () => (rail && switcher !== undefined ? nativeSwitcher(switcher, attention) : null),
     [rail, switcher, attention],
   );
 }

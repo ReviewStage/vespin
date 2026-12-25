@@ -68,9 +68,6 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
-  type FixtureRanks,
-  fixtureFirstRanks,
-  fixtureRerankedRanks,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -78,7 +75,6 @@ import {
   inboxActAnswer,
   inboxAppState,
   inboxAutomationsAppState,
-  inboxPriorityAppState,
   inboxReadMarksAppState,
   inboxRemindersAppState,
   inboxSentFile,
@@ -114,12 +110,15 @@ import {
   type SavedMemoryWords,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
+  type StagedThreadMark,
   savedMemoriesAppState,
   streamedTurnAppState,
+  type ThreadMarks,
   type ThreadReminder,
   type ThreadReminders,
   type ThreadResolves,
   type TopLanding,
+  threadMarksAppState,
   threadRemindersAppState,
   threadResolveOf,
   topChiefOfStaffAppState,
@@ -129,10 +128,11 @@ import {
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
+import type { FixtureScenario } from "./launch-arguments.js";
 
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
 
@@ -200,6 +200,10 @@ const NO_REMINDERS: InboxReminders = new Map();
 const THREAD_REMINDERS = new WeakMap<object, ThreadReminders>();
 
 const NO_THREAD_REMINDERS: ThreadReminders = new Map();
+
+const THREAD_MARKS = new WeakMap<object, ThreadMarks>();
+
+const NO_THREAD_MARKS: ThreadMarks = new Map();
 
 const INBOX_READ_MARKS = new WeakMap<object, InboxReadMarks>();
 
@@ -409,8 +413,6 @@ const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
-const INBOX_PRIORITY = new WeakSet<object>();
-
 const INBOX_STORED = new WeakSet<object>();
 
 const STORED_LAID = new WeakSet<object>();
@@ -545,44 +547,6 @@ function clearFixtureUnsent(
   return true;
 }
 
-const PRIORITY_INBOX_ON = {
-  [EXPERIMENT.INBOX_VIEWS]: true,
-  [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
-} as const;
-
-const PRIORITY_RANKS = new WeakMap<object, FixtureRanks>();
-
-function withPriorityInbox(
-  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  held: AppStateSnapshot,
-  on: boolean,
-): AppStateSnapshot {
-  const { settings } = held;
-
-  if (!on || settings === undefined) return held;
-  const ranks = PRIORITY_RANKS.get(state) ?? fixtureFirstRanks(held);
-
-  PRIORITY_RANKS.set(state, ranks);
-  const ranked = inboxPriorityAppState(held, ranks);
-  const { experiments } = settings;
-
-  if (experiments[EXPERIMENT.INBOX_PRIORITY_VIEW] === true && ranked === held) return held;
-
-  return {
-    ...ranked,
-    settings: { ...settings, experiments: { ...experiments, ...PRIORITY_INBOX_ON } },
-  };
-}
-
-function landedRanked(
-  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  held: AppStateSnapshot,
-): AppStateSnapshot {
-  const ranks = INBOX_PRIORITY.has(state) ? PRIORITY_RANKS.get(state) : undefined;
-
-  return ranks === undefined ? held : inboxPriorityAppState(held, ranks);
-}
-
 function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppStateSnapshot {
   const tasks = held[LIVE_READ.HELD_TASK];
   const invites = tasks[FIXTURE_IDS.TASK]?.rows;
@@ -687,10 +651,19 @@ function stagedKeys(
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
-  if (accountId === undefined || keys[accountId]?.rows !== undefined) return keys;
+  if (accountId === undefined) return keys;
   const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
+  const kept = keys[accountId] ?? {};
 
-  return { ...keys, [accountId]: { rows: { keys: [], subscriptions } } };
+  return {
+    ...keys,
+    [accountId]: {
+      ...Object.fromEntries(
+        held.tasks.workspaces.map(({ id }) => [id, { rows: { keys: [], subscriptions } }]),
+      ),
+      ...kept,
+    },
+  };
 }
 
 const FIXTURE_BILLING: BillingStatusAnswer = {
@@ -719,6 +692,10 @@ const NO_KEPT_SENDS: ReadonlyMap<string, readonly SendingMessage[]> = new Map();
 const KEPT_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatLiveMessage[]>>();
 
 const SENT_CHAT_SEQ = 1_000_000;
+
+const CHATS_HELD = new WeakSet<object>();
+
+const NO_CHATS_READ: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT] = {};
 
 const NO_KEPT_CHAT: ReadonlyMap<string, readonly ManagerChatLiveMessage[]> = new Map();
 
@@ -915,49 +892,34 @@ function withQueuedAnswers(held: AppStateSnapshot, queuedAnswers: boolean): AppS
 
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  updateNeeded = false,
-  machineAsk = false,
-  setupOwed = false,
-  resetCredits = false,
-  dueReminder = false,
-  longLists = false,
-  descriptionDiagram = false,
-  pullRequestChips = false,
-  emptyTasks = false,
-  noChiefOfStaff = false,
-  inboxPriority = false,
-  queuedAnswers = false,
-  unsentSends = false,
-  inboxStored = false,
+  scenario: Partial<FixtureScenario> = {},
 ): void {
-  if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+  if (scenario.pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
-  if (inboxStored) INBOX_STORED.add(state);
+  if (scenario.inboxStored) INBOX_STORED.add(state);
 
-  if (queuedAnswers) QUEUED_ANSWERS.add(state);
+  if (scenario.queuedAnswers) QUEUED_ANSWERS.add(state);
 
-  if (emptyTasks) EMPTY_TASKS.add(state);
+  if (scenario.emptyTasks) EMPTY_TASKS.add(state);
 
-  if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
+  if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
-  if (inboxPriority) INBOX_PRIORITY.add(state);
+  if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
-  if (unsentSends) UNSENT_SENDS.add(state);
-
-  if (dueReminder && !THREAD_REMINDERS.has(state)) {
+  if (scenario.dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
     LATER.set(state, dueLaterKept(LATER.get(state) ?? FIXTURE_LATER));
   }
 
-  if (machineAsk) MACHINE_ASKED.add(state);
+  if (scenario.machineAsk) MACHINE_ASKED.add(state);
 
-  if (setupOwed) SETUP_OWED.add(state);
+  if (scenario.setupOwed) SETUP_OWED.add(state);
 
-  if (resetCredits) RESET_CREDITS.add(state);
+  if (scenario.resetCredits) RESET_CREDITS.add(state);
 
-  if (longLists) LONG_LISTS.add(state);
+  if (scenario.longLists) LONG_LISTS.add(state);
 
-  if (descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
+  if (scenario.descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
 
   const snapshot = state.snapshot();
 
@@ -967,11 +929,7 @@ export function stageFixture(
 
   if (stagedInbox === held) return;
 
-  const inbox = withPriorityInbox(
-    state,
-    pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state)),
-    INBOX_PRIORITY.has(state),
-  );
+  const inbox = pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state));
 
   const parts = queuedAppState(
     olderPageAppState(
@@ -1000,27 +958,27 @@ export function stageFixture(
   );
 
   const sendsKept = threadRemindersAppState(
-    landedRanked(
-      state,
-      landedThreadsAppState(
-        chatSentAppState(
-          sendsAppState(
-            streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
-            KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
-          ),
-          KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+    landedThreadsAppState(
+      chatSentAppState(
+        sendsAppState(
+          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
         ),
-        LANDED_THREADS.get(state) ?? 0,
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
       ),
+      LANDED_THREADS.get(state) ?? 0,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
   const landings = TOP_LANDED.get(state) ?? NO_TOP_LANDINGS;
 
-  const threaded = managerThreadGapAppState(
-    managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
-    THREAD_GAPS_READ.get(state) ?? 0,
+  const threaded = threadMarksAppState(
+    managerThreadGapAppState(
+      managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
+      THREAD_GAPS_READ.get(state) ?? 0,
+    ),
+    THREAD_MARKS.get(state) ?? NO_THREAD_MARKS,
   );
 
   const landedRows = LANDED_ROWS.get(state) ?? NO_LANDED_ROWS;
@@ -1056,8 +1014,11 @@ export function stageFixture(
       ),
       QUEUED_ANSWERS.has(state),
     ),
+    [LIVE_READ.MANAGER_CHAT]: CHATS_HELD.has(state)
+      ? NO_CHATS_READ
+      : chosen[LIVE_READ.MANAGER_CHAT],
     tasks: heldTasksView(listed.tasks, reading),
-    network: stagedNetwork(held, updateNeeded),
+    network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
@@ -1340,6 +1301,19 @@ export function landTasksRead(
   stageFixture(state);
 }
 
+export function holdManagerChats(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  CHATS_HELD.add(state);
+}
+
+export function landManagerChats(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  CHATS_HELD.delete(state);
+  stageFixture(state);
+}
+
 const LANDED_CHAT_WORDS = [
   "**Checks:** all green on the release branch.",
   "**Notarized:** the DMG passed Apple's check.",
@@ -1441,17 +1415,6 @@ function sentFileRead(
   return inboxSentFile(SENT_REPLIES.get(state) ?? NO_SENT_REPLIES, attachmentId);
 }
 
-function rankNow(
-  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  act: PortActCall,
-): PortActResult<typeof ACT_KIND.AGENTS_INBOX_RANK_NOW> | undefined {
-  if (act.kind !== ACT_KIND.AGENTS_INBOX_RANK_NOW || !INBOX_PRIORITY.has(state)) return undefined;
-  PRIORITY_RANKS.set(state, fixtureRerankedRanks(state.snapshot(), Date.now()));
-  stageFixture(state);
-
-  return { queued: true };
-}
-
 function keepReminder(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   act: PortActCall,
@@ -1470,6 +1433,19 @@ function keepThreadReminder(
   const { thread, until, messageId } = act.payload;
   const held = THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS;
   THREAD_REMINDERS.set(state, new Map(held).set(thread, { until, messageId }));
+  stageFixture(state);
+}
+
+function keepThreadMark(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind !== ACT_KIND.AGENTS_MARK_READ || act.payload.thread === undefined) return;
+  const { agentId, thread } = act.payload;
+  const held = THREAD_MARKS.get(state) ?? NO_THREAD_MARKS;
+  const byRoot = new Map<string, StagedThreadMark>(held.get(agentId));
+  byRoot.set(thread, { press: act.payload, at: Date.now() });
+  THREAD_MARKS.set(state, new Map(held).set(agentId, byRoot));
   stageFixture(state);
 }
 
@@ -1859,10 +1835,10 @@ export function fixtureActs(
   acts: ActPortClient,
   profile: RunProfile,
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  refusesWrites = false,
-  mediaOrigin?: string,
-  streamEvery?: number | undefined,
+  scenario: Partial<FixtureScenario>,
 ): ActPortClient {
+  const { refusesWrites = false, mediaOrigin, streamTurn: streamEvery } = scenario;
+
   return new Proxy(acts, {
     get(target, kind) {
       const sent = memberAt<unknown>(target, kind);
@@ -1915,10 +1891,6 @@ export function fixtureActs(
 
         if (sentFile !== undefined) return Promise.resolve(sentFile);
 
-        const reranked = rankNow(state, act);
-
-        if (reranked !== undefined) return Promise.resolve(reranked);
-
         if (act.kind === ACT_KIND.AGENTS_INBOX_UNSEND || act.kind === ACT_KIND.AGENTS_CHAT_UNSEND) {
           if (clearFixtureUnsent(state, act.payload.clientKey)) return Promise.resolve(undefined);
         }
@@ -1938,6 +1910,7 @@ export function fixtureActs(
         keepMove(state, act);
         keepReminder(state, act);
         keepThreadReminder(state, act);
+        keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
         keepQueue(state, act);

@@ -16,7 +16,7 @@ import {
 } from "@repo/features/picture-source-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { SIGN_IN_FAILURE, type SignInFailure } from "@repo/features/words";
-import { carried, GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal } from "@repo/gateway";
 import { withoutTrailingSlash } from "@repo/wire";
 import { Effect, FiberSet, Option, Result, type Scope, Stream } from "effect";
 import { AccountAccessClient, accountAccessHolder } from "./account-access-client.js";
@@ -92,7 +92,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     hostedServiceBaseUrl: kernel.hostedServiceBaseUrl,
     runMode,
     report,
-    openExternal: (url) => kernel.openExternalThroughNode(url),
+    openExternal: (url) => kernel.openExternal(url),
     startCapabilities: Effect.flatMap(late.value, (links) => links.startCapabilities),
     stopCapabilities: Effect.flatMap(late.value, (links) => links.stopCapabilities),
   });
@@ -116,7 +116,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
 
       return account.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined;
     },
-    publish: (next) => kernel.emit(GATEWAY_EVENT.ACCOUNT_ACCESS_CHANGED, carried(next)),
+    publish: (next) => kernel.emit(GATEWAY_EVENT.ACCOUNT_ACCESS_CHANGED, next),
   });
 
   const accessReads = yield* FiberSet.make();
@@ -159,7 +159,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     }
 
     if (signedIn && !wasSignedIn) sessionReplayEndedByDeletion = false;
-    kernel.emit(GATEWAY_EVENT.ACCOUNT_CHANGED, carried(next));
+    kernel.emit(GATEWAY_EVENT.ACCOUNT_CHANGED, next);
     yield* access.accountChanged;
     yield* settings.emitSettings();
     yield* emitSessionReplay;
@@ -190,7 +190,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
   });
 
   const emitSessionReplay: Effect.Effect<void> = Effect.map(sessionReplayState, (replay) => {
-    kernel.emit(GATEWAY_EVENT.SESSION_REPLAY_CHANGED, carried(replay));
+    kernel.emit(GATEWAY_EVENT.SESSION_REPLAY_CHANGED, replay);
   });
 
   const refusedAs =
@@ -275,8 +275,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
   });
 
   const methods: HostMethodTable = {
-    [GATEWAY_METHOD.ACCOUNT_SNAPSHOT]: () =>
-      Effect.succeed({ account: carried(session.snapshot()) }),
+    [GATEWAY_METHOD.ACCOUNT_SNAPSHOT]: () => Effect.succeed({ account: session.snapshot() }),
   };
 
   const acts: HostActTable<typeof ACCOUNT_ACTS> = {

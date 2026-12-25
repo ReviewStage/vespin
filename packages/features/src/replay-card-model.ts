@@ -28,6 +28,7 @@ import {
   type CalledAgent,
   calledAgent,
   isServerCallTool,
+  spelledCallView,
   type ToolCallView,
   todosListView,
   toolCallView,
@@ -498,12 +499,11 @@ function callView(step: ReplayStep, todos: Todos | undefined): StepView {
   return {
     kind: STEP_VIEW.CALL,
     state: read.state,
-    view: {
-      kind: VERB_KIND.get(verb) ?? CALL_KIND.OTHER,
+    view: spelledCallView(VERB_KIND.get(verb) ?? CALL_KIND.OTHER, {
       subject: subject === "" ? step.summary : subject,
       input: { kind: TOOL_BLOCK.TEXT, text: read.input },
       output: drawn === undefined ? said : drawn.view.output,
-    },
+    }),
     errorText: read.errorText,
     agent: drawn?.agent,
   };

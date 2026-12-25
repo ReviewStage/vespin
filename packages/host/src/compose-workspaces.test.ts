@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
   LIVE_POLL_URL,
   LIVE_READ,
@@ -94,6 +95,22 @@ it.effect(
       assert.deepEqual(last()?.workspaces, []);
       assert.equal(service.live.workspaces.held(), 0, "a sign-out lets their poll go");
     }),
+);
+
+it.effect("a refused workspace create carries its trace", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.editCause = {
+      _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+      status: 503,
+      traceId: "0af7651916cd43dd8448eb211c80319c",
+    };
+
+    const { workspaces } = yield* subject(service);
+    const refused = yield* Effect.flip(workspaces.acts.WORKSPACE_CREATE({ name: "Refused" }));
+
+    expect(refused).toMatchObject({ cause: service.editCause });
+  }),
 );
 
 it.effect(
@@ -736,4 +753,23 @@ it.effect(
         { ...again, createdBy: { userId: DANA.userId, name: DANA.name } },
       ]);
     }),
+);
+
+it.effect("a workspace integrations read ends when the service refuses with not permitted", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
+    service.notPermitted = true;
+    const { workspaces, pushed, settled } = yield* subject(service);
+
+    yield* workspaces.acts.WORKSPACE_INTEGRATIONS_FOLLOW.hold({ workspaceId: ACME.id });
+    yield* settled;
+    yield* TestClock.adjust(Duration.minutes(1));
+    yield* settled;
+
+    expect(service.reads.filter((each) => each === `integrations-live:${ACME.id}`)).toHaveLength(1);
+    expect(
+      pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_INTEGRATIONS).at(-1)?.[1],
+    ).toEqual({ [ACME.id]: { failed: true } });
+  }),
 );

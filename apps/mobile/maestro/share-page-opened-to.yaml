@@ -1,0 +1,35 @@
+appId: dev.vespin.ios
+tags: [share]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      sharePage: "true"
+      shareTo: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8"
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: share-page-opened-to
+- inputText: "typed first"
+- assertVisible:
+    text: ".*typed first.*"
+    below: "To:"
+- tapOn:
+    text: "Release manager"
+    rightOf: "To:"
+- assertNotVisible: "Release manager"
+- waitForAnimationToEnd
+- takeScreenshot: share-page-chip-deleted
+- inputText: "chief"
+- assertVisible: "Chief of Staff"
+- tapOn:
+    text: "Chief of Staff"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: share-page-picked-composer
+- inputText: "typed after pick"
+- assertVisible:
+    text: ".*typed after pick.*"
+    below: "To:"

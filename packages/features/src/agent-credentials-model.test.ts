@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { credentialsLine, stopAtTyped } from "./agent-credentials-model.js";
-import { PROVIDER_KEY_PROVIDER } from "./provider-key-wire.js";
+import { credentialsLine, keyLineWords } from "./agent-credentials-model.js";
+import { PROVIDER_KEY_PROVIDER, PROVIDER_KEY_STATUS } from "./provider-key-wire.js";
 
 const plan = (id: string, addedAt: number, email?: string) => ({
   id,
@@ -36,22 +36,20 @@ describe("credentialsLine", () => {
   });
 });
 
-describe("stopAtTyped", () => {
-  it("takes a whole percent from 1 to 100, with or without its sign, and nothing else", () => {
+describe("keyLineWords", () => {
+  it("says a Cursor key on the free plan needs a paid Cursor plan, never that it is out of credit", () => {
     expect(
-      ["75", " 42% ", "100", "1", "0", "101", "7.5", "-3", "", "abc", "50 %"].map(stopAtTyped),
-    ).toEqual([
-      75,
-      42,
-      100,
-      1,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      50,
-    ]);
+      keyLineWords(
+        PROVIDER_KEY_PROVIDER.CURSOR,
+        {
+          provider: PROVIDER_KEY_PROVIDER.CURSOR,
+          hint: "…mnop",
+          addedAt: 0,
+          status: PROVIDER_KEY_STATUS.INELIGIBLE,
+          statusAt: 0,
+        },
+        0,
+      ),
+    ).toBe("Paid Cursor plan required");
   });
 });

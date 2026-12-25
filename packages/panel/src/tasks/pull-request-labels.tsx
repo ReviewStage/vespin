@@ -1,5 +1,6 @@
 import type { PullRequestLabel } from "@repo/features/agent-wire";
 import { Badge, GAP, Inline, LAYOUT_ELEMENT } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 
 export function PullRequestLabels({
   labels,
@@ -17,7 +18,9 @@ export function PullRequestLabels({
     >
       {labels.map((label) => (
         <li key={label.name} className="pull-request-label flex min-w-0 max-w-full">
-          <Badge fill={label.color}>{label.name}</Badge>
+          <Badge fill={label.color}>
+            <ReplayPrivate>{label.name}</ReplayPrivate>
+          </Badge>
         </li>
       ))}
     </Inline>

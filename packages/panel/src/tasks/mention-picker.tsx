@@ -114,7 +114,7 @@ import {
 import type { Actor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { eq, useLiveQuery } from "@tanstack/react-db";
-import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect, Predicate } from "effect";
 import { UsersIcon } from "lucide-react";
@@ -134,7 +134,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import { inboxItemsRetryMutation, pagesQuery } from "../live-reads.js";
+import { pagesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -164,7 +164,7 @@ import { PageCard } from "./page-card.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { skillOption } from "./skill-ref.js";
 import { TaskKey } from "./task-standing.js";
-import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
+import { INBOX_ITEMS_REACH, retryInboxItems, useInboxItems } from "./use-inbox-items.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 import { MachineGlyph, MachineOwnerFace, useWorkspaceMachines } from "./workspace-machines.js";
@@ -400,12 +400,13 @@ function threadRows(
 function automationRows(
   automations: readonly AutomationSummary[],
   workspace: Workspace | undefined,
+  now: number,
   slug: string,
 ): readonly PanelCandidate[] {
   return automations.map((automation) => ({
     ...automationCandidate(
       automation,
-      automationTriggerText(automation.trigger, automation.repositories ?? []),
+      automationTriggerText(automation.trigger, automation.repositories ?? [], now),
       slug,
     ),
     automation,
@@ -1083,7 +1084,6 @@ export function useMentionPicker({
   const threadsAsked = open && tasksWorkspace !== undefined;
   const feedRead = useInboxItems(INBOX_ITEMS_REACH.WHOLE, threadsAsked);
   const feed = { data: heldValue(feedRead) };
-  const retryFeed = useMutation(inboxItemsRetryMutation());
 
   const threadRowsOffered = useMemo(
     () =>
@@ -1114,7 +1114,7 @@ export function useMentionPicker({
 
   const automationRowsOffered =
     automationsRead !== undefined && "automations" in automationsRead
-      ? automationRows(automationsRead.automations, tasksWorkspace, place.workspace)
+      ? automationRows(automationsRead.automations, tasksWorkspace, now, place.workspace)
       : [];
 
   const planKey =
@@ -1336,7 +1336,7 @@ export function useMentionPicker({
         ...(paths.failed ? [{ read: MENTION_READ.FILES, retry: paths.retry }] : []),
         ...(skills?.unread === true ? [{ read: MENTION_READ.SKILLS, retry: skills.ask }] : []),
         ...(threadsAsked && feedRead.standing === HELD_STANDING.NEVER_FAILED
-          ? [{ read: MENTION_READ.THREADS, retry: () => retryFeed.mutate() }]
+          ? [{ read: MENTION_READ.THREADS, retry: retryInboxItems }]
           : []),
         ...(automationsRead !== undefined && "failure" in automationsRead
           ? [{ read: MENTION_READ.AUTOMATIONS, retry: automations.reload }]

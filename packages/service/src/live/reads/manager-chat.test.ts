@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
@@ -14,16 +15,21 @@ import {
   recordSlackAgentThread,
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackInstallation } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  MESSAGE_SENDER,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_KIND, VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -53,7 +59,8 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
-import { postInboxThread } from "../../inbox/inbox-store.js";
+import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
+import { inboxThreadPage, postInboxThread, readInboxItem } from "../../inbox/inbox-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
 
@@ -127,7 +134,7 @@ const say = (
   Effect.gen(function* () {
     const clientKey = randomUUID();
 
-    const outcome = yield* writeManagerChatMessage(userId, {
+    const outcome = yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: randomUUID().slice(0, 8),
       clientKey,
@@ -157,7 +164,7 @@ const askedInChat = (
   Effect.gen(function* () {
     const chatId = randomUUID().slice(0, 8);
 
-    yield* writeManagerChatMessage(userId, {
+    yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: chatId,
       clientKey: randomUUID(),
@@ -272,7 +279,9 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const newestFirst = written.toReversed();
         const newest = yield* livePageOf(teammate, agentId);
 
-        const held = yield* readManagerChatPage(owner, agentId, { limit: MANAGER_CHAT_PAGE });
+        const held = yield* readManagerChatPage(yield* memberDb(owner), agentId, {
+          limit: MANAGER_CHAT_PAGE,
+        });
 
         assert.deepEqual(
           newest.messages.map((message) => message.clientKey),
@@ -287,6 +296,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             createdAt: message.createdAt.getTime(),
             editedAt: message.editedAt?.getTime() ?? null,
             reactions: [],
+            settlesAsk: false,
           })),
         );
         assert.deepEqual(
@@ -480,7 +490,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           })
           .returning({ id: messages.id });
 
-        const outcome = yield* writeManagerChatMessage(owner, {
+        const outcome = yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId,
           id: randomUUID().slice(0, 8),
           clientKey: randomUUID(),
@@ -685,7 +695,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, and none once the ask is asked again",
+    "draws a member's resolve without a word on an ask as its own row, live, in a chat page, and read directly, and in none of them once the ask is asked again",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -722,20 +732,48 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           .set({ itemId: item?.id ?? "" })
           .where(eq(inboxMessage.clientKey, resolve.clientKey));
 
-        const drawn = () =>
-          Effect.map(liveThreadOf(owner, agentId, asked.id), (thread) => ({
-            chat: thread.messages.map((message) => message.id),
-            ask: (thread.asks?.[0]?.thread ?? []).map((message) => message.text),
-          }));
+        const itemId = item?.id ?? "";
 
-        assert.deepEqual(yield* drawn(), { chat: [resolve.id, said.id], ask: [""] });
+        const drawn = () =>
+          Effect.gen(function* () {
+            const thread = yield* liveThreadOf(owner, agentId, asked.id);
+            const page = yield* livePageOf(owner, agentId);
+
+            const direct = Option.getOrThrow(
+              yield* inboxThreadPage(yield* memberDb(owner), itemId, undefined),
+            );
+
+            const read = Option.getOrThrow(yield* readInboxItem(yield* memberDb(owner), itemId));
+
+            return {
+              chat: thread.messages.map((message) => message.id),
+              page: page.messages.map((message) => message.id),
+              ask: (thread.asks?.[0]?.thread ?? []).map((message) => message.text),
+              direct: direct.messages.map((message) => message.text),
+              item: (read.item.thread ?? []).map((message) => message.text),
+            };
+          });
+
+        assert.deepEqual(yield* drawn(), {
+          chat: [resolve.id, said.id],
+          page: [resolve.id, said.id, asked.id],
+          ask: [""],
+          direct: [""],
+          item: [""],
+        });
 
         yield* db
           .update(inboxItem)
           .set({ status: INBOX_STATUS.OPEN, answerKey: null, closedBy: null })
           .where(eq(inboxItem.id, item?.id ?? ""));
 
-        assert.deepEqual(yield* drawn(), { chat: [said.id], ask: [] });
+        assert.deepEqual(yield* drawn(), {
+          chat: [said.id],
+          page: [said.id, asked.id],
+          ask: [],
+          direct: [],
+          item: [],
+        });
       }),
   );
 
@@ -748,7 +786,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
       const said = yield* say(owner, agentId, "Looks good", asked.id);
       const clientKey = randomUUID();
 
-      const withdrew = yield* writeManagerChatMessage(owner, {
+      const withdrew = yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId,
         id: randomUUID().slice(0, 8),
         clientKey,
@@ -799,6 +837,58 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         thread.messages.map((message) => message.id),
         [withdrew.message.id, said.id],
       );
+    }),
+  );
+
+  it.effect("draws a voice call as one thread under its first line, whichever side says it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const agentId = yield* openManager(owner, workspace);
+      const db = yield* Database;
+      const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
+      const target = { userId: owner, conversationId: agent?.conversationId ?? "" };
+      const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+      const called = (lines: readonly (readonly [VoiceSpeaker, string])[]) => {
+        const callId = randomUUID();
+
+        return Effect.forEach(lines, ([speaker, text]) =>
+          write.recordVoiceLine(target, {
+            key: randomUUID(),
+            callId,
+            speaker,
+            text,
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+          }),
+        );
+      };
+
+      yield* called([
+        [VOICE_SPEAKER.VOICE, "Hey Dean, what can I help you with?"],
+        [VOICE_SPEAKER.CALLER, "Is the build green?"],
+        [VOICE_SPEAKER.VOICE, "It is."],
+      ]);
+
+      yield* called([
+        [VOICE_SPEAKER.CALLER, "Ship it."],
+        [VOICE_SPEAKER.VOICE, "On it."],
+        [VOICE_SPEAKER.CALLER, "Thanks."],
+      ]);
+
+      const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
+      const threads = yield* Effect.forEach(page.messages, (root) =>
+        Effect.map(liveThreadOf(owner, agentId, root.id), (thread) => [
+          root.text,
+          thread.messages.map((message) => message.text),
+        ]),
+      );
+
+      expect(threads).toEqual([
+        ["Ship it.", ["Thanks.", "On it."]],
+        ["Hey Dean, what can I help you with?", ["It is.", "Is the build green?"]],
+      ]);
     }),
   );
 });

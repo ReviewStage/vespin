@@ -35,7 +35,7 @@ import {
 } from "@repo/features/machine-command-wire";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { UnparsedWireValue } from "@repo/wire";
+import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import { heldUntil } from "../http/held-read.js";
@@ -76,7 +76,8 @@ const MACHINE_COMMAND_REFUSAL = {
     MACHINE_REFUSAL_NEXT.SHELL_UNHEARD,
   UNAVAILABLE: "Not run: the command could not be queued. The call may be made again.",
   UNREADABLE:
-    "Not run: `command` must be one non-empty shell command, and `timeout_seconds` a whole " +
+    "Not run: `command` must be one non-empty shell command of at most " +
+    `${MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS} characters, and \`timeout_seconds\` a whole ` +
     `number from 1 to ${MACHINE_COMMAND_BOUNDS.MAX_TIMEOUT_SECONDS}.`,
   NO_COMPUTER:
     `Not run: ${PRODUCT_NAME} is not running on the developer's Mac, or that Mac cannot use ` +
@@ -90,6 +91,13 @@ const MACHINE_COMMAND_REFUSAL = {
     "Not run: someone with no account in this workspace wrote on this turn from Slack, and " +
     "their words never reach a member's Mac. Ask the Manager's owner to run it on a turn of their own.",
 } as const;
+
+function commandTooLong(length: number): string {
+  return (
+    `Not run: \`command\` is ${length} characters, and one call takes at most ` +
+    `${MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS}. Split it over several calls.`
+  );
+}
 
 export const SLACK_TEAMMATE_MACHINE_REFUSAL = MACHINE_COMMAND_REFUSAL.SLACK_TEAMMATE;
 
@@ -155,9 +163,13 @@ export const MACHINE_INPUT = describeWire(
 
 const RUN_ON_MAC_INPUT = Schema.Struct({
   command: describeWire(
-    Schema.String.check(Schema.isMinLength(1)),
+    Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS),
+    ),
     "One shell command, run in the developer's login shell from their home folder on their Mac, " +
-      'such as "git -C ~/code/app status", "ls ~/code", or "node --version".',
+      'such as "git -C ~/code/app status", "ls ~/code", or "node --version". At most ' +
+      `${MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS} characters.`,
   ),
   description: COMMAND_DESCRIPTION,
   machine: Schema.optionalKey(MACHINE_INPUT),
@@ -174,6 +186,20 @@ const RUN_ON_MAC_INPUT = Schema.Struct({
 });
 
 const readInput = readEither(RUN_ON_MAC_INPUT);
+
+const readLongCommand = readEither(
+  Schema.Struct({
+    command: Schema.String.check(Schema.isMinLength(MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS + 1)),
+  }),
+  { excess: EXCESS_KEYS.DROP },
+);
+
+function unreadableInput(input: UnparsedWireValue): string {
+  return Result.match(readLongCommand(input), {
+    onFailure: () => MACHINE_COMMAND_REFUSAL.UNREADABLE,
+    onSuccess: ({ command }) => commandTooLong(command.length),
+  });
+}
 
 export const RUN_ON_MAC_TOOL = {
   name: AGENT_TOOL.RUN_ON_MAC,
@@ -407,8 +433,7 @@ export function runOnMacTool(
 ): Effect.Effect<MachineCommandAnswer, never, DatabaseServices> {
   const read = readInput(input);
 
-  if (Result.isFailure(read))
-    return Effect.succeed(machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNREADABLE));
+  if (Result.isFailure(read)) return Effect.succeed(machineCommandNotRun(unreadableInput(input)));
   const { command, timeout_seconds, machine } = read.success;
   const kind = MACHINE_COMMAND_KIND.SHELL;
 

@@ -5,7 +5,7 @@ import { AGENT_RUNTIME, type AgentRuntime } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
 import { readFailedWords } from "@repo/features/words";
-import { Card, QuietWords, TEXT_TONE, Text } from "@repo/ui";
+import { QuietWords, TEXT_TONE, Text, TrayCard } from "@repo/ui";
 import {
   createDataTableColumnHelper,
   DATA_TABLE_COLUMN_KIND,
@@ -13,9 +13,7 @@ import {
   DataTable,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminAgentsQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminAgentsQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -218,11 +216,11 @@ function AgentsSections({ read }: { read: AgentsRead | undefined }): React.JSX.E
     return (
       <AdminSection>
         <PageNote>{AGENTS_NOTE}</PageNote>
-        <Card>
+        <TrayCard>
           <Text tone={TEXT_TONE.MUTED}>
             The database did not answer its probe, so no agent run could be counted.
           </Text>
-        </Card>
+        </TrayCard>
       </AdminSection>
     );
   }
@@ -292,10 +290,9 @@ export function AgentsScreen({
   onSignOut,
   frame,
 }: AdminScreenShell & AdminRosterChoice & AdminWindowChoice): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
   const shownWindow = reliabilityWindow(windowDays);
   const query = windowedReadQuery(hideAdmins, shownWindow);
-  const read = useQuery({ ...adminAgentsQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminAgentsQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

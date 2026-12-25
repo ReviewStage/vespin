@@ -1,23 +1,13 @@
 ---
 title: "Cloud environment"
-description: "Set the size, variables, and scripts every cloud sandbox starts with"
+description: "Set the variables and scripts every cloud sandbox starts with"
 ---
 
 Each cloud agent works in its own sandbox: a Linux machine with a checkout of the task's repository. **Settings › Cloud environment** sets what every sandbox in the workspace starts with. Owners and admins edit it. Members can read the scripts, the variable names, and the values of config variables.
 
 <Frame>
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/cloud-environment.4e610c23f406.png" alt="Settings, Cloud environment, beside Workspace, Memory, and Usage in the sidebar: Set up with agent, the sandbox at 4 vCPUs and 8 GB, five variables with who changed each, and the install script" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/cloud-environment.756904570d82.png" alt="Settings, Cloud environment, beside Workspace, Memory, and Usage in the sidebar: Set up with agent, five variables with who changed each, the install script, and the repositories" />
 </Frame>
-
-## Sandbox size
-
-Owners and admins pick one size under **Sandbox** for every cloud agent in the workspace:
-
-- 2 vCPUs and 4 GB of memory, the default
-- 4 vCPUs and 8 GB
-- 8 vCPUs and 16 GB
-
-New agents get the new size right away. Existing agents get it the next time they start.
 
 ## Variables
 
@@ -27,9 +17,9 @@ The agent can read every value, so anything it prints can reach its model and tr
 
 ## Install software
 
-The install script runs as root every time a sandbox boots, before the repository's setup script. That includes a stopped sandbox starting again. If the install script fails, the setup script is skipped.
+The install script runs as root in every new sandbox, before the repository's setup script. If the install script fails, the setup script is skipped.
 
-A stopped sandbox restarts on a fresh machine that keeps only `/workspace`. The setup script runs only once per checkout, so install anything that lives outside `/workspace` here, such as system packages or Playwright's system libraries:
+If Vespin has to rebuild a sandbox's machine, the install script runs again, but the setup script runs only once per checkout. Install anything that lives outside `/workspace` here, such as system packages or Playwright's system libraries:
 
 ```sh
 apt-get install -y postgresql-client
@@ -51,7 +41,7 @@ The agent starts while the script runs. The output goes to `/tmp/vespin-setup.lo
 A run action is a named command for a repository, such as a dev server or a test suite. The **Run** button at the end of the agent's tab row runs the default action, or stops it while it runs. <kbd>⌘K</kbd> lists every action. In the Mac app, <kbd>⌥⌘R</kbd> runs the default.
 
 <Frame>
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/run-actions.png" alt="The Run button reading Dev server, its menu open: Dev server marked Default with ⌥⌘R, Members tests, Seed pending invites, Email previews, each with its command, and Edit run actions… at the foot" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/run-actions.b1aa0f106724.png" alt="The Run button reading Dev server, its menu open: Dev server marked Default with ⌥⌘R, Tests, Web fixture, Database studio, each with its command, and Edit run actions… at the foot" />
 </Frame>
 
 An action's output shows in a read-only Terminal tab beside the agent. Each action runs for cloud agents, agents on a Mac, or both. A repository holds up to 20 actions.
@@ -60,8 +50,9 @@ An action's output shows in a read-only Terminal tab beside the agent. Each acti
 
 | | |
 | --- | --- |
-| Base | Ubuntu with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
+| Base | Debian with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
 | Network | Open internet |
+| Size | 4 vCPUs and 8 GB of memory, unless **Settings › Cloud environment** offers a **Size** to choose |
 | Stops | After 5 minutes idle, or 24 hours after it starts. The next message starts it again, with the checkout and any unpushed work as they were. |
 | Deleted | After 7 days unused, with its checkout. Push work you want to keep. |
 

@@ -9,6 +9,7 @@ import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effe
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
 import { ModelCatalog, offeredForClient, offeredToAccount } from "../providers/model-catalog.js";
+import { keysWorkspaceOf } from "./provider-keys-procedures.js";
 
 export interface ModelsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -18,12 +19,19 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
   return {
     list: hosted.models.list.use(accountMiddleware(seams.resolveUserId)).effect(function* ({
       context,
+      input,
     }) {
       const read = yield* (yield* ModelCatalog).read;
+      const workspaceId = yield* keysWorkspaceOf(context.userId, input?.workspaceId);
 
-      const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(context.userId));
+      const fastOffer = yield* hostedStoreOrUnavailable(
+        accountFastOffer(context.userId, workspaceId),
+      );
 
-      const cursorModels = yield* (yield* CursorModelCatalog).forAccount(context.userId);
+      const cursorModels = yield* (yield* CursorModelCatalog).forAccount(
+        context.userId,
+        workspaceId,
+      );
 
       const offered = offeredForClient(
         withCursorModels(offeredToAccount(read, fastOffer), cursorModels),
@@ -35,7 +43,9 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
       const teammateMacs = yield* hostedStoreOrUnavailable(teammateMacOffers(context.userId));
 
       return {
-        models: yield* hostedStoreOrUnavailable(markedRunnable(context.userId, offered)),
+        models: yield* hostedStoreOrUnavailable(
+          markedRunnable(context.userId, workspaceId, offered),
+        ),
         ...(macs.length > 0 && { macs }),
         ...(teammateMacs.length > 0 && { teammateMacs }),
       };

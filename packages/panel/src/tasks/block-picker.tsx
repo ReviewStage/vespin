@@ -21,7 +21,6 @@ import {
   useComboboxField,
   writingRow,
 } from "@repo/ui";
-import { Predicate } from "effect";
 import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
 import {
   type ComposerTrigger,
@@ -29,7 +28,6 @@ import {
   type EditorBox,
   listAria,
   SLASH_INSERT,
-  type SlashBlock,
   type SlashChoice,
 } from "../description-editor/contract.js";
 
@@ -55,13 +53,6 @@ export interface OwnBlock {
   readonly aliases: readonly string[];
   readonly markdown: string;
 }
-
-export interface BlockPickerRows {
-  readonly added: readonly OwnBlock[];
-  readonly dropped: ReadonlySet<SlashBlock>;
-}
-
-const SLASH_ROWS: BlockPickerRows = { added: [], dropped: new Set() };
 
 function vocabulary(block: WritingBlock | WritingInsert, aliases: readonly string[]): SlashEntry {
   return { block, row: writingRow(block), aliases };
@@ -144,11 +135,7 @@ function answers(entry: SlashEntry, query: string): boolean {
   return terms.some((term) => term.startsWith(asked));
 }
 
-function offered(entry: SlashEntry, offers: BlockPickerOffers, rows: BlockPickerRows): boolean {
-  if (!Predicate.isString(entry.block)) return true;
-
-  if (rows.dropped.has(entry.block)) return false;
-
+function offered(entry: SlashEntry, offers: BlockPickerOffers): boolean {
   if (entry.block === SLASH_INSERT.PICTURE) return offers.pictures;
 
   if (entry.block === SLASH_INSERT.MENTION) return offers.mentions;
@@ -163,13 +150,13 @@ function documentEntry(block: OwnBlock): SlashEntry {
 function slashGroups(
   query: string,
   offers: BlockPickerOffers,
-  rows: BlockPickerRows,
+  ownBlocks: readonly OwnBlock[],
 ): readonly SlashGroup[] {
   return SLASH_GROUPS.flatMap((group) => {
     const entries = [
       ...group.entries,
-      ...rows.added.filter((added) => added.group === group.label).map(documentEntry),
-    ].filter((entry) => offered(entry, offers, rows) && answers(entry, query));
+      ...ownBlocks.flatMap((own) => (own.group === group.label ? [documentEntry(own)] : [])),
+    ].filter((entry) => offered(entry, offers) && answers(entry, query));
 
     return entries.length > 0 ? [{ label: group.label, entries }] : [];
   });
@@ -197,13 +184,13 @@ export interface BlockPicker {
 export function useBlockPicker({
   room,
   offers,
-  rows = SLASH_ROWS,
+  ownBlocks = [],
   held,
   onChoose,
 }: {
   room: RefObject<HTMLElement | null>;
   offers: BlockPickerOffers;
-  rows?: BlockPickerRows | undefined;
+  ownBlocks?: readonly OwnBlock[] | undefined;
   held: boolean;
   onChoose: (block: SlashChoice) => void;
 }): BlockPicker {
@@ -217,7 +204,7 @@ export function useBlockPicker({
     if (!inWord) setClosed(undefined);
   }, [inWord]);
 
-  const groups = trigger === undefined ? [] : slashGroups(trigger.query, offers, rows);
+  const groups = trigger === undefined ? [] : slashGroups(trigger.query, offers, ownBlocks);
   const entries = groups.flatMap((group) => group.entries);
   const open = trigger !== undefined && closed !== trigger.start && entries.length > 0 && !held;
 
@@ -258,7 +245,7 @@ export function useBlockPicker({
     if (!open) return false;
     const bare = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
 
-    if (event.key === "Tab" && bare) {
+    if (event.key === "Tab") {
       choose(at);
 
       return true;

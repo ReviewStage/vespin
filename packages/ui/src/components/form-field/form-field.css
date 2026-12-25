@@ -1,0 +1,92 @@
+@layer components {
+  .ui-fld {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-fld-gap);
+    min-width: 0;
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-fld-size);
+    line-height: var(--ui-fld-leading);
+    color: var(--ui-fld-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .ui-fld[data-disabled] {
+    opacity: 0.55;
+  }
+
+  .ui-fld__head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ui-space-6);
+    min-width: 0;
+  }
+
+  .ui-fld__label {
+    min-width: 0;
+    font-size: var(--ui-fld-label-size);
+    font-weight: var(--ui-fld-label-weight);
+    color: var(--ui-fld-title);
+    overflow-wrap: anywhere;
+    cursor: default;
+  }
+
+  .ui-fld__required {
+    margin-inline-start: 2px;
+    color: var(--ui-fld-muted);
+    font-weight: var(--ui-fld-mark-weight);
+    white-space: nowrap;
+  }
+
+  .ui-fld__optional {
+    flex: none;
+    font-size: var(--ui-fld-optional-size);
+    line-height: var(--ui-fld-optional-leading);
+    color: var(--ui-fld-muted);
+  }
+
+  .ui-fld__foot {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ui-space-12);
+    min-width: 0;
+    min-height: var(--ui-fld-message-leading);
+  }
+
+  .ui-fld__message {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--ui-fld-message-size);
+    line-height: var(--ui-fld-message-leading);
+    color: var(--ui-fld-muted);
+    overflow-wrap: anywhere;
+    animation: ui-fld-message var(--ui-fld-duration) var(--ui-fld-ease);
+  }
+
+  .ui-fld[data-invalid] .ui-fld__message {
+    color: var(--ui-fld-danger);
+  }
+
+  .ui-fld__message .ui-error-line-copy {
+    margin-block: calc(-1 * var(--ui-space-4));
+  }
+
+  .ui-fld__count {
+    flex: none;
+    margin-inline-start: auto;
+    font-size: var(--ui-fld-count-size);
+    line-height: var(--ui-fld-message-leading);
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-fld-faint);
+    white-space: nowrap;
+  }
+
+  @keyframes ui-fld-message {
+    from {
+      opacity: 0;
+      transform: translateY(-3px);
+      filter: blur(2px);
+    }
+  }
+}

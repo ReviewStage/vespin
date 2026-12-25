@@ -1,4 +1,10 @@
 import {
+  agentEnvironmentAnswerViewSchema,
+  agentEnvironmentParamsSchema,
+  agentVariableDeleteParamsSchema,
+  agentVariablesSaveParamsSchema,
+} from "@repo/features/agent-environment-view";
+import {
   agentFollowerMachinesParamsSchema,
   agentFollowerParamsSchema,
   agentFollowersAnswerViewSchema,
@@ -104,6 +110,13 @@ import {
 } from "@repo/features/host-pairing-view";
 import { macAppIconRequestSchema } from "@repo/features/host-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  managerMemberParamsSchema,
+  managerMembersAnswerViewSchema,
+  managerMembersParamsSchema,
+  managerServersAnswerViewSchema,
+  managerServersParamsSchema,
+} from "@repo/features/manager-members-view";
 import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import {
   agentPortShareAnswerViewSchema,
@@ -479,6 +492,94 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not read who else is viewing this agent on this system.",
     panelOnly: true,
     door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_MEMBERS: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not read that Manager's members on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ADD_MEMBER: hostAct({
+    input: managerMemberParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not add that member on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_REMOVE_MEMBER: hostAct({
+    input: managerMemberParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not remove that member on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_MAKE_PRIVATE: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not make that Manager private on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_MAKE_PUBLIC: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not make that Manager public on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_HAND_OVER: hostAct({
+    input: managerMemberParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not hand over that Manager on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ALLOWED_SERVERS: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerServersAnswerViewSchema,
+    refusal: "Could not read that Manager's connections on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ALLOW_SERVERS: hostAct({
+    input: managerServersParamsSchema,
+    output: managerServersAnswerViewSchema,
+    refusal: "Could not change that Manager's connections on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT: hostAct({
+    input: agentEnvironmentParamsSchema,
+    output: agentEnvironmentAnswerViewSchema,
+    refusal: "Could not read that Manager's environment on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT_SAVE: hostAct({
+    input: agentVariablesSaveParamsSchema,
+    output: agentEnvironmentAnswerViewSchema,
+    refusal: "Could not save those variables on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_ENVIRONMENT_DELETE: hostAct({
+    input: agentVariableDeleteParamsSchema,
+    output: agentEnvironmentAnswerViewSchema,
+    refusal: "Could not delete that variable on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
   AGENTS_FOLLOW: hostAct({

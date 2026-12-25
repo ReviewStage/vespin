@@ -4,13 +4,12 @@ import {
   type DeviceArch,
   type DeviceMachine,
   type DevicePlatform,
-  deviceSetupSchema,
-  hostUpdateSchema,
 } from "@repo/features/device-agent-wire";
 import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
@@ -19,6 +18,7 @@ import { accountPreference } from "../schemas/preferences.js";
 import { runningTurnIds } from "./abandoned-turns.js";
 import { settleGoneDeviceAgentLaunches } from "./device-agent-store.js";
 import {
+  awayOnceReturned,
   type DeviceRegistration,
   MachineColumnsSchema,
   machineColumns,
@@ -37,22 +37,7 @@ const HostCallerSchema = Schema.Struct({
 
 export type HostCaller = typeof HostCallerSchema.Type;
 
-const HostRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  platform: Schema.Literals(Object.values(DEVICE_PLATFORM)),
-  machineId: Schema.NullOr(Schema.String),
-  model: Schema.NullOr(Schema.String),
-  lastSeenAt: Schema.Date,
-  version: Schema.NullOr(Schema.String),
-  home: Schema.NullOr(Schema.String),
-  setup: Schema.NullOr(deviceSetupSchema),
-  setupFailure: Schema.NullOr(Schema.String),
-  update: Schema.NullOr(hostUpdateSchema),
-  updateFailure: Schema.NullOr(Schema.String),
-});
-
-export type HostRow = typeof HostRowSchema.Type;
+export type HostRow = RowOf<typeof findHosts>;
 
 const KeptSchema = Schema.Struct({ id: Schema.String });
 
@@ -106,6 +91,7 @@ const insertOwnDevice = SqlSchema.findAll({
             version,
             secretHash,
             removedAt: null,
+            awayAt: awayOnceReturned(now),
           },
           setWhere: sql`${device.userId} = ${userId}`,
         })
@@ -120,9 +106,10 @@ const keyOwnDevice = SqlSchema.findAll({
     ...MachineColumnsSchema.fields,
     version: Schema.String,
     secretHash: Schema.String,
+    now: Schema.Date,
   }),
   Result: KeptSchema,
-  execute: ({ userId, id, machineId, model, version, secretHash }) =>
+  execute: ({ userId, id, machineId, model, version, secretHash, now }) =>
     Database.use((db) =>
       db
         .update(device)
@@ -131,6 +118,7 @@ const keyOwnDevice = SqlSchema.findAll({
           version,
           secretHash,
           removedAt: null,
+          awayAt: awayOnceReturned(now),
         })
         .where(and(eq(device.id, id), eq(device.userId, userId)))
         .returning({ id: device.id }),
@@ -179,9 +167,8 @@ const writeVersion = SqlSchema.void({
     Database.use((db) => db.update(device).set({ version }).where(eq(device.id, id))),
 });
 
-const findHosts = SqlSchema.findAll({
+const findHosts = findRows({
   Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
-  Result: HostRowSchema,
   execute: ({ userId, now }) =>
     Database.use((db) =>
       db
@@ -383,10 +370,12 @@ export function enrollOwnDevice(
   return underJoinLock(
     userId,
     Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+
       const kept =
         machine === undefined
-          ? yield* keyOwnDevice({ userId, ...key })
-          : yield* insertOwnDevice({ userId, ...key, ...machine, now: yield* DateTime.nowAsDate });
+          ? yield* keyOwnDevice({ userId, ...key, now })
+          : yield* insertOwnDevice({ userId, ...key, ...machine, now });
 
       if (kept.length === 0) return Option.none();
 
@@ -433,6 +422,7 @@ export function removeHost(userId: string, id: string): HostEffect<string | unde
         if (removed === undefined) return undefined;
         yield* retireRunners({ userId, deviceId: id });
         yield* markHostSandboxesOnDeviceDeleted(userId, id);
+        yield* settleGoneDeviceAgentLaunches(userId, [id]);
 
         return removed.txid;
       }),

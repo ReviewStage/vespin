@@ -1,4 +1,4 @@
-const NEWEST_EMOJI_VERSION = 15.1;
+export const NEWEST_EMOJI_VERSION = 15.1;
 
 const WORD_BREAK = /[^\p{L}\p{N}+\-'’]+/u;
 

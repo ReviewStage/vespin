@@ -1,8 +1,8 @@
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { Effect, Option, Redacted } from "effect";
+import { Redacted } from "effect";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
-import { accountMiddleware, hosted, hostedKeyRing, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, keyRingIfHeld, keyRingMiddleware } from "../orpc/base.js";
 import {
   deleteWorkspaceVariable,
   listWorkspaceEnvironment,
@@ -12,8 +12,6 @@ import {
 
 const variablesSet = (userId: string, workspaceId: string) =>
   settleWorkspaceSetupAsks(userId, workspaceId, SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES);
-
-const ringIfHeld = Effect.map(Effect.option(hostedKeyRing), Option.getOrUndefined);
 
 export interface WorkspaceEnvironmentProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -25,7 +23,7 @@ export function workspaceEnvironmentProcedures(seams: WorkspaceEnvironmentProced
 
   return {
     list: signedIn.list.effect(function* ({ input, context: { userId } }) {
-      return yield* listWorkspaceEnvironment(yield* ringIfHeld, userId, input.workspaceId);
+      return yield* listWorkspaceEnvironment(yield* keyRingIfHeld, userId, input.workspaceId);
     }),
 
     put: keyed.put.effect(function* ({ input: { value, ...variable }, context: { userId, ring } }) {
@@ -43,7 +41,7 @@ export function workspaceEnvironmentProcedures(seams: WorkspaceEnvironmentProced
     }),
 
     delete: signedIn.delete.effect(function* ({ input, context: { userId } }) {
-      return yield* deleteWorkspaceVariable(yield* ringIfHeld, userId, input);
+      return yield* deleteWorkspaceVariable(yield* keyRingIfHeld, userId, input);
     }),
   };
 }

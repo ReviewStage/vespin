@@ -12,6 +12,7 @@ import {
   workspaceInvitationCancel,
   workspaceInvitationsRead,
   workspaceInvite,
+  workspaceInviteBatch,
 } from "./workspace-invitation-operations.js";
 
 export interface WorkspaceInvitationsProcedureSeams {
@@ -37,6 +38,9 @@ export function workspaceInvitationsProcedures(seams: WorkspaceInvitationsProced
     }),
     invite: account.invite.effect(function* ({ input, context }) {
       return yield* workspaceInvite(context.userId, input, originOf(context.request));
+    }),
+    inviteBatch: account.inviteBatch.effect(function* ({ input, context }) {
+      return yield* workspaceInviteBatch(context.userId, input, originOf(context.request));
     }),
     cancel: account.cancel.effect(function* ({ input, context }) {
       return yield* workspaceInvitationCancel(

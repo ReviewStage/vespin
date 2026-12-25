@@ -6,6 +6,7 @@ import {
   ChipNamesProvider,
   KeepingProvider,
   KeyHeardContext,
+  LinkStandingsProvider,
   RowPickContext,
   useColors,
 } from "@repo/ui-native";
@@ -44,6 +45,7 @@ import {
 } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
+import { useAppLinkStandings } from "../tasks/link-standings.js";
 import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
 import { VoiceCallProvider } from "../voice-call.js";
@@ -213,13 +215,15 @@ function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <HostProvider>
-        <InboxGroupsProvider>
-          <ServiceReachedByPhone>
-            <VoiceCallProvider>
-              <KeptScreens />
-            </VoiceCallProvider>
-          </ServiceReachedByPhone>
-        </InboxGroupsProvider>
+        <LinkStandingsProvider useStandings={useAppLinkStandings}>
+          <InboxGroupsProvider>
+            <ServiceReachedByPhone>
+              <VoiceCallProvider>
+                <KeptScreens />
+              </VoiceCallProvider>
+            </ServiceReachedByPhone>
+          </InboxGroupsProvider>
+        </LinkStandingsProvider>
       </HostProvider>
     </ThemeProvider>
   );

@@ -1,8 +1,8 @@
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentDesktopDriver } from "../schemas/agent-desktop-driver.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -17,18 +17,7 @@ const DriverSchema = Schema.Struct({
 
 export type DesktopDriver = typeof DriverSchema.Type;
 
-const VisibleDesktopRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  conversationId: Schema.String,
-  taskId: Schema.NullOr(Schema.String),
-  githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
-  createdAt: InstantColumnSchema,
-  driverUserId: Schema.NullOr(Schema.String),
-  heldUntil: Schema.NullOr(InstantColumnSchema),
-});
-
-type VisibleDesktopRow = typeof VisibleDesktopRowSchema.Type;
+type VisibleDesktopRow = RowOf<typeof findVisibleDesktop>;
 
 export interface VisibleDesktop {
   readonly agent: Omit<VisibleDesktopRow, "driverUserId" | "heldUntil">;
@@ -44,9 +33,8 @@ const HoldSchema = Schema.Struct({
 
 const HeldSchema = Schema.Struct({ conversationId: Schema.String });
 
-const findVisibleDesktop = SqlSchema.findOneOption({
+const findVisibleDesktop = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  Result: VisibleDesktopRowSchema,
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
       db

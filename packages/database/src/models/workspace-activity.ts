@@ -5,6 +5,7 @@ import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
+import { PULL_REQUEST_IDENTITY, PULL_REQUEST_MERGED_AT_MS } from "./agent-pull-requests.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
 const MonthSchema = Schema.Struct({
@@ -51,8 +52,6 @@ const WorkspaceMemberSchema = Schema.Struct({
 
 const EarliestSchema = Schema.Struct({ earliest: Schema.NullOr(Schema.Date) });
 
-const MERGED_AT = sql<number>`(${agentPullRequest.pullRequest}->>'mergedAt')::bigint`;
-
 function ofWorkspace(organizationId: string, member: string | null) {
   return member === null
     ? eq(agentTable.organizationId, organizationId)
@@ -89,7 +88,7 @@ const findMerged = SqlSchema.findAll({
   execute: ({ organizationId, from, to, member }) =>
     Database.use((db) =>
       db
-        .selectDistinct({
+        .selectDistinctOn([agentTable.userId, PULL_REQUEST_IDENTITY], {
           userId: agentTable.userId,
           repository: agentPullRequest.repository,
           number: agentPullRequest.number,
@@ -100,8 +99,8 @@ const findMerged = SqlSchema.findAll({
           and(
             ofWorkspace(organizationId, member),
             eq(agentTable.kind, AGENT_KIND.CODER),
-            gte(MERGED_AT, from.getTime()),
-            lt(MERGED_AT, to.getTime()),
+            gte(PULL_REQUEST_MERGED_AT_MS, from.getTime()),
+            lt(PULL_REQUEST_MERGED_AT_MS, to.getTime()),
           ),
         ),
     ),

@@ -48,9 +48,9 @@ function openMemberGitHubToken(
 
     if (row.status === GITHUB_TOKEN_STATUS.INVALID)
       return Result.fail(MEMBER_TOKEN_ABSENCE.INVALID);
-    const ring = configured === undefined ? undefined : parseKeyRing(configured);
+    const ring = parseKeyRing(configured);
 
-    if (ring === undefined || Result.isFailure(ring)) {
+    if (Result.isFailure(ring)) {
       return Result.fail(MEMBER_TOKEN_ABSENCE.UNREADABLE);
     }
 

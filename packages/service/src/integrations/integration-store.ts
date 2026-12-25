@@ -19,8 +19,14 @@ import { SqlSchema } from "effect/sql";
 
 export type IntegrationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
+export interface IntegrationOwner {
+  readonly organizationId: string;
+  readonly userId: string;
+}
+
 export interface IntegrationConnectionRow {
   readonly id: string;
+  readonly organizationId: string;
   readonly userId: string;
   readonly provider: IntegrationProvider;
   readonly connectSubject: string;
@@ -58,6 +64,7 @@ function movesTo(to: IntegrationRowStatus) {
 
 const IntegrationRowSchema = Schema.Struct({
   id: Schema.String,
+  organizationId: Schema.String,
   userId: Schema.String,
   provider: integrationProviderSchema,
   connectSubject: Schema.String,
@@ -71,6 +78,7 @@ const IntegrationRowSchema = Schema.Struct({
 
 const ROW_COLUMNS = {
   id: integrationConnection.id,
+  organizationId: integrationConnection.organizationId,
   userId: integrationConnection.userId,
   provider: integrationConnection.provider,
   connectSubject: integrationConnection.connectSubject,
@@ -85,6 +93,7 @@ const ROW_COLUMNS = {
 function rowOf(row: typeof IntegrationRowSchema.Type): IntegrationConnectionRow {
   return {
     id: row.id,
+    organizationId: row.organizationId,
     userId: row.userId,
     provider: row.provider,
     connectSubject: row.connectSubject,
@@ -97,13 +106,21 @@ function rowOf(row: typeof IntegrationRowSchema.Type): IntegrationConnectionRow 
   };
 }
 
-const AccountSchema = Schema.Struct({ userId: Schema.String, connectionName: Schema.String });
+const OwnerFields = { organizationId: Schema.String, userId: Schema.String };
 
-function ofAccount({ userId, connectionName }: typeof AccountSchema.Type) {
+const OwnerSchema = Schema.Struct(OwnerFields);
+
+const AccountSchema = Schema.Struct({ ...OwnerFields, connectionName: Schema.String });
+
+function ofOwner({ organizationId, userId }: IntegrationOwner) {
   return and(
+    eq(integrationConnection.organizationId, organizationId),
     eq(integrationConnection.userId, userId),
-    eq(integrationConnection.connectionName, connectionName),
   );
+}
+
+function ofAccount({ connectionName, ...owner }: typeof AccountSchema.Type) {
+  return and(ofOwner(owner), eq(integrationConnection.connectionName, connectionName));
 }
 
 const findByAccount = SqlSchema.findOneOption({
@@ -112,6 +129,21 @@ const findByAccount = SqlSchema.findOneOption({
   execute: (account) =>
     Database.use((db) =>
       db.select(ROW_COLUMNS).from(integrationConnection).where(ofAccount(account)),
+    ),
+});
+
+const findAllByOwner = SqlSchema.findAll({
+  Request: OwnerSchema,
+  Result: IntegrationRowSchema,
+  execute: (owner) =>
+    Database.use((db) =>
+      db
+        .select(ROW_COLUMNS)
+        .from(integrationConnection)
+        .where(
+          and(ofOwner(owner), inArray(integrationConnection.provider, INTEGRATION_PROVIDER_LIST)),
+        )
+        .orderBy(integrationConnection.provider, integrationConnection.connectionName),
     ),
 });
 
@@ -129,7 +161,28 @@ const findAllByUser = SqlSchema.findAll({
             inArray(integrationConnection.provider, INTEGRATION_PROVIDER_LIST),
           ),
         )
-        .orderBy(integrationConnection.provider, integrationConnection.connectionName),
+        .orderBy(
+          integrationConnection.organizationId,
+          integrationConnection.provider,
+          integrationConnection.connectionName,
+        ),
+    ),
+});
+
+const findAllInWorkspace = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: IntegrationRowSchema,
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select(ROW_COLUMNS)
+        .from(integrationConnection)
+        .where(
+          and(
+            eq(integrationConnection.organizationId, organizationId),
+            inArray(integrationConnection.provider, INTEGRATION_PROVIDER_LIST),
+          ),
+        ),
     ),
 });
 
@@ -146,11 +199,13 @@ const findByState = SqlSchema.findOneOption({
 });
 
 export function readIntegrationConnection(
-  userId: string,
+  owner: IntegrationOwner,
   connectionName: string,
 ): IntegrationStoreEffect<IntegrationConnectionRow | undefined> {
+  const { organizationId, userId } = owner;
+
   return Effect.map(
-    findByAccount({ userId, connectionName }),
+    findByAccount({ organizationId, userId, connectionName }),
     Option.match({ onNone: () => undefined, onSome: rowOf }),
   );
 }
@@ -170,9 +225,23 @@ export function storedStatusWord(issuedSince: Date) {
 }
 
 export function readIntegrationConnections(
+  owner: IntegrationOwner,
+): IntegrationStoreEffect<readonly IntegrationConnectionRow[]> {
+  const { organizationId, userId } = owner;
+
+  return Effect.map(findAllByOwner({ organizationId, userId }), (rows) => rows.map(rowOf));
+}
+
+export function readEveryWorkspaceIntegrationConnection(
   userId: string,
 ): IntegrationStoreEffect<readonly IntegrationConnectionRow[]> {
   return Effect.map(findAllByUser(userId), (rows) => rows.map(rowOf));
+}
+
+export function readWorkspaceIntegrationConnections(
+  organizationId: string,
+): IntegrationStoreEffect<readonly IntegrationConnectionRow[]> {
+  return Effect.map(findAllInWorkspace(organizationId), (rows) => rows.map(rowOf));
 }
 
 export function readIntegrationSignIn(
@@ -183,7 +252,7 @@ export function readIntegrationSignIn(
 
 const BeginSchema = Schema.Struct({
   id: Schema.String,
-  userId: Schema.String,
+  ...OwnerFields,
   provider: integrationProviderSchema,
   connectionName: Schema.String,
   connectSubject: Schema.String,
@@ -194,12 +263,13 @@ const BeginSchema = Schema.Struct({
 const upsertSignIn = SqlSchema.findAll({
   Request: BeginSchema,
   Result: TxidRowSchema,
-  execute: ({ id, userId, provider, connectionName, connectSubject, state, at }) =>
+  execute: ({ id, organizationId, userId, provider, connectionName, connectSubject, state, at }) =>
     Database.use((db) =>
       db
         .insert(integrationConnection)
         .values({
           id,
+          organizationId,
           userId,
           provider,
           connectSubject,
@@ -210,7 +280,11 @@ const upsertSignIn = SqlSchema.findAll({
           updatedAt: at,
         })
         .onConflictDoUpdate({
-          target: [integrationConnection.userId, integrationConnection.connectionName],
+          target: [
+            integrationConnection.organizationId,
+            integrationConnection.userId,
+            integrationConnection.connectionName,
+          ],
           set: { state, stateIssuedAt: at, updatedAt: at },
           setWhere: eq(integrationConnection.connectSubject, connectSubject),
         })
@@ -219,7 +293,7 @@ const upsertSignIn = SqlSchema.findAll({
 });
 
 export function beginIntegrationSignIn(
-  userId: string,
+  owner: IntegrationOwner,
   account: IntegrationAccountKey,
   state: string,
 ): IntegrationStoreEffect<string | undefined> {
@@ -228,7 +302,8 @@ export function beginIntegrationSignIn(
 
     const taken = yield* upsertSignIn({
       id: randomUUID(),
-      userId,
+      organizationId: owner.organizationId,
+      userId: owner.userId,
       provider: account.provider,
       connectionName: account.connectionName,
       connectSubject: account.connectSubject,
@@ -241,20 +316,20 @@ export function beginIntegrationSignIn(
 }
 
 const StampedSchema = Schema.Struct({
-  userId: Schema.String,
+  ...OwnerFields,
   connectionName: Schema.String,
   at: Schema.Date,
 });
 
 const CompleteSchema = Schema.Struct({
-  userId: Schema.String,
+  ...OwnerFields,
   connectionName: Schema.String,
   state: Schema.String,
   at: Schema.Date,
 });
 
 const ConnectedSchema = Schema.Struct({
-  userId: Schema.String,
+  ...OwnerFields,
   connectionName: Schema.String,
   state: Schema.String,
   label: Schema.NullOr(Schema.String),
@@ -284,21 +359,30 @@ const updateConnected = SqlSchema.findAll({
 });
 
 export function completeIntegrationSignIn(
-  userId: string,
+  owner: IntegrationOwner,
   connectionName: string,
   state: string,
   accountName?: string,
 ): IntegrationStoreEffect<boolean> {
+  const { organizationId, userId } = owner;
+
   return Effect.flatMap(DateTime.nowAsDate, (at) =>
     Effect.map(
-      updateConnected({ userId, connectionName, state, label: accountName ?? null, at }),
+      updateConnected({
+        organizationId,
+        userId,
+        connectionName,
+        state,
+        label: accountName ?? null,
+        at,
+      }),
       (rows) => rows.length > 0,
     ),
   );
 }
 
 const RenameSchema = Schema.Struct({
-  userId: Schema.String,
+  ...OwnerFields,
   connectionName: Schema.String,
   label: Schema.String,
   at: Schema.Date,
@@ -318,7 +402,7 @@ const updateLabel = SqlSchema.findAll({
 });
 
 const FillSchema = Schema.Struct({
-  userId: Schema.String,
+  ...OwnerFields,
   connectionName: Schema.String,
   connectSubject: Schema.String,
   label: Schema.String,
@@ -343,23 +427,31 @@ const updateUnlabeled = SqlSchema.void({
 });
 
 export function fillIntegrationLabel(
-  account: Pick<IntegrationConnectionRow, "userId" | "connectionName" | "connectSubject">,
+  account: Pick<
+    IntegrationConnectionRow,
+    "organizationId" | "userId" | "connectionName" | "connectSubject"
+  >,
   label: string,
 ): IntegrationStoreEffect<void> {
-  const { userId, connectionName, connectSubject } = account;
+  const { organizationId, userId, connectionName, connectSubject } = account;
 
   return Effect.flatMap(DateTime.nowAsDate, (at) =>
-    updateUnlabeled({ userId, connectionName, connectSubject, label, at }),
+    updateUnlabeled({ organizationId, userId, connectionName, connectSubject, label, at }),
   );
 }
 
 export function renameIntegrationConnection(
-  userId: string,
+  owner: IntegrationOwner,
   connectionName: string,
   label: string,
 ): IntegrationStoreEffect<string | undefined> {
+  const { organizationId, userId } = owner;
+
   return Effect.flatMap(DateTime.nowAsDate, (at) =>
-    Effect.map(updateLabel({ userId, connectionName, label, at }), (rows) => rows[0]?.txid),
+    Effect.map(
+      updateLabel({ organizationId, userId, connectionName, label, at }),
+      (rows) => rows[0]?.txid,
+    ),
   );
 }
 
@@ -375,14 +467,18 @@ const updateExpired = SqlSchema.void({
 });
 
 export function expireIntegrationConnection(
-  userId: string,
+  owner: IntegrationOwner,
   connectionName: string,
 ): IntegrationStoreEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (at) => updateExpired({ userId, connectionName, at }));
+  const { organizationId, userId } = owner;
+
+  return Effect.flatMap(DateTime.nowAsDate, (at) =>
+    updateExpired({ organizationId, userId, connectionName, at }),
+  );
 }
 
 const HeldAccountSchema = Schema.Struct({
-  userId: Schema.String,
+  ...OwnerFields,
   connectionName: Schema.String,
   id: Schema.String,
 });
@@ -400,11 +496,14 @@ const deleteHeld = SqlSchema.findAll({
 });
 
 export function deleteIntegrationAccount(
-  account: Pick<IntegrationConnectionRow, "userId" | "connectionName" | "id">,
+  account: Pick<IntegrationConnectionRow, "organizationId" | "userId" | "connectionName" | "id">,
 ): IntegrationStoreEffect<string | undefined> {
-  const { userId, connectionName, id } = account;
+  const { organizationId, userId, connectionName, id } = account;
 
-  return Effect.map(deleteHeld({ userId, connectionName, id }), (deleted) => deleted[0]?.txid);
+  return Effect.map(
+    deleteHeld({ organizationId, userId, connectionName, id }),
+    (deleted) => deleted[0]?.txid,
+  );
 }
 
 const deleteUnfinished = SqlSchema.findAll({
@@ -439,14 +538,17 @@ const clearState = SqlSchema.findAll({
 });
 
 export function endIntegrationSignIn(
-  userId: string,
+  owner: IntegrationOwner,
   connectionName: string,
   state: string,
 ): IntegrationStoreEffect<string | undefined> {
+  const { organizationId, userId } = owner;
+
   return Effect.gen(function* () {
     const at = yield* DateTime.nowAsDate;
-    const deleted = yield* deleteUnfinished({ userId, connectionName, state, at });
-    const cleared = yield* clearState({ userId, connectionName, state, at });
+    const asked = { organizationId, userId, connectionName, state, at };
+    const deleted = yield* deleteUnfinished(asked);
+    const cleared = yield* clearState(asked);
 
     return (cleared[0] ?? deleted[0])?.txid;
   });

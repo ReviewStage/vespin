@@ -1,5 +1,5 @@
 import { optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
-import { Schema as EffectSchema } from "effect";
+import { Effect, Schema as EffectSchema } from "effect";
 import {
   ACCOUNT_INBOX_OUTSIDE,
   ACCOUNT_INBOX_REPOSITORYLESS,
@@ -26,7 +26,6 @@ import {
   inboxItemSchema,
   inboxMessageSchema,
   inboxPictureSideSchema,
-  inboxPrioritySchema,
   inboxReadAskSchema,
   inboxReplacementSchema,
   inboxSlackAuthorSchema,
@@ -254,7 +253,6 @@ const {
   snoozedUntil: _beforeRemindAt,
   thread: _thread,
   fromMessage: _fromMessage,
-  priority: _priority,
   replacedBy: _replacedBy,
   ...liveItemFields
 } = inboxItemSchema.fields;
@@ -281,13 +279,6 @@ const inboxLiveRowSchema = EffectSchema.Struct({
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   snoozedUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
-
-const inboxRankedLiveRowSchema = EffectSchema.Struct({
-  ...inboxLiveRowSchema.fields,
-  priority: optionalReadingUnknown(EffectSchema.NullOr(inboxPrioritySchema)),
-});
-
-export const INBOX_PRIORITY_SERVED = { API_VERSION: 24, RANKED: "1" } as const;
 
 export const SCOPE_INBOX_PARTS = {
   items: liveRows({ row: inboxLiveRowSchema, key: "id", order: latestOrder("id") }),
@@ -322,7 +313,7 @@ export type ScopeInboxLiveAnswer = LiveReadAnswer<typeof TASK_INBOX_READ>;
 
 export type ScopeInboxLiveRows = typeof TASK_INBOX_READ.rows.Type;
 
-type InboxLiveRow = typeof inboxRankedLiveRowSchema.Type;
+type InboxLiveRow = typeof inboxLiveRowSchema.Type;
 
 type InboxLiveMessage = typeof inboxLiveMessageSchema.Type;
 
@@ -419,7 +410,6 @@ function inboxItemOfLiveRow(
     setAside,
     snoozedUntil: _snoozedUntil,
     fromMessage,
-    priority,
     chatThread,
     ...item
   } = row;
@@ -460,7 +450,6 @@ function inboxItemOfLiveRow(
       ? undefined
       : { remindMessageId }),
     ...(setAside === true ? { setAside } : undefined),
-    ...(priority == null ? undefined : { priority }),
   };
 }
 
@@ -475,12 +464,31 @@ export function inboxInOrder<Item extends Pick<InboxItem, "id" | "status" | "upd
   ];
 }
 
-export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] {
+function inboxItemFromRows(rows: ScopeInboxLiveRows): (row: InboxLiveRow) => InboxItem {
   const threads = groupedBy(rows.messages, (message) => message.itemId);
   const messageFilesOf = groupedBy(rows.files, (file) => file.messageId);
 
-  return inboxInOrder(rows.items.map((row) => inboxItemOfLiveRow(row, threads, messageFilesOf)));
+  return (row) => inboxItemOfLiveRow(row, threads, messageFilesOf);
 }
+
+export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] {
+  return inboxInOrder(rows.items.map(inboxItemFromRows(rows)));
+}
+
+export const inboxOfLiveRowsInSlices = Effect.fnUntraced(function* (
+  rows: ScopeInboxLiveRows,
+  itemsASlice: number,
+) {
+  const itemOf = inboxItemFromRows(rows);
+  const items: InboxItem[] = [];
+
+  for (const [index, row] of rows.items.entries()) {
+    if (index > 0 && index % itemsASlice === 0) yield* Effect.yieldNow;
+    items.push(itemOf(row));
+  }
+
+  return inboxInOrder(items);
+});
 
 export function inboxOfLiveRowsLaid(
   rows: ScopeInboxLiveRows,
@@ -534,7 +542,6 @@ export const INBOX_ITEMS_READ = liveRead({
     settledSince: LIVE_PARAM.SERVED,
     recent: LIVE_PARAM.SERVED,
     threadsPaged: LIVE_PARAM.SERVED,
-    ranked: LIVE_PARAM.SERVED,
   },
   query: {
     [INBOX_THREADS.QUERY]: EffectSchema.optionalKey(EffectSchema.Literal(INBOX_THREADS.PAGED)),
@@ -543,7 +550,6 @@ export const INBOX_ITEMS_READ = liveRead({
   parts: {
     stamps: liveRows({ row: inboxItemStampRowSchema, key: "id", order: latestOrder("id") }),
     ...SCOPE_INBOX_PARTS,
-    items: liveRows({ row: inboxRankedLiveRowSchema, key: "id", order: latestOrder("id") }),
   },
   beside: { settledSince: EffectSchema.optionalKey(countedNumber) },
   heldOn: ACCOUNT_INBOX_ITEMS.HELD_ON,

@@ -1,8 +1,7 @@
 import type { ListeningPortsAnswer, PortLabel } from "@repo/features/listening-ports-wire";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { Result, Schema } from "effect";
-import { SANDBOX_BROWSER } from "../browser/sandbox-browser.js";
-import { SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
+import { isSandboxServicePort } from "../sandbox-port-proxy.js";
 import { labelOf } from "./port-label.js";
 
 const SOCKET_TABLES = ["/proc/net/tcp", "/proc/net/tcp6"] as const;
@@ -16,11 +15,6 @@ const LISTEN_STATE = "0A";
 const ROOT_UID = "0";
 
 const PUBLISHERS: ReadonlySet<string> = new Set(["docker-proxy", "rootlesskit"]);
-
-const OWN_PORTS: ReadonlySet<number> = new Set([
-  SANDBOX_BROWSER.DEVTOOLS_PORT,
-  ...Object.values(SANDBOX_SERVICE_PORT),
-]);
 
 const LISTENERS_MARK = "vespin-listeners";
 
@@ -113,7 +107,7 @@ function keptSocket(row: string): KeptSocket | undefined {
   if (columns[COLUMN.STATE] !== LISTEN_STATE) return undefined;
   const port = Number.parseInt(columns[COLUMN.LOCAL_ADDRESS]?.split(":").at(-1) ?? "", 16);
 
-  return OWN_PORTS.has(port)
+  return isSandboxServicePort(port)
     ? undefined
     : { port, inode: columns[COLUMN.INODE] ?? "", byRoot: columns[COLUMN.UID] === ROOT_UID };
 }

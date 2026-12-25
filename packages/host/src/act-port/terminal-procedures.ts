@@ -2,11 +2,10 @@ import {
   TERMINAL_PORT_MESSAGE,
   type TerminalPortOutbound,
   type TerminalPortTicket,
-  terminalPortInboundSchema,
 } from "@repo/features/terminal-acts";
-import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
-import { Effect, Result } from "effect";
+import { GATEWAY_EVENT } from "@repo/gateway";
+import type { WireBoundaryInput } from "@repo/wire";
+import { Effect } from "effect";
 import { TERMINAL_ACT_KIND, type TerminalActKind } from "../contract/index.js";
 import type { HostOperator } from "../host-operator.js";
 import { actPortFor, type PlatformActProcedures, refuseUnlessPanel } from "./base.js";
@@ -30,19 +29,14 @@ export interface TerminalActsDependencies<Sender> {
     | "terminalKill"
     | "terminalResume"
     | "terminalConnect"
-    | "terminalInput"
-    | "terminalResize"
-    | "terminalAck"
     | "terminalDisconnect"
     | "onTerminalOutput"
-    | "onTerminalState"
+    | "on"
   >;
   ports: TerminalPortSeam<Sender>;
   createId: () => string;
   fork: (effect: Effect.Effect<void>) => void;
 }
-
-const readInbound = readEither(terminalPortInboundSchema);
 
 function answeredOr<Answer, E>(
   answer: Effect.Effect<Answer | undefined>,
@@ -91,7 +85,7 @@ export function terminalProcedures<Sender>(
   host.onTerminalOutput(({ connectionId, data }) => {
     byConnection.get(connectionId)?.post({ type: TERMINAL_PORT_MESSAGE.OUTPUT, data });
   });
-  host.onTerminalState(({ connectionId, state, code }) => {
+  host.on(GATEWAY_EVENT.TERMINAL_STATE, ({ connectionId, state, code }) => {
     byConnection.get(connectionId)?.post({
       type: TERMINAL_PORT_MESSAGE.STATE,
       state,
@@ -106,23 +100,6 @@ export function terminalProcedures<Sender>(
 
       return host.terminalDisconnect({ connectionId });
     });
-
-  const heard = (connectionId: string, message: WireBoundaryInput): Effect.Effect<void> => {
-    const read = readInbound(unparsedWire(message));
-
-    if (Result.isFailure(read)) return Effect.void;
-    const inbound = read.success;
-
-    if (inbound.type === TERMINAL_PORT_MESSAGE.INPUT) {
-      return host.terminalInput({ connectionId, data: inbound.data });
-    }
-
-    if (inbound.type === TERMINAL_PORT_MESSAGE.RESIZE) {
-      return host.terminalResize({ connectionId, cols: inbound.cols, rows: inbound.rows });
-    }
-
-    return host.terminalAck({ connectionId, bytes: inbound.bytes });
-  };
 
   const attachedOf = (sender: Sender) => {
     const held = panels.get(sender);
@@ -160,12 +137,16 @@ export function terminalProcedures<Sender>(
 
         held.set(connectionId, port);
         byConnection.set(connectionId, port);
-        port.onMessage((message) => fork(heard(connectionId, message)));
         port.onClose(() => {
           if (!held.delete(connectionId)) return;
           fork(release(connectionId));
         });
-        const taken = yield* host.terminalConnect({ connectionId, ...input });
+
+        const taken = yield* host.terminalConnect({
+          connectionId,
+          agentId: input.agentId,
+          terminalId: input.terminalId,
+        });
 
         if (taken) return;
         held.delete(connectionId);

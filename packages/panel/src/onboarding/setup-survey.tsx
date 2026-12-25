@@ -27,7 +27,7 @@ import {
   Stack,
   TextField,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
@@ -75,7 +75,7 @@ function Question<Value extends string>({
         )}
       </FormField>
       {value.some((picked) => picked === SURVEY_OTHER) ? (
-        <ReplayMask>
+        <ReplayPrivate>
           <TextField
             label={`${label} Other`}
             value={other ?? ""}
@@ -84,7 +84,7 @@ function Question<Value extends string>({
             autoFocus
             onChange={onOther}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       ) : null}
     </Stack>
   );

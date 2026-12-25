@@ -65,7 +65,6 @@ export function MachineAskCard(): React.JSX.Element | null {
       if (!("failure" in answered)) return;
       setAnswered((was) => without(was, variables.id));
       showToast({
-        replayUnmasked: true,
         words: ANSWER_REFUSED,
         tone: STATUS_TONE.DANGER,
         failure: {

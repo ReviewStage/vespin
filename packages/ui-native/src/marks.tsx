@@ -43,7 +43,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { workingBreath } from "./interactions.js";
+import { replayPrivate, workingBreath } from "./interactions.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
@@ -125,6 +125,26 @@ export function ToneGlyph({
         font({ textStyle }),
         ...ink.modifiers,
         ...(hidden ? [accessibilityHidden()] : []),
+      ]}
+    />
+  );
+}
+
+export const PRIVATE_WORD = "Private";
+
+export function PrivateMark() {
+  const colors = useColors();
+  const ink = useImageInk(colors.TEXT_MUTED);
+
+  return (
+    <Image
+      {...glyphImage(GLYPH.PRIVATE)}
+      {...ink.color}
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.TIME }),
+        ...ink.modifiers,
+        accessibilityHidden(),
+        replayPrivate(),
       ]}
     />
   );

@@ -40,6 +40,7 @@ export type BootFailure = (typeof BOOT_FAILURE)[keyof typeof BOOT_FAILURE];
 
 export const BOOT_STEP = {
   SANDBOX: "sandbox",
+  IMAGE: "image",
   REPOSITORY: "repository",
   AGENT: "agent",
 } as const;
@@ -76,6 +77,7 @@ export const BOOTING_PHASES: readonly BootPhase[] = [BOOT_PHASE.STARTING];
 
 export const BOOT_BOUNDS = {
   DEADLINE_MS: TURN_DEADLINE.PICKUP_MS,
+  IMAGE_RECHECK_MS: 60_000,
 } as const;
 
 export const agentBootSchema = EffectSchema.Struct({

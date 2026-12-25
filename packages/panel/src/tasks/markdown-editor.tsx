@@ -33,7 +33,6 @@ import {
   type MentionNodeDoors,
   type OpenedHistory,
   SLASH_INSERT,
-  type SlashBlock,
 } from "../description-editor/contract.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { type OwnBlock, useBlockPicker } from "./block-picker.js";
@@ -91,7 +90,6 @@ export interface MarkdownEditorProps {
   readonly diagrams?: boolean | undefined;
   readonly drawRaw?: ((source: string) => ReactNode) | undefined;
   readonly ownBlocks?: readonly OwnBlock[] | undefined;
-  readonly droppedBlocks?: ReadonlySet<SlashBlock> | undefined;
   readonly history?: OpenedHistory | undefined;
   readonly onClosed?: ((history: EditorHistory) => void) | undefined;
 }
@@ -194,7 +192,6 @@ export function MarkdownEditor({
   diagrams = false,
   drawRaw,
   ownBlocks,
-  droppedBlocks,
   history,
   onClosed,
 }: MarkdownEditorProps): React.JSX.Element {
@@ -243,7 +240,7 @@ export function MarkdownEditor({
   const blocks = useBlockPicker({
     room,
     offers: { pictures: pictures?.choose !== undefined, mentions: mentions !== undefined },
-    rows: { added: ownBlocks ?? [], dropped: droppedBlocks ?? new Set() },
+    ownBlocks,
     held: mentioning,
     onChoose: (block) => {
       handle.current?.insertBlock(block);

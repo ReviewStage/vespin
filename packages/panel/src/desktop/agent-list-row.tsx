@@ -1,4 +1,5 @@
 import { continuedByIds } from "@repo/features/agent-continue-model";
+import { usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_BOUNDS,
   type AgentPullRequest,
@@ -17,6 +18,7 @@ import {
   isChiefOfStaff,
   isManager,
   managerChatUnread,
+  managerShownPrivate,
 } from "@repo/features/workspace-managers-model";
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
@@ -46,7 +48,7 @@ import {
   useDropTarget,
   WorkingCount,
 } from "@repo/ui";
-import { REPLAY_UNMASKED, ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
@@ -66,10 +68,12 @@ import {
   type ManagerOfAgent,
 } from "../tasks/manager-agent-dialog.js";
 import { useChatMarkedUnread } from "../tasks/manager-chat-looks.js";
+import { PrivateName } from "../tasks/private-name.js";
 import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
 import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
+import { UsageHoldMark } from "../tasks/usage-hold.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { useTaskUnread } from "../tasks/use-task-looks.js";
@@ -152,9 +156,9 @@ export function AgentListRow({
   fold,
   work,
   started,
+  failureShownBelow = false,
   look = AGENT_ROW_LOOK.LIST,
   shortcut,
-  pullRequestUnmasked,
   onPress,
   onOpenPullRequest,
 }: {
@@ -177,9 +181,9 @@ export function AgentListRow({
   fold?: ListRowFold | undefined;
   work?: readonly MenuEntry[] | undefined;
   started?: StartedAgentsStanding | undefined;
+  failureShownBelow?: boolean | undefined;
   look?: AgentRowLook | undefined;
   shortcut?: ListRowShortcut | undefined;
-  pullRequestUnmasked?: boolean | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
 }): React.JSX.Element {
@@ -257,7 +261,6 @@ export function AgentListRow({
           id: agent.id,
           ...(agent.face === undefined ? undefined : { face: agent.face }),
           workspaceId: agent.workspaceId,
-          repository: agent.repository ?? null,
         }
       : undefined;
 
@@ -297,33 +300,34 @@ export function AgentListRow({
 
   const pullRequestChip =
     pullRequest === undefined ? null : (
-      <ReplayMask>
-        <PullRequestChip
-          pullRequest={pullRequest}
-          numbered={look !== AGENT_ROW_LOOK.SIDEBAR}
-          unmasked={pullRequestUnmasked}
-          card={
-            <PullRequestCard
-              pullRequest={pullRequest}
-              place={{ taskId: agent.taskId }}
-              lines={pullRequest}
-              opener={people?.author ?? openerOf(pullRequest)}
-              agent={{ subject, models, onOpen: onPress }}
-              reviewers={people?.reviewers}
-            />
-          }
-          onOpen={onOpenPullRequest}
-        />
-      </ReplayMask>
+      <PullRequestChip
+        pullRequest={pullRequest}
+        numbered={look !== AGENT_ROW_LOOK.SIDEBAR}
+        card={
+          <PullRequestCard
+            pullRequest={pullRequest}
+            place={{ taskId: agent.taskId }}
+            lines={pullRequest}
+            opener={people?.author ?? openerOf(pullRequest)}
+            agent={{ subject, models, onOpen: onPress }}
+            reviewers={people?.reviewers}
+          />
+        }
+        onOpen={onOpenPullRequest}
+      />
     );
+
+  const hold = usageHoldOf(agent.turn);
+
+  const usageHold = hold === undefined ? undefined : <UsageHoldMark hold={hold} />;
 
   const notDelivered = sendFailed ? <NotDeliveredMark /> : null;
 
   const runsOnMark = runsOn ? <RunsOnPlace agent={agent} devices={macs} /> : null;
 
   const endMark =
-    agentEndMark(agent, true) ??
-    (started === undefined || started.failed === 0
+    (failureShownBelow ? undefined : agentEndMark(agent, true)) ??
+    (started === undefined || started.failed === 0 || fold?.open === true
       ? null
       : failedUnderMark(startedHeard(started.failed, STARTED_STANDING.FAILED)));
 
@@ -361,7 +365,6 @@ export function AgentListRow({
             rowPlace,
           ),
           shown,
-          true,
         );
 
   const unread = taskUnread ?? (!staged && (!current || markedUnread) && managerChatUnread(agent));
@@ -379,25 +382,27 @@ export function AgentListRow({
           leadingControl={editing && face !== undefined}
           title={
             editor ?? (
-              <OneLine words={name}>
-                <ReplayMask>{name}</ReplayMask>
-              </OneLine>
+              <PrivateName isPrivate={managerShownPrivate(agent)}>
+                <OneLine words={name}>
+                  <ReplayWords masked={!isChiefOfStaff(agent)}>{name}</ReplayWords>
+                </OneLine>
+              </PrivateName>
             )
           }
           description={note === undefined ? undefined : <span>{note}</span>}
           metaPresses
           meta={
             editing ? null : (
-              <span className={SIDEBAR_ROW_TIME} {...REPLAY_UNMASKED}>
+              <span className={SIDEBAR_ROW_TIME}>
                 {waiting}
                 {working}
                 {pullRequestChip}
                 {notDelivered}
-                <ReplayMask>
+                <ReplayPrivate>
                   {runsOnMark}
                   {endMark}
-                </ReplayMask>
-                <Time at={at} hint={false} />
+                </ReplayPrivate>
+                {usageHold ?? <Time at={at} hint={false} />}
               </span>
             )
           }
@@ -447,32 +452,21 @@ export function AgentListRow({
         name={name}
         cells={AGENT_ROW_CELLS}
         content={{
-          [TASK_ROW_CELL.STATUS]: (
-            <ReplayUnmask>
-              <TaskRowGlyph>{glyph}</TaskRowGlyph>
-            </ReplayUnmask>
-          ),
-          [TASK_ROW_CELL.WAITING]:
-            waits + asked === 0 ? null : <ReplayUnmask>{waiting}</ReplayUnmask>,
+          [TASK_ROW_CELL.STATUS]: <TaskRowGlyph>{glyph}</TaskRowGlyph>,
+          [TASK_ROW_CELL.WAITING]: waits + asked === 0 ? null : waiting,
           [TASK_ROW_CELL.SUB_TASKS]:
-            started === undefined || started.working === 0 ? null : (
-              <ReplayUnmask>{working}</ReplayUnmask>
-            ),
+            started === undefined || started.working === 0 ? null : working,
           [TASK_ROW_CELL.PULL_REQUESTS]: pullRequestChip,
           [TASK_ROW_CELL.AGENTS]: (
             <>
               {notDelivered}
-              <ReplayMask>
+              <ReplayPrivate>
                 {runsOnMark}
                 {endMark}
-              </ReplayMask>
+              </ReplayPrivate>
             </>
           ),
-          [TASK_ROW_CELL.UPDATED]: (
-            <ReplayUnmask>
-              <Time at={at} hint={false} />
-            </ReplayUnmask>
-          ),
+          [TASK_ROW_CELL.UPDATED]: usageHold ?? <Time at={at} hint={false} />,
         }}
         editor={editor}
         note={note}

@@ -1,8 +1,4 @@
-import {
-  GITHUB_HELD_WORDS,
-  githubHeldElsewhere,
-  githubHeldWords,
-} from "@repo/features/github-held-elsewhere";
+import { githubHeldElsewhere, githubHeldWords } from "@repo/features/github-held-elsewhere";
 import { githubHoldsWords, repositoryOwners } from "@repo/features/github-holds-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
@@ -43,7 +39,6 @@ export interface GitHubConnection {
   readonly install: () => void;
   readonly opening: boolean;
   readonly refusal: string | undefined;
-  readonly opened: boolean;
 }
 
 export function useGitHubConnection(workspaceId: string): GitHubConnection {
@@ -52,7 +47,6 @@ export function useGitHubConnection(workspaceId: string): GitHubConnection {
   const repositories = useWorkspaceRepositories(workspaceId);
   const [opening, setOpening] = useState(false);
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
-  const [opened, setOpened] = useState(false);
 
   const install = () => {
     if (opening) return;
@@ -63,13 +57,12 @@ export function useGitHubConnection(workspaceId: string): GitHubConnection {
     })
       .then((went) => {
         if (!went) return;
-        setOpened(true);
         repositories.retry();
       })
       .finally(() => setOpening(false));
   };
 
-  return { repositories, install, opening, refusal, opened };
+  return { repositories, install, opening, refusal };
 }
 
 export function githubLines(
@@ -132,7 +125,7 @@ function GitHubSetupSection({
   readonly workspaceId: string;
   readonly footer: string | undefined;
 }) {
-  const { repositories, install, opening, refusal, opened } = useGitHubConnection(workspaceId);
+  const { repositories, install, opening, refusal } = useGitHubConnection(workspaceId);
   const { listed, read, failed, retry } = repositories;
 
   if (!read) {
@@ -176,9 +169,6 @@ function GitHubSetupSection({
           }}
         />
       </ListSection>
-      {opened && !reached ? (
-        <ListSection footer={GITHUB_HELD_WORDS.STUCK}>{null}</ListSection>
-      ) : null}
     </>
   );
 }

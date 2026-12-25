@@ -31,10 +31,10 @@ export function taskSectionsProcedures(seams: TaskSectionsProcedureSeams) {
 
   return {
     list: sections.list.effect(function* ({ context }) {
-      return yield* hostedStoreOrUnavailable(listTaskSections(context.userId));
+      return yield* hostedStoreOrUnavailable(listTaskSections(context.db));
     }),
     write: sections.write.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-      const written = yield* writeTaskSections(context.userId, input).pipe(
+      const written = yield* writeTaskSections(context.db, input).pipe(
         Effect.catch(sectionWriteRefused),
       );
 

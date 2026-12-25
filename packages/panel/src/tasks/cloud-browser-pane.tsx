@@ -107,6 +107,7 @@ import {
 } from "./cloud-browser-tabs.js";
 import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
 import { COMMENT_CARD_LEAST, pinStands } from "./comment-focus.js";
+import { ToAgents } from "./comment-recipients.js";
 import { FILE_VIEW_HISTORY_CLASS } from "./file-history-class.js";
 import { CommentReviewPress } from "./page-review.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
@@ -128,8 +129,6 @@ const PICK_SAID = {
 function frameOf(box: BrowserLivePickedElement["box"]) {
   return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
 }
-
-const REVIEW_LEAD = "Sent as you to the agent using this browser.";
 
 const COMMENT_PRESS = "Comment on the page";
 
@@ -856,7 +855,7 @@ export function CloudBrowserPane({
         {phone || review.held.length === 0 ? null : (
           <CommentReviewPress
             review={review}
-            lead={REVIEW_LEAD}
+            toOf={() => <ToAgents agentIds={[tab.agentId]} />}
             pendingOf={(note, busy) => (
               <PENDING_PAGE_COMMENT
                 comment={note}
@@ -956,6 +955,7 @@ export function CloudBrowserPane({
                   key={writing.key}
                   draft={{ kind: DRAFT_PLACE.BROWSER_NOTE, agentId: tab.agentId, tabId: tab.id }}
                   head={<NOTE_QUOTE words={browserNoteElement(writing.element)} />}
+                  toOf={() => <ToAgents agentIds={[tab.agentId]} />}
                   onCancel={() => setWriting(undefined)}
                   onSend={(words, clientKey, files) => {
                     const note = noteOf(writing, words, files);

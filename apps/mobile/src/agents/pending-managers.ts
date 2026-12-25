@@ -6,8 +6,11 @@ import {
   pendingLetGo,
   pendingMade,
 } from "@repo/features/pending-managers-model";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { heldValue, useHeldValue } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 
 const pending = heldValue<readonly PendingManager[]>([]);
 
@@ -30,10 +33,14 @@ export function useWithPendingManagers(
   managers: readonly ListedAgent[],
 ): readonly ListedAgent[] {
   const all = useHeldValue(pending);
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   const drawn = useMemo(
-    () => (workspaceId === undefined ? undefined : managersWithPending(managers, all, workspaceId)),
-    [managers, all, workspaceId],
+    () =>
+      workspaceId === undefined
+        ? undefined
+        : managersWithPending(managers, all, { workspaceId, accountId }),
+    [managers, all, workspaceId, accountId],
   );
 
   const carried = drawn?.carried ?? NONE_CARRIED;

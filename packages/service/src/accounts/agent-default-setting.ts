@@ -10,6 +10,7 @@ import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import type { OfferedModel } from "../providers/model-catalog.js";
 import { writeOwnPreferences } from "./account-preferences.js";
 import { accountProcedureSeams } from "./account-seams.js";
+import type { SettingReach } from "./setting-writes.js";
 
 const AGENT_DEFAULT_KEYS = [
   SETTINGS_SEARCH_ROW.AGENT_MODEL,
@@ -28,8 +29,8 @@ interface StandingDefault {
   readonly choice: ModelChoice;
 }
 
-function standingDefault(userId: string) {
-  return Effect.map(accountModelChoices(userId), (choices) => ({
+function standingDefault(reach: SettingReach) {
+  return Effect.map(accountModelChoices(reach.userId, reach.workspaceId), (choices) => ({
     offered: choices.offered,
     choice: choices.defaultChoice,
   }));
@@ -108,28 +109,35 @@ function nextChoice(
   return choiceAtModel(offered, choiceModelId(picked, speed), choice);
 }
 
-export function agentDefaultRead(userId: string, key: AgentDefaultKey) {
-  return Effect.map(standingDefault(userId), (standing) => standingValue(key, standing));
+export function agentDefaultRead(reach: SettingReach, key: AgentDefaultKey) {
+  return Effect.map(standingDefault(reach), (standing) => standingValue(key, standing));
 }
 
-export function agentDefaultChoices(userId: string, key: AgentDefaultKey) {
-  return Effect.map(standingDefault(userId), (standing) => choicesOf(key, standing));
+export function agentDefaultChoices(reach: SettingReach, key: AgentDefaultKey) {
+  return Effect.map(standingDefault(reach), (standing) => choicesOf(key, standing));
 }
 
-export function agentDefaultAccepts(userId: string, key: AgentDefaultKey, value: SettingValue) {
+export function agentDefaultAccepts(
+  reach: SettingReach,
+  key: AgentDefaultKey,
+  value: SettingValue,
+) {
   return Effect.map(
-    standingDefault(userId),
+    standingDefault(reach),
     (standing) => nextChoice(key, standing, value) !== undefined,
   );
 }
 
 export const agentDefaultWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  reach: SettingReach,
   key: AgentDefaultKey,
   value: SettingValue,
 ) {
-  const next = nextChoice(key, yield* standingDefault(userId), value);
+  const next = nextChoice(key, yield* standingDefault(reach), value);
 
   if (next === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  yield* writeOwnPreferences(accountProcedureSeams(), userId, { agent: choiceRequest(next) });
+  yield* writeOwnPreferences(accountProcedureSeams(), reach.userId, {
+    workspaceId: reach.workspaceId,
+    agent: choiceRequest(next),
+  });
 });

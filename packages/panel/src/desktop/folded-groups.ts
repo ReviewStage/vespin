@@ -22,7 +22,6 @@ const STORAGE_KEY = {
   OPENED_MANAGERS: "app.sidebarOpenedManagers",
   RUNS_PANEL: "app.automationRunsPanel",
   FILE_TREE_WIDTH: "app.fileTreeWidth",
-  PAGE_COMMENTS_WIDTH: "app.pageCommentsWidth",
   PAGE_ASK_HEIGHT: "app.pageAskHeight",
   PAGE_PINS_HIDDEN: "app.pageCommentPinsHidden",
 } as const;
@@ -31,12 +30,6 @@ export const FILE_TREE_WIDTH = {
   MIN: 220,
   MAX: 480,
   DEFAULT: 264,
-} as const;
-
-export const PAGE_COMMENTS_WIDTH = {
-  MIN: 280,
-  MAX: 560,
-  DEFAULT: 320,
 } as const;
 
 export const RUNS_PANEL_WIDTH = {
@@ -67,7 +60,6 @@ const KEPT = {
   OPENED_TASKS: keptKey(STORAGE_KEY.OPENED_TASKS, storedTasks),
   OPENED_MANAGERS: keptKey(STORAGE_KEY.OPENED_MANAGERS, storedTasks),
   FILE_TREE_WIDTH: keptKey(STORAGE_KEY.FILE_TREE_WIDTH, storedWidth),
-  PAGE_COMMENTS_WIDTH: keptKey(STORAGE_KEY.PAGE_COMMENTS_WIDTH, storedWidth),
   PAGE_ASK_HEIGHT: keptKey(STORAGE_KEY.PAGE_ASK_HEIGHT, storedWidth),
   PAGE_PINS_HIDDEN: keptKey(STORAGE_KEY.PAGE_PINS_HIDDEN, storedFlag),
   RUNS_PANEL: keptKey(STORAGE_KEY.RUNS_PANEL, storedRunsPanel),
@@ -198,17 +190,6 @@ export function useFileTreeWidth(): FileTreeWidth {
   const onResize = useCallback((asked: number) => keep(clampTreeWidth(asked)), [keep]);
 
   return { width: clampTreeWidth(kept), onResize };
-}
-
-function clampPageCommentsWidth(width: number): number {
-  return Math.min(PAGE_COMMENTS_WIDTH.MAX, Math.max(PAGE_COMMENTS_WIDTH.MIN, Math.round(width)));
-}
-
-export function usePageCommentsWidth(): FileTreeWidth {
-  const [kept, keep] = useKept(KEPT.PAGE_COMMENTS_WIDTH, PAGE_COMMENTS_WIDTH.DEFAULT);
-  const onResize = useCallback((asked: number) => keep(clampPageCommentsWidth(asked)), [keep]);
-
-  return { width: clampPageCommentsWidth(kept), onResize };
 }
 
 export interface PagePinsHidden {

@@ -49,9 +49,9 @@ async function settle(): Promise<void> {
 }
 
 test("Edit on a sent message whose video was kept by upload sends it as an upload again, and names it where it cannot be uploaded", async () => {
-  const video = new Uint8Array(4_000_000);
+  const video = new Uint8Array(8_000_000);
   video.set(mp4Bytes(4, 3));
-  const base64 = Buffer.from(video).toString("base64");
+  const twoByteBase64 = `\u4e00${Buffer.from(video).toString("base64")}`.slice(1);
   let uploads = 0;
 
   fakeAppBridge({});
@@ -97,7 +97,8 @@ test("Edit on a sent message whose video was kept by upload sends it as an uploa
           {
             value: {
               owner: AGENT,
-              read: () => Promise.resolve({ contentType: "video/mp4", base64 }),
+              shownBy: AGENT,
+              read: () => Promise.resolve({ contentType: "video/mp4", base64: twoByteBase64 }),
             },
           },
           createElement(EditComposer, {

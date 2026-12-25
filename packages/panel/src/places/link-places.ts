@@ -15,6 +15,7 @@ import {
 import type { WireBoundaryInput } from "@repo/wire";
 import type { HistoryLocation, RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import { Predicate } from "effect";
+import { FIRST_ENTRY_STATE } from "./history-entry.js";
 import { type PlaceParams, placeParamsOf } from "./place-params.js";
 
 export type PanelRouteId = RouteIds<RegisteredRouter["routeTree"]>;
@@ -383,7 +384,7 @@ function isPlaceName(name: string): name is LinkDestinationName {
 function locationOf(url: URL): HistoryLocation {
   const { pathname, search, hash } = url;
 
-  return { href: `${pathname}${search}${hash}`, pathname, search, hash, state: { __TSR_index: 0 } };
+  return { href: `${pathname}${search}${hash}`, pathname, search, hash, state: FIRST_ENTRY_STATE };
 }
 
 function standingWorkspace(router: LinkRouter): string | undefined {

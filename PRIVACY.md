@@ -27,10 +27,10 @@ We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
 attachments, and saved memories. Members of a workspace can see its content
 and who has its agents open, except tasks on repositories their GitHub access
-doesn't reach and other members' private agents. Your drafts sync to your other devices and are
-visible only to you. A message that links to another Vespin message keeps a
-copy of it for anyone who can read yours. Content is not end-to-end
-encrypted. No one at Vespin reads it except to run and secure the Service, at
+doesn't reach and other members' private agents. Drafts, visible only to
+you, stay on your device; earlier versions sync them. A message that links to
+another Vespin message keeps a copy of it for anyone who can read yours. Content
+is not end-to-end encrypted. No one at Vespin reads it except to run and secure the Service, at
 your request, or where the law requires; signing in as you requires the
 support access in section 4.
 
@@ -43,8 +43,9 @@ command output, web pages, screenshots, and answers from your integrations.
 
 ### Voice and dictation
 
-Call audio goes to OpenAI on your API key, and dictation audio on ours. We
-store no audio, only lengths and call transcripts, in the agent's conversation.
+Call and dictation audio, and any screen you share on a call, go to OpenAI on
+our key. We store no audio or screens, only lengths and call transcripts, in the
+agent's conversation.
 
 ### Repository and GitHub data
 
@@ -56,11 +57,11 @@ read the repository, and stay after they are deleted in Vespin.
 
 ### Credentials and environment variables
 
-API keys, tokens, plan sign-ins, and workspace environment variables you save
-are encrypted with AES-256-GCM and never included in logs, analytics, error
-reports, or recordings. We send a key to its provider to check it, and to the
-sandbox or machine that runs your agent, where the agent and its commands can
-read it.
+API keys, tokens, plan sign-ins, and environment variables you save are
+encrypted with AES-256-GCM and never in logs, analytics, error reports, or
+recordings. We send a key to its provider to check it, and to the sandbox or
+machine running your agent, where the agent and its commands can read it. A
+private Manager's variables are deleted when its last member leaves.
 
 ### Integrations
 
@@ -159,7 +160,7 @@ data with:
 
 - **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
   the keys or plans you saved. Our own keys run titles (Anthropic) and
-  dictation (OpenAI).
+  calls and dictation (OpenAI).
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail

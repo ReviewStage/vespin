@@ -73,6 +73,7 @@ export function switcherWorkspace(
     picture: missed ? undefined : picture,
     menuPhoto,
     menuPhotoComing,
+    waiting: waiting > 0,
   };
 }
 

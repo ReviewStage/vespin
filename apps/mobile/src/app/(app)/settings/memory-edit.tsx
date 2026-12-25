@@ -31,6 +31,7 @@ import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
 import { useHeld } from "../../../host/use-held.js";
+import { logRefused } from "../../../log-refused.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { DISCARD_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useWrite } from "../../../use-write.js";
@@ -75,10 +76,6 @@ export default function MemoryEditScreen() {
       refused={refused}
     />
   );
-}
-
-function retryLost(cause: unknown): void {
-  console.error("Failed to refetch memories.", cause);
 }
 
 function MemoryEditor({
@@ -196,7 +193,11 @@ function MemoryEditor({
             title={MEMORY_PAGE_WORDS.FAILED}
             symbol={GLYPH.FAILED}
             readFailed
-            retry={() => void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(retryLost)}
+            retry={() =>
+              void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(
+                logRefused("Reading the memories again"),
+              )
+            }
           />
         ) : reading && held.standing === HELD_STANDING.KEPT ? (
           <EmptyState
@@ -204,7 +205,10 @@ function MemoryEditor({
             symbol={MEMORY_SYMBOL}
             action={{
               label: TRY_AGAIN_WORDS,
-              onPress: () => void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(retryLost),
+              onPress: () =>
+                void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(
+                  logRefused("Reading the memories again"),
+                ),
             }}
           />
         ) : reading ? (

@@ -8,7 +8,6 @@ import {
 import type { MentionLines } from "@repo/features/mention-link";
 import { HoverCardSkeleton } from "@repo/ui";
 import type { ReactNode } from "react";
-import { AppCard } from "../actor-ref.js";
 import { tabCard } from "../desktop/tab-card.js";
 import {
   AutomationChipCard,
@@ -117,7 +116,7 @@ const ENTITY_CARD: EntityCards = {
     <MentionedAgentCard agentId={agent.agentId} reading={reading(at)} fallback={at.own} />
   ),
   [ENTITY_KIND.WORKER]: OWN_CARD,
-  [ENTITY_KIND.APP]: () => <AppCard />,
+  [ENTITY_KIND.APP]: () => undefined,
   [ENTITY_KIND.CHANGES]: (changes, at) => (
     <AgentPullRequestChipCard
       agentId={changes.agentId}
@@ -201,6 +200,8 @@ export function branchNote(repository: string | undefined): string | undefined {
 
 export function entityHasCard(entity: Entity, hasOwn: boolean): boolean {
   switch (entity.kind) {
+    case ENTITY_KIND.APP:
+      return false;
     case ENTITY_KIND.COMMENT:
     case ENTITY_KIND.WORKER:
     case ENTITY_KIND.PULL_REQUEST_THREAD:

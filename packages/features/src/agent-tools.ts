@@ -85,7 +85,6 @@ export const AGENT_TOOL = {
   EDIT_CHAT: "chat_edit",
   CREATE_MANAGER: "create_manager",
   LIST_OPEN_ASKS: "list_open_asks",
-  RANK_INBOX: "rank_inbox",
   SETTINGS: "settings",
   SKILLS: "skills",
   WORKSPACE_SETUP: "workspace_setup",
@@ -159,6 +158,7 @@ export const RETIRED_TOOL = {
   ADD_SUGGESTION: "add_suggestion",
   CREATE_AUTOMATION: "create_automation",
   UPDATE_AUTOMATION: "update_automation",
+  RANK_INBOX: "rank_inbox",
 } as const;
 
 export const RENAMED_TOOL: ReadonlyMap<string, AgentTool> = new Map([

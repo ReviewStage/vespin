@@ -7,6 +7,7 @@ import {
 import { Schema as EffectSchema, Option, Predicate, SchemaTransformation } from "effect";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
+import { workspaceIdSchema } from "./task-wire.js";
 
 export const PROVIDER_KEY_PROVIDER = MODEL_PROVIDER;
 
@@ -69,10 +70,8 @@ interface PlanWindowReading {
 
 export interface WrittenPlanStatus {
   readonly status: ProviderKeyStatus;
-  readonly statusAt?: Date | number | undefined;
   readonly limitResetsAt?: Date | number | null | undefined;
   readonly usageWindows?: readonly PlanWindowReading[] | null | undefined;
-  readonly usageHeardAt?: Date | number | null | undefined;
 }
 
 const WINDOW_FULL_PERCENT = 100;
@@ -89,6 +88,13 @@ function millisOf(at: Date | number | null | undefined): number | undefined {
   return Predicate.isNumber(at) ? at : at.getTime();
 }
 
+export function namedLimitResetsAt(plan: WrittenPlanStatus, now: number): number | undefined {
+  if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
+  const named = millisOf(plan.limitResetsAt);
+
+  return named !== undefined && named > now ? named : undefined;
+}
+
 function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined {
   const ends = (plan.usageWindows ?? []).flatMap((window) =>
     window.model === undefined &&
@@ -98,14 +104,9 @@ function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined 
       : [],
   );
 
-  const heardAt = millisOf(plan.usageHeardAt);
-  const writtenAt = millisOf(plan.statusAt);
-  const readSince = heardAt !== undefined && writtenAt !== undefined && heardAt > writtenAt;
-  const written = millisOf(plan.limitResetsAt);
+  const named = namedLimitResetsAt(plan, now);
 
-  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && written !== undefined && !readSince) {
-    ends.push(written);
-  }
+  if (named !== undefined) ends.push(named);
 
   const until = Math.max(...ends);
 
@@ -218,7 +219,12 @@ export const PROVIDER_KEY_QUERY = {
   PROVIDER: "provider",
   KIND: "kind",
   SUBSCRIPTION_ID: "subscriptionId",
+  WORKSPACE_ID: "workspaceId",
 } as const;
+
+const keysWorkspaceField = { workspaceId: EffectSchema.optionalKey(workspaceIdSchema) };
+
+export const providerKeysRequestSchema = EffectSchema.Struct(keysWorkspaceField);
 
 const providerSchema = EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER));
 
@@ -349,7 +355,8 @@ const KEY_PREFIX = {
   CLAUDE_SETUP_TOKEN: "sk-ant-oat",
   ANTHROPIC_API: "sk-ant-",
   OPENAI_API: "sk-",
-  CURSOR_API: "crsr_",
+  CURSOR_API: "grok_",
+  CURSOR_API_LEGACY: "crsr_",
   GOOGLE_API: "AIza",
 } as const;
 
@@ -484,7 +491,7 @@ function detectPastedKeyKind(key: string): DetectedPastedKey | undefined {
     };
   }
 
-  if (key.startsWith(KEY_PREFIX.CURSOR_API)) {
+  if (key.startsWith(KEY_PREFIX.CURSOR_API) || key.startsWith(KEY_PREFIX.CURSOR_API_LEGACY)) {
     return {
       provider: PROVIDER_KEY_PROVIDER.CURSOR,
       kind: PROVIDER_KEY_KIND.API_KEY,
@@ -573,7 +580,7 @@ export function pastedKeyFits(pasted: string): boolean {
   return Option.isSome(readPastedKey(pasted));
 }
 
-const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|crsr_)/u;
+const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|grok_|crsr_)/u;
 const HINT_TAIL_CHARS = 4;
 
 export function pastedKeyHint(revealed: string): string {
@@ -586,7 +593,7 @@ export function gatewayTokenHint(revealed: string): string {
   return revealed.length > HINT_TAIL_CHARS * 2 ? `…${revealed.slice(-HINT_TAIL_CHARS)}` : "…";
 }
 
-const providerKeySaveRequestFields = {
+const providerKeySaveFields = {
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
@@ -598,28 +605,44 @@ const providerKeySaveRequestFields = {
   ),
 };
 
+const checkedKey = EffectSchema.String.check(
+  EffectSchema.isMinLength(GATEWAY_TOKEN_MIN_CHARS),
+  EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
+);
+
+function keyNormalized<Save extends { readonly kind?: ProviderKeyKind; readonly key: string }>(
+  input: Save,
+): Save {
+  return {
+    ...input,
+    key:
+      input.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
+        ? normalizePastedSecret(input.key)
+        : input.key.replace(/\s/gu, ""),
+  };
+}
+
+const homeSaveFields = { ...keysWorkspaceField, ...providerKeySaveFields };
+
 export const providerKeySaveRequestSchema = EffectSchema.Struct({
-  ...providerKeySaveRequestFields,
+  ...homeSaveFields,
   key: EffectSchema.String,
 }).pipe(
   EffectSchema.decodeTo(
-    EffectSchema.Struct({
-      ...providerKeySaveRequestFields,
-      key: EffectSchema.String.check(
-        EffectSchema.isMinLength(GATEWAY_TOKEN_MIN_CHARS),
-        EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
-      ),
-    }),
-    SchemaTransformation.transform({
-      decode: (input) => ({
-        ...input,
-        key:
-          input.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
-            ? normalizePastedSecret(input.key)
-            : input.key.replace(/\s/gu, ""),
-      }),
-      encode: (value) => value,
-    }),
+    EffectSchema.Struct({ ...homeSaveFields, key: checkedKey }),
+    SchemaTransformation.transform({ decode: keyNormalized, encode: (value) => value }),
+  ),
+);
+
+const workspaceSaveFields = { workspaceId: workspaceIdSchema, ...providerKeySaveFields };
+
+export const providerKeySaveInWorkspaceSchema = EffectSchema.Struct({
+  ...workspaceSaveFields,
+  key: EffectSchema.String,
+}).pipe(
+  EffectSchema.decodeTo(
+    EffectSchema.Struct({ ...workspaceSaveFields, key: checkedKey }),
+    SchemaTransformation.transform({ decode: keyNormalized, encode: (value) => value }),
   ),
 );
 
@@ -637,15 +660,18 @@ const subscriptionLabelSchema = EffectSchema.NullOr(
 );
 
 export const providerKeyResetCreditRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   subscriptionId: subscriptionIdSchema,
   idempotencyKey: wireUuidSchema,
 });
 
 export const planUsageRefreshRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   subscriptionId: subscriptionIdSchema,
 });
 
 export const subscriptionStopAtRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   subscriptionId: subscriptionIdSchema,
   stopAtPercent: EffectSchema.NullOr(
     EffectSchema.Int.check(
@@ -658,6 +684,7 @@ export const subscriptionStopAtRequestSchema = EffectSchema.Struct({
 });
 
 export const subscriptionLabelRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: providerKeyKindSchema,
   subscriptionId: subscriptionIdSchema,
@@ -665,6 +692,7 @@ export const subscriptionLabelRequestSchema = EffectSchema.Struct({
 });
 
 export const subscriptionOrderRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: providerKeyKindSchema,
   subscriptionIds: EffectSchema.Array(subscriptionIdSchema).check(
@@ -673,6 +701,7 @@ export const subscriptionOrderRequestSchema = EffectSchema.Struct({
 });
 
 export const providerKeyForAgentsRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   provider: providerSchema,
   kind: subscriptionKindSchema,
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
@@ -722,6 +751,7 @@ export const chatGptDeviceStartAnswerSchema = EffectSchema.Struct({
 export type ChatGptDeviceStartAnswer = typeof chatGptDeviceStartAnswerSchema.Type;
 
 export const chatGptDeviceStartRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
@@ -797,11 +827,13 @@ export const geminiPlanLoginStartAnswerSchema = EffectSchema.Struct({
   loginId: EffectSchema.String,
   intervalSeconds: countedNumber,
   expiresAt: countedNumber,
+  loginUrl: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type GeminiPlanLoginStartAnswer = typeof geminiPlanLoginStartAnswerSchema.Type;
 
 export const geminiPlanLoginStartRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
 });
@@ -861,12 +893,14 @@ export function planNamesOf(
   );
 }
 
+export const API_KEY_NAME = "API key";
+
 export function apiKeyName(key: {
   readonly label?: string | null | undefined;
   readonly hint: string;
   readonly baseUrl?: string | null | undefined;
 }): string {
-  return key.label ?? endpointHost(key.baseUrl) ?? `API key · ${key.hint}`;
+  return key.label ?? endpointHost(key.baseUrl) ?? `${API_KEY_NAME} · ${key.hint}`;
 }
 
 function endpointHost(baseUrl: string | null | undefined): string | undefined {

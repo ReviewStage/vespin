@@ -26,10 +26,15 @@ export const DESKTOP_LINKS: Pick<AppPlatform, "openGitHub" | "openWeb"> = {
   openWeb: (url) => pressAct(ACT_KIND.WEB_OPEN, { url }),
 };
 
-export function copyingInto(copied: string[]): Pick<AppPlatform, "copyText"> {
+export function copyingInto(copied: string[]): Pick<AppPlatform, "copyText" | "copyRich"> {
   return {
     copyText: (words) => {
       copied.push(words);
+
+      return Promise.resolve();
+    },
+    copyRich: ({ text }) => {
+      copied.push(text);
 
       return Promise.resolve();
     },

@@ -13,6 +13,8 @@ import {
   type AutomationListParams,
   type AutomationListView,
   type AutomationRunParams,
+  type AutomationRunsDailyParams,
+  type AutomationRunsDailyView,
   type AutomationRunsView,
   type AutomationRunView,
   type AutomationView,
@@ -143,6 +145,20 @@ export class HostedAutomationClient {
       params.before === undefined
         ? { id: params.automationId }
         : { id: params.automationId, before: params.before },
+      { as: AUTOMATION_RENAMES },
+    );
+  }
+
+  runsDaily(
+    params: AutomationRunsDailyParams,
+  ): Effect.Effect<AutomationRunsDailyView, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.automations.runsDaily,
+      {
+        id: params.automationId,
+        ...(params.from === undefined ? undefined : { from: params.from }),
+        ...(params.to === undefined ? undefined : { to: params.to }),
+      },
       { as: AUTOMATION_RENAMES },
     );
   }

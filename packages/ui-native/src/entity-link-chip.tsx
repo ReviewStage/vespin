@@ -18,6 +18,7 @@ import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { GLYPH } from "./glyph.js";
+import { useLinkStanding } from "./link-standings.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { pullRequestChipLook } from "./pull-request-chip-model.js";
@@ -130,13 +131,15 @@ export function PullRequestLinkChip({
   const stacked = useAccessibilitySize();
   const address = pullRequestAddressOf(url);
   const synced = useChipPullRequest(url);
+  const standing = useLinkStanding(url);
   const onOpen = () => onOpenLink(url);
   const menu = useLinkHoldMenu(url, onOpen);
-  const preview = usePullRequestHoldPreview({ page: url, onOpen });
+  const preview = usePullRequestHoldPreview({ page: url, standing, onOpen });
 
   if (address === undefined) return null;
 
-  const look = synced === undefined ? undefined : pullRequestChipLook(synced);
+  const facts = synced ?? standing?.pullRequest;
+  const look = facts === undefined ? undefined : pullRequestChipLook(facts);
   const label = look?.words ?? `#${address.number}`;
   const glyph = look?.glyph ?? GLYPH.PULL_REQUEST;
   const iconColor = look === undefined ? colors.TEXT_MUTED : toneColor(colors, look.tone);

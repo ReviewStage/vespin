@@ -1,5 +1,5 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import { catchUpAsks } from "@repo/features/catch-up-model";
+import { catchUpAsks, managerInboxLine } from "@repo/features/catch-up-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
@@ -15,7 +15,11 @@ import {
   feedUnreadCount,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
-import { agentInboxGroups, type InboxAnyHolder } from "@repo/features/inbox-list-model";
+import {
+  type AgentThreadsLine,
+  agentInboxGroups,
+  type InboxAnyHolder,
+} from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
@@ -154,7 +158,7 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   );
 }
 
-function useEntriesKept(entries: readonly PhoneFeedEntry[]): readonly PhoneFeedEntry[] {
+export function useEntriesKept(entries: readonly PhoneFeedEntry[]): readonly PhoneFeedEntry[] {
   const [held, setHeld] = useState({ from: entries, kept: entries });
 
   if (held.from === entries) return held.kept;
@@ -190,21 +194,30 @@ interface InboxNeedsYouRead {
   readonly read: InboxFeedRead;
 }
 
+export function useInboxItemsRetry(): () => Promise<void> {
+  const acts = useHostActs();
+
+  return useCallback(async () => {
+    try {
+      await acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]();
+    } catch (cause) {
+      console.error("The Inbox was not read again.", cause);
+    }
+  }, [acts]);
+}
+
 function useInboxRetry(
   inbox: HeldStanding,
   threads: HeldStanding,
   retryThreads: () => void,
 ): () => void {
-  const acts = useHostActs();
+  const retryItems = useInboxItemsRetry();
 
   return useCallback(() => {
     if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
 
-    if (inbox === HELD_STANDING.NEVER_FAILED)
-      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch((cause: unknown) =>
-        console.error("The Inbox was not read again.", cause),
-      );
-  }, [threads, retryThreads, inbox, acts]);
+    if (inbox === HELD_STANDING.NEVER_FAILED) void retryItems();
+  }, [threads, retryThreads, inbox, retryItems]);
 }
 
 export function useInboxNeedsYou(): InboxNeedsYouRead {
@@ -241,6 +254,16 @@ export function useCatchUpCount(): number | undefined {
   return useMemo(
     () => (landed ? catchUpAsks(entries, readerId, now).length : undefined),
     [landed, entries, readerId, now],
+  );
+}
+
+export function useManagerInboxLine(managerId: string): AgentThreadsLine | undefined {
+  const { entries, readerId } = useSharedFeed();
+  const now = useMinute();
+
+  return useMemo(
+    () => managerInboxLine(entries, managerId, readerId, now),
+    [entries, managerId, readerId, now],
   );
 }
 

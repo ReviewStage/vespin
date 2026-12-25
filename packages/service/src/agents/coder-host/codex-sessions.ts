@@ -9,6 +9,7 @@ import {
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
+import { agentPlaceOf } from "@repo/database/models/agent-place";
 import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
@@ -82,7 +83,7 @@ const persistentOn = (userId: string, agent: Agent) =>
   Effect.gen(function* () {
     if (runsInSandbox(agent)) return CODEX_EFFORT.PERSISTENT;
 
-    const meets = yield* hostMeets(userId, agent.deviceId, PERSISTENT_EFFORT_HOST_FLOOR);
+    const meets = yield* hostMeets(userId, agentPlaceOf(agent), PERSISTENT_EFFORT_HOST_FLOOR);
 
     return meets ? CODEX_EFFORT.PERSISTENT : persistentFallbackOf(agent);
   });
@@ -96,7 +97,7 @@ const effortOn = (userId: string, agent: Agent) => {
 
   if (effort !== CODEX_EFFORT.MAX) return Effect.succeed(effort);
 
-  return Effect.map(hostMeets(userId, agent.deviceId, MAX_EFFORT_HOST_FLOOR), (meets) =>
+  return Effect.map(hostMeets(userId, agentPlaceOf(agent), MAX_EFFORT_HOST_FLOOR), (meets) =>
     meets ? CODEX_EFFORT.MAX : CODEX_EFFORT.XHIGH,
   );
 };
@@ -140,10 +141,20 @@ function apiKeyLaunch(
 export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId, tokenUrl } = options;
 
-  const standingPlan = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
+  const standingPlan = Effect.fnUntraced(function* (
+    workspaceId: string,
+    subscriptionId: string | undefined,
+  ) {
     const ring = yield* deploymentKeyRing;
-    yield* subscriptionStanding(userId, RUNNER_HARNESS.CODEX, subscriptionId);
-    const access = yield* refreshChatGptAccess(userId, ring, CODEX_TOKEN_MARGIN, subscriptionId);
+    yield* subscriptionStanding(userId, workspaceId, RUNNER_HARNESS.CODEX, subscriptionId);
+
+    const access = yield* refreshChatGptAccess(
+      userId,
+      workspaceId,
+      ring,
+      CODEX_TOKEN_MARGIN,
+      subscriptionId,
+    );
 
     if (access.outcome !== CHATGPT_ACCESS.READY) {
       return yield* new LaunchRefused({
@@ -161,7 +172,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const apiKeyEnv = (
     keyId: string | undefined,
     layout: Pick<MachineLayout, "codexHome">,
-    agent: Pick<Agent, "deviceId"> & SandboxedAgent,
+    agent: Pick<Agent, "deviceId" | "organizationId"> & SandboxedAgent,
   ) =>
     Effect.gen(function* () {
       const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
@@ -169,6 +180,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const key = yield* usableApiKey(
         yield* agentApiKeyOf(
           userId,
+          agent.organizationId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           environment,
           yield* keyReachOf(userId, agent),
@@ -179,22 +191,28 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       return apiKeyLaunch(key, layout);
     });
 
-  const planEnv = (subscriptionId: string | undefined, layout: Pick<MachineLayout, "codexHome">) =>
-    Effect.as(standingPlan(subscriptionId), { env: homeOf(layout) } satisfies HarnessLaunch);
+  const planEnv = (
+    workspaceId: string,
+    subscriptionId: string | undefined,
+    layout: Pick<MachineLayout, "codexHome">,
+  ) =>
+    Effect.as(standingPlan(workspaceId, subscriptionId), {
+      env: homeOf(layout),
+    } satisfies HarnessLaunch);
 
   const launch = (agent: Agent, layout: MachineLayout) =>
     Effect.gen(function* () {
       const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.OPENAI);
 
       if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) {
-        const onMachineLogin: HarnessLaunch = { env: homeOf(layout) };
-
-        return onMachineLogin;
+        return { env: homeOf(layout), paidBy: turn };
       }
 
-      return yield* turn.payer === AGENT_PAYER.API_KEY
+      const credential = yield* turn.payer === AGENT_PAYER.API_KEY
         ? apiKeyEnv(turn.subscriptionId, layout, agent)
-        : planEnv(turn.subscriptionId, layout);
+        : planEnv(agent.organizationId, turn.subscriptionId, layout);
+
+      return { ...credential, paidBy: turn };
     });
 
   const config = (
@@ -259,7 +277,9 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...(effort === undefined ? undefined : { effort }),
       };
 
-      yield* planStandsAhead(userId, agent, MODEL_PROVIDER.OPENAI, standingPlan);
+      yield* planStandsAhead(userId, agent, MODEL_PROVIDER.OPENAI, (subscriptionId) =>
+        standingPlan(agent.organizationId, subscriptionId),
+      );
 
       return { lines: [choice] };
     });

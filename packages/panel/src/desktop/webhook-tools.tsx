@@ -9,7 +9,11 @@ import {
   AnchoredPopover,
   BUTTON_VARIANT,
   Button,
+  COPY_FIELD_WIDTH,
   CodeCard,
+  CopyField,
+  Dialog,
+  DialogActions,
   ErrorState,
   GAP,
   Inline,
@@ -34,7 +38,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
-import { ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useId, useRef, useState } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
@@ -45,12 +49,10 @@ const DEFAULT_TEST_BODY = '{\n  "event": "test"\n}';
 
 const UTF8_ENCODER = new TextEncoder();
 
-function webhookCurlSnippet(url: string, secret?: string): string {
-  const token = secret ?? WEBHOOK_WORDS.SECRET_PLACEHOLDER;
-
+function webhookCurlSnippet(url: string): string {
   return [
     `curl -X POST "${url}" \\`,
-    `  -H "Authorization: Bearer ${token}" \\`,
+    `  -H "Authorization: Bearer ${WEBHOOK_WORDS.SECRET_PLACEHOLDER}" \\`,
     '  -H "Content-Type: application/json" \\',
     `  -d '{"event":"test"}'`,
   ].join("\n");
@@ -88,35 +90,51 @@ function latestWebhookRun(runs: RunsRead):
   return undefined;
 }
 
-export function WebhookCurlRow({
-  url,
+export function WebhookSecretDialog({
   secret,
+  onDone,
 }: {
-  url: string;
-  secret: string | undefined;
+  secret: string;
+  onDone: () => void;
 }): React.JSX.Element {
-  const snippet = webhookCurlSnippet(url, secret);
-
-  const card = (
-    <CodeCard
-      glyph={<TerminalIcon />}
-      title="cURL"
-      code={snippet}
-      copied={snippet}
-      copy={copyThroughShell}
-      label={WEBHOOK_WORDS.CURL_LABEL}
-    />
+  return (
+    <Dialog
+      open
+      title={WEBHOOK_WORDS.SECRET_TITLE}
+      subtitle={WEBHOOK_WORDS.SECRET_ONCE}
+      onDismiss={onDone}
+      actions={<DialogActions onDone={onDone} />}
+    >
+      <ReplayPrivate>
+        <CopyField
+          label={WEBHOOK_WORDS.SECRET}
+          value={secret}
+          what="secret"
+          copy={copyThroughShell}
+          width={COPY_FIELD_WIDTH.FULL}
+        />
+      </ReplayPrivate>
+    </Dialog>
   );
+}
+
+export function WebhookCurlRow({ url }: { url: string }): React.JSX.Element {
+  const snippet = webhookCurlSnippet(url);
 
   return (
     <SettingsRow
-      label={<ReplayUnmask>{WEBHOOK_WORDS.CURL_LABEL}</ReplayUnmask>}
-      description={
-        <ReplayUnmask>
-          {secret === undefined ? WEBHOOK_WORDS.CURL_DETAIL : WEBHOOK_WORDS.CURL_DETAIL_LIVE}
-        </ReplayUnmask>
-      }
-      below={() => (secret === undefined ? card : <ReplayPrivate>{card}</ReplayPrivate>)}
+      label={WEBHOOK_WORDS.CURL_LABEL}
+      description={WEBHOOK_WORDS.CURL_DETAIL}
+      below={() => (
+        <CodeCard
+          glyph={<TerminalIcon />}
+          title="cURL"
+          code={snippet}
+          copied={snippet}
+          copy={copyThroughShell}
+          label={WEBHOOK_WORDS.CURL_LABEL}
+        />
+      )}
     />
   );
 }
@@ -156,22 +174,21 @@ function SendTestButton({
 
   return (
     <div className="webhook-test-popover relative flex min-w-0" ref={root}>
-      <ReplayUnmask>
-        <Button
-          ref={trigger}
-          variant={BUTTON_VARIANT.PRIMARY}
-          icon={<GLYPH.DRAFTS_AND_SENT />}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-controls={open ? popoverId : undefined}
-          onClick={() => {
-            sending.clear();
-            setOpen((was) => !was);
-          }}
-        >
-          {WEBHOOK_WORDS.SEND_TEST}
-        </Button>
-      </ReplayUnmask>
+      <Button
+        ref={trigger}
+        variant={BUTTON_VARIANT.PRIMARY}
+        icon={<GLYPH.DRAFTS_AND_SENT />}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
+        onClick={() => {
+          sending.clear();
+          setOpen((was) => !was);
+        }}
+      >
+        {WEBHOOK_WORDS.SEND_TEST}
+      </Button>
+
       <AnchoredPopover
         open={open}
         align={POPOVER_ALIGN.START}
@@ -192,7 +209,7 @@ function SendTestButton({
         >
           <Stack gap={GAP.CONTROL}>
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              <ReplayUnmask>{WEBHOOK_WORDS.SEND_TEST_BODY_HINT}</ReplayUnmask>
+              {WEBHOOK_WORDS.SEND_TEST_BODY_HINT}
             </Text>
             <ReplayPrivate>
               <TextArea
@@ -200,6 +217,7 @@ function SendTestButton({
                 label={WEBHOOK_WORDS.SEND_TEST_BODY_LABEL}
                 font={TEXT_FIELD_FONT.MONO}
                 rows={6}
+                expandable
                 spellCheck={false}
                 value={body}
                 invalid={problem !== undefined}
@@ -214,9 +232,7 @@ function SendTestButton({
               />
             </ReplayPrivate>
             {problem === undefined ? null : (
-              <ErrorState failure={UNREPORTED.INPUT}>
-                <ReplayUnmask>{problem}</ReplayUnmask>
-              </ErrorState>
+              <ErrorState failure={UNREPORTED.INPUT}>{problem}</ErrorState>
             )}
             {sending.refusal === undefined ? null : (
               <ErrorState
@@ -227,24 +243,22 @@ function SendTestButton({
                   refused: true,
                 })}
               >
-                <ReplayUnmask>{sending.refusal}</ReplayUnmask>
+                {sending.refusal}
               </ErrorState>
             )}
             <Inline gap={GAP.CONTROL} justify={JUSTIFY.END}>
-              <ReplayUnmask>
-                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={close}>
-                  Cancel
-                </Button>
-                <Button
-                  variant={BUTTON_VARIANT.PRIMARY}
-                  busy={sending.running}
-                  busyLabel={WEBHOOK_WORDS.SEND_TEST_RUNNING}
-                  disabled={problem !== undefined}
-                  onClick={send}
-                >
-                  {WEBHOOK_WORDS.SEND_TEST_VERB}
-                </Button>
-              </ReplayUnmask>
+              <Button variant={BUTTON_VARIANT.OUTLINE} onClick={close}>
+                Cancel
+              </Button>
+              <Button
+                variant={BUTTON_VARIANT.PRIMARY}
+                busy={sending.running}
+                busyLabel={WEBHOOK_WORDS.SEND_TEST_RUNNING}
+                disabled={problem !== undefined}
+                onClick={send}
+              >
+                {WEBHOOK_WORDS.SEND_TEST_VERB}
+              </Button>
             </Inline>
           </Stack>
         </PopoverPanel>
@@ -274,23 +288,21 @@ export function WebhookTestRow({
   };
 
   const replayButton = (
-    <ReplayUnmask>
-      <Button
-        variant={BUTTON_VARIANT.OUTLINE}
-        icon={<RetryIcon />}
-        busy={replaying.running}
-        busyLabel={WEBHOOK_WORDS.REPLAY_RUNNING}
-        disabled={last === undefined}
-        onClick={replay}
-      >
-        {WEBHOOK_WORDS.REPLAY_LAST}
-      </Button>
-    </ReplayUnmask>
+    <Button
+      variant={BUTTON_VARIANT.OUTLINE}
+      icon={<RetryIcon />}
+      busy={replaying.running}
+      busyLabel={WEBHOOK_WORDS.REPLAY_RUNNING}
+      disabled={last === undefined}
+      onClick={replay}
+    >
+      {WEBHOOK_WORDS.REPLAY_LAST}
+    </Button>
   );
 
   return (
     <SettingsRow
-      label={<ReplayUnmask>{WEBHOOK_WORDS.TEST_LABEL}</ReplayUnmask>}
+      label={WEBHOOK_WORDS.TEST_LABEL}
       error={replaying.refusal === undefined ? undefined : inputProblem(replaying.refusal)}
       below={() => (
         <Inline gap={GAP.CONTROL}>
@@ -304,9 +316,7 @@ export function WebhookTestRow({
           )}
           {last === undefined ? null : (
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-              <ReplayUnmask>
-                {formatWebhookBytes(last.firing.bytes)} · <Time at={last.firedAt} now={now} />
-              </ReplayUnmask>
+              {formatWebhookBytes(last.firing.bytes)} · <Time at={last.firedAt} now={now} />
             </Text>
           )}
         </Inline>

@@ -1,13 +1,14 @@
 import { expect, it } from "vitest";
-import { githubHeldElsewhere } from "./github-held-elsewhere.js";
+import { githubApprovalPending, githubHeldElsewhere } from "./github-held-elsewhere.js";
 import { WORKSPACE_ROLE, type Workspace } from "./workspace-wire.js";
 
 function workspace(
   id: string,
   name: string,
   github: Pick<Workspace, "github" | "githubInstallations">,
+  role: Workspace["role"] = WORKSPACE_ROLE.MEMBER,
 ): Workspace {
-  return { id, name, role: WORKSPACE_ROLE.MEMBER, ...github };
+  return { id, name, role, ...github };
 }
 
 it("names every other workspace with an active GitHub account, leaving out the one set up and those whose accounts are gone", () => {
@@ -33,7 +34,44 @@ it("names every other workspace with an active GitHub account, leaving out the o
   ];
 
   expect(githubHeldElsewhere(workspaces, "personal")).toEqual([
-    { workspaceId: "acme", name: "Acme", logins: ["acme-org", "acme-labs"] },
-    { workspaceId: "older", name: "Umbrella", logins: ["umbrella-co"] },
+    { workspaceId: "acme", name: "Acme", logins: ["acme-org", "acme-labs"], canMove: false },
+    { workspaceId: "older", name: "Umbrella", logins: ["umbrella-co"], canMove: false },
   ]);
+});
+
+it("offers to move only when the member manages both the source and target workspaces", () => {
+  const active = {
+    github: { login: "acme-org", active: true },
+    githubInstallations: [{ installationId: 1, login: "acme-org", active: true }],
+  };
+
+  const empty = { github: null, githubInstallations: [] };
+
+  const workspaces = [
+    workspace("target-owned", "Team", empty, WORKSPACE_ROLE.OWNER),
+    workspace("target-member", "Read Only", empty, WORKSPACE_ROLE.MEMBER),
+    workspace("source-admin", "Personal", active, WORKSPACE_ROLE.ADMIN),
+    workspace("source-member", "Shared", active, WORKSPACE_ROLE.MEMBER),
+  ];
+
+  expect(githubHeldElsewhere(workspaces, "target-owned")).toEqual([
+    { workspaceId: "source-admin", name: "Personal", logins: ["acme-org"], canMove: true },
+    { workspaceId: "source-member", name: "Shared", logins: ["acme-org"], canMove: false },
+  ]);
+
+  expect(githubHeldElsewhere(workspaces, "target-member")).toEqual([
+    { workspaceId: "source-admin", name: "Personal", logins: ["acme-org"], canMove: false },
+    { workspaceId: "source-member", name: "Shared", logins: ["acme-org"], canMove: false },
+  ]);
+});
+
+it("waits on a GitHub approval only while one is requested and no account is active", () => {
+  const requested = { githubApprovalRequestedAt: 1 };
+  const active = { github: { login: "acme-org", active: true } };
+  const suspended = { github: { login: "acme-org", active: false } };
+
+  expect(githubApprovalPending({ github: null })).toBe(false);
+  expect(githubApprovalPending({ github: null, ...requested })).toBe(true);
+  expect(githubApprovalPending({ ...suspended, ...requested })).toBe(true);
+  expect(githubApprovalPending({ ...active, ...requested })).toBe(false);
 });

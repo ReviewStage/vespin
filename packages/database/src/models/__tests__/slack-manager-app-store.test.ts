@@ -9,11 +9,14 @@ import { slackManagerApp } from "../../schemas/slack-manager-app.js";
 import { SLACK_MANAGER_APP_STATE } from "../../storage-vocabulary.js";
 import {
   getTestDB,
+  joinWorkspace,
   openAccount,
   openAgentOnOwnTask,
+  openChiefOfStaff,
   openManagerAgent,
   openWorkspace,
 } from "../../testing/index.js";
+import { makeManagerPrivate } from "../manager-member-store.js";
 import { parseKeyRing } from "../provider-key-seal.js";
 import {
   createSlackManagerApp,
@@ -23,6 +26,7 @@ import {
   slackManagerAppByAppId,
   slackManagerAppOfAgent,
   slackManagerAppStandings,
+  slackManagerOfBotUser,
   uninstallSlackManagerApp,
 } from "../slack-manager-app-store.js";
 
@@ -112,6 +116,22 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
               token: BOT_TOKEN,
             }),
           }),
+        );
+
+        const theirs = yield* openManager;
+
+        assert.deepEqual(
+          Option.map(
+            yield* slackManagerOfBotUser(userId, organizationId, "U0001"),
+            (manager) => manager.agentId,
+          ),
+          Option.some(agentId),
+        );
+        assert.equal(
+          Option.isNone(
+            yield* slackManagerOfBotUser(theirs.userId, theirs.organizationId, "U0001"),
+          ),
+          true,
         );
 
         const db = yield* Database;
@@ -239,6 +259,50 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
       );
       assert.deepEqual(yield* slackManagerAppStandings(theirs.userId, ours.organizationId), []);
     }),
+  );
+
+  it.effect(
+    "names a Chief of Staff by its bot user to the member it serves alone, and a private Manager to its members alone",
+    () =>
+      Effect.gen(function* () {
+        const { userId, organizationId, agentId } = yield* openManager;
+        const colleague = yield* openAccount;
+        yield* joinWorkspace(organizationId, colleague);
+        const chief = yield* openChiefOfStaff(userId, organizationId);
+
+        for (const [id, botUserId] of [
+          [agentId, "U0TEAM"],
+          [chief.id, "U0CHIEF"],
+        ] as const) {
+          const owner = { organizationId, agentId: id, appId: `A-${id}` };
+          yield* createSlackManagerApp(ring, {
+            ...owner,
+            teamId: "T0001",
+            clientId: "1.2",
+            clientSecret: Redacted.make(CLIENT_SECRET),
+            signingSecret: Redacted.make(SIGNING_SECRET),
+            createdByUserId: userId,
+          });
+          yield* installSlackManagerApp(ring, {
+            ...owner,
+            botToken: Redacted.make(BOT_TOKEN),
+            botUserId,
+            botId: "B0001",
+            scopes: [],
+          });
+        }
+
+        const found = (reader: string, botUserId: string) =>
+          Effect.map(slackManagerOfBotUser(reader, organizationId, botUserId), Option.isSome);
+
+        assert.equal(yield* found(colleague, "U0TEAM"), true);
+        assert.equal(yield* found(userId, "U0CHIEF"), true);
+        assert.equal(yield* found(colleague, "U0CHIEF"), false);
+
+        yield* makeManagerPrivate(userId, agentId);
+        assert.equal(yield* found(userId, "U0TEAM"), true);
+        assert.equal(yield* found(colleague, "U0TEAM"), false);
+      }),
   );
 
   it.effect("renames its own Manager's app alone", () =>

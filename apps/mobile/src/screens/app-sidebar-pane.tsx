@@ -33,8 +33,8 @@ import { SETTINGS_ROUTE, useOpenSettings, useSettingsAccount } from "../settings
 import { SIDEBAR_STEP, type SidebarStep, stepSidebarAside } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { tabGroupOf } from "../tab-route.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useHomeTiles } from "../tasks/use-home-tiles.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentListSections } from "./dms-screens.js";

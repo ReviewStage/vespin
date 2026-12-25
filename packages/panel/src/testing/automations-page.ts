@@ -26,6 +26,7 @@ import {
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
+import type { WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -42,7 +43,8 @@ import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { AutomationsPage } from "../desktop/automations-page.js";
 import { OpenFeedbackProvider } from "../open-feedback.js";
 import { type ShellLeaveAsk, usePlaceLeave } from "../places/place-leave.js";
-import { useBoardDoor } from "../places/routed-doors.js";
+import { useAutomationsDoor, useBoardDoor } from "../places/routed-doors.js";
+import { ProposalEditProvider, useProposalEdit } from "../proposal-edit.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { ToastHost } from "../toast-host.js";
@@ -195,7 +197,6 @@ function holdChoices(): void {
           rows: {
             agent: DEFAULT_CHOICE,
             chaptersModel: CHAPTERS_MODEL_DEFAULT,
-            slackNotifications: true,
             sounds: { list: [], choices: { finish: undefined, ask: undefined } },
           },
         },
@@ -210,7 +211,12 @@ function layIntegrations(workspaceId: string): void {
           rows: {
             linear: { configured: false, organizations: [] },
             sentry: world.sentryRead,
-            slack: { configured: true },
+            slack: {
+              configured: true,
+              ...(world.slackChannels === undefined
+                ? undefined
+                : { team: { id: "T0ACME", name: "Acme" } }),
+            },
           },
         };
 
@@ -230,6 +236,8 @@ class AutomationsWorld {
   unlisted = false;
   heldChanges: (() => void)[] | undefined;
   changes: unknown[] = [];
+  slackChannels: WorkspaceSlackBotChannels["channels"] | undefined;
+  editProposal: ReturnType<typeof useProposalEdit>;
   creates: AutomationCreateParams[] = [];
   deletes: string[] = [];
   agentsAsked: unknown[] = [];
@@ -309,6 +317,7 @@ beforeEach(() => {
   world.unlisted = false;
   world.heldChanges = undefined;
   world.changes = [];
+  world.slackChannels = undefined;
   world.creates = [];
   world.deletes = [];
   world.agentsAsked = [];
@@ -477,6 +486,13 @@ beforeEach(() => {
         layIntegrations(request.payload.workspaceId);
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ) {
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: { channels: world.slackChannels ?? [] },
+        });
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_SENTRY_INSTALL) {
@@ -664,6 +680,12 @@ function placeOfAddress(path: string): AutomationsPlace | undefined {
     : { kind: AUTOMATIONS_PAGE.EDIT, automationId: id };
 }
 
+function ProposalDoor(): null {
+  world.editProposal = useProposalEdit();
+
+  return null;
+}
+
 export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKSPACE): HTMLElement {
   holdChoices();
   world.unlisted = false;
@@ -707,11 +729,12 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
     });
 
     const base = tasks.newTask;
+    const automations = useAutomationsDoor(tasks);
     const board = useBoardDoor(tasks);
     world.windowPath = () => router.history.location.pathname;
     world.openBoard = board.open;
 
-    return createElement(AutomationsPage, {
+    const page = createElement(AutomationsPage, {
       tasks: {
         ...tasks,
         newTask: {
@@ -729,6 +752,12 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
         },
       },
       room: SHELL_ROOM.WIDE,
+    });
+
+    return createElement(ProposalEditProvider, {
+      tasks,
+      openAutomations: automations.open,
+      children: createElement(Fragment, null, createElement(ProposalDoor), page),
     });
   }
 
@@ -794,7 +823,10 @@ export function type(field: HTMLInputElement | HTMLTextAreaElement | null, value
 }
 
 function picker(page: HTMLElement, label: string): HTMLButtonElement {
-  const found = page.querySelector<HTMLButtonElement>(`button[aria-label^="${label}: "]`);
+  const found = page.querySelector<HTMLButtonElement>(
+    `button[aria-label^="${label}: "], button[role=combobox][aria-label="${label}"]`,
+  );
+
   assert.ok(found, `no picker ${label}`);
 
   return found;
@@ -804,7 +836,8 @@ export function pick(page: HTMLElement, label: string, option: string): void {
   act(() => picker(page, label).click());
 
   const row = [...document.querySelectorAll<HTMLButtonElement>("[role=option]")].find(
-    (each) => each.querySelector(".ui-combobox-option-label")?.textContent === option,
+    (each) =>
+      each.querySelector(".ui-combobox-option-label, .ui-select__text")?.textContent === option,
   );
 
   assert.ok(row, `no ${option} in ${label}`);

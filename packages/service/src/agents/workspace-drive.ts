@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import { type AgentWithoutText, hasRepository } from "@repo/database/models/agent-store";
 import {
   type BaseDriveWorkspace,
-  baseDriveWorkspaceOfInstallation,
   workspaceDriveOwner,
 } from "@repo/database/models/base-drive-repositories";
 import {
@@ -21,9 +20,9 @@ import { failureKind } from "@repo/runtime/effect";
 import { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import type { SandboxProviderKey, SandboxVcpus } from "@repo/wire";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
+import { FAN_OUT } from "../fan-out.js";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
-import { logStoreFailure } from "../http/store-failure.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 import { forkStartSnapshot, sandboxHome } from "./sandbox-home.js";
 import {
@@ -198,7 +197,7 @@ export const credentialsOf = (workspaceId: string, repositories: readonly Connec
             }),
           ),
         ),
-      { concurrency: "unbounded" },
+      { concurrency: FAN_OUT.GITHUB },
     );
 
     return {
@@ -235,18 +234,6 @@ export const workspaceDriveBuildStarted = (workspaceId: string) =>
         ),
       ),
     ),
-  );
-
-export const installationDriveBuilt = (installationId: number) =>
-  Effect.flatMap(
-    Effect.orElseSucceed(
-      Effect.tapError(baseDriveWorkspaceOfInstallation(installationId), logStoreFailure),
-      () => Option.none(),
-    ),
-    (workspace) =>
-      Option.isNone(workspace)
-        ? Effect.void
-        : workspaceDriveBuildStarted(workspace.value.workspaceId),
   );
 
 const driveMissesAny = (workspaceId: string) =>
@@ -298,7 +285,7 @@ const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (
 });
 
 export const startedTurnDriveBuilt = Effect.fn("web/startedTurnDriveBuilt")(function* (
-  agent: Agent,
+  agent: AgentWithoutText,
 ) {
   const seeding = hasRepository(agent) || agent.kind === AGENT_KIND.MANAGER;
 

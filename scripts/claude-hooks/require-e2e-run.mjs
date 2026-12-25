@@ -1,8 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { repoStampPath, worktreeDigest } from "./e2e-stamp.mjs";
 
 const UI_PREFIXES = [
   "apps/web/src/",
@@ -11,19 +9,6 @@ const UI_PREFIXES = [
   "packages/panel/src/",
   "packages/ui/src/",
 ];
-
-function repoStampPath(cwd) {
-  const key = createHash("sha256").update(cwd).digest("hex").slice(0, 16);
-
-  return path.join(os.tmpdir(), `vespin-e2e-stamp-${key}`);
-}
-
-function worktreeDigest(cwd) {
-  const status = execFileSync("git", ["status", "--porcelain"], { cwd, encoding: "utf8" });
-  const diff = execFileSync("git", ["diff", "HEAD"], { cwd, encoding: "utf8" });
-
-  return createHash("sha256").update(status).update("\0").update(diff).digest("hex");
-}
 
 function changedFiles(cwd) {
   const diff = execFileSync("git", ["diff", "--name-only", "HEAD"], { cwd, encoding: "utf8" });

@@ -210,7 +210,7 @@ function MessageWordsOf({
             data-inbox-message-text=""
           >
             {fromAgent ? (
-              <TranscriptWords text={message.text} asDocument />
+              <TranscriptWords text={message.text} typed asDocument />
             ) : (
               <SentWords text={marked.words} asDocument />
             )}

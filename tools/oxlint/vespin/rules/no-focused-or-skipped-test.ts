@@ -1,11 +1,17 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { isWatchedTest } from "../shared/test-guard.ts";
+import { isWatchedTestOrSpec } from "../shared/test-guard.ts";
 
 const DECLARERS: ReadonlySet<string> = new Set(["it", "test", "describe", "suite", "bench"]);
 
-const WEAKENING_MEMBERS: ReadonlySet<string> = new Set(["only", "skip", "todo", "flakyTest"]);
+const WEAKENING_MEMBERS: ReadonlySet<string> = new Set([
+  "only",
+  "skip",
+  "fixme",
+  "todo",
+  "flakyTest",
+]);
 
 function weakeningMember(callee: ESTree.Node): ESTree.IdentifierName | undefined {
   let found: ESTree.IdentifierName | undefined;
@@ -22,17 +28,17 @@ export const noFocusedOrSkippedTestRule = defineRule({
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow .only, .skip, .todo and .flakyTest on a test or a suite.",
+      description: "Disallow .only, .skip, .fixme, .todo and .flakyTest on a test or a suite.",
     },
     messages: {
       weakened:
-        '`.{{member}}` runs less than this file declares. Fix the test or delete it; never weaken one to pass (root AGENTS.md\'s "Testing").',
+        "`.{{member}}` runs less than this file declares. Fix the test or delete it; never weaken one to pass.",
     },
   },
   createOnce(context) {
     return {
       before() {
-        return isWatchedTest(context.filename);
+        return isWatchedTestOrSpec(context.filename);
       },
       CallExpression(node) {
         const member = weakeningMember(node.callee);

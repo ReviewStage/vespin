@@ -14,9 +14,9 @@ import {
   fileMarker,
   fileMarkers,
   isPictureName,
-  unescapedMarkers,
 } from "@repo/features/file-marker";
 import { fenceAfter } from "@repo/features/markdown-fence";
+import { insideCode } from "@repo/features/mention-link";
 import {
   cutReply,
   MESSAGE_BLOCK,
@@ -26,7 +26,6 @@ import {
   quoteOf,
 } from "@repo/features/reply-quote";
 import {
-  insideCode,
   leadingCommandToken,
   mentionAt,
   skillTokens,
@@ -61,8 +60,9 @@ import {
 } from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
-import { CLIPBOARD_FLAVOR } from "../clipboard-flavor.js";
+import { CLIPBOARD_FLAVOR, COPIED_CHIP, COPIED_MESSAGE } from "../clipboard-flavor.js";
 import { enterKeyHint, enterSends, modEnterSends } from "../enter-sends.js";
+import { messageFormatted } from "../message-clipboard.js";
 import { chipOverSelection, chipSpacing, spacedChip, typedAtChipSpace } from "./chip-spacing.js";
 import {
   COMPOSER_INPUT,
@@ -73,7 +73,6 @@ import {
   type ComposerMark,
   type ComposerTrigger,
   type CopiedFile,
-  type CopiedWords,
   type EditorAria,
   type LinkedPicture,
   type MentionDrawer,
@@ -110,7 +109,7 @@ const SPACE = " ";
 const NEWLINE = "\n";
 const LINE_BREAK = /\r\n?|[\u2028\u2029]/gu;
 const SKILL_NODE = "skill";
-const FILE_NODE = "fileChip";
+const FILE_NODE = COPIED_CHIP.FILE;
 const QUOTE_NODE = "blockquote";
 const HARD_BREAK_NODE = "hardBreak";
 const PARAGRAPH_NODE = "paragraph";
@@ -1138,6 +1137,7 @@ function composerProps(state: ComposerState, props: ComposerEditorProps): Editor
     transformPasted: (slice) => adoptedSlice(slice, state, props),
     handlePaste: (view, event, slice) => pasted(view, event, slice, state, props),
     handleDrop: (_view, event) => event.dataTransfer?.types.includes("Files") === true,
+    transformPastedHTML: pastedMessage,
     transformPastedText: withNewlines,
     clipboardTextParser: (text, _context, _plain, view) => sliceOf(view.state.schema, text, state),
     clipboardTextSerializer: copiedText,
@@ -1373,10 +1373,7 @@ function attributed(
   }
 }
 
-export function messageClipboard(
-  words: string,
-  files: ReadonlyMap<string, CopiedFile>,
-): CopiedWords {
+function composerHtml(words: string, files: ReadonlyMap<string, CopiedFile>): string {
   const schema = getSchema(
     composerExtensions(
       {
@@ -1405,7 +1402,54 @@ export function messageClipboard(
     `${String(open(doc.firstChild))} ${String(open(doc.lastChild))} []`,
   );
 
-  return { html: host.innerHTML, text: unescapedMarkers(words) };
+  return host.innerHTML;
+}
+
+const SHOWN_ATTRIBUTES = ["href", "start", COPIED_CHIP.TARGET] as const;
+
+function shownParts(node: ParentNode & globalThis.Node): unknown[] {
+  return [...node.childNodes].flatMap((child): unknown[] => {
+    if (child instanceof Text) {
+      return node.nodeName === "BODY" && child.data.trim() === "" ? [] : [child.data];
+    }
+
+    if (!(child instanceof Element)) return [];
+
+    return [
+      [
+        child.localName,
+        SHOWN_ATTRIBUTES.map((name) => child.getAttribute(name)),
+        shownParts(child),
+      ],
+    ];
+  });
+}
+
+function shownAs(page: Document): string {
+  return JSON.stringify(shownParts(page.body));
+}
+
+function pastedMessage(html: string): string {
+  if (!html.includes(COPIED_MESSAGE)) return html;
+  const copied = new DOMParser().parseFromString(html, "text/html");
+  const message = copied.querySelector(`[${COPIED_MESSAGE}]`);
+
+  if (message === null) return html;
+
+  const files = [
+    ...message.querySelectorAll(`[${COPIED_CHIP.ATTRIBUTE}="${COPIED_CHIP.FILE}"]`),
+  ].flatMap((chip): [string, CopiedFile][] => {
+    const name = fileMarkers(chip.getAttribute("alt") ?? chip.textContent)[0]?.name;
+    const file = copiedFileOf(chip.getAttribute("src") ?? chip.getAttribute("data-file"));
+
+    return name === undefined || file === undefined ? [] : [[name, file]];
+  });
+
+  const words = message.getAttribute(COPIED_MESSAGE) ?? "";
+  const carried = new Map(files);
+  const whole = new DOMParser().parseFromString(messageFormatted(words, carried).html, "text/html");
+
+  return shownAs(copied) === shownAs(whole) ? composerHtml(words, carried) : html;
 }
 
 const PARKED_MOST = 32;

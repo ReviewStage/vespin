@@ -14,9 +14,10 @@ import {
   type QueuedMessageRow,
   refuseQueuedMessage,
 } from "@repo/database/models/agent-queue-store";
-import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
-import { latestTurnsOfReached } from "@repo/database/models/message-reads";
+import { latestTurnOfReached } from "@repo/database/models/message-reads";
+import type { WaitedTurn } from "@repo/database/models/turn-state";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
@@ -45,7 +46,7 @@ import {
 } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentFailureOf, statusOfStanding } from "./status.js";
-import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
+import { STEER_DELIVERY, steerAgentWritten, waitedTurnsResumed } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 class CloudSandboxDiskFull extends Data.TaggedError("CloudSandboxDiskFull")<{
@@ -85,7 +86,7 @@ function handedOfQueued(file: QueuedMessageRow["attachments"][number]): HandedFi
 }
 
 const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
-  const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
+  const turn = yield* latestTurnOfReached(agent.conversationId);
   const boot = Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase;
 
   const status = statusOfStanding(agent, { turn, boot }, yield* Clock.currentTimeMillis);
@@ -239,6 +240,17 @@ const handOnQueue = Effect.fn("web/handOnQueue")(function* (
   if (Option.isSome(claimed)) yield* sendClaimed(sessionsFor, agent, claimed.value);
 });
 
+export const resumedWithQueue = (agent: Agent) =>
+  Effect.fnUntraced(function* (released: readonly WaitedTurn[]) {
+    yield* waitedTurnsResumed(released);
+    const now = yield* readAgent(agent.userId, agent.id);
+
+    if (Option.isNone(now)) return;
+    const claimed = yield* claimQueueHead(agent.id);
+
+    if (Option.isSome(claimed)) yield* sendClaimed(routedSessions, now.value, claimed.value);
+  });
+
 export const queueAtTouch = Effect.fn("web/queueAtTouch")(function* (
   sessionsFor: QueueSessions,
   agent: Agent,
@@ -272,13 +284,12 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
 
   const agent = pendingSwitch === undefined ? ended : yield* pendingSwitch(ended);
 
-  const turns = yield* latestTurnsOfReached([agent.conversationId]).pipe(
+  const turn = yield* latestTurnOfReached(agent.conversationId).pipe(
     Effect.catchCause((cause) =>
       Effect.as(Effect.logWarning("agent-queue: a turn read failed", cause), undefined),
     ),
   );
 
-  const turn = turns?.get(agent.conversationId);
   const because = PAUSE_OF_TURN.get(turn?.status ?? "");
 
   if (because !== undefined) {

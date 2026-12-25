@@ -31,9 +31,11 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, type RowOf } from "../core/rows.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
@@ -78,11 +80,6 @@ const WaitingRequestSchema = Schema.Struct({
 });
 
 export type DeviceAgentWaitingRequest = typeof WaitingRequestSchema.Type;
-
-const AnswerRowSchema = Schema.Struct({
-  kind: RequestKindSchema,
-  bytes: Schema.NullOr(Schema.Uint8Array),
-});
 
 const decodeAnswer = Schema.decodeUnknownEffect(deviceAgentAnswerSchema);
 
@@ -150,9 +147,9 @@ function probeOf(kept: Uint8Array): ProbeAnswerRead {
 }
 
 function answerOf(
-  row: typeof AnswerRowSchema.Type,
+  row: RowOf<typeof findAnswer>,
 ):
-  | typeof AnswerRowSchema.Type
+  | RowOf<typeof findAnswer>
   | DiffAnswerRead
   | ProbeAnswerRead
   | UploadAnswerRead
@@ -679,12 +676,16 @@ const insertRequest = SqlSchema.findAll({
     ),
 });
 
+const REQUEST_WAITING = and(
+  isNull(deviceAgentRequest.claimedAt),
+  inArray(deviceAgentRequest.kind, Object.values(DEVICE_AGENT_REQUEST_KIND)),
+);
+
 function requestWaiting(userId: string, deviceId: string) {
   return and(
     eq(deviceAgentRequest.userId, userId),
     eq(deviceAgentRequest.deviceId, deviceId),
-    isNull(deviceAgentRequest.claimedAt),
-    inArray(deviceAgentRequest.kind, Object.values(DEVICE_AGENT_REQUEST_KIND)),
+    REQUEST_WAITING,
   );
 }
 
@@ -706,23 +707,7 @@ const findWaitingRequests = SqlSchema.findAll({
     ),
 });
 
-const claimRequest = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...DeviceRowKeySchema.fields, now: Schema.Date }),
-  Result: WaitingRequestSchema,
-  execute: ({ userId, deviceId, id, now }) =>
-    Database.use((db) =>
-      db
-        .update(deviceAgentRequest)
-        .set({ claimedAt: now })
-        .where(and(eq(deviceAgentRequest.id, id), requestWaiting(userId, deviceId)))
-        .returning({
-          id: deviceAgentRequest.id,
-          agentId: deviceAgentRequest.agentId,
-          kind: deviceAgentRequest.kind,
-          args: deviceAgentRequest.args,
-        }),
-    ),
-});
+const decodeWaitingRequests = Schema.decodeUnknownEffect(Schema.Array(WaitingRequestSchema));
 
 const writeAnswer = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -749,9 +734,8 @@ const writeAnswer = SqlSchema.findAll({
     ),
 });
 
-const findAnswer = SqlSchema.findOneOption({
+const findAnswer = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
-  Result: AnswerRowSchema,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
@@ -790,6 +774,26 @@ const deleteUnclaimedLine = SqlSchema.void({
           and(
             eq(deviceAgentLine.id, id),
             eq(deviceAgentLine.userId, userId),
+            isNull(deviceAgentLine.claimedAt),
+          ),
+        ),
+    ),
+});
+
+const deleteUnclaimedInput = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .delete(deviceAgentLine)
+        .where(
+          and(
+            eq(deviceAgentLine.userId, userId),
+            eq(deviceAgentLine.agentId, agentId),
+            inArray(deviceAgentLine.kind, [
+              DEVICE_AGENT_LINE_KIND.LAUNCH,
+              DEVICE_AGENT_LINE_KIND.MESSAGE,
+            ]),
             isNull(deviceAgentLine.claimedAt),
           ),
         ),
@@ -1145,11 +1149,24 @@ export function deviceAgentRequestsWaiting(
 }
 
 export function claimDeviceAgentRequest(
-  userId: string,
-  deviceId: string,
+  db: ScopedDatabase,
   id: string,
 ): DeviceAgentEffect<Option.Option<DeviceAgentWaitingRequest>> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) => claimRequest({ userId, deviceId, id, now }));
+  return Effect.gen(function* () {
+    const claimed = yield* db
+      .updateDeviceRequests(
+        { claimedAt: yield* DateTime.nowAsDate },
+        and(eq(deviceAgentRequest.id, id), REQUEST_WAITING),
+      )
+      .returning({
+        id: deviceAgentRequest.id,
+        agentId: deviceAgentRequest.agentId,
+        kind: deviceAgentRequest.kind,
+        args: deviceAgentRequest.args,
+      });
+
+    return Arr.head(yield* decodeWaitingRequests(claimed));
+  });
 }
 
 export function answerDeviceAgentRequest(
@@ -1184,6 +1201,13 @@ export function withdrawUnclaimedDeviceAgentLine(
   id: string,
 ): DeviceAgentEffect<void> {
   return deleteUnclaimedLine({ userId, id });
+}
+
+export function withdrawUnclaimedDeviceAgentInput(
+  userId: string,
+  agentId: string,
+): DeviceAgentEffect<void> {
+  return deleteUnclaimedInput({ userId, agentId });
 }
 
 export function withdrawExpiredDeviceAgentRows(

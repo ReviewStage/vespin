@@ -241,6 +241,7 @@ export const WEBHOOK_WORDS = {
   SAVE_FIRST: "Save to get its URL and secret.",
   COPY_ADDRESS: "Copy URL",
   SECRET: "Secret",
+  SECRET_TITLE: "Webhook secret",
   COPY_SECRET: "Copy secret",
   SECRET_ONCE: "You won't be able to see this again. Copy it into your sender now.",
   DONE: "Done",
@@ -251,7 +252,6 @@ export const WEBHOOK_WORDS = {
   NEW_SECRET_RUNNING: "Making",
   CURL_LABEL: "Example request",
   CURL_DETAIL: "Replace <YOUR_SECRET> with the secret you copied.",
-  CURL_DETAIL_LIVE: "Includes your new secret until you press Done or leave this page.",
   CURL_WHAT: "curl command",
   SECRET_PLACEHOLDER: "<YOUR_SECRET>",
   TEST_LABEL: "Test",
@@ -305,6 +305,14 @@ export const SLACK_WORDS = {
   CHANNELS: "Channels",
   CHANNELS_DETAIL:
     "Channel names, comma-separated, such as #feedback. Leave empty for every channel the bot is in.",
+  CHANNELS_PICKED_DETAIL: "Leave empty for every channel the bot is in.",
+  SELECT_CHANNELS: "Select channels",
+  SEARCH_CHANNELS: "Search channels",
+  LOADING_CHANNELS: "Loading channels",
+  NO_CHANNELS: "No channels match",
+  UNLISTED_CHANNEL: "Unlisted channel",
+  ALREADY_IN_CHANNEL: "Already in channel",
+  PRIVATE_CHANNELS: `Private channel? Run /invite @${PRODUCT_NAME} in Slack.`,
 } as const;
 
 export const RUNS_AGENT_WORDS = {

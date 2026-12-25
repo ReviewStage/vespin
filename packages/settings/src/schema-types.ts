@@ -9,7 +9,6 @@ export const SETTINGS_PAGE = {
   ACCOUNT: "account",
   PREFERENCES: "preferences",
   GIT: "git",
-  APPEARANCE: "appearance",
   SHORTCUTS: "shortcuts",
   MEMORY: "memory",
   AGENTS: "agents",
@@ -30,9 +29,6 @@ export type SettingsPage = (typeof SETTINGS_PAGE)[keyof typeof SETTINGS_PAGE];
 
 export const SETTING_SECTION = {
   MAIN: "main",
-  DIFF: "diff",
-  LINES: "lines",
-  TEXT: "text",
   GENERAL: "general",
   PRIVACY: "privacy",
   VOICE: "voice",
@@ -43,20 +39,6 @@ export const SETTING_SECTION = {
 } as const;
 
 export type SettingSection = (typeof SETTING_SECTION)[keyof typeof SETTING_SECTION];
-
-export const SETTINGS_RESET_SCOPE = {
-  APPEARANCE: "appearance",
-} as const;
-
-export type SettingsResetScope = (typeof SETTINGS_RESET_SCOPE)[keyof typeof SETTINGS_RESET_SCOPE];
-
-export const SETTING_SIDE_EFFECT = {
-  NONE: "none",
-  LOGIN_ITEM: "login-item",
-  USAGE_DATA: "usage-data",
-} as const;
-
-export type SettingSideEffectId = (typeof SETTING_SIDE_EFFECT)[keyof typeof SETTING_SIDE_EFFECT];
 
 export const SETTING_TIER = {
   JUST_DO: "just-do",
@@ -122,8 +104,6 @@ export interface AppSettingSchemaEntry<
   readonly page: SettingsPage;
   readonly section: SettingSection;
   readonly order: number;
-  readonly resetScope?: SettingsResetScope | undefined;
-  readonly sideEffect: SettingSideEffectId;
   readonly tier?: SettingTier | undefined;
   readonly rows: SettingRows;
   readonly ids: readonly Id[];

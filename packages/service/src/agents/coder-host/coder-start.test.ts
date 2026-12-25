@@ -2,23 +2,30 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
+import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
-import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
+import { readAgent, readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import {
   claimRuntimeSession,
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
-import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
-import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
+import {
+  createTask,
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_KIND,
@@ -63,7 +70,9 @@ import {
   githubReaching,
   type InstallationFixture,
   openGithubUser,
+  repositoryIdOf,
 } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { putAwaySandbox } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
 import {
@@ -197,13 +206,13 @@ const withUltrafast = Layer.mergeAll(
 
 const openConnectedWorkspace = Effect.gen(function* () {
   const owner = yield* openGithubUser();
-  yield* connectAgentApiKeys(owner);
   const workspaceId = yield* openWorkspace(owner);
+  yield* connectAgentApiKeys(owner);
   const installation = INSTALLATIONS[installationsConnected++];
   assert.ok(installation);
   yield* connectWorkspaceGitHub(workspaceId, installation);
 
-  return { owner, workspaceId };
+  return { owner, workspaceId, installation };
 });
 
 const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSITORY) =>
@@ -224,8 +233,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const outsider = yield* openGithubUser();
-        yield* connectAgentApiKeys(outsider);
         yield* openWorkspace(outsider);
+        yield* connectAgentApiKeys(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
         const ask: StartAsk = {
@@ -308,13 +317,55 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
+    "a Manager made private is read by its creator and the members named with it, never by another in the workspace, and naming someone outside the workspace makes none",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const named = yield* openGithubUser();
+        const other = yield* openGithubUser();
+        const outsider = yield* openGithubUser();
+        yield* joinWorkspace(workspaceId, named);
+        yield* joinWorkspace(workspaceId, other);
+        const { agentSessions } = fakeAgentSessions();
+
+        const made = (privateTo: readonly string[]) =>
+          Effect.result(
+            startManager(agentSessions, owner, {
+              idempotencyKey: randomUUID(),
+              workspaceId,
+              name: "Fundraise",
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: "high",
+              privateTo,
+            }).pipe(Effect.provide(services)),
+          );
+
+        const refused = yield* made([outsider]);
+        const { agent } = Result.getOrThrow(yield* made([named]));
+
+        const members = yield* listManagerMembers(agent.id);
+
+        expect(Result.isFailure(refused) && refused.failure).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+        expect(members.map(({ userId, role }) => [userId, role]).sort()).toEqual(
+          [
+            [owner, MANAGER_MEMBER_ROLE.OWNER],
+            [named, MANAGER_MEMBER_ROLE.MEMBER],
+          ].sort(),
+        );
+        expect(Option.isSome(yield* readVisibleAgent(named, agent.id))).toBe(true);
+        expect(Option.isNone(yield* readVisibleAgent(other, agent.id))).toBe(true);
+      }),
+  );
+
+  it.effect(
     "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const outsider = yield* openGithubUser();
-        yield* connectAgentApiKeys(outsider);
         yield* openWorkspace(outsider);
+        yield* connectAgentApiKeys(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
         const request: ManagerCreateRequest = {
@@ -424,7 +475,9 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const { agentSessions } = fakeAgentSessions();
-        yield* writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK });
+        yield* writeMemberPreferences(owner, workspaceId, {
+          agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
+        });
 
         const manager = yield* startManager(agentSessions, owner, {
           idempotencyKey: randomUUID(),
@@ -628,6 +681,13 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           [{ reason: SERVER_HOST_VMS_UNREPORTED }, { reason: DEVICE_VMS_UNAVAILABLE.NO_KVM }],
           "each folder fallback is counted with why the Mac ran no VM",
         );
+        assert.deepEqual(
+          analytics.recorded
+            .filter((event) => event.name === SERVER_EVENT.AGENT_START)
+            .map(({ properties }) => ("machine" in properties ? properties.machine : undefined)),
+          Array.from({ length: 4 }, () => AGENT_MACHINE.DEVICE),
+          "each Start is counted as on a device, naming none",
+        );
       }),
   );
 
@@ -815,17 +875,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         });
 
         const preview = Layer.succeed(HostedEnvironment, {
-          posthogPersonalApiKey: undefined,
-          posthogProjectId: undefined,
-          posthogApiHost: undefined,
-          posthogProjectApiKey: undefined,
-          posthogIngestHost: undefined,
-          cronSecret: undefined,
-          githubWebhookSecret: undefined,
+          ...noHostedEnvironment,
           providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
-          titleAnthropicApiKey: undefined,
-          voiceOpenAiApiKey: undefined,
-          suggestionsOpenAiApiKey: undefined,
           previewApiKeys: {
             [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
           },
@@ -844,7 +895,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const inCloud = yield* startedOn({ machine: AGENT_MACHINE.VERCEL });
         const openedBefore = opened.length;
         const keySaved = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
-        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_KIND.API_KEY);
+        yield* removeProviderKey(
+          owner,
+          workspaceId,
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
         const standInOnly = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
 
         assert.ok(Result.isSuccess(inCloud), "the cloud agent goes on the stand-in");
@@ -881,19 +937,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           );
 
         const deployed = Layer.succeed(HostedEnvironment, {
-          posthogPersonalApiKey: undefined,
-          posthogProjectId: undefined,
-          posthogApiHost: undefined,
-          posthogProjectApiKey: undefined,
-          posthogIngestHost: undefined,
-          cronSecret: undefined,
-          githubWebhookSecret: undefined,
+          ...noHostedEnvironment,
           providerKeyEncryptionKeys: AGENT_KEY_RING,
-          titleAnthropicApiKey: undefined,
-          voiceOpenAiApiKey: undefined,
-          suggestionsOpenAiApiKey: undefined,
-          previewApiKeys: {},
-          onPreview: false,
         });
 
         const started = yield* Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
@@ -917,12 +962,18 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
-        yield* setWorkspaceAppRepositoryChecked(
+        yield* setAppRepositoriesChecked(
           owner,
           workspaceId,
-          RELAY_REPOSITORY,
+          [
+            {
+              id: repositoryIdOf(RELAY),
+              fullName: `${RELAY.owner}/${RELAY.name}`,
+              updatedAt: new Date(0),
+            },
+          ],
           false,
-          new Date(),
+          new Date(1),
         );
         const { opened, agentSessions } = fakeAgentSessions();
 
@@ -949,11 +1000,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
         const teammate = yield* openGithubUser();
-        yield* connectAgentApiKeys(teammate);
         yield* joinWorkspace(workspaceId, teammate);
+        yield* connectAgentApiKeys(teammate);
         const outsider = yield* openGithubUser();
-        yield* connectAgentApiKeys(outsider);
         yield* openWorkspace(outsider);
+        yield* connectAgentApiKeys(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
         const theirs = yield* startAgent(agentSessions, teammate, ask).pipe(
@@ -978,9 +1029,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
         yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.CURSOR] });
 
-        const choice = yield* acceptedAgentChoice(owner, undefined).pipe(Effect.provide(services));
+        const choice = yield* acceptedAgentChoice(owner, workspaceId, undefined).pipe(
+          Effect.provide(services),
+        );
 
         assert.equal(choice.model, "cursor/composer-2.5");
       }),
@@ -991,8 +1045,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.GOOGLE] });
         const workspaceId = yield* openWorkspace(owner);
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.GOOGLE] });
         const installation = INSTALLATIONS[installationsConnected++];
         assert.ok(installation);
         yield* connectWorkspaceGitHub(workspaceId, installation);
@@ -1028,9 +1082,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
-        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });
-        yield* writeAccountPreferences(owner, { agent: { model: ULTRAFAST, effort: "medium" } });
         const workspaceId = yield* openWorkspace(owner);
+        yield* writeMemberPreferences(owner, workspaceId, {
+          agent: { model: ULTRAFAST, effort: "medium" },
+        });
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });
         const installation = INSTALLATIONS[installationsConnected++];
         assert.ok(installation);
         yield* connectWorkspaceGitHub(workspaceId, installation);

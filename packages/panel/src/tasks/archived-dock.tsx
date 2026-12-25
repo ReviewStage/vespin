@@ -8,15 +8,7 @@ import {
   ListRow,
 } from "@repo/ui";
 import { useRef, useState } from "react";
-import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
-
-export const ARCHIVED_DOCK_PLACE = {
-  DOCK: "dock",
-  ROOM: "room",
-} as const;
-
-export type ArchivedDockPlace = (typeof ARCHIVED_DOCK_PLACE)[keyof typeof ARCHIVED_DOCK_PLACE];
 
 export interface SharedUnarchive {
   readonly unarchive: () => Promise<boolean>;
@@ -62,38 +54,24 @@ export function useSharedUnarchive(run: (() => Promise<boolean>) | undefined): S
   return { unarchive, unarchiveThen, unarchiving };
 }
 
-export function ArchivedDock({
-  place,
-  shared,
-}: {
-  place: ArchivedDockPlace;
-  shared: SharedUnarchive;
-}): React.JSX.Element {
+export function ArchivedDock({ shared }: { shared: SharedUnarchive }): React.JSX.Element {
   return (
-    <div
-      className={
-        place === ARCHIVED_DOCK_PLACE.DOCK
-          ? `agent-archived-dock ${COMPOSER_DOCK_CLASS}`
-          : undefined
-      }
-    >
-      <List label={ARCHIVED_AGENT_WORDS.NOTE} variant={LIST_VARIANT.CARD} fingerTall>
-        <ListRow
-          leading={<ArchiveIcon aria-hidden="true" />}
-          title={ARCHIVED_AGENT_WORDS.NOTE}
-          actions={
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={shared.unarchiving}
-              busyLabel={ARCHIVED_AGENT_WORDS.UNARCHIVING}
-              onClick={() => void shared.unarchive()}
-            >
-              {ARCHIVED_AGENT_WORDS.UNARCHIVE}
-            </Button>
-          }
-        />
-      </List>
-    </div>
+    <List label={ARCHIVED_AGENT_WORDS.NOTE} variant={LIST_VARIANT.CARD} fingerTall>
+      <ListRow
+        leading={<ArchiveIcon aria-hidden="true" />}
+        title={ARCHIVED_AGENT_WORDS.NOTE}
+        actions={
+          <Button
+            size={BUTTON_SIZE.COMPACT}
+            variant={BUTTON_VARIANT.OUTLINE}
+            busy={shared.unarchiving}
+            busyLabel={ARCHIVED_AGENT_WORDS.UNARCHIVING}
+            onClick={() => void shared.unarchive()}
+          >
+            {ARCHIVED_AGENT_WORDS.UNARCHIVE}
+          </Button>
+        }
+      />
+    </List>
   );
 }

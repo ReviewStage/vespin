@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { ProductEventPropertiesFor } from "@repo/features/analytics";
 import {
   BROWSER_LIVE_PORT_CHANNEL,
   type BrowserLivePortOutbound,
@@ -17,7 +18,6 @@ import {
 } from "@repo/features/terminal-acts";
 import {
   browserLiveProcedures,
-  clientSettingSideEffects,
   createActPortHandler,
   macShellProcedures,
   type PlatformActProcedures,
@@ -41,6 +41,7 @@ import {
   ipcMain,
   MessageChannelMain,
   nativeImage,
+  powerMonitor,
   type WebContents,
   webContents,
 } from "electron";
@@ -61,8 +62,9 @@ import { macPhotoProcedures } from "./mac-photo-acts";
 import { macResourcesProcedures } from "./mac-resources-acts";
 import { macTerminalProcedures } from "./mac-terminal-acts";
 import { whenPageGone } from "./page-gone";
+import { serveRendererClients } from "./renderer-client";
 import { updateProcedures } from "./update-acts";
-import { windowSurfaceProcedures, windowSurfaceReports } from "./window-surface";
+import { windowSurfaceProcedures } from "./window-surface";
 
 const MORE_PAGES = { taskListMore: true } as const;
 
@@ -211,6 +213,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
       tellHandoff: services.handoff.tell,
       tellVoiceCall: windows.tellVoiceCall,
       pressVoiceCall: windows.pressVoiceCall,
+      pickShare: windows.pickShare,
       permissionGuide: windows.permissionGuide,
       notificationPrompt: windows.notificationPrompt,
       notificationSettingsUrl: appNotificationSettings,
@@ -257,7 +260,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
   };
 
   const reports: ReportHandlers = {
-    ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
     grantDroppedFiles: (context, files) => dropped.grant(context.sender, files),
     pageTaskList: (context, ask) => windowPushes.askPage(context.sender, ask),
@@ -287,6 +289,27 @@ export function registerDesktopIpc(services: DesktopServices): void {
     },
   };
 
+  const { rendererClient } = services;
+
+  if (rendererClient !== undefined) {
+    serveRendererClients({
+      ipcMain,
+      onWake: (woke) => {
+        powerMonitor.on("resume", woke);
+        powerMonitor.on("unlock-screen", woke);
+      },
+      trustedSender: windows.trustedSender,
+      isPanel: (sender) => panels.owns(sender),
+      serviceBaseUrl: rendererClient.serviceBaseUrl,
+      callService: services.callService,
+      openExternal: config.openExternal,
+      count: ({ name, properties }) =>
+        // SAFETY: the event's own guard read these properties under this name.
+        recordProductEvent(name, properties as ProductEventPropertiesFor<typeof name>),
+      services: effectServices,
+    });
+  }
+
   registerBridgeHost({
     ipcMain,
     trustedSender: windows.trustedSender,
@@ -312,7 +335,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
             return contents === undefined ? undefined : windows.reporterOf(contents);
           },
           lastSettings: () => operator.settings(),
-          sideEffects: clientSettingSideEffects({ applyLoginItem: windows.applyLoginItem }),
+          applyLoginItem: windows.applyLoginItem,
         },
         tasks: {
           acts: operator.acts,

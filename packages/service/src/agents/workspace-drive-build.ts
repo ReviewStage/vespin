@@ -43,6 +43,7 @@ import {
   copyPaceFrom,
   copyProgress,
   copyStalled,
+  prunedFolders,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -263,11 +264,6 @@ const builderOpened = <A, E, R>(
     );
   });
 
-const PRUNE_SCRIPT = [
-  "set -e",
-  'printf "%s\\n" "$@" | while IFS= read -r folder; do [ -n "$folder" ] && rm -rf -- "$folder"; done',
-].join("\n");
-
 const pruned = (api: SandboxService, place: SandboxRunning, folders: readonly string[]) =>
   Effect.gen(function* () {
     if (folders.length === 0) return;
@@ -275,8 +271,7 @@ const pruned = (api: SandboxService, place: SandboxRunning, folders: readonly st
     const ran = yield* api.run(
       place,
       agentUserCommand({
-        command: "bash",
-        args: ["-c", PRUNE_SCRIPT, "prune", ...folders],
+        ...prunedFolders(folders),
         cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
       }),
     );

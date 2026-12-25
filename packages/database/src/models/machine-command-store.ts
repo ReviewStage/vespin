@@ -1,3 +1,4 @@
+import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import {
   AUTOMATION_FIRING,
   AUTOMATION_RUN_STATUS,
@@ -52,6 +53,7 @@ import { MESSAGE_SENDER, messageSenderSchema } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { armCommandsAway, isDefaultMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
+import { firstTaskReader, taskReadableBy } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
 
 const CommandKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
@@ -505,22 +507,26 @@ const findMacOwner = SqlSchema.findOneOption({
     managerId: Schema.NullOr(Schema.String),
     workspaceId: Schema.NullOr(Schema.String),
     targetDeviceId: Schema.NullOr(Schema.String),
+    machine: Schema.Literals(Object.values(AGENT_MACHINE)),
     deviceId: Schema.NullOr(Schema.String),
-    starterId: Schema.String,
+    starterId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) =>
       db
         .select({
-          userId: sql<string>`coalesce(${member.userId}, ${ownAgent.userId})`,
+          userId: sql<string>`coalesce(${firstTaskReader(member.userId, ownAgent.userId)}, ${ownAgent.userId})`,
           taskId: task.id,
           managerId: sql<
             string | null
           >`case when ${ownAgent.taskId} is null then ${ownAgent.id} end`,
           workspaceId: task.organizationId,
           targetDeviceId: ownAgent.targetDeviceId,
+          machine: ownAgent.machine,
           deviceId: ownAgent.deviceId,
-          starterId: ownAgent.userId,
+          starterId: sql<
+            string | null
+          >`case when ${task.id} is null or ${taskReadableBy(ownAgent.userId)} then ${ownAgent.userId} end`,
         })
         .from(conversations)
         .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
@@ -633,6 +639,7 @@ export interface MachineRouting {
   readonly managerId: string | null;
   readonly workspaceId: string | null;
   readonly targetDeviceId: string | null;
+  readonly machine: AgentMachineKind;
   readonly deviceId: string | null;
   readonly starterId: string | null;
 }
@@ -646,6 +653,7 @@ export function machineRoutingOf(target: ConversationTarget): TaskStoreEffect<Ma
       managerId: null,
       workspaceId: null,
       targetDeviceId: null,
+      machine: AGENT_MACHINE.VERCEL,
       deviceId: null,
       starterId: null,
     })),

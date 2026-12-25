@@ -5,11 +5,14 @@
   "type": "module",
   "description": "The Stage demo world: its people, workspace, repository, Managers, stories, and media, as data every client's fixtures read",
   "exports": {
+    "./ids": "./src/ids.js",
     "./people": "./src/people.js",
     "./workspace": "./src/workspace.js",
     "./stories": "./src/stories.js",
     "./chief": "./src/chief.js",
-    "./pictures": "./src/pictures.js"
+    "./pictures": "./src/pictures.js",
+    "./picture-comments": "./src/picture-comments.js",
+    "./picture-comments-review": "./src/picture-comments-review.js"
   },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json"

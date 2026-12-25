@@ -9,16 +9,14 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption } from "../core/rows.js";
 import { agentRecordingSession } from "../schemas/agent-recording-session.js";
-import { InstantColumnSchema } from "./columns.js";
 
 type RecordingSessionEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const SessionRowSchema = Schema.Struct({
-  machineId: Schema.NullOr(Schema.String),
-  startedAt: InstantColumnSchema,
+const SESSION_ROW_DECODERS = {
   marks: recordingMarksReadSchema,
-});
+};
 
 const upsertSession = SqlSchema.void({
   Request: Schema.Struct({
@@ -38,9 +36,9 @@ const upsertSession = SqlSchema.void({
     ),
 });
 
-const findSession = SqlSchema.findOneOption({
+const findSession = findRowOption({
   Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: SessionRowSchema,
+  decode: SESSION_ROW_DECODERS,
   execute: ({ conversationId }) =>
     Database.use((db) =>
       db
@@ -68,9 +66,9 @@ const saveSessionMarks = SqlSchema.void({
     ),
 });
 
-const deleteSession = SqlSchema.findOneOption({
+const deleteSession = findRowOption({
   Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: SessionRowSchema,
+  decode: SESSION_ROW_DECODERS,
   execute: ({ conversationId }) =>
     Database.use((db) =>
       db
@@ -84,9 +82,9 @@ const deleteSession = SqlSchema.findOneOption({
     ),
 });
 
-const deleteSessionForMachine = SqlSchema.findOneOption({
+const deleteSessionForMachine = findRowOption({
   Request: Schema.Struct({ conversationId: Schema.String, machineId: Schema.String }),
-  Result: SessionRowSchema,
+  decode: SESSION_ROW_DECODERS,
   execute: ({ conversationId, machineId }) =>
     Database.use((db) =>
       db

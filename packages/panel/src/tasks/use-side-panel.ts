@@ -26,8 +26,9 @@ import {
   viewedLast,
   withoutViewedAt,
 } from "@repo/ui/tab-strip-model";
-import { absurd, Option, Predicate, Schema, SchemaTransformation } from "effect";
+import { absurd, Option, Predicate, Schema } from "effect";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { readKeptOption, writeKept } from "../kept-storage.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useWindowStore } from "../window-store.js";
 import {
@@ -36,6 +37,7 @@ import {
   ofPullRequest,
   withPullRequest,
 } from "./by-pull-request.js";
+import { keptList, keptOne, keptRecord } from "./kept-schema.js";
 import { readSidePanelSession, writeSidePanelSession } from "./side-panel-session.js";
 import { DRAWN_KINDS, drawsSubagent, RETIRED_KINDS } from "./side-panel-tab-kinds.js";
 import {
@@ -129,38 +131,6 @@ const TASKS_KEPT = 500;
 const VIEWED_KEPT = 50;
 
 const sidePanelTabSchema = Schema.Literals(SIDE_PANEL_TABS);
-
-function keptList<Item extends Schema.Codec<unknown, unknown>>(item: Item) {
-  const reads = Schema.decodeUnknownOption(item);
-
-  return Schema.Array(Schema.Unknown).pipe(
-    Schema.decodeTo(
-      Schema.Array(item),
-      SchemaTransformation.transform({
-        decode: (entries) =>
-          // SAFETY: an entry is kept only where it decoded as `item`, so it stands in `item`'s encoded form.
-          entries.filter((entry) => Option.isSome(reads(entry))) as readonly Item["Encoded"][],
-        encode: (entries) => entries,
-      }),
-    ),
-  );
-}
-
-function keptOne<Item extends Schema.Codec<unknown, unknown>>(item: Item) {
-  const reads = Schema.decodeUnknownOption(item);
-
-  return Schema.Unknown.pipe(
-    Schema.decodeTo(
-      Schema.UndefinedOr(item),
-      SchemaTransformation.transform({
-        decode: (entry) =>
-          // SAFETY: the entry is kept only where it decoded as `item`, so it stands in `item`'s encoded form.
-          (Option.isSome(reads(entry)) ? entry : undefined) as Item["Encoded"] | undefined,
-        encode: (entry) => entry,
-      }),
-    ),
-  );
-}
 
 const changesTabSchema = storedStripTab(STRIP_TAB_KIND.CHANGES, {
   changes: Schema.Struct({
@@ -271,8 +241,8 @@ interface PinFields {
 type PinnedTab = PinFields & PinHolder;
 
 const taskTabsSchema = Schema.Struct({
-  opened: Schema.Array(sidePanelTabSchema),
-  closed: Schema.Array(sidePanelTabSchema),
+  opened: keptList(sidePanelTabSchema),
+  closed: keptList(sidePanelTabSchema),
   recent: Schema.optional(keptList(anyTabSchema)),
   order: Schema.optional(keptList(anyTabSchema)),
   changes: Schema.optional(keptList(changesTabSchema)),
@@ -303,10 +273,10 @@ interface TabOwner {
 
 const sidePanelStateSchema = Schema.Struct({
   open: Schema.Boolean,
-  tabs: Schema.Array(sidePanelTabSchema),
+  tabs: keptList(sidePanelTabSchema),
   tab: Schema.optional(keptOne(anyTabSchema)),
   width: Schema.Number,
-  tasks: Schema.optional(Schema.Record(Schema.String, taskTabsSchema)),
+  tasks: Schema.optional(keptRecord(taskTabsSchema)),
   pins: Schema.optional(keptList(taskPinSchema)),
 });
 
@@ -323,7 +293,7 @@ const sessionTaskTabsSchema = Schema.Struct({
 const sessionSidePanelSchema = Schema.Struct({
   ...sidePanelStateSchema.fields,
   tab: Schema.optional(keptOne(reopenedTabSchema)),
-  tasks: Schema.optional(Schema.Record(Schema.String, sessionTaskTabsSchema)),
+  tasks: Schema.optional(keptRecord(sessionTaskTabsSchema)),
   subagents: Schema.optional(keptList(subagentTabSchema)),
   transcripts: Schema.optional(keptList(transcriptTabSchema)),
   threads: Schema.optional(keptList(threadTabSchema)),
@@ -371,8 +341,6 @@ interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pin
 const NO_CHOICES: TaskTabs = { opened: [], closed: [] };
 
 const storedSidePanel = Schema.fromJsonString(sidePanelStateSchema);
-const decodeStored = Schema.decodeUnknownOption(storedSidePanel);
-const encodeStored = Schema.encodeSync(storedSidePanel);
 
 const storedSession = Schema.fromJsonString(sessionSidePanelSchema);
 const decodeSession = Schema.decodeUnknownOption(storedSession);
@@ -1551,14 +1519,6 @@ function storedForSession(state: HeldState): SessionSidePanel {
   };
 }
 
-function storedText(): string | null {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
 function withSessionTabs(shared: SidePanelState, session: SessionSidePanel): SessionSidePanel {
   const tasks = Object.fromEntries([
     ...Object.entries(session.tasks ?? {}),
@@ -1597,7 +1557,7 @@ function withSessionTabs(shared: SidePanelState, session: SessionSidePanel): Ses
 }
 
 function readStored(): HeldState {
-  const shared = Option.getOrElse(decodeStored(storedText()), () => FIRST_LAUNCH);
+  const shared = Option.getOrElse(readKeptOption(STORAGE_KEY, storedSidePanel), () => FIRST_LAUNCH);
   const session = decodeSession(readSidePanelSession());
 
   return settled(
@@ -1985,9 +1945,7 @@ export function useSidePanel(
   useEffect(() => {
     if (staged !== undefined) return;
 
-    try {
-      window.localStorage.setItem(STORAGE_KEY, encodeStored(stored(kept)));
-    } catch {}
+    writeKept(STORAGE_KEY, storedSidePanel, stored(kept));
 
     writeSidePanelSession(encodeSession(storedForSession(kept)));
   }, [staged, kept]);

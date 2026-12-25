@@ -5,6 +5,7 @@ import {
 } from "@repo/features/agent-approval-model";
 import { type ReactNode, useState } from "react";
 import type { ShownError } from "../../reported-failure.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { ErrorLine } from "../error-line/error-line.js";
 import { GAP, Inline, Stack } from "../layout/layout.js";
@@ -73,7 +74,7 @@ function CommandWords({
 }): React.JSX.Element {
   return (
     <Text as="span" variant={variant} font={TEXT_FONT.MONO}>
-      {children}
+      <ReplayPrivate>{children}</ReplayPrivate>
     </Text>
   );
 }

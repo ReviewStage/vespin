@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
-import { deleteTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import {
+  deleteTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
@@ -98,10 +98,13 @@ const standing = (sandbox: PageSandbox | undefined) =>
         Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
       );
 
-    const procedures = hostedFetch({
-      agentPages: agentPagesProcedures({ resolveUserId }),
-      taskFiles: taskFilesProcedures({ resolveUserId }),
-    });
+    const procedures = hostedFetch(
+      {
+        agentPages: agentPagesProcedures({ resolveUserId }),
+        taskFiles: taskFilesProcedures({ resolveUserId }),
+      },
+      resolveUserId,
+    );
 
     const frame = (userId: string, path: string, load: Load = LOAD.FRAME) =>
       Effect.promise(() =>

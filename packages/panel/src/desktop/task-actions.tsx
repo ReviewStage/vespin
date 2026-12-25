@@ -32,14 +32,14 @@ import {
 import { accountActor, creatorActor } from "@repo/ui/actor-model";
 import { confirmAsked } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type RefObject, useEffect, useId, useState } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { viaMarkOf } from "../app-marks.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { confirmFailure } from "../failure-report.js";
 import { useRefusalToast } from "../settings/instant-writes.js";
@@ -83,7 +83,7 @@ import {
 } from "../tasks/task-standing.js";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
-import { useMarkedUnread, useReadMark } from "../tasks/use-task-looks.js";
+import { useReadMark } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import {
   type TaskRelationWrites,
@@ -101,7 +101,6 @@ import {
 } from "./action-menu.js";
 import { useMoveTaskDialog } from "./move-task-dialog.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
-import type { SidebarTasksControl } from "./sidebar-open.js";
 import { chipSubmenu, keyedStatusSubmenu, STANDING_WORDS } from "./standing-submenus.js";
 import { type StandingDoor, taskSubject, useStandingDoor } from "./task-row-parts.js";
 
@@ -121,7 +120,12 @@ export interface TaskRowTab
   readonly onOpenHistory: TasksControl["onOpenHistory"];
 }
 
-export function taskRowTab(tasks: SidebarTasksControl): TaskRowTab {
+export type RowTabTasks = Pick<
+  TasksControl,
+  Exclude<keyof TaskRowTab, "onCopyDescription"> | "copy"
+>;
+
+export function taskRowTab(tasks: RowTabTasks): TaskRowTab {
   return {
     shown: tasks.shown,
     signedIn: tasks.signedIn,
@@ -136,7 +140,7 @@ export function taskRowTab(tasks: SidebarTasksControl): TaskRowTab {
   };
 }
 
-export function useTaskRowTab(tasks: TasksControl): TaskRowTab {
+export function useTaskRowTab(tasks: RowTabTasks): TaskRowTab {
   return useSteadyDoors(taskRowTab(tasks));
 }
 
@@ -296,11 +300,13 @@ function standingSubmenus(
       : [
           {
             ...assigned,
-            ...(assigned.icon !== undefined && { icon: <ReplayMask>{assigned.icon}</ReplayMask> }),
+            ...(assigned.icon !== undefined && {
+              icon: <ReplayPrivate>{assigned.icon}</ReplayPrivate>,
+            }),
             items: assigned.items.map((item, at) =>
               assignees[at]?.id === NO_ASSIGNEE
                 ? item
-                : { ...item, replayMasked: true, icon: <ReplayMask>{item.icon}</ReplayMask> },
+                : { ...item, replayMasked: true, icon: <ReplayPrivate>{item.icon}</ReplayPrivate> },
             ),
           },
         ]),
@@ -528,37 +534,33 @@ function TaskMenuFooter({
   return (
     <>
       <p className="task-menu-note actor-line m-0 flex-wrap overflow-clip [overflow-clip-margin:var(--ui-focus-ring-room)]">
-        <ReplayUnmask>
-          {"Created by "}
-          {origin === undefined ? null : (
-            <>
-              <ReplayMask>
-                <ActorRef actor={origin} />
-              </ReplayMask>
-              {" for "}
-            </>
-          )}
-          <ReplayMask>
-            <ActorRef actor={creatorActor(task, reader, you)} sentence />
-          </ReplayMask>
-          {" · "}
-          <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
-        </ReplayUnmask>
+        {"Created by "}
+        {origin === undefined ? null : (
+          <>
+            <ReplayPrivate>
+              <ActorRef actor={origin} />
+            </ReplayPrivate>
+            {" for "}
+          </>
+        )}
+        <ReplayPrivate>
+          <ActorRef actor={creatorActor(task, reader, you)} sentence />
+        </ReplayPrivate>
+        {" · "}
+        <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
       </p>
       {edit === undefined && task.updatedAt <= task.createdAt ? null : (
         <p className="task-menu-note actor-line m-0 flex-wrap overflow-clip [overflow-clip-margin:var(--ui-focus-ring-room)]">
-          <ReplayUnmask>
-            {named ? "Last edited by " : "Last edited"}
-            {edit === undefined ? null : (
-              <ReplayMask>
-                <EditedBy edit={edit} place={place} sentence />
-              </ReplayMask>
-            )}
-            {edit?.via === undefined ? null : " "}
-            {viaMarkOf(edit?.via)}
-            {" · "}
-            <Time at={edit?.at ?? task.updatedAt} now={now} look={TIME_LOOK.AGO} />
-          </ReplayUnmask>
+          {named ? "Last edited by " : "Last edited"}
+          {edit === undefined ? null : (
+            <ReplayPrivate>
+              <EditedBy edit={edit} place={place} sentence />
+            </ReplayPrivate>
+          )}
+          {edit?.via === undefined ? null : " "}
+          {viaMarkOf(edit?.via)}
+          {" · "}
+          <Time at={edit?.at ?? task.updatedAt} now={now} look={TIME_LOOK.AGO} />
         </p>
       )}
     </>
@@ -570,7 +572,6 @@ function deleteQuestion(task: TaskSummary | undefined): DialogQuestion {
     ...deleteTaskWords(task),
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -602,15 +603,14 @@ export function useTaskMenuItems(
     deleting,
     {
       send: () => deleting.mutateAsync(taskId),
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: deleteRefusalToast },
   );
 
   const deletion = useConfirmDialog(
-    { subject: task !== undefined, surfaceOpen: tasks.shown },
     deletionAct,
     confirmFailure(FAILURE_SURFACE.TASK_DELETE, { taskId }),
+    { subject: task !== undefined, subjectKey: taskId, surfaceOpen: tasks.shown },
   );
 
   const markDone =
@@ -701,31 +701,24 @@ export function useTaskMenuItems(
 
 export type TaskMenuItems = ReturnType<typeof useTaskMenuItems>;
 
-export function TaskActions({
-  tasks,
-  task,
-  onRename,
-  hand,
-}: {
-  tasks: TasksControl;
-  task: TaskSummary;
-  onRename: () => void;
-  hand: React.RefObject<TaskMenuItems | undefined>;
-}): React.JSX.Element {
-  const actions = useTaskMenuItems(taskRowTab(tasks), task.id, {
-    rename: onRename,
-    drawn: true,
-    unread: useMarkedUnread(task.id),
-    opened: openedTaskOf(tasks),
-  });
-
-  hand.current = actions;
+export function useTaskShortcuts(
+  taskId: string | undefined,
+  actions: Pick<TaskMenuItems, "deletion" | "markDone">,
+  onOpenHistory: (taskId: string) => void,
+): void {
   const { deletion } = actions;
   const asking = confirmAsked(deletion.stage);
-  useShortcutTarget(shortcutSubject(SHORTCUT_SUBJECT.TASK, task.id), OPEN_TASK_KEYS);
-  useAppCommand(APP_COMMAND.DELETE, asking || deletion.busy ? undefined : deletion.ask);
-  useAppCommand(APP_COMMAND.MARK_TASK_DONE, actions.markDone);
-  useAppCommand(APP_COMMAND.VERSION_HISTORY, () => tasks.onOpenHistory(task.id));
-
-  return actions.dialog;
+  useShortcutTarget(
+    taskId === undefined ? undefined : shortcutSubject(SHORTCUT_SUBJECT.TASK, taskId),
+    OPEN_TASK_KEYS,
+  );
+  useAppCommand(
+    APP_COMMAND.DELETE,
+    taskId === undefined || asking || deletion.busy ? undefined : deletion.ask,
+  );
+  useAppCommand(APP_COMMAND.MARK_TASK_DONE, taskId === undefined ? undefined : actions.markDone);
+  useAppCommand(
+    APP_COMMAND.VERSION_HISTORY,
+    taskId === undefined ? undefined : () => onOpenHistory(taskId),
+  );
 }

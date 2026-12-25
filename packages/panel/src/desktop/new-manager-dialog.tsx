@@ -19,6 +19,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   CHIP_LOOK,
   CHIP_WIDTH,
@@ -73,7 +74,9 @@ import {
 import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { RecentManagerFacePicker } from "./manager-face-recent.js";
+import { ManagerVisibilityField } from "./manager-visibility-field.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
@@ -252,6 +255,8 @@ function ManagerCard({
   field,
   name,
   instructions,
+  privateTo,
+  workspaceId,
   face,
   machine,
   model,
@@ -261,6 +266,11 @@ function ManagerCard({
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
   instructions: { readonly value: string; readonly onChange: (next: string) => void };
+  privateTo: {
+    readonly value: readonly string[] | undefined;
+    readonly onChange: (next: readonly string[] | undefined) => void;
+  };
+  workspaceId: string | undefined;
   face: {
     readonly value: ManagerFace | undefined;
     readonly onChange: (next: ManagerFace) => void;
@@ -276,7 +286,6 @@ function ManagerCard({
       title={words.title}
       subtitle={words.subtitle}
       size={DIALOG_SIZE.SPLIT}
-      replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}
       initialFocus={field}
@@ -318,6 +327,7 @@ function ManagerCard({
                   field={control}
                   spellCheck={false}
                   placeholder={NAME_WORDS.PLACEHOLDER}
+                  counter
                   maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
                   value={name.value}
                   disabled={form.settling}
@@ -326,6 +336,12 @@ function ManagerCard({
                 />
               )}
             </FormField>
+            <ManagerVisibilityField
+              value={privateTo.value}
+              onChange={privateTo.onChange}
+              workspaceId={workspaceId}
+              disabled={form.settling}
+            />
             <FormField label="Face">
               {() => (
                 <RecentManagerFacePicker
@@ -390,6 +406,7 @@ export function useNewManagerDialog({
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
   const [instructions, setInstructions] = useState("");
+  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(undefined);
   const [from, setFrom] = useState<StartFrom>(SCRATCH);
 
   const field = useRef<HTMLInputElement | null>(null);
@@ -425,11 +442,13 @@ export function useNewManagerDialog({
     setName(request.name);
     setFace(request.face);
     setInstructions(request.instructions ?? "");
+    setPrivateTo(request.privateTo);
     setPicked(sent.choice);
     setFrom(sent.from);
     confirm.ask();
   };
 
+  const accountId = useAppStateSlice(selectAccountId);
   const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
 
   const createAtOnce = (sent: ManagerSent) => {
@@ -438,6 +457,7 @@ export function useNewManagerDialog({
 
     managerAsked({
       key: idempotencyKey,
+      accountId,
       workspaceId: request.workspaceId,
       name: request.name,
       face: request.face,
@@ -463,7 +483,6 @@ export function useNewManagerDialog({
           action: {
             label: EDIT_AGAIN,
             onPress: () => editAgain(sent),
-            replayUnmasked: true,
           },
           persists: true,
         });
@@ -498,6 +517,7 @@ export function useNewManagerDialog({
         effort: choice.effort,
         ...(face === undefined ? undefined : { face }),
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
+        ...(privateTo === undefined ? undefined : { privateTo }),
         ...(proposal.current === undefined ? undefined : { proposal: proposal.current }),
       };
 
@@ -509,15 +529,12 @@ export function useNewManagerDialog({
 
   const confirmAct = useConfirmAct(creating, {
     send: () => creating.mutateAsync(),
-    answered: (answer: ActionResult) => answer,
     failed: refusedWith,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: tasks.signedIn, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.MANAGER_CREATE),
-  );
+  const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.MANAGER_CREATE), {
+    subject: tasks.signedIn,
+  });
 
   const valid =
     name.trim() !== "" && choice !== undefined && workspaceId !== undefined && !devicesUnread;
@@ -560,6 +577,14 @@ export function useNewManagerDialog({
           changed();
         },
       }}
+      privateTo={{
+        value: privateTo,
+        onChange: (next) => {
+          setPrivateTo(next);
+          changed();
+        },
+      }}
+      workspaceId={workspaceId}
       face={{
         value: face,
         onChange: (next) => {
@@ -612,6 +637,7 @@ export function useNewManagerDialog({
       );
       setFace(request?.face);
       setInstructions(request?.instructions ?? "");
+      setPrivateTo(request?.privateTo);
       setFrom(SCRATCH);
       newTask.readModels();
       confirm.ask();

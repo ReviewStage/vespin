@@ -1,3 +1,4 @@
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { and, asc, eq, exists, isNull, ne, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -8,12 +9,12 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
-import { InstantColumnSchema } from "./columns.js";
-import { agentVisibleTo } from "./workspace-store.js";
+import { agentReadableBy, agentVisibleTo } from "./workspace-store.js";
 
 export type AgentFollowerEffect<A, E = never> = Effect.Effect<
   A,
@@ -27,7 +28,6 @@ export interface AgentFollower {
   readonly userId: string;
   readonly owner: boolean;
   readonly machines: boolean;
-  readonly followedAt: number;
 }
 
 export interface AgentFollowersWritten {
@@ -37,20 +37,7 @@ export interface AgentFollowersWritten {
 
 const KeySchema = Schema.Struct({ agentId: Schema.String, userId: Schema.String });
 
-const FollowerRowSchema = Schema.Struct({
-  userId: Schema.String,
-  machines: Schema.Boolean,
-  followedAt: InstantColumnSchema,
-});
-
-const ReachedRowSchema = Schema.Struct({
-  id: Schema.String,
-  ownerId: Schema.String,
-  ownerIsMember: Schema.Boolean,
-  startedAt: InstantColumnSchema,
-});
-
-type ReachedAgent = typeof ReachedRowSchema.Type;
+type ReachedAgent = RowOf<typeof findReachableAgent>;
 
 function memberOfAgentWorkspace(
   userId: string | typeof agentFollower.userId | typeof agentTable.userId,
@@ -63,9 +50,8 @@ function memberOfAgentWorkspace(
   );
 }
 
-const findReachableAgent = SqlSchema.findOneOption({
+const findReachableAgent = findRowOption({
   Request: KeySchema,
-  Result: ReachedRowSchema,
   execute: ({ agentId, userId }) =>
     Database.use((db) =>
       db
@@ -73,7 +59,7 @@ const findReachableAgent = SqlSchema.findOneOption({
           id: agentTable.id,
           ownerId: agentTable.userId,
           ownerIsMember: sql<boolean>`${memberOfAgentWorkspace(agentTable.userId)}`,
-          startedAt: agentTable.createdAt,
+          managerRole: agentTable.managerRole,
         })
         .from(agentTable)
         .where(and(eq(agentTable.id, agentId), isNull(agentTable.taskId), agentVisibleTo(userId)))
@@ -94,16 +80,14 @@ const findFollowerMembership = SqlSchema.findOneOption({
     ),
 });
 
-const findFollowers = SqlSchema.findAll({
+const findFollowers = findRows({
   Request: Schema.String,
-  Result: FollowerRowSchema,
   execute: (agentId) =>
     Database.use((db) =>
       db
         .select({
           userId: agentFollower.userId,
           machines: agentFollower.machines,
-          followedAt: agentFollower.createdAt,
         })
         .from(agentFollower)
         .innerJoin(agentTable, eq(agentTable.id, agentFollower.agentId))
@@ -112,6 +96,7 @@ const findFollowers = SqlSchema.findAll({
             eq(agentFollower.agentId, agentId),
             ne(agentFollower.userId, agentTable.userId),
             memberOfAgentWorkspace(agentFollower.userId),
+            agentReadableBy(agentFollower.userId),
           ),
         )
         .orderBy(asc(agentFollower.createdAt), asc(agentFollower.userId)),
@@ -168,7 +153,6 @@ function followersOf(agent: ReachedAgent): AgentFollowerEffect<readonly AgentFol
       userId: row.userId,
       owner: false,
       machines: row.machines,
-      followedAt: row.followedAt.getTime(),
     }));
 
     if (!agent.ownerIsMember) return others;
@@ -177,7 +161,6 @@ function followersOf(agent: ReachedAgent): AgentFollowerEffect<readonly AgentFol
       userId: agent.ownerId,
       owner: true,
       machines: true,
-      followedAt: agent.startedAt.getTime(),
     };
 
     return [owner, ...others];
@@ -196,19 +179,6 @@ function writtenOf(
   );
 }
 
-export function listAgentFollowers(
-  userId: string,
-  agentId: string,
-): AgentFollowerEffect<Option.Option<readonly AgentFollower[]>> {
-  return Effect.gen(function* () {
-    const reached = yield* findReachableAgent({ agentId, userId });
-
-    if (Option.isNone(reached)) return Option.none();
-
-    return Option.some(yield* followersOf(reached.value));
-  });
-}
-
 export function followAgent(
   userId: string,
   write: { readonly agentId: string; readonly followerId: string; readonly machines: boolean },
@@ -219,7 +189,9 @@ export function followAgent(
     Effect.gen(function* () {
       const reached = yield* findReachableAgent({ agentId, userId });
 
-      if (Option.isNone(reached)) return Option.none();
+      if (Option.isNone(reached) || reached.value.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
+        return Option.none();
+      }
 
       if (Option.isNone(yield* findFollowerMembership({ agentId, userId: followerId }))) {
         return Option.none();

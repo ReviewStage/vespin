@@ -10,7 +10,6 @@ import {
   STATUS_TONE,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
@@ -61,34 +60,32 @@ function IosAppBarStrip({
 
   return (
     <div ref={strip} className="ios-app-bar">
-      <ReplayUnmask>
-        <Banner
-          look={BANNER_LOOK.STRIP}
-          tone={STATUS_TONE.NEUTRAL}
-          glyph={<ProductMark glyph />}
-          actions={
-            <>
-              <ButtonLink
-                href={appLink}
-                variant={BUTTON_VARIANT.PRIMARY}
-                size={BUTTON_SIZE.COMPACT}
-                label={OPEN_IN_APP}
-              >
-                Open
-              </ButtonLink>
-              <IconButton
-                icon={<GLYPH.CLOSE />}
-                variant={BUTTON_VARIANT.QUIET}
-                size={BUTTON_SIZE.COMPACT}
-                label={`Dismiss ${OPEN_IN_APP}`}
-                onClick={onDismiss}
-              />
-            </>
-          }
-        >
-          {OPEN_IN_APP}
-        </Banner>
-      </ReplayUnmask>
+      <Banner
+        look={BANNER_LOOK.STRIP}
+        tone={STATUS_TONE.NEUTRAL}
+        glyph={<ProductMark glyph />}
+        actions={
+          <>
+            <ButtonLink
+              href={appLink}
+              variant={BUTTON_VARIANT.PRIMARY}
+              size={BUTTON_SIZE.COMPACT}
+              label={OPEN_IN_APP}
+            >
+              Open
+            </ButtonLink>
+            <IconButton
+              icon={<GLYPH.CLOSE />}
+              variant={BUTTON_VARIANT.QUIET}
+              size={BUTTON_SIZE.COMPACT}
+              label={`Dismiss ${OPEN_IN_APP}`}
+              onClick={onDismiss}
+            />
+          </>
+        }
+      >
+        {OPEN_IN_APP}
+      </Banner>
     </div>
   );
 }

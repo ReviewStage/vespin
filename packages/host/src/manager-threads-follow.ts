@@ -14,7 +14,7 @@ import { Deferred, Duration, Effect, Option, Schema, type Scope } from "effect";
 import type { AppManagerThreads, AppManagerThreadsPage, ManagerThreadsGap } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
 import { type FetchedKind, fetchedKind } from "./fetch-beside.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -129,7 +129,7 @@ function keptRunOf(held: AppManagerThreadsPage): ManagerThreadsPageView {
   return before === undefined ? { threads: run } : { threads: run, before };
 }
 
-function keptThreads(store: HeldKeptStore): HeldKept<string, AppManagerThreadsPage> {
+function keptThreads(store: HeldKeptStore | undefined): HeldKeeping<string, AppManagerThreadsPage> {
   return keptHeld(store, {
     read: "managerThreadsRun",
     version: 2,
@@ -199,7 +199,21 @@ function byActivity(threads: readonly ThreadView[]): readonly ThreadView[] {
   return threads.toSorted((one, other) => other.latestSeq - one.latestSeq);
 }
 
-function unclaimed(thread: ThreadView): ThreadView {
+function unpinned(thread: ThreadView): ThreadView {
+  const bare = (message: ThreadView["root"]) => ({ ...message, pinnedAt: null });
+
+  return {
+    ...thread,
+    pinned: false,
+    root: bare(thread.root),
+    replies: thread.replies.map(bare),
+    askedEarlier: thread.askedEarlier.map(bare),
+  };
+}
+
+function unclaimed(held: ThreadView): ThreadView {
+  const thread = held.pinned === true ? unpinned(held) : held;
+
   return threadClaimsReader(thread)
     ? { ...thread, mentionsUnread: false, asksReader: false, remindAt: null }
     : thread;
@@ -335,6 +349,7 @@ function followThreads(
             sealedOrGone(sealed, stands()),
           )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: MANAGER_THREADS_READ.rows,
     decode: (rows) => Option.map(decodePage(rows), managerThreadsPageOf),
     publish: (page, cause) =>
       Effect.sync(() => {
@@ -488,7 +503,7 @@ export function heldManagerThreads(
           settledGone(userId, page, held, joined),
         ),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+      kept: keptThreads(dependencies.held),
     });
 
     const older = (before: number) =>

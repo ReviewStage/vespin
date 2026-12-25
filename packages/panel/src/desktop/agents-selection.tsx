@@ -35,7 +35,6 @@ function archiveChosenQuestion(several: boolean): DialogQuestion {
     ...archiveStopWords(several),
     running: "Stopping and archiving",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -52,7 +51,6 @@ function deleteChosenQuestion(count: number, archived: boolean): DialogQuestion 
     verb: `Permanently delete ${one ? TERM.AGENT.one : TERM.AGENT.many}`,
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -119,9 +117,9 @@ export function useAgentsSelection(
   );
 
   const archiveConfirm = useConfirmDialog(
-    { subject: stopping.length > 0, surfaceOpen: shown },
     archiveAct,
     confirmFailure(FAILURE_SURFACE.AGENT_ARCHIVE),
+    { subject: stopping.length > 0, surfaceOpen: shown },
   );
 
   const askArchive = (agentIds: readonly string[]) => {
@@ -191,11 +189,10 @@ export function useAgentsSelection(
     { answered: (sent) => sent ?? ACCEPTED, said: deleteRefusalToast },
   );
 
-  const deleteConfirm = useConfirmDialog(
-    { subject: doomed.agentIds.length > 0, surfaceOpen: shown },
-    deleteAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_DELETE),
-  );
+  const deleteConfirm = useConfirmDialog(deleteAct, confirmFailure(FAILURE_SURFACE.AGENT_DELETE), {
+    subject: doomed.agentIds.length > 0,
+    surfaceOpen: shown,
+  });
 
   const archivedAll = chosen.length > 0 && chosen.every((agent) => agent.archivedAt !== undefined);
 

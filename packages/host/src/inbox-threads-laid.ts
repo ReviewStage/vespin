@@ -3,14 +3,17 @@ import {
   INBOX_THREAD_READ,
   type InboxThreadLiveAnswer,
   inboxOfLiveRows,
+  inboxOfLiveRowsInSlices,
   inboxOfLiveRowsLaid,
   inboxThreadShort,
 } from "@repo/features/inbox-live";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { Effect, Option, Schema } from "effect";
-import type { LiveFailure, SyncStanding } from "./live-follow.js";
+import { answersWhole, type LiveFailure, type SyncStanding } from "./live-follow.js";
 
 const SHORT_READS = 4;
+
+export const INBOX_PREP_SLICE = 25;
 
 export type InboxThreadRead = (
   itemId: string,
@@ -49,7 +52,14 @@ export function threadsLaid(
   held: (itemId: string) => readonly InboxMessage[] | undefined,
   read: InboxThreadRead,
 ): Effect.Effect<ThreadsLaid> {
-  if (standing?.past === undefined) {
+  if (answersWhole(standing)) {
+    if (standing?.paged === true && standing.carried !== undefined) {
+      return Effect.map(inboxOfLiveRowsInSlices(rows, INBOX_PREP_SLICE), (items) => ({
+        items,
+        whole: true,
+      }));
+    }
+
     return Effect.succeed({ items: inboxOfLiveRows(rows), whole: true });
   }
 

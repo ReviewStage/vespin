@@ -650,6 +650,7 @@ export interface InboxHolderAgent {
   readonly repository: string | null;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
+  readonly isPrivate?: boolean | undefined;
 }
 
 export interface InboxAgentHolder {
@@ -1066,12 +1067,11 @@ export function threadsWords(count: number): string {
   return countWords(count, TERM.THREAD);
 }
 
-const AGENT_THREADS_WAITING_WORDS = "Inbox";
+export const AGENT_THREADS_WAITING_WORDS = "Inbox";
 
 export interface AgentThreadsLine {
   readonly words: string;
   readonly waiting: number;
-  readonly opens: InboxRow;
 }
 
 function postedBy(agentId: string): (item: Pick<InboxFields, "agentId">) => boolean {
@@ -1106,21 +1106,13 @@ export function agentThreadsLine(
 
   const waiting = read.attending
     .filter(posts)
-    .filter((item) => waitsOnReaderNow(item, readerId, now))
-    .toSorted((a, b) => a.postedAt - b.postedAt);
+    .filter((item) => waitsOnReaderNow(item, readerId, now)).length;
 
-  const oldest = waiting[0];
+  if (waiting > 0) return { words: AGENT_THREADS_WAITING_WORDS, waiting };
 
-  if (oldest !== undefined) {
-    return { words: AGENT_THREADS_WAITING_WORDS, waiting: waiting.length, opens: oldest };
-  }
+  const posted = read.posted?.filter(posts).length ?? 0;
 
-  const posted = read.posted?.filter(posts) ?? [];
-  const latest = posted.toSorted((a, b) => b.updatedAt - a.updatedAt)[0];
-
-  return latest === undefined
-    ? undefined
-    : { words: threadsWords(posted.length), waiting: 0, opens: latest };
+  return posted === 0 ? undefined : { words: threadsWords(posted), waiting: 0 };
 }
 
 export function acknowledgedOnOpen(item: InboxRow, readerId: string | undefined): boolean {
@@ -1496,7 +1488,6 @@ export interface InboxThreadMessage {
   };
   readonly at: number;
   readonly words: string;
-  readonly typed: boolean;
   readonly media: readonly InboxMessageMedia[];
   readonly named: ReadonlyMap<string, InboxMessageMedia>;
   readonly drawn: readonly InboxDrawnMedia[];
@@ -1648,7 +1639,6 @@ export function inboxThreadMessages(
       writer: threadWriter(message, agent, agentName, readerId),
       at: message.createdAt,
       words: markersAsNames(text, named),
-      typed: !agent,
       media,
       named,
       drawn,

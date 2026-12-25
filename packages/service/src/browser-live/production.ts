@@ -21,7 +21,7 @@ import type { HttpClient } from "effect/http";
 import { withPlacedRecordedSandbox, withRecordedSandbox } from "../agents/agent-sandbox-open.js";
 import {
   AgentBrowser,
-  agentBrowserPlaced,
+  agentBrowserOver,
   proxiedCdpDialer,
 } from "../agents/browser/agent-browser.js";
 import { connectRestoring } from "../agents/browser/restore-tabs.js";
@@ -31,8 +31,8 @@ import { connectDesktopLive } from "../agents/desktop/desktop-live-bridge.js";
 import { sandboxDesktopOver } from "../agents/desktop/sandbox-desktop.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sandbox-use.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
+import type { BrowserLiveDependencies } from "./contract.js";
 import { desktopLiveDependencies } from "./desktop.js";
-import type { BrowserLiveDependencies } from "./relay.js";
 import type { BrowserLiveRoutes } from "./service.js";
 
 export type BrowserLiveServices =
@@ -50,7 +50,7 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
 
     const image = yield* AgentImage;
     const placing = yield* Effect.context<DatabaseServices | SandboxRegistry>();
-    const browser = agentBrowserPlaced(proxiedCdpDialer, image, placing);
+    const browser = agentBrowserOver(proxiedCdpDialer, image, placing);
     const desktop = sandboxDesktopOver(image, placing);
 
     const tab: BrowserLiveDependencies = {

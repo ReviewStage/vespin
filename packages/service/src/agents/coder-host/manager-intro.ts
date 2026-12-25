@@ -1,6 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
-import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { latestTurnOf } from "@repo/database/models/message-reads";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
@@ -60,9 +60,9 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     return false;
   }
 
-  const turns = yield* hostedStoreOrUnavailable(latestTurnsOf(userId, [agent.conversationId]));
+  const turn = yield* hostedStoreOrUnavailable(latestTurnOf(userId, agent.conversationId));
 
-  if (turns.size > 0) return false;
+  if (turn !== undefined) return false;
 
   const outcome = yield* Effect.flatMap(agentSessions, (sessions) =>
     steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {

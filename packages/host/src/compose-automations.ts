@@ -47,6 +47,7 @@ import {
 import { Data, Effect, Result, Schema, type Scope } from "effect";
 import { Base64Url, Hex } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
+import { type Asked, askedOf, gateOf } from "./account-gate.js";
 import { type AppAutomationRun, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
 import {
   AUTOMATION,
@@ -64,7 +65,7 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -86,6 +87,7 @@ export type AutomationsClient = Pick<
   | "runNow"
   | "replaceWebhookSecret"
   | "runs"
+  | "runsDaily"
   | "workspaceRuns"
   | "liveRead"
 >;
@@ -147,17 +149,15 @@ interface AutomationFollows {
   ) => Effect.Effect<void>;
 }
 
-type Asked = <Answer>(
-  call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
-) => Effect.Effect<Answer | typeof UNANSWERED>;
-
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
 const AUTOMATION_GONE = refusedFacts(AUTOMATION_CALL_FAILURE.NOT_FOUND, undefined);
 
 const KEPT_RUN_HISTORIES = 20;
 
-function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRunSummary[]> {
+function keptRuns(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, readonly AutomationRunSummary[]> {
   return keptHeld(store, {
     read: "automationRuns",
     version: 1,
@@ -190,9 +190,9 @@ function keptWorkspaceRunsOf(
 }
 
 function keptWorkspaceRuns(
-  store: HeldKeptStore,
+  store: HeldKeptStore | undefined,
   refusedHere: ReadonlySet<string>,
-): HeldKept<string, readonly AutomationWorkspaceRun[]> {
+): HeldKeeping<string, readonly AutomationWorkspaceRun[]> {
   const kept = keptHeld(store, {
     read: "automationWorkspaceRuns",
     version: 1,
@@ -202,6 +202,8 @@ function keptWorkspaceRuns(
     keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
     rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
   });
+
+  if ("ephemeral" in kept) return kept;
 
   return {
     ...kept,
@@ -635,13 +637,9 @@ export function composeAutomations(
 ): Effect.Effect<AutomationsComposer, never, Scope.Scope | HttpClient.HttpClient> {
   return Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
-    const { kernel, account } = dependencies;
-    const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
-
-    const asked: Asked = (call) =>
-      gate()
-        ? Effect.provideService(call, HttpClient.HttpClient, http)
-        : Effect.succeed(UNANSWERED);
+    const { kernel } = dependencies;
+    const gate = gateOf(dependencies);
+    const asked = askedOf(dependencies, http);
 
     const waits: Waits = {
       [AUTOMATION_FOLLOW.WORKSPACE]: new Map(),
@@ -688,7 +686,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_RUNS),
-        kept: dependencies.held === undefined ? NOT_STORED : keptRuns(dependencies.held),
+        kept: keptRuns(dependencies.held),
       }),
       [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: heldSlice<
         typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
@@ -699,10 +697,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.WORKSPACE_RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_WORKSPACE_RUNS),
-        kept:
-          dependencies.held === undefined
-            ? NOT_STORED
-            : keptWorkspaceRuns(dependencies.held, refusedHere),
+        kept: keptWorkspaceRuns(dependencies.held, refusedHere),
       }),
     });
 
@@ -1027,6 +1022,7 @@ function composed(
         return { automation: replaced.automation, webhookSecret: secret };
       }),
     AUTOMATIONS_RUNS_OLDER: olderRuns,
+    AUTOMATIONS_RUNS_DAILY: (params) => asked(client.runsDaily(params)),
     AUTOMATIONS_WORKSPACE_RUNS_OLDER: olderWorkspaceRuns,
     AUTOMATIONS_FOLLOW: {
       hold: ({ kind, id }) => slices[kind].hold(id),

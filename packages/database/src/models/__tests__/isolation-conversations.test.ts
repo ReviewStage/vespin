@@ -21,6 +21,7 @@ import { Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
 import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
@@ -55,9 +56,11 @@ import {
   listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
+  markSessionBroken,
   readSessionEntryOfUuid,
   type SessionEntry,
   type SessionEntryPage,
+  sessionBroken,
 } from "../claude-session-entries.js";
 import {
   keepConversationPicture,
@@ -72,6 +75,7 @@ import {
   listMessagesFrom,
   listMessagesPast,
   messageCursorNow,
+  messageStandingNow,
   readMessageById,
   turnSendersOf,
 } from "../message-reads.js";
@@ -83,7 +87,7 @@ import {
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
 import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
-import { type ConversationTarget, readSentLine, storeWriter } from "../writer.js";
+import { type ConversationTarget, readSentLine, storeWriter, unsentTurnLines } from "../writer.js";
 
 it.layer(getTestDB())(
   "an agent's conversation and its lines, which no account outside its reach reads or writes",
@@ -504,6 +508,33 @@ it.layer(getTestDB())(
               (stored) => stored.entry,
             ),
           ).toStrictEqual(Option.some(entry("a")));
+
+          yield* markSessionBroken(other.userId, owner.conversationId, MAIN.sessionId);
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(owner.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            false,
+          );
+          yield* markSessionBroken(owner.userId, owner.conversationId, MAIN.sessionId);
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(owner.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            true,
+          );
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(other.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            false,
+          );
         }),
       );
 
@@ -900,6 +931,14 @@ it.layer(getTestDB())(
             yield* writeLine(owner, conversation, 3);
             assert.equal((yield* listMessagesPast(owner, conversation, {}, now)).cursor.seq, 3);
             assert.deepEqual(yield* messageCursorNow(other, conversation), { seq: 0, revision: 0 });
+            assert.deepEqual(yield* messageStandingNow(owner, conversation), {
+              cursor: { seq: 3, revision: 0 },
+              rewound: Option.none(),
+            });
+            assert.deepEqual(yield* messageStandingNow(other, conversation), {
+              cursor: { seq: 0, revision: 0 },
+              rewound: Option.none(),
+            });
           }),
       );
 
@@ -1212,6 +1251,15 @@ it.layer(getTestDB())(
           const owner = yield* openAccount;
           const other = yield* openAccount;
           const lineId = yield* lineSent(owner, "theirs");
+
+          const unsentTo = (userId: string) =>
+            Effect.map(
+              unsentTurnLines({ userId, conversationId: owner.conversationId }, owner.agentId),
+              (lines) => lines.map((line) => line.clientId),
+            );
+
+          assert.deepEqual(yield* unsentTo(other.userId), []);
+          assert.deepEqual(yield* unsentTo(owner.userId), [lineId]);
           yield* queueRunnerLine(owner.userId, {
             agentId: owner.agentId,
             launch: LAUNCH.FIRST,
@@ -1225,6 +1273,7 @@ it.layer(getTestDB())(
             text: "intruder",
           });
 
+          assert.deepEqual(yield* unsentTo(owner.userId), []);
           assert.ok(Option.isNone(foreign));
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.FIRST), []);
           yield* acceptRunnerLine(other.userId, owner.agentId, lineId);

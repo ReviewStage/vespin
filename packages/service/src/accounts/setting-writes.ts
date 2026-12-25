@@ -55,11 +55,15 @@ function preferenceField(setting: TieredSetting): AppSettingField | undefined {
 }
 
 function preferenceRead(reach: SettingReach, field: AppSettingField) {
-  return Effect.map(readOwnPreferences(accountProcedureSeams(), reach.userId), (snapshot) => {
-    const shown = new Map(Object.entries(snapshot)).get(field) ?? APP_SETTING_SCHEMA[field].default;
+  return Effect.map(
+    readOwnPreferences(accountProcedureSeams(), reach.userId, reach.workspaceId),
+    (snapshot) => {
+      const shown =
+        new Map(Object.entries(snapshot)).get(field) ?? APP_SETTING_SCHEMA[field].default;
 
-    return isSettingValue(shown) ? shown : undefined;
-  });
+      return isSettingValue(shown) ? shown : undefined;
+    },
+  );
 }
 
 function workspaceRead(reach: SettingReach, read: (workspace: Workspace) => SettingValue) {
@@ -73,7 +77,7 @@ export function settingRead(reach: SettingReach, setting: TieredSetting) {
 
   if (setting.experiment !== undefined) return experimentRead(reach, setting.experiment);
 
-  if (isAgentDefaultKey(setting.key)) return agentDefaultRead(reach.userId, setting.key);
+  if (isAgentDefaultKey(setting.key)) return agentDefaultRead(reach, setting.key);
 
   switch (setting.key) {
     case SETTINGS_SEARCH_ROW.WORKSPACE_RENAME:
@@ -103,7 +107,7 @@ type SettingChoices =
   | undefined;
 
 export function settingChoices(reach: SettingReach, setting: TieredSetting) {
-  if (isAgentDefaultKey(setting.key)) return agentDefaultChoices(reach.userId, setting.key);
+  if (isAgentDefaultKey(setting.key)) return agentDefaultChoices(reach, setting.key);
 
   if (setting.key === SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX) {
     return Effect.succeed<SettingChoices>(
@@ -117,7 +121,7 @@ export function settingChoices(reach: SettingReach, setting: TieredSetting) {
 }
 
 export function settingAccepts(reach: SettingReach, setting: TieredSetting, value: SettingValue) {
-  if (isAgentDefaultKey(setting.key)) return agentDefaultAccepts(reach.userId, setting.key, value);
+  if (isAgentDefaultKey(setting.key)) return agentDefaultAccepts(reach, setting.key, value);
 
   return Effect.succeed(settingTakes(setting, value));
 }
@@ -142,14 +146,16 @@ export function settingWrite(reach: SettingReach, setting: TieredSetting, value:
   const field = preferenceField(setting);
 
   if (field !== undefined) {
-    return Effect.asVoid(writeOwnPreferences(accountProcedureSeams(), userId, { [field]: value }));
+    return Effect.asVoid(
+      writeOwnPreferences(accountProcedureSeams(), userId, { workspaceId, [field]: value }),
+    );
   }
 
   if (setting.experiment !== undefined) {
     return experimentWrite(reach, setting.experiment, value === true);
   }
 
-  if (isAgentDefaultKey(setting.key)) return agentDefaultWrite(userId, setting.key, value);
+  if (isAgentDefaultKey(setting.key)) return agentDefaultWrite(reach, setting.key, value);
 
   const vcpus = sandboxVcpusOf(String(value));
 

@@ -1,11 +1,11 @@
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
-const SEEN_IDS_MAX = 64;
+export const SEEN_IDS_MAX = 64;
 
 const SEEN_ID_MAX_CHARS = 64;
 
-const seenIdsJson = Schema.fromJsonString(
+export const seenIdsJson = Schema.fromJsonString(
   Schema.Array(Schema.String.check(Schema.isMaxLength(SEEN_ID_MAX_CHARS))).check(
     Schema.isMaxLength(SEEN_IDS_MAX),
   ),
@@ -21,10 +21,6 @@ export function seenIdsFrom(value: UnparsedWireValue): readonly string[] {
 
 function seenIdsMerged(one: UnparsedWireValue, other: UnparsedWireValue): readonly string[] {
   return [...new Set([...seenIdsFrom(one), ...seenIdsFrom(other)])].sort().slice(0, SEEN_IDS_MAX);
-}
-
-export function isSeenIdsJson(value: UnparsedWireValue): value is string {
-  return Option.isSome(decodeSeenIds(value));
 }
 
 export function seenIdsUnion(one: UnparsedWireValue, other: UnparsedWireValue): string | undefined {

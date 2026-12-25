@@ -1,4 +1,4 @@
-import { tipsSeenFrom, tipsSeenWith } from "@repo/settings";
+import { seenIdsFrom, seenIdsWith } from "@repo/settings";
 import { describe, expect, test } from "vitest";
 import {
   NO_TIP_SCHEDULE,
@@ -36,7 +36,7 @@ describe("sidebar tips", () => {
     expect(standingTip(morning, first)).toBe(TIP.COMMAND_PALETTE);
 
     const afternoon = worldAt(NOON + 3 * HOUR_MS, {
-      seen: tipsSeenFrom(tipsSeenWith(undefined, TIP.COMMAND_PALETTE)),
+      seen: seenIdsFrom(seenIdsWith(undefined, TIP.COMMAND_PALETTE)),
     });
 
     const dismissed = tipDismissed(first);
@@ -65,7 +65,7 @@ describe("sidebar tips", () => {
     const shown: Tip[] = [];
 
     for (let day = 0; day < 40; day += 1) {
-      const world = worldAt(NOON + day * DAY_MS, { seen: tipsSeenFrom(seen) });
+      const world = worldAt(NOON + day * DAY_MS, { seen: seenIdsFrom(seen) });
       schedule = tipChosen(world, schedule);
       const standing = standingTip(world, schedule);
 
@@ -73,7 +73,7 @@ describe("sidebar tips", () => {
       shown.push(standing);
 
       if (standing === TIP.MENTIONS) {
-        seen = tipsSeenWith(seen, standing);
+        seen = seenIdsWith(seen, standing);
         schedule = tipDismissed(schedule);
       }
     }
@@ -107,23 +107,23 @@ describe("sidebar tips", () => {
     let seen: string | undefined;
 
     for (let day = 0; day < 3; day += 1) {
-      const world = worldAt(NOON + day * DAY_MS, { seen: tipsSeenFrom(seen) });
+      const world = worldAt(NOON + day * DAY_MS, { seen: seenIdsFrom(seen) });
       schedule = tipChosen(world, schedule);
       const standing = standingTip(world, schedule);
 
       expect(standing).toBeDefined();
 
       if (standing === undefined) return;
-      seen = tipsSeenWith(seen, standing);
+      seen = seenIdsWith(seen, standing);
       schedule = tipDismissed(schedule);
     }
 
     const lastChosenAt = NOON + 2 * DAY_MS;
 
-    expect(tipDue(worldAt(lastChosenAt + 3 * DAY_MS, { seen: tipsSeenFrom(seen) }), schedule)).toBe(
+    expect(tipDue(worldAt(lastChosenAt + 3 * DAY_MS, { seen: seenIdsFrom(seen) }), schedule)).toBe(
       false,
     );
-    expect(tipDue(worldAt(lastChosenAt + 7 * DAY_MS, { seen: tipsSeenFrom(seen) }), schedule)).toBe(
+    expect(tipDue(worldAt(lastChosenAt + 7 * DAY_MS, { seen: seenIdsFrom(seen) }), schedule)).toBe(
       true,
     );
   });

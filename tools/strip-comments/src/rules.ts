@@ -44,14 +44,12 @@ export const EXCLUDED_PATHS: readonly string[] = [
   "**/__fixtures__/**",
   "**/*.golden.json",
   "pnpm-lock.yaml",
-  "skills-lock.json",
   "**/Podfile.lock",
   "packages/agent-runner/src/codex-protocol/**",
   "packages/brand/src/generated/**",
   "packages/features/src/generated/**",
   "packages/credentials/src/generated/**",
-  "packages/host/src/node/smolvm/smolvm-api.ts",
-  "packages/features/src/slack-emoji-names.ts",
+  "packages/device/src/node/smolvm/smolvm-api.ts",
 ];
 
 export const CONTINUED_MARKER =

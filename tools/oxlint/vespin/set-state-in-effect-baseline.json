@@ -1,5 +1,4 @@
 {
-  "apps/mobile/src/agent-keys/chatgpt-sign-in.tsx": 1,
   "apps/mobile/src/agents/machine-asks.tsx": 1,
   "apps/mobile/src/agents/use-agent-actions.ts": 2,
   "apps/mobile/src/agents/use-agent-composer.ts": 3,
@@ -48,7 +47,6 @@
   "packages/panel/src/places/routed-doors.ts": 1,
   "packages/panel/src/places/window-history.ts": 2,
   "packages/panel/src/settings/account-section.tsx": 1,
-  "packages/panel/src/settings/chatgpt-device-login.tsx": 1,
   "packages/panel/src/settings/gemini-plan-login.tsx": 1,
   "packages/panel/src/settings/picker-row.tsx": 1,
   "packages/panel/src/task-list-collections.tsx": 1,

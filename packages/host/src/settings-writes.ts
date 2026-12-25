@@ -30,9 +30,17 @@ import type {
   AppProviderKeyList,
   AppSending,
 } from "./app-state.js";
-import { type FetchedChange, type FetchedWrite, fetchedKind } from "./fetch-beside.js";
+import {
+  type FetchedChange,
+  type FetchedWrite,
+  fetchedKind,
+  type KeyedFetchedWrite,
+  keyedFetchedKind,
+} from "./fetch-beside.js";
 
-export const PROVIDER_KEYS_KIND = fetchedKind<AppProviderKeyList>();
+export const PROVIDER_KEYS_KIND = keyedFetchedKind<AppProviderKeyList>();
+
+export type InWorkspace<Params> = Params & { readonly workspaceId: string };
 
 export const ALLOWED_COMMANDS_KIND = fetchedKind<AppAllowedCommandList>();
 
@@ -211,35 +219,47 @@ function keysAnswered(answer: ProviderKeysAnswerView) {
 }
 
 export function providerKeySaved(
-  send: (save: ProviderKeySaveParams) => Effect.Effect<ProviderKeysAnswerView>,
+  send: (save: InWorkspace<ProviderKeySaveParams>) => Effect.Effect<ProviderKeysAnswerView>,
   made: MadeNow,
-): FetchedWrite<AppProviderKeyList, ProviderKeySaveParams, ProviderKeysAnswerView> {
+): KeyedFetchedWrite<
+  AppProviderKeyList,
+  InWorkspace<ProviderKeySaveParams>,
+  ProviderKeysAnswerView
+> {
   return {
     kind: PROVIDER_KEYS_KIND,
     keys: (save) => [save.provider],
-    change: (save) => savedOver(save, made),
+    change: (save) => ({ key: save.workspaceId, change: savedOver(save, made) }),
     send: (save) => Effect.map(send(save), keysAnswered),
   };
 }
 
 export function providerKeyRemoved(
-  send: (removal: ProviderKeyRemoveParams) => Effect.Effect<ProviderKeysAnswerView>,
-): FetchedWrite<AppProviderKeyList, ProviderKeyRemoveParams, ProviderKeysAnswerView> {
+  send: (removal: InWorkspace<ProviderKeyRemoveParams>) => Effect.Effect<ProviderKeysAnswerView>,
+): KeyedFetchedWrite<
+  AppProviderKeyList,
+  InWorkspace<ProviderKeyRemoveParams>,
+  ProviderKeysAnswerView
+> {
   return {
     kind: PROVIDER_KEYS_KIND,
     keys: (removal) => [removal.provider],
-    change: removedOver,
+    change: (removal) => ({ key: removal.workspaceId, change: removedOver(removal) }),
     send: (removal) => Effect.map(send(removal), keysAnswered),
   };
 }
 
 export function subscriptionsReordered(
-  send: (order: SubscriptionOrderParams) => Effect.Effect<ProviderKeysAnswerView>,
-): FetchedWrite<AppProviderKeyList, SubscriptionOrderParams, ProviderKeysAnswerView> {
+  send: (order: InWorkspace<SubscriptionOrderParams>) => Effect.Effect<ProviderKeysAnswerView>,
+): KeyedFetchedWrite<
+  AppProviderKeyList,
+  InWorkspace<SubscriptionOrderParams>,
+  ProviderKeysAnswerView
+> {
   return {
     kind: PROVIDER_KEYS_KIND,
     keys: (order) => [order.provider],
-    change: reorderedOver,
+    change: (order) => ({ key: order.workspaceId, change: reorderedOver(order) }),
     send: (order) => Effect.map(send(order), keysAnswered),
   };
 }
@@ -272,12 +292,16 @@ function renamedOver(rename: SubscriptionLabelParams): FetchedChange<AppProvider
 }
 
 export function subscriptionRenamed(
-  send: (rename: SubscriptionLabelParams) => Effect.Effect<ProviderKeysAnswerView>,
-): FetchedWrite<AppProviderKeyList, SubscriptionLabelParams, ProviderKeysAnswerView> {
+  send: (rename: InWorkspace<SubscriptionLabelParams>) => Effect.Effect<ProviderKeysAnswerView>,
+): KeyedFetchedWrite<
+  AppProviderKeyList,
+  InWorkspace<SubscriptionLabelParams>,
+  ProviderKeysAnswerView
+> {
   return {
     kind: PROVIDER_KEYS_KIND,
     keys: (rename) => [rename.provider],
-    change: renamedOver,
+    change: (rename) => ({ key: rename.workspaceId, change: renamedOver(rename) }),
     send: (rename) => Effect.map(send(rename), keysAnswered),
   };
 }

@@ -30,10 +30,10 @@ import { openInSafari } from "../open-link.js";
 import { usePageShownCount } from "../page-shown.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { threadOpen, useTaskComments } from "../tasks/use-comments.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
 import { pageMarks, threadsOn } from "../tasks/use-page-comments.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useOpenCommentThread } from "./comment-screens.js";
 import { PageAskDock } from "./page-ask-dock.js";
 import {

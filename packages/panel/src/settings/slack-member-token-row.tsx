@@ -1,9 +1,10 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUTTON_VARIANT, Button, SettingsRow } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -72,7 +73,7 @@ export function SlackMemberTokenRow({
   const read = useQuery(query);
   const connected = connectedOf(read.data);
   const throughAgents = throughAgentsOf(read.data);
-  const readFailed = read.isError || (read.data !== undefined && "failure" in read.data);
+  const failed = readFailed(read);
 
   useEffect(() => {
     const refetchOnFocus = () => {
@@ -110,11 +111,11 @@ export function SlackMemberTokenRow({
   return (
     <SettingsRow
       leading={SLACK_MARK}
-      label={<ReplayMask>{label}</ReplayMask>}
+      label={<ReplayPrivate>{label}</ReplayPrivate>}
       description={
         <>
-          <ReplayMask>{place}</ReplayMask>
-          {` · ${descriptionOf(connected, readFailed, throughAgents) ?? ""}`}
+          <ReplayPrivate>{place}</ReplayPrivate>
+          {` · ${descriptionOf(connected, failed, throughAgents) ?? ""}`}
         </>
       }
       error={replayMaskedError(
@@ -126,7 +127,7 @@ export function SlackMemberTokenRow({
     >
       {() => {
         if (connected === undefined) {
-          return readFailed ? (
+          return failed ? (
             <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => void read.refetch()}>
               {WORDS.RETRY}
             </Button>

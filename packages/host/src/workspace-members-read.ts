@@ -1,8 +1,9 @@
+import { orderedLiveParts } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   WORKSPACE_MEMBERS_READ,
   type WorkspaceMembersLiveAnswer,
-  workspaceMembersOfLiveRows,
+  workspacePeopleOf,
 } from "@repo/features/workspace-live";
 import {
   roleOf,
@@ -161,10 +162,12 @@ function followPeople(
       const drawn = Effect.sync(() => {
         if (!answered || !open) return;
 
-        const shown = workspaceMembersOfLiveRows({
-          members: members.rows(),
-          former: former.rows(),
-        });
+        const shown = workspacePeopleOf(
+          orderedLiveParts(WORKSPACE_MEMBERS_READ, {
+            members: members.rows(),
+            former: former.rows(),
+          }),
+        );
 
         if (told !== undefined && Equal.equals(told, shown)) return;
         told = shown;
@@ -177,7 +180,6 @@ function followPeople(
         kept: {
           ...KEPT_LIST.MEMBERS,
           workspace: workspaceId,
-          row: WORKSPACE_MEMBERS_READ.parts.members.row,
         },
       });
 
@@ -187,7 +189,6 @@ function followPeople(
         kept: {
           ...KEPT_LIST.FORMER,
           workspace: workspaceId,
-          row: WORKSPACE_MEMBERS_READ.parts.former.row,
         },
       });
 

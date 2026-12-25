@@ -20,6 +20,7 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
+  accessibilityValue,
   background,
   buttonStyle,
   disabled,
@@ -60,7 +61,14 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, menuActContent, menuLabel } from "./glyph-label.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
-import { AgentTile, MANAGER_FACE_SEAT, ManagerFace, TaskStatusMark } from "./marks.js";
+import {
+  AgentTile,
+  MANAGER_FACE_SEAT,
+  ManagerFace,
+  PRIVATE_WORD,
+  PrivateMark,
+  TaskStatusMark,
+} from "./marks.js";
 import type { MenuLead } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { titleMenuWidth } from "./title-menu-model.js";
@@ -284,6 +292,7 @@ export type StackTitleFace = {
   readonly face: ManagerFaceValue | undefined;
   readonly harness?: ModelProvider | undefined;
   readonly working: boolean;
+  readonly isPrivate?: boolean | undefined;
 };
 
 function useTitleMenuHostStyle() {
@@ -317,8 +326,14 @@ export function StackTitleMenu({
       <AgentTile face={face.face} harness={face.harness} working={face.working} size={tile} />
     ) : null;
 
+  const isPrivate = face?.isPrivate === true;
+  const lock = isPrivate ? <PrivateMark /> : null;
+  const heard = isPrivate ? [accessibilityValue(PRIVATE_WORD)] : [];
+
   const words = (
-    <Text modifiers={[font({ textStyle: TYPE_ROLE.SCREEN_TITLE }), lineLimit(1)]}>{title}</Text>
+    <Text modifiers={[font({ textStyle: TYPE_ROLE.SCREEN_TITLE }), lineLimit(1), ...heard]}>
+      {title}
+    </Text>
   );
 
   if (menu === undefined) {
@@ -327,6 +342,7 @@ export function StackTitleMenu({
         <HStack spacing={GLYPH_GAP.REGULAR} modifiers={[foregroundStyle(colors.TEXT)]}>
           {lead}
           {words}
+          {lock}
         </HStack>
       </Host>
     );
@@ -339,6 +355,7 @@ export function StackTitleMenu({
           <HStack spacing={GLYPH_GAP.REGULAR}>
             {lead}
             {words}
+            {lock}
           </HStack>
         }
         modifiers={[
@@ -347,6 +364,7 @@ export function StackTitleMenu({
           tint(colors.TEXT),
           menuIndicator("hidden"),
           accessibilityLabel(title),
+          ...heard,
           ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
           disabled(menu.disabled === true),
         ]}

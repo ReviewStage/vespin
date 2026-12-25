@@ -50,7 +50,7 @@ export function usePullRequestHoldPreview({
 }: {
   readonly page: string | undefined;
   readonly written?: string | undefined;
-  readonly standing?: LinkStanding | undefined;
+  readonly standing: LinkStanding | undefined;
   readonly onOpen: (() => void) | undefined;
 }): ChipPreview | undefined {
   const synced = useChipPullRequest(page);

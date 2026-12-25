@@ -1,6 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { inboxShownTicks } from "@repo/features/inbox-draft";
+import { draftHoldsPicks, inboxShownTicks } from "@repo/features/inbox-draft";
 import {
   holderName,
   INBOX_FEED_EMPTY,
@@ -32,12 +32,11 @@ import {
   selectionMenu,
   UnreadMark,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { memo } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { holdsPicks, type InboxRowDraft, rowDrafted, rowPicks } from "../composer-drafts.js";
+import { type InboxRowDraft, rowDrafted, rowPicks } from "../composer-drafts.js";
 import { rowMenu } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HolderGlyph } from "../entities/holder-glyph.js";
@@ -53,6 +52,7 @@ import {
   useInboxStanding,
 } from "./inbox-item-parts.js";
 import { useInboxLinePieces } from "./inbox-message.js";
+import { PrivateName } from "./private-name.js";
 import { useStoredTitle } from "./stored-title.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
@@ -83,7 +83,7 @@ export function inboxRowDraft(
 
   const ticks =
     picks !== undefined &&
-    holdsPicks(picks) &&
+    draftHoldsPicks(picks) &&
     ((picks.steps ?? []).length > 0 || picks.press !== undefined);
 
   return {
@@ -181,6 +181,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         currentLook={LIST_ROW_CURRENT_LOOK.TINT}
         leading={subject.mark}
         title={title.drawn}
+        titleReplayMasked
         description={
           <span
             className="inbox-row-line [&>svg]:me-tight-gap [&>svg]:size-caption-glyph [&>svg]:align-[-0.125em] [&>svg]:text-attention data-[line=settled]:[&>svg]:text-complete"
@@ -193,7 +194,11 @@ export const InboxItemRow = memo(function InboxItemRow({
         describedAs={heard}
         lead={{
           icon: <HolderGlyph holder={holder} />,
-          label: holderLabel,
+          label: (
+            <PrivateName isPrivate={"agent" in holder && holder.agent.isPrivate}>
+              {holderLabel}
+            </PrivateName>
+          ),
         }}
         leadAt={LIST_ROW_LEAD.ABOVE}
         meta={
@@ -219,9 +224,9 @@ export const InboxItemRow = memo(function InboxItemRow({
         onOpenInTab={openInTab}
         menu={
           several === undefined
-            ? { ...rowMenu(ITEM_THING, groups(), undefined, true), subject }
+            ? { ...rowMenu(ITEM_THING, groups()), subject }
             : {
-                ...rowMenu(ITEM_THING, selectionMenu(several.acts), undefined, true),
+                ...rowMenu(ITEM_THING, selectionMenu(several.acts)),
                 subject,
                 heading: countWords(several.count, TERM.INBOX_ITEM),
               }
@@ -240,23 +245,18 @@ export function InboxEmpty({
   action?: EmptyStateAction | undefined;
   children?: string | undefined;
 }): React.JSX.Element {
-  return (
-    <ReplayUnmask>
-      {children === undefined ? (
-        <EmptyState
-          replayUnmasked
-          icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />}
-          title={INBOX_FEED_EMPTY.CAUGHT_UP}
-          action={action}
-        >
-          {INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
-        </EmptyState>
-      ) : (
-        <EmptyState replayUnmasked icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />} action={action}>
-          {children}
-        </EmptyState>
-      )}
-    </ReplayUnmask>
+  return children === undefined ? (
+    <EmptyState
+      icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />}
+      title={INBOX_FEED_EMPTY.CAUGHT_UP}
+      action={action}
+    >
+      {INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
+    </EmptyState>
+  ) : (
+    <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />} action={action}>
+      {children}
+    </EmptyState>
   );
 }
 

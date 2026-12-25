@@ -42,6 +42,7 @@ import {
   agentLookOf,
   agentPlaceName,
   findWorkspaceInboxItem,
+  unsentInboxIdsOf,
   useDraftsSentActions,
   useDraftsSentAgents,
   useDraftsSentInboxItems,
@@ -50,6 +51,7 @@ import {
   useWorkspaceUnsentSends,
 } from "../drafts/use-drafts-sent.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { inboxDraftIdsOf } from "../inbox/inbox-answers.js";
 import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 
 function draftKey(draft: ListedComposerDraft): string {
@@ -100,15 +102,14 @@ export function DraftsScreen() {
   const workspaceId = chosen?.id;
   const drafts = useWorkspaceDrafts(workspaceId);
 
-  const unsentInbox = useUnsentSends().all.some(
-    (send) => send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE,
-  );
+  const sends = useUnsentSends();
 
-  const inboxItems = useDraftsSentInboxItems(
-    unsentInbox || drafts.some((draft) => draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX),
-  );
+  const inboxItems = useDraftsSentInboxItems([
+    ...inboxDraftIdsOf(drafts),
+    ...unsentInboxIdsOf(sends.all),
+  ]);
 
-  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
+  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems, sends);
   const [tab, setTab] = useState<DraftsTab>(() => initialDraftsTab(unsent.failedCount));
   const [deleting, setDeleting] = useState<ListedComposerDraft | undefined>(undefined);
   const sent = useSentMessages(workspaceId, tab === DRAFTS_TAB.SENT);

@@ -16,8 +16,25 @@ import {
   type TurnStatus,
   WireValueSchema,
 } from "@repo/wire";
+import {
+  AGENT_FAILURE,
+  AGENT_MACHINE,
+  AGENT_STATUS,
+  type AgentFailure,
+  type AgentMachineKind,
+  type AgentRunsOnRequest,
+  type AgentStatus,
+  agentFailureSchema,
+  agentRunsOnRequestSchema,
+  agentStatusSchema,
+  CONTEXT_WINDOW,
+  type ContextWindow,
+  contextWindowSchema,
+  disabledServersSchema,
+  MODEL_CHOICE_MAX_CHARS,
+} from "@repo/wire/agents";
 import { readEither, verbatimJsonSchema, wireKeys } from "@repo/wire/effect";
-import { Schema as EffectSchema, Result, SchemaTransformation } from "effect";
+import { Schema as EffectSchema, Result } from "effect";
 import {
   agentPendingApprovalSchema,
   agentPermissionModeReadSchema,
@@ -35,7 +52,6 @@ import {
   deviceVmsUnavailableSchema,
 } from "./device-agent-wire.js";
 import { isStillGif } from "./gif-frames.js";
-import { agentServerNamed, agentServerNameSchema } from "./integration-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { managerFacePickSchema, managerFaceSchema } from "./manager-face.js";
 import { pinPositionSchema } from "./pin-order.js";
@@ -53,9 +69,26 @@ import { TurnFilesSummarySchema } from "./turn-files-wire.js";
 import { MAX_MEDIA_FILE_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 import { writeViaSchema } from "./write-via.js";
 
+export {
+  AGENT_FAILURE,
+  AGENT_MACHINE,
+  AGENT_STATUS,
+  type AgentFailure,
+  type AgentMachineKind,
+  type AgentRunsOnRequest,
+  type AgentStatus,
+  agentFailureSchema,
+  agentRunsOnRequestSchema,
+  agentStatusSchema,
+  CONTEXT_WINDOW,
+  type ContextWindow,
+  contextWindowSchema,
+  disabledServersSchema,
+};
+
 export const AGENT_BOUNDS = {
   MAX_KEY_CHARS: 128,
-  MAX_CHOICE_CHARS: 200,
+  MAX_CHOICE_CHARS: MODEL_CHOICE_MAX_CHARS,
   MAX_BRANCH_CHARS: 255,
   MAX_MESSAGE_CHARS: 16_000,
   MAX_START_WORDS_CHARS: 64_000,
@@ -67,8 +100,6 @@ export const AGENT_BOUNDS = {
   MAX_SEARCH_CHARS: 200,
   MAX_WORKSPACE_AGENTS: 50,
   MAX_PULL_REQUEST_NUMBER: 2_147_483_647,
-  MAX_SERVERS: 32,
-  MAX_SERVER_CHARS: 64,
   MESSAGES_PAGE: 200,
   NEWEST_PAGE: 50,
   MAX_PART_CHARS: 4_096,
@@ -83,15 +114,6 @@ export const AGENT_BOUNDS = {
   MAX_FILE_BYTES: MAX_REQUEST_FILES_BYTES,
   MAX_ATTACHMENTS_BYTES: MAX_REQUEST_FILES_BYTES,
 } as const;
-
-export const CONTEXT_WINDOW = {
-  STANDARD: "standard",
-  LONG: "long",
-} as const;
-
-export type ContextWindow = (typeof CONTEXT_WINDOW)[keyof typeof CONTEXT_WINDOW];
-
-export const contextWindowSchema = EffectSchema.Literals(Object.values(CONTEXT_WINDOW));
 
 export const AGENT_AUTHOR = {
   DEVELOPER: "developer",
@@ -191,13 +213,6 @@ export const fromMessageSchema = EffectSchema.Struct({
 
 export type FromMessage = typeof fromMessageSchema.Type;
 
-export const AGENT_MACHINE = {
-  VERCEL: "vercel",
-  DEVICE: "device",
-} as const;
-
-export type AgentMachineKind = (typeof AGENT_MACHINE)[keyof typeof AGENT_MACHINE];
-
 export const LOCAL_AGENT_REFUSAL = {
   MAC_AWAY: "mac-away",
   CODEX: "codex",
@@ -260,61 +275,6 @@ export const AGENT_BRIEF = {
 
 export type AgentBrief = (typeof AGENT_BRIEF)[keyof typeof AGENT_BRIEF];
 
-export const AGENT_STATUS = {
-  STARTING: "starting",
-  RUNNING: "running",
-  COMPLETED: "completed",
-  FAILED: "failed",
-  CANCELED: "cancelled",
-} as const;
-
-export type AgentStatus = (typeof AGENT_STATUS)[keyof typeof AGENT_STATUS];
-
-export const agentStatusSchema = literalsReadingUnknown(
-  Object.values(AGENT_STATUS),
-  AGENT_STATUS.RUNNING,
-);
-
-export const AGENT_FAILURE = {
-  MODEL: "model",
-  SANDBOX: "sandbox",
-  GITHUB: "github",
-  ABANDONED: "abandoned",
-  PROVIDER_KEY: "provider_key",
-  MACHINE_SIGN_IN: "machine_sign_in",
-  NOT_STARTED: "not_started",
-  FAST_ON_OWN_KEY: "fast_own_key",
-  FAST_NOT_ENABLED: "fast_not_enabled",
-  CONTEXT_OVERFLOW: "context_overflow",
-  SESSION_ENDED: "session_ended",
-  RUNNER_LOST: "runner_lost",
-  NO_PROGRESS: "no_progress",
-  LINE_UNTAKEN: "line_untaken",
-  PLAN_LIMIT: "plan_limit",
-  REFUSAL: "refusal",
-  CONNECTION_LOST: "connection_lost",
-  PLAN_MISSING: "plan_missing",
-  PLAN_SIGNED_OUT: "plan_signed_out",
-  PLAN_UNREADABLE: "plan_unreadable",
-  PLAN_UNREACHABLE: "plan_unreachable",
-  PLAN_INELIGIBLE: "plan_ineligible",
-  CREDENTIAL_MISSING: "credential_missing",
-  MACHINE_REMOVED: "machine_removed",
-  MACHINE_AWAY: "machine_away",
-  NOT_REACHED_HERE: "not_reached_here",
-  MODES_UNSUPPORTED: "modes_unsupported",
-  MODE_REFUSED: "mode_refused",
-  DISK_FULL: "disk_full",
-  OTHER: "other",
-} as const;
-
-export type AgentFailure = (typeof AGENT_FAILURE)[keyof typeof AGENT_FAILURE];
-
-export const agentFailureSchema = literalsReadingUnknown(
-  Object.values(AGENT_FAILURE),
-  AGENT_FAILURE.OTHER,
-);
-
 const TURN_STATUS_WORDS: ReadonlySet<string> = new Set(Object.values(TURN_STATUS));
 
 function isTurnStatus(word: string): word is TurnStatus {
@@ -333,6 +293,7 @@ const agentTurnSchema = EffectSchema.Struct({
   failure: EffectSchema.optionalKey(agentFailureSchema),
   waitsUntil: EffectSchema.optionalKey(countedNumber),
   waitsOnCap: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  waitsOnDevice: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type AgentTurn = typeof agentTurnSchema.Type;
@@ -485,6 +446,10 @@ export const agentAttachmentSchema = EffectSchema.Struct({
 export type AgentAttachment = typeof agentAttachmentSchema.Type;
 
 export const UPLOADED_ATTACHMENT_TYPES = [
+  AGENT_ATTACHMENT_TYPE.PNG,
+  AGENT_ATTACHMENT_TYPE.JPEG,
+  AGENT_ATTACHMENT_TYPE.WEBP,
+  AGENT_ATTACHMENT_TYPE.GIF,
   AGENT_ATTACHMENT_TYPE.WEBM,
   AGENT_ATTACHMENT_TYPE.MP4,
   ...Object.values(AUDIO_TYPE),
@@ -492,12 +457,32 @@ export const UPLOADED_ATTACHMENT_TYPES = [
 
 export type UploadedAttachmentType = (typeof UPLOADED_ATTACHMENT_TYPES)[number];
 
+const UPLOADED_IMAGE_TYPES: ReadonlySet<string> = new Set([
+  AGENT_ATTACHMENT_TYPE.PNG,
+  AGENT_ATTACHMENT_TYPE.JPEG,
+  AGENT_ATTACHMENT_TYPE.WEBP,
+  AGENT_ATTACHMENT_TYPE.GIF,
+]);
+
+export function isUploadedImageType(mediaType: string): mediaType is UploadedAttachmentType {
+  return UPLOADED_IMAGE_TYPES.has(mediaType);
+}
+
+export function uploadedMaxBytes(mediaType: UploadedAttachmentType): number {
+  return isUploadedImageType(mediaType) ? AGENT_BOUNDS.MAX_IMAGE_BYTES : MAX_MEDIA_FILE_BYTES;
+}
+
 const UPLOAD_TOKEN_CHARS = 2_048;
 
 const uploadedAttachmentTypeSchema = EffectSchema.Literals(UPLOADED_ATTACHMENT_TYPES);
 
 const uploadedByteCountSchema = EffectSchema.Int.check(
   EffectSchema.isBetween({ minimum: 1, maximum: MAX_MEDIA_FILE_BYTES }),
+);
+
+const withinUploadedTypeBytes = EffectSchema.makeFilter(
+  (file: { readonly mediaType: UploadedAttachmentType; readonly byteCount: number }) =>
+    file.byteCount <= uploadedMaxBytes(file.mediaType),
 );
 
 const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectSchema.Struct({
@@ -508,7 +493,7 @@ const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectS
     EffectSchema.isMaxLength(UPLOAD_TOKEN_CHARS),
   ),
   byteCount: uploadedByteCountSchema,
-});
+}).check(withinUploadedTypeBytes);
 
 export type UploadedAttachment = {
   readonly name: string;
@@ -532,7 +517,7 @@ export function inlineAttachmentsOf(
 export const attachmentUploadRequestSchema = EffectSchema.Struct({
   mediaType: uploadedAttachmentTypeSchema,
   byteCount: uploadedByteCountSchema,
-});
+}).check(withinUploadedTypeBytes);
 
 export type AttachmentUploadRequest = typeof attachmentUploadRequestSchema.Type;
 
@@ -579,19 +564,6 @@ export function hasWordsOrFiles(
   return words !== "" || (attachments ?? []).length > 0;
 }
 
-export const disabledServersSchema = EffectSchema.Array(
-  EffectSchema.String.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_SERVER_CHARS)),
-).pipe(
-  EffectSchema.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_SERVERS)),
-  EffectSchema.decodeTo(
-    EffectSchema.Array(agentServerNameSchema),
-    SchemaTransformation.transform({
-      decode: (named): readonly string[] => named.filter(agentServerNamed),
-      encode: (servers): readonly string[] => servers,
-    }),
-  ),
-);
-
 const agentStartFromSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   messageId: EffectSchema.optionalKey(wireUuidSchema),
@@ -600,16 +572,6 @@ const agentStartFromSchema = EffectSchema.Struct({
 });
 
 export type AgentStartFrom = typeof agentStartFromSchema.Type;
-
-export const agentRunsOnRequestSchema = EffectSchema.Union([
-  EffectSchema.Struct({ machine: EffectSchema.Literal(AGENT_MACHINE.VERCEL) }),
-  EffectSchema.Struct({
-    machine: EffectSchema.Literal(AGENT_MACHINE.DEVICE),
-    deviceId: wireUuidSchema,
-  }),
-]);
-
-export type AgentRunsOnRequest = typeof agentRunsOnRequestSchema.Type;
 
 export const startBranchSchema = EffectSchema.String.check(
   EffectSchema.isNonEmpty(),
@@ -984,6 +946,16 @@ export function agentOwnerOf(read: AgentOwnerRead): AgentOwner | undefined {
   return undefined;
 }
 
+export const managerNoticeSchema = EffectSchema.Struct({
+  messageId: EffectSchema.String,
+  to: EffectSchema.String,
+  text: EffectSchema.String,
+  at: countedNumber,
+  needsYou: EffectSchema.Boolean,
+});
+
+export type ManagerNotice = typeof managerNoticeSchema.Type;
+
 export const agentSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
@@ -995,9 +967,11 @@ export const agentSummarySchema = EffectSchema.Struct({
   kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   face: EffectSchema.optionalKey(managerFaceSchema),
   managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
+  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   saidAt: EffectSchema.optionalKey(countedNumber),
+  notice: optionalReadingUnknown(managerNoticeSchema),
   machine: optionalReadingUnknown(EffectSchema.Literal(AGENT_MACHINE.DEVICE)),
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   mac: EffectSchema.optionalKey(

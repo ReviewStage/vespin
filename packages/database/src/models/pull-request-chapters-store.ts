@@ -2,13 +2,13 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import {
   PULL_REQUEST_CHAPTERS_FAILURE,
   PULL_REQUEST_CHAPTERS_STATUS,
   type PullRequestChaptersFailure,
 } from "../pull-request-chapters-vocabulary.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
-import { InstantColumnSchema } from "./columns.js";
 
 export const CHAPTER_GENERATION_STALE_MS = 5 * 60_000;
 
@@ -17,7 +17,7 @@ export const CHAPTER_CLAIM_OUTCOME = {
   BUSY: "busy",
 } as const;
 
-export type ChapterClaim = typeof ClaimRowSchema.Type;
+export type ChapterClaim = RowOf<typeof upsertClaim>;
 
 export type ChapterClaimAnswer =
   | { readonly outcome: typeof CHAPTER_CLAIM_OUTCOME.CLAIMED; readonly claim: ChapterClaim }
@@ -35,25 +35,11 @@ export interface ChapterGenerationRequest {
 
 export type PullRequestChaptersEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const ChaptersRowSchema = Schema.Struct({
-  id: Schema.String,
-  organizationId: Schema.String,
-  repository: Schema.String,
-  pullRequestNumber: Schema.Number,
-  baseSha: Schema.String,
-  headSha: Schema.String,
-  status: Schema.Literals(Object.values(PULL_REQUEST_CHAPTERS_STATUS)),
-  failureKind: Schema.NullOr(Schema.Literals(Object.values(PULL_REQUEST_CHAPTERS_FAILURE))),
-  model: Schema.NullOr(Schema.String),
+const CHAPTERS_ROW_DECODERS = {
   chapters: Schema.Unknown,
-  requestedBy: Schema.NullOr(Schema.String),
-  startedAt: InstantColumnSchema,
-  finishedAt: Schema.NullOr(InstantColumnSchema),
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
+};
 
-export type PullRequestChapters = typeof ChaptersRowSchema.Type;
+export type PullRequestChapters = RowOf<typeof findLatest>;
 
 const CHAPTERS_COLUMNS = {
   id: pullRequestChapters.id,
@@ -73,21 +59,19 @@ const CHAPTERS_COLUMNS = {
   updatedAt: pullRequestChapters.updatedAt,
 };
 
-const ClaimRowSchema = Schema.Struct({ id: Schema.String, claim: Schema.String });
-
 export const NEWEST_CLAIM = [
   desc(pullRequestChapters.startedAt),
   desc(pullRequestChapters.createdAt),
   desc(pullRequestChapters.id),
 ] as const;
 
-const findLatest = SqlSchema.findOneOption({
+const findLatest = findRowOption({
   Request: Schema.Struct({
     organizationId: Schema.String,
     repository: Schema.String,
     pullRequestNumber: Schema.Number,
   }),
-  Result: ChaptersRowSchema,
+  decode: CHAPTERS_ROW_DECODERS,
   execute: ({ organizationId, repository, pullRequestNumber }) =>
     Database.use((db) =>
       db
@@ -105,7 +89,7 @@ const findLatest = SqlSchema.findOneOption({
     ),
 });
 
-const upsertClaim = SqlSchema.findAll({
+const upsertClaim = findRows({
   Request: Schema.Struct({
     organizationId: Schema.String,
     repository: Schema.String,
@@ -116,7 +100,6 @@ const upsertClaim = SqlSchema.findAll({
     now: Schema.Date,
     staleBefore: Schema.Date,
   }),
-  Result: ClaimRowSchema,
   execute: ({ staleBefore, now, ...request }) =>
     Database.use((db) =>
       db

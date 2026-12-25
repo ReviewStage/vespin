@@ -160,7 +160,6 @@ export {
   type ComposerSendAs,
   DICTATION_PHASE,
   type DictationPhase,
-  wordsHandedBack,
 } from "./composer.js";
 
 export { useComposerField } from "./composer-field.js";
@@ -180,6 +179,8 @@ export {
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
+
+export { stashHandBack, wordsHandedBack } from "./composer-model.js";
 
 export type { ComposerSend, ComposerSendLater } from "./composer-press.js";
 
@@ -243,10 +244,12 @@ export {
 } from "./failure-alert-model.js";
 
 export {
+  FEED_CARD_LOOK,
   FEED_NOTICE_TONE,
   FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
+  type FeedCardLook,
   type FeedCardMessage,
   type FeedCatchUp,
   FeedList,
@@ -331,7 +334,7 @@ export { InlineHost } from "./inline-host.js";
 
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
 
-export type { DroppedFile, RowDrop } from "./interactions.js";
+export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
 
 export {
   type HeldPicture,
@@ -363,6 +366,8 @@ export {
 
 export { changesSubtitle } from "./line-counts.js";
 
+export { type LinkStandingOf, LinkStandingsProvider } from "./link-standings.js";
+
 export {
   ListRow,
   type LongPressGroup,
@@ -373,7 +378,6 @@ export {
   type RowActionTone,
   RowDisclosure,
   type RowFold,
-  type RowMenuGroup,
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
@@ -403,7 +407,6 @@ export {
 
 export {
   type MarkedWords,
-  markdownGithubPages,
   markdownShows,
 } from "./markdown-model.js";
 
@@ -483,8 +486,6 @@ export {
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
-export { PermissionAsk, type PermissionAskProps } from "./permission-ask.js";
-
 export { PersonHead } from "./person-head.js";
 
 export { PictureSet, type SetPicture } from "./picture-set.js";
@@ -524,7 +525,6 @@ export {
 export { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 
 export {
-  type PullRequestChipFacts,
   type PullRequestChipLook,
   pullRequestChipLook,
 } from "./pull-request-chip-model.js";
@@ -576,6 +576,7 @@ export {
   FOOTER_TONE,
   type FooterTone,
   footerToneOf,
+  HomeSections,
   LIST_LOOK,
   type ListFilter,
   type ListFilters,
@@ -663,10 +664,8 @@ export {
   type FormSpacing,
   LOADING_ROW_LOOK,
   LoadingRow,
-  MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowAct,
-  type MemberRowLook,
   MenuRow,
   type MenuRowAct,
   NoteRow,
@@ -792,6 +791,8 @@ export {
   type WordsKind,
 } from "./system-asks.js";
 
+export { takeDropped } from "./take-dropped.js";
+
 export {
   AddRow,
   AGENT_ROW_STATE,
@@ -819,7 +820,6 @@ export {
 
 export {
   CatchUpCard,
-  type CatchUpPill,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
@@ -906,7 +906,6 @@ export {
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
-  transcriptGithubWords,
   transcriptItems,
   transcriptOriginOf,
   withEndLine,

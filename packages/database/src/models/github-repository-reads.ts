@@ -14,6 +14,7 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
@@ -28,8 +29,6 @@ export interface RepositoryRead {
 
 const UNASKED_REQUEST = Schema.Struct({ userId: Schema.String, since: Schema.Date });
 
-const RepositoryRowSchema = Schema.Struct({ repository: Schema.String });
-
 function askedSince(userId: string, repository: SQLWrapper, since: Date) {
   return queryBuilder
     .select({ one: githubRepositoryRead.userId })
@@ -43,9 +42,8 @@ function askedSince(userId: string, repository: SQLWrapper, since: Date) {
     );
 }
 
-const findUnaskedTaskRepositories = SqlSchema.findAll({
+const findUnaskedTaskRepositories = findRows({
   Request: UNASKED_REQUEST,
-  Result: RepositoryRowSchema,
   execute: ({ userId, since }) =>
     Database.use((db) =>
       db
@@ -64,9 +62,8 @@ const findUnaskedTaskRepositories = SqlSchema.findAll({
     ),
 });
 
-const findUnaskedAgentRepositories = SqlSchema.findAll({
+const findUnaskedAgentRepositories = findRows({
   Request: UNASKED_REQUEST,
-  Result: RepositoryRowSchema,
   execute: ({ userId, since }) =>
     Database.use((db) =>
       db

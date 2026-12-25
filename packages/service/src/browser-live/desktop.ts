@@ -5,7 +5,7 @@ import { Effect, Option, type Scope } from "effect";
 import type { BrowserUnreachable } from "../agents/browser/agent-browser.js";
 import type { CdpSession } from "../agents/browser/browser-cdp.js";
 import { DESKTOP_LIVE } from "../agents/desktop/desktop-live-bridge.js";
-import type { BrowserLiveDependencies } from "./relay.js";
+import type { BrowserLiveDependencies } from "./contract.js";
 
 type Hold = (
   conversationId: string,

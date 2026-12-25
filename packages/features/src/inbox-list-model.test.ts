@@ -201,7 +201,6 @@ test("an agent's Inbox chip counts its waiting threads from the attention rows b
   expect(agentThreadsLine({ attending: waiting, posted: undefined }, agentId, READER, 3)).toEqual({
     words: "Inbox",
     waiting: 2,
-    opens: waiting[1],
   });
 
   expect(

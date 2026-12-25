@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { createLiveQueryCollection, type LoadSubsetOptions } from "@tanstack/db";
-import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import {
   type CollectionsStore,
   type EntityPool,
@@ -16,6 +16,7 @@ import {
   type PoolRead,
   type RestoredBehind,
   ROW_GONE,
+  ROWS_IN_COLLECTION,
   type RowKind,
   type RowsStore,
   readByField,
@@ -27,10 +28,9 @@ import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 import type { KeepCollection, RowCollection } from "./synced-collection.js";
 import { nodeKeptCollections } from "./testing/index.js";
 
-interface Row {
-  readonly id: string;
-  readonly name: string;
-}
+const rowSchema = Schema.Struct({ id: Schema.String, name: Schema.String });
+
+type Row = typeof rowSchema.Type;
 
 const STORED: RowKind<Row, FieldChange<Row>> = {
   ...fieldKind((row: Row) => row.id),
@@ -38,7 +38,9 @@ const STORED: RowKind<Row, FieldChange<Row>> = {
   byKeys: readByField("id"),
 };
 
-const KEPT = { name: "rows", kind: "row" } as const;
+const KEPT = { name: "rows", kind: "row", row: ROWS_IN_COLLECTION } as const;
+
+const KEPT_AS_ROWS = { ...KEPT, row: rowSchema } as const;
 
 type PersistedRead = (
   options: LoadSubsetOptions,
@@ -723,7 +725,7 @@ it.effect(
             {
               redraw: () => Effect.void,
               confirmation: () => undefined,
-              kept: KEPT,
+              kept: KEPT_AS_ROWS,
               owns: true,
             },
           );
@@ -747,7 +749,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
-      const cold = { name: "cold", kind: "row", keeps: (row: Row) => row.id !== CY.id } as const;
+
+      const cold = {
+        name: "cold",
+        kind: "row",
+        row: ROWS_IN_COLLECTION,
+        keeps: (row: Row) => row.id !== CY.id,
+      } as const;
 
       yield* launch(file, (pool) =>
         Effect.gen(function* () {
@@ -1171,7 +1179,7 @@ it.effect(
 
             const owner = yield* standing(pool, {
               owns: true,
-              kept: { name: "owner", kind: "row" },
+              kept: { name: "owner", kind: "row", row: ROWS_IN_COLLECTION },
             });
 
             yield* owner.rows.answer([ADA, BO], { cursor: { at: "8" } });
@@ -1315,7 +1323,7 @@ it.effect(
 
         const owner = yield* standing(
           pool,
-          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT_AS_ROWS },
           UNSTORED,
         );
 
@@ -1375,7 +1383,7 @@ it.effect(
 
         const owner = yield* standing(
           pool,
-          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT_AS_ROWS },
           UNSTORED,
         );
 
@@ -1411,7 +1419,7 @@ it.effect(
 
         const owner = yield* standing(
           pool,
-          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT_AS_ROWS },
           UNSTORED,
         );
 

@@ -7,7 +7,7 @@ import { useSetupGate } from "../../../setup/use-setup-gate.js";
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 export default function SetupIndexRoute() {
-  const gate = useSetupGate(true);
+  const { gate } = useSetupGate(true);
   const { steps, at } = useSetupPlace();
   const step = steps[at];
 

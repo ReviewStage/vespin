@@ -50,6 +50,7 @@ import { AgentMarkRef, type AgentSubject, lineSubject } from "./agent-ref.js";
 import { TaskChipCard } from "./chip-cards.js";
 import { HOME_ROW_META } from "./home-row.js";
 import { ReadAgentModel } from "./mentioned-agent-card.js";
+import { PrivateName } from "./private-name.js";
 import { PlanGlyph } from "./tab-look.js";
 import { TASK_CARD_STANDING, TaskKey } from "./task-standing.js";
 import { useOpenPlace } from "./use-open-link.js";
@@ -209,17 +210,19 @@ function AgentHolderDetail({ holder }: { holder: InboxAgentHolder }): React.JSX.
       look={HOVER_CARD_ROW_LOOK.DETAIL}
       label={
         <span className={cn(TASK_CARD_STANDING, "flex-nowrap")} data-holder-detail="">
-          <InlineRef
-            look={INLINE_REF_LOOK.PILL}
-            glyph={glyph}
-            label={agent.name}
-            onPress={
-              openPlace === undefined
-                ? undefined
-                : () => openPlace({ kind: LINK_DESTINATION.AGENT, agentId: agent.id })
-            }
-            data-holder-ref=""
-          />
+          <PrivateName isPrivate={agent.isPrivate}>
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={glyph}
+              label={agent.name}
+              onPress={
+                openPlace === undefined
+                  ? undefined
+                  : () => openPlace({ kind: LINK_DESTINATION.AGENT, agentId: agent.id })
+              }
+              data-holder-ref=""
+            />
+          </PrivateName>
         </span>
       }
     />

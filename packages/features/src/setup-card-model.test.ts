@@ -17,6 +17,7 @@ import {
   setupAskCard,
   setupManagerFace,
   setupManagerId,
+  setupManagerPrivate,
   setupResultCard,
 } from "./setup-card-model.js";
 import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "./setup-proposal-wire.js";
@@ -257,6 +258,19 @@ describe("a proposal card", () => {
         "Ada created the Manager Release desk with their own edits",
       ],
     });
+  });
+
+  it("says a Manager is private only where its proposal is, one for the member alone included", () => {
+    const privateTo = (members: readonly string[]) => ({
+      ...proposed(false),
+      proposal: { ...proposal, request: { ...proposal.request, privateTo: members } },
+    });
+
+    expect(
+      [proposed(false), privateTo([]), privateTo(["user-grace"])].map((ask) =>
+        setupManagerPrivate(setupAskCard(ask, undefined)),
+      ),
+    ).toEqual([false, true, true]);
   });
 
   it("wears the created Manager's face, else the proposed one, else none", () => {

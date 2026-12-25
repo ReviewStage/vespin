@@ -58,7 +58,6 @@ import {
 import { AgentModelChip } from "./agent-model-chip.js";
 import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
-import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
 import { CONNECT_AN_AGENT } from "./connect-agent-banner.js";
 import { useTakesPaneDrops } from "./drop-pane.js";
@@ -154,8 +153,6 @@ export interface ComposerQueueing {
 
 export function AgentComposer({
   agentId,
-  talksIn,
-  startsTalk,
   status,
   stoppable = status === AGENT_STATUS.RUNNING,
   steers = stoppable,
@@ -207,10 +204,9 @@ export function AgentComposer({
   pooledAs,
   takesDrops = false,
   suggestion,
+  modelAsked = 0,
 }: {
   agentId?: string | undefined;
-  talksIn?: string | null | undefined;
-  startsTalk?: NewAgentTalk | undefined;
   status: AgentStatus;
   stoppable?: boolean;
   steers?: boolean;
@@ -262,6 +258,7 @@ export function AgentComposer({
   startsGoal?: boolean | undefined;
   takesDrops?: boolean | undefined;
   suggestion?: AgentSuggestion | null | undefined;
+  modelAsked?: number | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
@@ -373,11 +370,6 @@ export function AgentComposer({
     pooledAs,
     takesDropsFor: takesDrops ? agentId : undefined,
   });
-
-  const talk = useAgentTalk(
-    agentId === undefined || talksIn === undefined ? startsTalk : { agentId, taskId: talksIn },
-    box.dictation,
-  );
 
   const { editor, room, frame, files } = box;
   const takeDrop = useSteadyDoor(box.take);
@@ -612,7 +604,7 @@ export function AgentComposer({
           owner={owner}
           narrow={narrowModel}
           permissions={mode}
-          asked={modelAsk}
+          asked={modelAsk + modelAsked}
         />
       ),
     [
@@ -627,6 +619,7 @@ export function AgentComposer({
       narrowModel,
       mode,
       modelAsk,
+      modelAsked,
     ],
   );
 
@@ -656,9 +649,6 @@ export function AgentComposer({
         }
         plus={plusRows}
         tools={toolsDrawn}
-        call={talk?.press}
-        talk={talk?.talk}
-        dictates={talk?.onCall !== true}
         actions={
           <>
             {actions?.(box.folds(FOLD_WIDTH.ACTIONS))}

@@ -11,10 +11,10 @@ export function repositoryPinsProcedures(seams: RepositoryPinsProcedureSeams) {
 
   return {
     list: pins.list.effect(function* ({ context }) {
-      return yield* readRepositoryPins(context.userId);
+      return yield* readRepositoryPins(context.db);
     }),
     set: pins.set.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-      return yield* pinRepository(context.userId, input.repository, input.pinned);
+      return yield* pinRepository(context.db, input.repository, input.pinned);
     }),
   };
 }

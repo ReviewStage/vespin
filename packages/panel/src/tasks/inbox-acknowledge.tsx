@@ -46,7 +46,6 @@ function refusalWords(answer: InboxAnswer): string | undefined {
 const ACKNOWLEDGE_WRITE = {
   words: ({ items }) => (items.length === 1 ? `${ACKNOWLEDGED_ONE}:` : acknowledgedWords(items)),
   chip: ({ items }) => inboxItemChip(items),
-  unmasked: () => true,
   act: ({ nod }, { items, keys }) =>
     Promise.all(
       items.map((item, at) =>

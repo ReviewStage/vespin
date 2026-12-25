@@ -15,7 +15,7 @@ import { markersAsNames } from "@repo/features/file-marker";
 import { githubLoginName } from "@repo/features/github-login";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
-import { pullRequestAddressOf } from "@repo/features/link-grammar";
+import { pullRequestAddressOf, samePullRequest } from "@repo/features/link-grammar";
 import {
   githubPageKey,
   type LinkStanding,
@@ -28,6 +28,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { cardTitle, plainWords } from "@repo/features/plain-words";
 import {
   CHECK_SUMMARY_WORDS,
+  type PullRequestMarked,
   pullRequestMarkLabel,
   pullRequestMarkState,
 } from "@repo/features/pull-request-model";
@@ -247,14 +248,7 @@ type AgentPreviewFacts = {
   readonly runsOnGlyph?: Glyph | undefined;
   readonly step?: string | undefined;
   readonly waiting: number;
-  readonly pullRequest?:
-    | {
-        readonly number: number;
-        readonly state: PullRequestState;
-        readonly queued?: true | undefined;
-        readonly checks?: CheckSummary | undefined;
-      }
-    | undefined;
+  readonly pullRequest?: PullRequestMarked | undefined;
 };
 
 type ManagerPreviewFacts = {
@@ -329,16 +323,7 @@ export function syncedPullRequestAt<Synced extends { readonly url?: string | und
   synced: readonly Synced[],
   page: string,
 ): Synced | undefined {
-  const asked = pullRequestAddressOf(page);
-
-  if (asked === undefined) return undefined;
-  const repository = asked.repository.toLowerCase();
-
-  return synced.find((each) => {
-    const held = each.url === undefined ? undefined : pullRequestAddressOf(each.url);
-
-    return held?.number === asked.number && held.repository.toLowerCase() === repository;
-  });
+  return synced.find((each) => each.url !== undefined && samePullRequest(each.url, page));
 }
 
 function syncedOpener(
@@ -906,13 +891,7 @@ function agentPullRequestRow(
   pullRequest: NonNullable<AgentPreviewFacts["pullRequest"]>,
   look: PreviewLook,
 ): PreviewNode {
-  const checks = pullRequest.checks ?? CHECK_SUMMARY.NONE;
-
-  const badge = pullRequestChipLook(
-    pullRequest.queued === true
-      ? { number: pullRequest.number, state: pullRequest.state, queued: true, checks }
-      : { number: pullRequest.number, state: pullRequest.state, checks },
-  );
+  const badge = pullRequestChipLook(pullRequest);
 
   return hoverRow(
     {

@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
+import { postableMedia, type StoredAttachment } from "@repo/database/models/attachment-body";
 import {
   type PictureToKeep,
   readConversationPictureMarks,
@@ -18,6 +19,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   CONVERSATION_MEDIA_TYPE,
+  type ConversationMediaType,
   isVideoType,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
@@ -44,6 +46,7 @@ import {
   callerAgent,
   orStoreRefusal,
 } from "../agents/agent-tools.js";
+import { agentViewer, sharedAbroad } from "../agents/answer-reach.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import { chatAttachmentOf, storeSandboxMediaFile } from "../agents/coder-host/show-media.js";
@@ -60,7 +63,7 @@ import {
   burnedKeptRecording,
   type KeptMedia,
   keptMediaName,
-  readReachedKeptMedia,
+  readSharedKeptMedia,
   storeBurnedComparisonSlackVideo,
   storeBurnedSlackVideo,
 } from "./kept-recording-burn.js";
@@ -79,13 +82,7 @@ import {
   slackOpenInBlock,
 } from "./slack-markdown.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
-import {
-  reachChannel,
-  reachSlack,
-  SLACK_USE,
-  type SlackReach,
-  slackMessageLink,
-} from "./slack-reach.js";
+import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
 
@@ -359,6 +356,19 @@ interface SharedFile {
   readonly upload: SlackUpload;
 }
 
+function slackUploadOf(
+  name: string,
+  contentType: ConversationMediaType,
+  stored: StoredAttachment,
+): SlackUpload {
+  const posted = postableMedia(contentType, stored);
+
+  return {
+    name: posted.contentType === contentType ? name : slackMp4Filename(name),
+    stored: { blobKey: posted.blobKey, byteCount: posted.byteCount },
+  };
+}
+
 const keptSlackFile = Effect.fnUntraced(function* (
   media: KeptMedia,
   burned: BurnedVideo | undefined,
@@ -372,17 +382,7 @@ const keptSlackFile = Effect.fnUntraced(function* (
     return { picture: own, upload: { name: slackMp4Filename(name), stored: burned } };
   }
 
-  if (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && stored.phone !== undefined) {
-    return {
-      picture: own,
-      upload: { name: slackMp4Filename(name), stored: stored.phone },
-    };
-  }
-
-  return {
-    picture: own,
-    upload: { name, stored: { blobKey: stored.blobKey, byteCount: stored.byteCount } },
-  };
+  return { picture: own, upload: slackUploadOf(name, picture.contentType, stored) };
 });
 
 const keptPairFile = Effect.fnUntraced(function* (
@@ -390,10 +390,11 @@ const keptPairFile = Effect.fnUntraced(function* (
   agent: Agent,
   pair: NonNullable<SendSlackMessageInput["comparisons"]>[number],
 ) {
-  const before = yield* readReachedKeptMedia(agent, pair.before);
+  const before = yield* readSharedKeptMedia(agent, pair.before);
 
   if (Option.isNone(before)) return Result.fail(`${SLACK_FILE_REFUSAL.NOT_KEPT} ${pair.before}`);
-  const after = yield* readReachedKeptMedia(agent, pair.after);
+
+  const after = yield* readSharedKeptMedia(agent, pair.after);
 
   if (Option.isNone(after)) return Result.fail(`${SLACK_FILE_REFUSAL.NOT_KEPT} ${pair.after}`);
 
@@ -424,7 +425,7 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
 
   for (const path of paths) {
     if (isLowercaseUuid(path)) {
-      const media = yield* readReachedKeptMedia(agent, path);
+      const media = yield* readSharedKeptMedia(agent, path);
 
       if (Option.isNone(media))
         return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_KEPT} ${path}`);
@@ -469,21 +470,7 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       }
     }
 
-    if (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && saved.phone !== undefined) {
-      files.push({
-        picture,
-        upload: {
-          name: slackMp4Filename(baseName),
-          stored: { blobKey: saved.phone.blobKey, byteCount: saved.phone.byteCount },
-        },
-      });
-      continue;
-    }
-
-    files.push({
-      picture,
-      upload: { name: baseName, stored: { blobKey: saved.blobKey, byteCount: saved.byteCount } },
-    });
+    files.push({ picture, upload: slackUploadOf(baseName, picture.contentType, saved) });
   }
 
   for (const pair of comparisons) {
@@ -554,26 +541,9 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       continue;
     }
 
-    if (
-      afterPicture.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
-      afterSaved.phone !== undefined
-    ) {
-      files.push({
-        picture: afterPicture,
-        upload: {
-          name: slackMp4Filename(baseName),
-          stored: { blobKey: afterSaved.phone.blobKey, byteCount: afterSaved.phone.byteCount },
-        },
-      });
-      continue;
-    }
-
     files.push({
       picture: afterPicture,
-      upload: {
-        name: baseName,
-        stored: { blobKey: afterSaved.blobKey, byteCount: afterSaved.byteCount },
-      },
+      upload: slackUploadOf(baseName, afterPicture.contentType, afterSaved),
     });
   }
 
@@ -689,7 +659,14 @@ export function runSendSlackMessage(
       const withLinks = yield* withSharedPageLinks({ ...sharer, sharedAt }, written);
       const linked = withLinks.length > SLACK_MARKDOWN_CHARS ? written : withLinks;
       const text = yield* withSlackMentions(reach.bot, agent.organizationId, linked);
-      const pages = yield* slackPageFilesOf(agent.userId, agent.organizationId, written);
+
+      const pages = yield* slackPageFilesOf(
+        agent.userId,
+        agent.organizationId,
+        written,
+        sharedAbroad(agentViewer(agent)),
+      );
+
       const uploads = [...files.success.map((file) => file.upload), ...pages];
       const posted = yield* postedMessage(reach, call.clientKey, read.success, text, uploads);
 
@@ -720,7 +697,7 @@ export function runSendSlackMessage(
         yield* chatOfSlackPost(poster, message, where, call.clientKey, said);
       }
 
-      const link = yield* slackMessageLink(reach.bot, message.channel, message.ts);
+      const link = yield* reach.bot.permalink(message.channel, message.ts);
 
       const answer: WireRecord = {
         status: ACTION_RESULT_STATUS.ACCEPTED,

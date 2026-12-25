@@ -95,7 +95,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isWireBoolean } from "@repo/wire";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
@@ -122,7 +122,11 @@ function useAskWords(): WordsDrawer {
   const link = useMentionLink();
 
   return useCallback(
-    (written: string) => <MarkdownMessage words={written} inline link={link} openLink={openLink} />,
+    (written: string) => (
+      <ReplayPrivate>
+        <MarkdownMessage words={written} inline link={link} openLink={openLink} />
+      </ReplayPrivate>
+    ),
     [link, openLink],
   );
 }
@@ -664,7 +668,9 @@ function StepBox({
       {say === "" ? (
         unnamedStep(at)
       ) : (
-        <MarkdownMessage words={say} inline link={link} openLink={openLink} />
+        <ReplayPrivate>
+          <MarkdownMessage words={say} inline link={link} openLink={openLink} />
+        </ReplayPrivate>
       )}
     </Checkbox>
   );
@@ -763,7 +769,7 @@ function AskWords({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="inbox-ask-words contents" {...{ [REPLY_SCOPE]: "" }}>
+    <div className={`inbox-ask-words contents ${REPLAY_PRIVATE}`} {...{ [REPLY_SCOPE]: "" }}>
       <ReadableControls faded={faded}>{children}</ReadableControls>
     </div>
   );
@@ -1033,7 +1039,7 @@ function AnsweredSteps({
   const ticked = new Set(draft.steps ?? []);
 
   return (
-    <div className="inbox-ask-answered flex min-w-0 flex-col" data-inbox-answered="">
+    <div className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col" data-inbox-answered="">
       <Disclosure>
         <DisclosureSummary look={DISCLOSURE_SUMMARY.QUIET}>
           {stepsTallyWords(ticked, steps.length)}
@@ -1050,15 +1056,16 @@ function AnsweredSteps({
   );
 }
 
-function AnswerLead({
+export function ThreadAnswer({
   thread,
   answers,
   title,
 }: {
   thread: readonly InboxMessage[];
-  answers: InboxAnswers;
-  title: string | undefined;
+  answers: InboxAnswers | undefined;
+  title?: string | undefined;
 }): React.JSX.Element | null {
+  if (answers === undefined) return null;
   const picked = threadAnsweredAsk(thread, answers);
   const answered = picked ?? threadAnsweredInWords(thread, answers);
 
@@ -1077,42 +1084,6 @@ function AnswerLead({
     >
       <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
     </div>
-  );
-}
-
-function answersDo(thread: readonly InboxMessage[], answers: InboxAnswers): boolean {
-  const answered = threadAnsweredAsk(thread, answers) ?? threadAnsweredInWords(thread, answers);
-
-  return answered?.ask.type === INBOX_ASK.DO;
-}
-
-export function ThreadAnswer({
-  thread,
-  answers,
-  title,
-  scope = (answer) => answer,
-  children,
-}: {
-  thread: readonly InboxMessage[];
-  answers: InboxAnswers | undefined;
-  title?: string | undefined;
-  scope?: ((answer: React.ReactNode) => React.ReactNode) | undefined;
-  children?: React.ReactNode;
-}): React.JSX.Element {
-  if (answers === undefined) return <>{children}</>;
-
-  const answer = scope(<AnswerLead thread={thread} answers={answers} title={title} />);
-
-  return answersDo(thread, answers) ? (
-    <>
-      {children}
-      {answer}
-    </>
-  ) : (
-    <>
-      {answer}
-      {children}
-    </>
   );
 }
 

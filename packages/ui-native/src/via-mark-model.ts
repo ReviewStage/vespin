@@ -1,4 +1,4 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import {
   CONNECT_AGENT,
@@ -9,7 +9,7 @@ import {
   writeViaApp,
 } from "@repo/features/write-via";
 import { GLYPH, type Glyph } from "./glyph.js";
-import { HARNESS_MARK_ASSET } from "./mark-look.js";
+import { HARNESS_MARK_ASSET, HARNESS_MARK_TEMPLATE } from "./mark-look.js";
 
 export const VIA_MARK = {
   ASSET: "asset",
@@ -26,27 +26,17 @@ export interface ViaLook {
   readonly heard: string;
 }
 
+const harnessMark = (harness: ModelProvider): ViaAppMark => ({
+  kind: VIA_MARK.ASSET,
+  asset: HARNESS_MARK_ASSET[harness],
+  inked: HARNESS_MARK_TEMPLATE[harness],
+});
+
 const APP_MARK: Partial<Record<ConnectAgent, ViaAppMark>> = {
-  [CONNECT_AGENT.CLAUDE_CODE]: {
-    kind: VIA_MARK.ASSET,
-    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.ANTHROPIC],
-    inked: false,
-  },
-  [CONNECT_AGENT.CODEX]: {
-    kind: VIA_MARK.ASSET,
-    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.OPENAI],
-    inked: true,
-  },
-  [CONNECT_AGENT.CURSOR]: {
-    kind: VIA_MARK.ASSET,
-    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.CURSOR],
-    inked: true,
-  },
-  [CONNECT_AGENT.CLAUDE]: {
-    kind: VIA_MARK.ASSET,
-    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.ANTHROPIC],
-    inked: false,
-  },
+  [CONNECT_AGENT.CLAUDE_CODE]: harnessMark(MODEL_PROVIDER.ANTHROPIC),
+  [CONNECT_AGENT.CODEX]: harnessMark(MODEL_PROVIDER.OPENAI),
+  [CONNECT_AGENT.CURSOR]: harnessMark(MODEL_PROVIDER.CURSOR),
+  [CONNECT_AGENT.CLAUDE]: harnessMark(MODEL_PROVIDER.ANTHROPIC),
 };
 
 const UNKNOWN_APP_MARK: ViaAppMark = { kind: VIA_MARK.GLYPH, glyph: GLYPH.AGENT };

@@ -7,11 +7,12 @@ import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "../github-installation-vocabulary.js";
-import { INVITATION_STATUS } from "../models/invitation-store.js";
-import { createTask, type NewTask } from "../models/task-store.js";
+import type { NewTask } from "../models/task-store.js";
 import type { WorkspaceSeams } from "../models/workspace-seams.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubInstallation } from "../schemas/github-installation.js";
+import { INVITATION_STATUS } from "../storage-vocabulary.js";
+import { createTask } from "./tasks.js";
 
 export type TestTask = Omit<NewTask, "organizationId">;
 

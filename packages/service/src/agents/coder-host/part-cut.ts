@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readMessageById } from "@repo/database/models/message-reads";
+import { readMessageById, readRecords } from "@repo/database/models/message-reads";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   AGENT_TOOL,
@@ -129,10 +129,13 @@ export function wholePartOf(
   index: number,
 ): Effect.Effect<Option.Option<WireValue>, StoreFailure, DatabaseServices> {
   return Effect.map(
-    readMessageById(target.userId, target.conversationId, tools, messageId),
-    (read) => {
+    Effect.flatMap(
+      readMessageById(target.userId, target.conversationId, tools, messageId),
+      readRecords,
+    ),
+    ([record]) => {
       // SAFETY: every part is the JSON its row stored, which the SDK's part types only name more narrowly.
-      const parts = (read.ok ? (read.value[0]?.message.parts ?? []) : []) as readonly WireValue[];
+      const parts = (record?.message.parts ?? []) as readonly WireValue[];
 
       return Option.fromNullishOr(parts[index]);
     },

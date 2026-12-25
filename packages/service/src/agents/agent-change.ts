@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   type AgentArchiveCommitted,
@@ -52,6 +53,7 @@ import {
   refreshAgentThreadsAfterResponse,
   refreshManagedLiveActivitiesAfterResponse,
 } from "../push/live-activities.js";
+import { resumedWithQueue } from "./coder-host/agent-queue.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
@@ -281,7 +283,7 @@ export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* pickedChoice(account, agent, choice, changes);
   }
 
-  const switched = yield* switchedAgent(account, agent, choice);
+  const switched = yield* switchedAgent(account, agent, choice, resumedWithQueue(agent));
 
   return yield* changedAgent(account, switched, changes);
 });
@@ -356,14 +358,18 @@ export const archivedWithTaskLetGo = (
     : Effect.void;
 
 export const archivedWithDoneTask = (userId: string, taskId: string, agentId: string) =>
-  Effect.flatMap(archiveAgentOfDoneTask(userId, taskId, agentId, idleStandingAgents), (archived) =>
-    Effect.andThen(
-      Effect.forEach(archived, discardedOrLogged, { discard: true }),
-      Effect.andThen(
-        hostVmsDeletedAfterResponse(archived),
-        refreshAgentThreadsAfterResponse(archived.map(({ id }) => id)),
-      ),
+  Effect.flatMap(
+    Effect.flatMap(memberDb(userId), (db) =>
+      archiveAgentOfDoneTask(db, taskId, agentId, idleStandingAgents),
     ),
+    (archived) =>
+      Effect.andThen(
+        Effect.forEach(archived, discardedOrLogged, { discard: true }),
+        Effect.andThen(
+          hostVmsDeletedAfterResponse(archived),
+          refreshAgentThreadsAfterResponse(archived.map(({ id }) => id)),
+        ),
+      ),
   );
 
 export const archivedUnmovedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (

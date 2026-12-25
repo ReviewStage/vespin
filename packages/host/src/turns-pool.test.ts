@@ -5,7 +5,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AGENT_CURSOR_START, AGENT_STATUS } from "@repo/features/agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
+import { type CollectionsStore, entityPool, ROWS_IN_COLLECTION, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
@@ -597,7 +597,7 @@ it.effect(
       const seeded = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name },
+        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 
@@ -641,7 +641,7 @@ it.effect(
       const stray = yield* first.pool.stand(TURN, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
-        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name },
+        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name, row: ROWS_IN_COLLECTION },
         owns: true,
       });
 
@@ -861,13 +861,13 @@ function settledAt(seq: number) {
   return { ...grown(seq), turnStatus: TURN_STATUS.SETTLED, finishedAt: seq };
 }
 
-it.effect(
-  "a turn's row the service still rewrites is drawn from memory and kept once it settles",
-  () =>
+it.effect.each([{ status: TURN_STATUS.RUNNING }, { status: TURN_STATUS.PAUSED }])(
+  "a $status turn's row the service still rewrites is drawn from memory and kept once it settles",
+  ({ status }) =>
     Effect.gen(function* () {
       const read = transcriptRead();
-      read.turn(AGENT, TURN_STATUS.RUNNING);
-      read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
+      read.turn(AGENT, status);
+      read.serve(AGENT, [...rowsOf(1, 2), { ...grown(3), turnStatus: status }]);
       const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
       const open = yield* kept.drawing(AGENT);
       yield* open.until(reaches("agent-a-3"));

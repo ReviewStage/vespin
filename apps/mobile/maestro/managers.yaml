@@ -1,7 +1,7 @@
 appId: dev.vespin.ios
+tags: [managers, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -21,16 +21,19 @@ env:
       - assertVisible:
           text: "Docs manager"
           below:
-            text: "Chief of Staff"
+            text: "Pinned(, 2)?"
       - assertVisible:
           text: "Alerts manager"
           below:
             text: "Docs manager"
       - assertVisible:
-          text: "Triage manager"
+          text: "Chief of Staff"
           below:
             text: "Alerts manager"
-      - assertVisible: "Pinned(, 2)?"
+      - assertVisible:
+          text: "Triage manager"
+          below:
+            text: "Chief of Staff"
       - assertVisible: "Experiments(, 1)?"
       - assertVisible: "Ideas"
       - waitForAnimationToEnd
@@ -39,7 +42,7 @@ env:
           file: subflows/tree-row.yaml
           env:
             ROW: "Release manager"
-      - assertVisible: "Managers(, 1)?"
+      - assertNotVisible: "Managers(, 1)?"
       - assertNotVisible: "Send the weekly digest"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers-collapsed
@@ -157,12 +160,14 @@ env:
       - runFlow:
           file: subflows/tree-row.yaml
           env:
-            ROW: "Managers"
-            ROW_ID: "none"
-      - longPressOn: "Managers(, [0-9]+)?"
-      - extendedWaitUntil:
-          visible: "View options"
-          timeout: 10000
+            ROW: "Chief of Staff"
+            DIRECTION: UP
+      - longPressOn:
+          id: "task-row"
+          text: "Chief of Staff"
+      - scrollUntilVisible:
+          element: "New Manager"
+          direction: DOWN
 - takeScreenshot: agents-menu
 - tapOn: "New Manager"
 - extendedWaitUntil:
@@ -345,15 +350,49 @@ env:
       - tapOn:
           id: "BackButton"
           index: -1
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    commands:
-      - swipe:
-          start: "50%, 40%"
-          end: "50%, 54%"
-          duration: 1500
-      - waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Rename"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "Installed as.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app
+- tapOn: "Rename"
+- assertVisible: "Rename Slack app"
+- eraseText: 40
+- inputText: "releases"
+- tapOn:
+    text: "Rename"
+    below: "Rename Slack app"
+    above: "Installed as.*"
+- extendedWaitUntil:
+    visible: "#releases already has this name.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app-refused
+- tapOn: "Rename"
+- assertVisible: "Rename Slack app"
+- eraseText: 40
+- inputText: "Ship captain"
+- tapOn:
+    text: "Rename"
+    below: "Rename Slack app"
+    above: "Installed as.*"
+- extendedWaitUntil:
+    visible: ".*Ship captain.*"
+    timeout: 10000
+- assertNotVisible: "#releases already has this name.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app-renamed
+- scrollUntilVisible:
+    element: "Name"
+    direction: UP
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn:
     id: "manager-face"
 - tapOn: "Emoji"
@@ -422,7 +461,7 @@ env:
 - tapOn: "Details"
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "Agents, 5"
+    visible: "Agents, 10"
     timeout: 10000
 - scrollUntilVisible:
     element: "Build teammate invitations"

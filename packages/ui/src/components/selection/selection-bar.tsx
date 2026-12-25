@@ -9,7 +9,6 @@ export type SelectionAct = {
   readonly label: string;
   readonly icon?: React.JSX.Element;
   readonly danger?: boolean | undefined;
-  readonly replayUnmasked?: boolean | undefined;
 } & (
   | { readonly onAct: () => void; readonly menu?: undefined }
   | { readonly menu: readonly (readonly MenuAction[])[]; readonly onAct?: undefined }
@@ -30,13 +29,7 @@ function MenuAct({
         {act.label}
       </Button>
       {drop.drawn === undefined ? null : (
-        <Menu
-          label={act.label}
-          menu={drop.drawn}
-          groups={menu}
-          onClose={drop.close}
-          replayUnmasked={act.replayUnmasked}
-        />
+        <Menu label={act.label} menu={drop.drawn} groups={menu} onClose={drop.close} />
       )}
     </>
   );

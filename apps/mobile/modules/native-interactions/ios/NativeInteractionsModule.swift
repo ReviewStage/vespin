@@ -29,12 +29,13 @@ private enum ModifierName {
   static let workingBreath = WorkingBreathModifier.name
   static let dictationWave = DictationWaveModifier.name
   static let sparedMarks = SparedMarksModifier.name
+  static let cornerDot = CornerDotModifier.name
   static let replayPrivate = ReplayPrivateModifier.name
   static let replayShownGlyph = ReplayShownGlyphModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
-    rowTime, workingBreath, dictationWave, sparedMarks, replayPrivate, replayShownGlyph,
+    rowTime, workingBreath, dictationWave, sparedMarks, cornerDot, replayPrivate, replayShownGlyph,
   ]
 }
 
@@ -54,6 +55,7 @@ public final class NativeInteractionsModule: Module {
       SettledKeyboard.start()
       EditingField.start()
       ReplayChrome.start()
+      ReplayPrivateFields.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
       }
@@ -126,6 +128,9 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.sparedMarks) { params, appContext, _ in
         return try SparedMarksModifier(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register(ModifierName.cornerDot) { params, appContext, _ in
+        return try CornerDotModifier(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register(ModifierName.replayPrivate) { params, appContext, _ in
         return try ReplayPrivateModifier(from: params, appContext: appContext)
       }
@@ -167,6 +172,10 @@ public final class NativeInteractionsModule: Module {
       let lowered = windows.reduce(false) { ended, window in window.endEditing(true) || ended }
       NSLog("[Vespin] lowerKeyboard ended editing: %@", lowered ? "yes" : "no")
       return lowered
+    }.runOnQueue(.main)
+
+    AsyncFunction("cameraAvailable") { () -> Bool in
+      UIImagePickerController.isSourceTypeAvailable(.camera)
     }.runOnQueue(.main)
 
     AsyncFunction("pickFiles") { (allowMultiple: Bool, promise: Promise) in
@@ -897,7 +906,6 @@ enum EditingField {
     let center = NotificationCenter.default
     center.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { notice in
       field = notice.object as? UITextField
-      if field?.accessibilityIdentifier?.isEmpty ?? true { field?.accessibilityIdentifier = ReplayPrivateModifier.noCapture }
     }
     center.addObserver(forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main) { notice in
       if notice.object as? UITextField === field { field = nil }

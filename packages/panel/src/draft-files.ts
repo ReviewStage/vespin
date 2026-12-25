@@ -15,7 +15,6 @@ const storedEntrySchema = Schema.Struct({
   place: Schema.String,
   alone: Schema.Boolean,
   files: Schema.Array(Schema.Unknown),
-  ids: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
 });
 
 const decodeEntry = Schema.decodeUnknownOption(storedEntrySchema);
@@ -26,23 +25,13 @@ export interface KeptDraftFiles {
   readonly place: string;
   readonly alone: boolean;
   readonly files: readonly AgentAttachment[];
-  readonly ids: readonly (string | null)[];
 }
 
 function keptOf(entry: typeof storedEntrySchema.Type): KeptDraftFiles {
-  const read = entry.files.flatMap((file, at) =>
-    Option.match(decodeFiles([file]), {
-      onNone: () => [],
-      onSome: ([decoded]) =>
-        decoded === undefined ? [] : [{ file: decoded, id: entry.ids?.[at] ?? null }],
-    }),
-  );
-
   return {
     place: entry.place,
     alone: entry.alone,
-    files: read.map(({ file }) => file),
-    ids: read.map(({ id }) => id),
+    files: entry.files.flatMap((file) => Option.getOrElse(decodeFiles([file]), () => [])),
   };
 }
 
@@ -118,6 +107,10 @@ async function inFiles<Read>(
   }
 }
 
+function wrote(): true {
+  return true;
+}
+
 let queue: Promise<void> = Promise.resolve();
 
 function inTurn<Read>(work: () => Promise<Read>): Promise<Read> {
@@ -130,34 +123,29 @@ function inTurn<Read>(work: () => Promise<Read>): Promise<Read> {
   return turn;
 }
 
-function wrote(): undefined {
-  return undefined;
-}
-
 export function keepDraftFiles(
   owner: string,
   place: string,
   files: readonly AgentAttachment[],
   alone: boolean,
-  ids: readonly (string | null)[] = [],
-): Promise<void> {
+): Promise<boolean> {
   return inTurn(() =>
     inFiles(
       "readwrite",
       (store) => {
         if (files.length === 0) store.delete([owner, place]);
-        else store.put({ owner, place, alone, files, ids });
+        else store.put({ owner, place, alone, files });
 
         return wrote;
       },
-      undefined,
+      false,
     ),
   );
 }
 
-export function readDraftFiles(owner: string): Promise<readonly KeptDraftFiles[]> {
+export function readDraftFiles(owner: string): Promise<readonly KeptDraftFiles[] | undefined> {
   return inTurn(() =>
-    inFiles<readonly KeptDraftFiles[]>(
+    inFiles<readonly KeptDraftFiles[] | undefined>(
       "readonly",
       (store, on) => {
         const request = store.getAll(ownerRange(on.keyRange, owner));
@@ -165,12 +153,12 @@ export function readDraftFiles(owner: string): Promise<readonly KeptDraftFiles[]
         return () =>
           request.result.flatMap((entry) => Option.toArray(Option.map(decodeEntry(entry), keptOf)));
       },
-      [],
+      undefined,
     ),
   );
 }
 
-export function forgetDraftFiles(owner: string): Promise<void> {
+export function forgetDraftFiles(owner: string): Promise<boolean> {
   return inTurn(() =>
     inFiles(
       "readwrite",
@@ -179,12 +167,12 @@ export function forgetDraftFiles(owner: string): Promise<void> {
 
         return wrote;
       },
-      undefined,
+      false,
     ),
   );
 }
 
-export function moveDraftFiles(from: string, to: string): Promise<void> {
+export function moveDraftFiles(from: string, to: string): Promise<boolean> {
   return inTurn(() =>
     inFiles(
       "readwrite",
@@ -208,7 +196,7 @@ export function moveDraftFiles(from: string, to: string): Promise<void> {
 
         return wrote;
       },
-      undefined,
+      false,
     ),
   );
 }

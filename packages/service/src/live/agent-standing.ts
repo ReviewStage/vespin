@@ -18,6 +18,7 @@ export function latestTurnOf(conversationId: SQLWrapper, name: string) {
       leaseUntil: turns.leaseUntil,
       waitsUntil: turns.waitsUntil,
       waitsOnCap: turns.waitsOnCap,
+      waitsOnDevice: turns.waitsOnDevice,
     })
     .from(turns)
     .where(eq(turns.conversationId, sql`${conversationId}`))

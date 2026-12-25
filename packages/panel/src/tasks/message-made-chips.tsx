@@ -24,7 +24,6 @@ import {
   TextButton,
 } from "@repo/ui";
 import { CornerDownRightIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useState } from "react";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -119,7 +118,7 @@ function MadeLines({
       {hidden > 0 ? (
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           <TextButton aria-expanded={more} onClick={() => setMore(!more)}>
-            <ReplayUnmask>{more ? SHOW_LESS_WORDS : showMoreWords(hidden)}</ReplayUnmask>
+            {more ? SHOW_LESS_WORDS : showMoreWords(hidden)}
           </TextButton>
         </Text>
       ) : null}
@@ -143,8 +142,8 @@ function MadeFold({
   return (
     <CaptionChipsFold
       glyph={<CornerDownRightIcon />}
-      lead={<ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>}
-      summary={<ReplayUnmask>{madeCountsWords(every)}</ReplayUnmask>}
+      lead={MADE_LEAD_WORDS}
+      summary={madeCountsWords(every)}
       open={open}
       onToggle={() => setOpen(!open)}
       data-message-made=""

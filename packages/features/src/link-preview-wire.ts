@@ -14,6 +14,7 @@ export const LINK_PREVIEW_BOUNDS = {
 
 export const LINK_PREVIEW_QUERY = {
   URL: "url",
+  WORKSPACE: "workspaceId",
 } as const;
 
 const LINK_PREVIEW_PICTURE_TYPE = {

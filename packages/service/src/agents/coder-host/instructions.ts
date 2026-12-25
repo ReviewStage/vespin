@@ -17,6 +17,7 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MENTION_KIND } from "@repo/features/mention-link";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { andList } from "@repo/features/words";
@@ -32,12 +33,12 @@ import { runsInCloudSandbox, runsInSandbox } from "../machine/in-sandbox.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { offers } from "../tool-catalog/catalog.js";
 import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
-import { workspaceFolderOf } from "../workspace-drive.js";
 import { writtenMention } from "../written-mentions.js";
 import { CODER } from "./bounds.js";
 import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
 import { EDIT_DESCRIPTION_TOOL } from "./description-edit.js";
 import { INBOX_TOOLS } from "./inbox.js";
+import { managerRosterLines, type RosterManager } from "./manager-roster.js";
 import { pinnedMemoriesSection } from "./pinned-memory-lines.js";
 import {
   CODER_WORKING_STYLE_LINE,
@@ -107,7 +108,7 @@ function asksInChat(standing: AgentStanding): boolean {
   return standing.open.has(TOOL_GATE.MANAGER);
 }
 
-export interface CoderMachine {
+interface CoderMachine {
   readonly local: boolean;
   readonly copiesCheckout?: boolean;
   readonly checkoutPath: string;
@@ -241,6 +242,7 @@ function publishLines(
   wakesOff: readonly GitHubWake[],
   posts: boolean,
   workingStyle: WorkingStyle | undefined,
+  branchSlug: string,
 ): string[] {
   const from = startBranch === null ? "the default branch" : `\`${startBranch}\``;
 
@@ -250,7 +252,7 @@ function publishLines(
       : ` with \`base: "${startBranch}"\` and \`draft: false\``;
 
   return [
-    `Work on a branch named \`${CODER.BRANCH_PREFIX}<slug>\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
+    `Work on a branch named \`${CODER.BRANCH_PREFIX}${branchSlug}\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
     authorshipLine(authorship),
     `Open a pull request with \`${AGENT_TOOL.OPEN_PULL_REQUEST}\`${base}, never \`gh pr create\`${posts ? ", and post it in a thread once it is ready for review" : ""}.`,
     `Say how you checked your pull request with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`.`,
@@ -259,6 +261,17 @@ function publishLines(
       ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
       : githubLine(wakesOff),
     ...(workingStyle === undefined ? [] : [CODER_WORKING_STYLE_LINE[workingStyle]]),
+  ];
+}
+
+function privateLines(inRepository: boolean): string[] {
+  return [
+    "You work for a private Manager: only its members see its chat, its tasks, and the agents on them. You may read public Managers, tasks, agents, and automations, but you change, start, and message none, and what you make stays under your private Manager. Assign work to, and ask, only its members.",
+    ...(inRepository
+      ? [
+          "Name neither your private Manager nor its tasks in a branch, a commit, or a pull request, which anyone who reads the repository can see.",
+        ]
+      : []),
   ];
 }
 
@@ -276,7 +289,7 @@ function namingLines(
       ? ""
       : ` a file \`[@store.ts](https://github.com/${repository}/blob/HEAD/<path>)\`,`;
 
-  const pullRequest = `a pull request \`[@#42 Fix the refresh](https://github.com/${repository ?? EXAMPLE_REPOSITORY}/pull/42)\` (never a bare \`#42\`)`;
+  const pullRequest = `a pull request \`[@#42 Fix the refresh](https://github.com/${repository ?? EXAMPLE_REPOSITORY}/pull/42)\``;
 
   const things =
     ownTask === undefined
@@ -285,7 +298,9 @@ function namingLines(
 
   return [
     `Name what the developer can open as a mention, \`[@name](target)\`, which ${PRODUCT_NAME} draws as a chip:${things}.`,
+    "Name a pull request by that link every time you name one, to people and agents: never `#42` or `PR #42`, plain or in backticks.",
     `Name a thing of ours by the id a tool answered, under \`${home}\`: \`/agent/<agent-id>\`, \`/task/<task-id>\`, \`/automation/<automation-id>\`, \`/person/<user-id>\`,${item} \`/task/<task-id>/page/<page-id>\`, or \`/agent/<agent-id>/page/<page-id>\` for a page on no task.`,
+    "Name a task by that link every time you name one: never its key, such as `ACME-42`, plain or in backticks.",
     "Tag a person by their mention link, never a bare `@Name`.",
     "Write a date or time to people as a date chip, `[@<label>](mention://date/<ISO>)`, with its offset for a time (`mention://date/2026-11-24T20:49-05:00`) and a range as `<start>/<end>`, never as typed UTC.",
   ];
@@ -319,21 +334,39 @@ function statusLines(publishes: boolean, untold: QueueUntold): string[] {
   ];
 }
 
-export function coderInstructions(
-  repository: string | null,
-  brief: AgentBrief,
-  ownTask: OwnTask | undefined,
-  own: OwnAgent,
-  standing: AgentStanding,
-  authorship: CommitAuthorship | undefined = undefined,
-  startBranch: string | null = null,
-  memberToken = false,
-  harness: Harness = RUNNER_HARNESS.CLAUDE_CODE,
-  machine: CoderMachine = SANDBOX_MACHINE,
-  workspace: string = EXAMPLE_WORKSPACE,
-  wakesOff: readonly GitHubWake[] = [],
-  workingStyle: WorkingStyle = WORKING_STYLE_DEFAULT,
-): string {
+interface CoderInstructionsInput {
+  readonly repository: string | null;
+  readonly brief: AgentBrief;
+  readonly ownTask: OwnTask | undefined;
+  readonly own: OwnAgent;
+  readonly standing: AgentStanding;
+  readonly authorship?: CommitAuthorship | undefined;
+  readonly startBranch?: string | null;
+  readonly memberToken?: boolean;
+  readonly harness?: Harness;
+  readonly machine?: CoderMachine;
+  readonly workspace?: string | undefined;
+  readonly wakesOff?: readonly GitHubWake[] | undefined;
+  readonly workingStyle?: WorkingStyle;
+}
+
+export function coderInstructions(input: CoderInstructionsInput): string {
+  const {
+    repository,
+    brief,
+    ownTask,
+    own,
+    standing,
+    authorship,
+    startBranch = null,
+    memberToken = false,
+    harness = RUNNER_HARNESS.CLAUDE_CODE,
+    machine = SANDBOX_MACHINE,
+    workspace = EXAMPLE_WORKSPACE,
+    wakesOff = [],
+    workingStyle = WORKING_STYLE_DEFAULT,
+  } = input;
+
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
   const publishes = !chats && repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
@@ -346,6 +379,8 @@ export function coderInstructions(
 
   const read =
     brief === AGENT_BRIEF.DESCRIPTION ? "" : ` (read it first with \`${AGENT_TOOL.READ_TASK}\`)`;
+
+  const privateSide = standing.open.has(TOOL_GATE.PRIVATE_MANAGER);
 
   const lines = [
     ...(chats
@@ -360,6 +395,7 @@ export function coderInstructions(
     ...machineLines(machine, repository !== null),
     ...checkoutCopyLines(machine, repository, startBranch),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
+    ...(privateSide ? privateLines(repository !== null) : []),
     ...(publishes
       ? publishLines(
           authorship,
@@ -368,6 +404,7 @@ export function coderInstructions(
           wakesOff,
           posts && !chats,
           chats ? undefined : workingStyle,
+          privateSide ? `update-${own.id.slice(0, 8)}` : "<slug>",
         )
       : []),
     ...(showsPages
@@ -411,11 +448,11 @@ export function coderInstructions(
 
 export interface ManagerPlace {
   readonly name: string | null;
-  readonly repositories: readonly string[];
   readonly role?: ManagerRole | null | undefined;
-  readonly workspaceRepositories?: readonly string[] | undefined;
   readonly instructions?: string | null | undefined;
   readonly inSandbox?: boolean | undefined;
+  readonly privateSide?: boolean | undefined;
+  readonly roster?: readonly RosterManager[] | undefined;
 }
 
 function managerInstructionsBlock(instructions: string | null | undefined): readonly string[] {
@@ -426,22 +463,12 @@ function managerInstructionsBlock(instructions: string | null | undefined): read
   return [`<instructions>\n${written}\n</instructions>`];
 }
 
-function managerRepositoryOf(repositories: readonly string[]): string {
-  if (repositories.length === 0) return "in the right repository";
-
-  return `with \`repository\` set to whichever of your repositories it works in: ${repositories.map((each) => `\`${each}\``).join(", ")}`;
-}
-
 function managerRepositoryLines(place: ManagerPlace): readonly string[] {
-  if (place.inSandbox !== true || place.repositories.length === 0) return [];
+  if (place.inSandbox !== true) return [];
   const root = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
-  const folders = place.repositories
-    .map((each) => `\`${root}/${workspaceFolderOf(each)}\``)
-    .join(", ");
-
   return [
-    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
+    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
   ];
 }
 
@@ -449,8 +476,34 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
   if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [];
 
   return [
-    `You keep your member's Inbox in order: when asked to rank it, or when its open asks changed since your last ranking, read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`, most pressing first, each with a tier and a few words on why.`,
     `When your member hands you an Inbox item, it is closed for them as With Chief of Staff and is yours: read its thread (\`${AGENT_TOOL.READ_THREAD}\`), follow up with its agent (\`${AGENT_TOOL.MESSAGE_AGENT}\`), and see it through. Never answer an ask in your member's name or as if they decided it; where it still needs them, send them a \`${AGENT_TOOL.SEND_TO_USER}\` message with an \`ask\`, which lands back in their Inbox.`,
+    `You see the private Managers your member belongs to, their tasks, and their agents. Hand private work to its private Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\`, and never put what is private to one in a public Manager, task, agent, or message.`,
+  ];
+}
+
+function startWorkLines(place: ManagerPlace): readonly string[] {
+  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, in the right repository, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
+
+  if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [`To start work, first ${start}`];
+  const roster = place.roster ?? [];
+
+  const lookup =
+    roster.length === 0
+      ? ` Look for one with \`${AGENT_TOOL.LIST_AGENTS}\` (\`manager: true\`, \`archived: false\`).`
+      : "";
+
+  return [
+    `When work comes in, first find the Manager whose area it falls in, public or private, by its name and purpose.${lookup} Where one fits, hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\`: what your member asked for, in their words, what you know, and what to report back. That Manager makes the tasks and starts the agents, so make and start none for it yourself. Where work spans several Managers' areas, hand each its part. Where the call answers with a note that the Manager cannot answer you, wait for no report: follow the work yourself with \`${AGENT_TOOL.LIST_TASKS}\` and \`${AGENT_TOOL.READ_AGENT}\`, as something you took on to watch, and tell your member how it goes.`,
+    ...managerRosterLines(roster),
+    `Only where no Manager fits, or your member asks you to run the work directly, start it under yourself: ${start}`,
+  ];
+}
+
+function managerModelLines(defaultModel: ModelChoice | undefined): readonly string[] {
+  return [
+    defaultModel === undefined
+      ? `Leaving \`model\` and \`effort\` out on \`${AGENT_TOOL.START_AGENT}\` runs on the member's default model; you may still pass another connected model from \`${AGENT_TOOL.LIST_MODELS}\` when a task clearly calls for it or the member asks.`
+      : `The member's default agent model is \`${defaultModel.model}\` (effort \`${defaultModel.effort}\`). Leaving \`model\` and \`effort\` out on \`${AGENT_TOOL.START_AGENT}\` runs on that default; you may still pass another connected model from \`${AGENT_TOOL.LIST_MODELS}\` when a task clearly calls for it or the member asks.`,
   ];
 }
 
@@ -458,12 +511,14 @@ export function managerInstructions(
   place: ManagerPlace,
   asks: boolean,
   workingStyle: WorkingStyle = WORKING_STYLE_DEFAULT,
+  defaultModel?: ModelChoice | undefined,
 ): string {
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
-    `You are a Manager in this workspace. Never do work yourself: hand all of it to another Manager or a coding agent, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
-    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`,
+    `You are a Manager in this workspace. Never do work yourself: hand all of it to ${place.privateSide === true ? "a coding agent" : "another Manager or a coding agent"}, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
+    ...startWorkLines(place),
+    ...managerModelLines(defaultModel),
     ...managerRepositoryLines(place),
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not. Name every task and agent in 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key; an agent's name says what it works on, not only its role.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you.`,
@@ -479,14 +534,16 @@ export function managerInstructions(
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything: when I thank you, praise you, or just agree, with nothing new for you to answer, react 👍 and send no message.`,
     `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
     `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""}`,
-    `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one. To suggest an automation or a Manager the member didn't ask for outright, pass \`propose: true\`: they get a card to approve it or edit it first.`,
+    place.privateSide === true
+      ? "You may keep and search your private Manager's memory and make automations aimed at yourself."
+      : `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one. To suggest an automation or a Manager the member didn't ask for outright, pass \`propose: true\`: they get a card to approve it or edit it first.`,
     `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.SAVE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
     ...chiefOfStaffLines(place),
     ...managerInstructionsBlock(place.instructions),
   ].join("\n");
 }
 
-export interface OwnTask {
+interface OwnTask {
   readonly link: string;
   readonly id: string;
 }
@@ -496,7 +553,7 @@ interface OwnDeveloper {
   readonly name: string | undefined;
 }
 
-export interface OwnAgent {
+interface OwnAgent {
   readonly id: string;
   readonly runsOn: AgentRunsOnRequest | null;
   readonly developer: OwnDeveloper;
@@ -511,8 +568,9 @@ export interface AgentInstructionsContext {
   readonly standing: AgentStanding;
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly workingStyle?: WorkingStyle | undefined;
+  readonly defaultModel?: ModelChoice | undefined;
   readonly harness: Harness;
-  readonly repositories?: readonly string[] | undefined;
+  readonly roster?: readonly RosterManager[] | undefined;
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
   readonly connections?: readonly string[] | undefined;
   readonly rules?: readonly string[] | undefined;
@@ -550,31 +608,31 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
 
   const workingStyle = context.workingStyle ?? WORKING_STYLE_DEFAULT;
 
-  const coder = coderInstructions(
-    agent.repository,
-    agentBriefOf(agent),
+  const coder = coderInstructions({
+    repository: agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
+    brief: agentBriefOf(agent),
     ownTask,
-    {
+    own: {
       id: agent.id,
       runsOn: agentRunsOnOf(agent),
       developer: { userId: agent.userId, name: context.developerName },
       startedByAgent: agent.startedByAgentId !== null,
     },
-    context.standing,
-    context.authorship,
-    agent.startBranch,
-    agent.githubAccess === GITHUB_ACCESS.TOKEN,
-    context.harness,
-    {
+    standing: context.standing,
+    authorship: context.authorship,
+    startBranch: agent.startBranch,
+    memberToken: agent.githubAccess === GITHUB_ACCESS.TOKEN,
+    harness: context.harness,
+    machine: {
       local: !runsInSandbox(agent),
       copiesCheckout: runsInCloudSandbox(agent),
       checkoutPath: context.place?.checkoutPath ?? SANDBOX_MACHINE.checkoutPath,
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },
-    context.workspace,
-    context.wakesOff,
+    workspace: context.workspace,
+    wakesOff: context.wakesOff,
     workingStyle,
-  );
+  });
 
   const told = [
     coder,
@@ -584,19 +642,17 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
 
   if (agent.kind !== AGENT_KIND.MANAGER) return told;
 
-  const repositories =
-    context.repositories ?? (agent.repository === null ? [] : [agent.repository]);
-
   return `${told}\n${managerInstructions(
     {
       name: agent.title,
-      repositories,
       role: agent.managerRole,
-      workspaceRepositories: context.repositories,
       instructions: resolvedManagerInstructions(agent, context.developerName),
       inSandbox: runsInSandbox(agent),
+      privateSide: context.standing.open.has(TOOL_GATE.PRIVATE_MANAGER),
+      roster: context.roster,
     },
     asksInChat(context.standing),
     workingStyle,
+    context.defaultModel,
   )}`;
 }

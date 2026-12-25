@@ -1,10 +1,19 @@
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { BASE_SNAPSHOT_STATE } from "../base-snapshot-vocabulary.js";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseClient,
+  type DatabaseServices,
+  type StoreFailure,
+} from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { baseSnapshotTable } from "../schemas/base-snapshot.js";
 import type { SandboxHome } from "./agent-session-sandboxes.js";
+
+const PRODUCTION_NAMESPACE = "";
 
 type BaseSnapshotEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -139,6 +148,52 @@ const expireOne = SqlSchema.findAll({
     ),
 });
 
+const borrowable = SqlSchema.findAll({
+  Request: Schema.Struct({ provider: Schema.String, snapshotId: Schema.String }),
+  Result: Schema.Struct({ provisionHash: Schema.String, vcpus: Schema.Number }),
+  execute: ({ provider, snapshotId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          provisionHash: baseSnapshotTable.provisionHash,
+          vcpus: baseSnapshotTable.vcpus,
+        })
+        .from(baseSnapshotTable)
+        .where(
+          and(
+            eq(baseSnapshotTable.provider, provider),
+            eq(baseSnapshotTable.namespace, PRODUCTION_NAMESPACE),
+            eq(baseSnapshotTable.snapshotId, snapshotId),
+            eq(baseSnapshotTable.state, BASE_SNAPSHOT_STATE.READY),
+          ),
+        ),
+    ),
+});
+
+const expireBorrowed = SqlSchema.findAll({
+  Request: Schema.Struct({ key: keySchema, now: Schema.Date }),
+  Result: keySchema,
+  execute: ({ key, now }) =>
+    Database.use((db) =>
+      db
+        .insert(baseSnapshotTable)
+        .values({
+          ...key,
+          state: BASE_SNAPSHOT_STATE.EXPIRED,
+          buildStartedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
+        .returning({
+          provider: baseSnapshotTable.provider,
+          namespace: baseSnapshotTable.namespace,
+          provisionHash: baseSnapshotTable.provisionHash,
+          vcpus: baseSnapshotTable.vcpus,
+        }),
+    ),
+});
+
 const buildSchema = Schema.Struct({
   state: Schema.Literals(Object.values(BASE_SNAPSHOT_STATE)),
   buildStartedAt: Schema.Date,
@@ -166,6 +221,26 @@ const buildOne = SqlSchema.findOneOption({
     ),
 });
 
+const ownBaseSnapshot = alias(baseSnapshotTable, "own_base_snapshot");
+
+const borrowedFor = (db: DatabaseClient, key: BaseSnapshotKey) =>
+  and(
+    keyIs({ ...key, namespace: PRODUCTION_NAMESPACE }),
+    notExists(
+      db
+        .select({ vcpus: ownBaseSnapshot.vcpus })
+        .from(ownBaseSnapshot)
+        .where(
+          and(
+            eq(ownBaseSnapshot.provider, key.provider),
+            eq(ownBaseSnapshot.namespace, key.namespace),
+            eq(ownBaseSnapshot.provisionHash, key.provisionHash),
+            eq(ownBaseSnapshot.vcpus, key.vcpus),
+          ),
+        ),
+    ),
+  );
+
 const chosenOne = SqlSchema.findOneOption({
   Request: keySchema,
   Result: Schema.Struct({ ...readySchema.fields, snapshotId: Schema.NullOr(Schema.String) }),
@@ -183,7 +258,7 @@ const chosenOne = SqlSchema.findOneOption({
         .where(
           and(
             eq(baseSnapshotTable.provider, key.provider),
-            eq(baseSnapshotTable.namespace, key.namespace),
+            or(eq(baseSnapshotTable.namespace, key.namespace), borrowedFor(db, key)),
             eq(baseSnapshotTable.state, BASE_SNAPSHOT_STATE.READY),
           ),
         )
@@ -238,20 +313,31 @@ export function baseSnapshotExpired(
   snapshotId: string,
   now: Date,
 ): BaseSnapshotEffect<readonly BaseSnapshotKey[]> {
-  return expireOne({ ...home, snapshotId, now });
+  return Effect.gen(function* () {
+    const expired = yield* expireOne({ ...home, snapshotId, now });
+
+    if (home.namespace === PRODUCTION_NAMESPACE) return expired;
+
+    const borrowed = yield* Effect.forEach(
+      yield* borrowable({ provider: home.provider, snapshotId }),
+      (key) => expireBorrowed({ key: { ...home, ...key }, now }),
+    );
+
+    return [...expired, ...borrowed.flat()];
+  });
 }
 
-const readyRowSchema = Schema.Struct({
-  ...readySchema.fields,
-  readyAt: Schema.NullOr(Schema.Date),
-  updatedAt: Schema.Date,
-});
+export function baseSnapshotBorrowable(
+  provider: string,
+  snapshotId: string,
+): BaseSnapshotEffect<boolean> {
+  return Effect.map(borrowable({ provider, snapshotId }), (rows) => rows.length > 0);
+}
 
-export type ReadyBaseSnapshotRow = typeof readyRowSchema.Type;
+export type ReadyBaseSnapshotRow = RowOf<typeof listReady>;
 
-const listReady = SqlSchema.findAll({
+const listReady = findRows({
   Request: Schema.Struct({ provider: Schema.String, namespace: Schema.String }),
-  Result: readyRowSchema,
   execute: ({ provider, namespace }) =>
     Database.use((db) =>
       db

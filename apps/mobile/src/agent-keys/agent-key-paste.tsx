@@ -17,7 +17,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import {
   CodeRow,
-  FOOTER_TONE,
+  footerToneOf,
   ListSection,
   PUSH_ROW_GOES,
   PushRow,
@@ -33,6 +33,7 @@ import { useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs, useHostCount } from "../host/host-provider.js";
 import { SheetBar } from "../sheet-bar.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWrite } from "../use-write.js";
 import { PASTE_KIND, type PasteKind } from "./agent-keys.js";
 
@@ -65,6 +66,12 @@ export function AgentKeyPaste({
   const failedWords = token ? CREDENTIAL_WORDS.SAVE_TOKEN_FAILED : CREDENTIAL_WORDS.SAVE_KEY_FAILED;
   const save = useAsyncAction<string>(() => failedWords);
   const sentAtOnce = useRef(false);
+  const workspaceId = useTasksWorkspace()?.id;
+
+  const note =
+    !token && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
+      ? CREDENTIAL_WORDS.ANTHROPIC_KEY_CHECK
+      : undefined;
 
   const refused = token
     ? tokenRejectionWords
@@ -74,7 +81,7 @@ export function AgentKeyPaste({
   const send = () => {
     const trimmed = pasted.trim();
 
-    if (trimmed === "") return;
+    if (trimmed === "" || workspaceId === undefined) return;
 
     const keyKind = token ? PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN : PROVIDER_KEY_KIND.API_KEY;
     const checked = validatePastedKey(trimmed, { provider, kind: keyKind });
@@ -94,8 +101,14 @@ export function AgentKeyPaste({
     const sent = () =>
       acts[ACT_KIND.PROVIDER_KEYS_SAVE](
         token
-          ? { provider, kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN, key: checked.key, add: true }
-          : { provider, key: checked.key },
+          ? {
+              provider,
+              kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+              key: checked.key,
+              add: true,
+              workspaceId,
+            }
+          : { provider, key: checked.key, workspaceId },
       );
 
     const refusedIn = (answer: Awaited<ReturnType<typeof sent>>) =>
@@ -141,8 +154,8 @@ export function AgentKeyPaste({
           )}
           <ListSection
             title={token ? CREDENTIAL_WORDS.PASTE_TOKEN : CREDENTIAL_WORDS.PASTE_KEY}
-            footer={save.refusal}
-            footerTone={FOOTER_TONE.FAILURE}
+            footer={save.refusal ?? note}
+            footerTone={footerToneOf(save.refusal)}
           >
             <WordsField
               look={WORDS_LOOK.SECRET}

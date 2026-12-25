@@ -169,8 +169,8 @@ export const hostPairingCodeRequestSchema = EffectSchema.Struct({
 
 export const hostPairingAnswerSchema = EffectSchema.Struct({
   name: EffectSchema.String,
-  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
-  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+  platform: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
+  arch: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_ARCH))),
   ip: EffectSchema.NullOr(EffectSchema.String),
   expiresAt: countedNumber,
 });

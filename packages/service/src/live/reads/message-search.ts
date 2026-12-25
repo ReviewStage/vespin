@@ -5,6 +5,7 @@ import {
   agentSync,
   inboxItemSync,
   inboxMessageSync,
+  managerMemberSync,
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
@@ -30,6 +31,7 @@ import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 const FoundSchema = Schema.fromJsonString(Schema.Array(messageSearchHitSchema));
 
@@ -51,7 +53,8 @@ function column<Value>(name: string) {
 }
 
 export const messageSearchRead = bindLiveRead(MESSAGE_SEARCH_READ, {
-  reads: [inboxMessageSync, inboxItemSync, taskSync, agentSync, memberSync],
+  scope: { of: LIVE_SCOPE.SELF },
+  reads: [inboxMessageSync, inboxItemSync, taskSync, agentSync, memberSync, managerMemberSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: ({ found }) => ({
     hits: liveRowsStatement(

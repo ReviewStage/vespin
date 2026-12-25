@@ -16,18 +16,11 @@ import {
   type PullRequestMoment,
 } from "@repo/features/automation-wire";
 import type { UnparsedWireValue } from "@repo/wire";
-import { Clock, Effect, Result, Schema } from "effect";
+import { Clock, Effect } from "effect";
 import { isAgentBranch } from "../agents/coder-host/bounds.js";
-import { readDelivery } from "../triggers/trigger-source.js";
+import { decodeGitHubDelivery, type GitHubDelivery } from "../github/github-delivery.js";
+import { GITHUB_WEBHOOK_EVENT } from "../github/github-webhook-event.js";
 import { AutomationCadence, type AutomationCadenceUnavailable } from "./automation-cadence.js";
-
-const GITHUB_EVENT = {
-  PULL_REQUEST: "pull_request",
-  ISSUES: "issues",
-  CHECK_SUITE: "check_suite",
-  PUSH: "push",
-  RELEASE: "release",
-} as const;
 
 const GITHUB_ACTION = {
   OPENED: "opened",
@@ -56,87 +49,12 @@ const AGENT_OPENING_ACTIONS: ReadonlySet<string> = new Set([
   "ready_for_review",
 ]);
 
-const MAXIMUM_AUTOMATIONS = 100;
+type PullRequestDelivery = GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.PULL_REQUEST>;
 
-const LabelSchema = Schema.Struct({ name: Schema.String });
-
-const RepositorySchema = Schema.Struct({
-  full_name: Schema.String,
-  default_branch: Schema.optionalKey(Schema.String),
-});
-
-const SenderSchema = Schema.Struct({ type: Schema.String, login: Schema.String });
-
-const PullRequestSchema = Schema.Struct({
-  action: Schema.String,
-  repository: RepositorySchema,
-  sender: SenderSchema,
-  label: Schema.optionalKey(LabelSchema),
-  pull_request: Schema.Struct({
-    number: Schema.Int,
-    title: Schema.String,
-    html_url: Schema.String,
-    labels: Schema.Array(LabelSchema),
-    base: Schema.Struct({ ref: Schema.String }),
-    head: Schema.optionalKey(
-      Schema.Struct({
-        ref: Schema.optionalKey(Schema.String),
-        repo: Schema.NullOr(Schema.Struct({ full_name: Schema.String })),
-      }),
-    ),
-    draft: Schema.optionalKey(Schema.Boolean),
-    merged: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-    user: Schema.optionalKey(Schema.NullOr(SenderSchema)),
-  }),
-});
-
-const IssueSchema = Schema.Struct({
-  action: Schema.String,
-  repository: RepositorySchema,
-  sender: SenderSchema,
-  label: Schema.optionalKey(LabelSchema),
-  issue: Schema.Struct({
-    number: Schema.Int,
-    title: Schema.String,
-    html_url: Schema.String,
-    labels: Schema.Array(LabelSchema),
-    pull_request: Schema.optionalKey(Schema.Unknown),
-  }),
-});
-
-const CheckSuiteSchema = Schema.Struct({
-  action: Schema.String,
-  repository: Schema.Struct({
-    full_name: Schema.String,
-    html_url: Schema.String,
-    default_branch: Schema.optionalKey(Schema.String),
-  }),
-  check_suite: Schema.Struct({
-    head_branch: Schema.NullOr(Schema.String),
-    head_sha: Schema.String,
-    conclusion: Schema.NullOr(Schema.String),
-  }),
-});
-
-const PushSchema = Schema.Struct({
-  ref: Schema.String,
-  deleted: Schema.Boolean,
-  compare: Schema.String,
-  repository: RepositorySchema,
-  sender: SenderSchema,
-});
-
-const ReleaseSchema = Schema.Struct({
-  action: Schema.String,
-  repository: RepositorySchema,
-  sender: SenderSchema,
-  release: Schema.Struct({
-    tag_name: Schema.String,
-    name: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    html_url: Schema.String,
-    prerelease: Schema.Boolean,
-  }),
-});
+interface TypedSender {
+  readonly type: string;
+  readonly login: string;
+}
 
 interface GitHubEventRead {
   readonly event: GitHubTriggerEvent;
@@ -153,10 +71,7 @@ interface GitHubEventRead {
   readonly prerelease: boolean;
 }
 
-function senderOf(
-  sender: { readonly type: string; readonly login: string },
-  agentLogin: string | undefined,
-): GitHubSender {
+function senderOf(sender: TypedSender, agentLogin: string | undefined): GitHubSender {
   if (agentLogin !== undefined && sender.login.toLowerCase() === agentLogin.toLowerCase()) {
     return GITHUB_SENDER.APP_AGENTS;
   }
@@ -164,20 +79,20 @@ function senderOf(
   return sender.type === BOT_SENDER ? GITHUB_SENDER.OTHER_BOTS : GITHUB_SENDER.PEOPLE;
 }
 
-function isMerge(read: typeof PullRequestSchema.Type): boolean {
+function isMerge(read: PullRequestDelivery): boolean {
   return read.action === GITHUB_ACTION.CLOSED && read.pull_request.merged === true;
 }
 
 function pullRequestSender(
-  read: typeof PullRequestSchema.Type,
+  read: PullRequestDelivery,
+  by: TypedSender,
   agentLogin: string | undefined,
   fork: boolean,
 ): GitHubSender {
   const merged = isMerge(read);
-  const actor = merged ? (read.pull_request.user ?? read.sender) : read.sender;
+  const actor = merged ? (read.pull_request.user ?? by) : by;
   const sender = senderOf(actor, agentLogin);
-  const head = read.pull_request.head?.ref;
-  const agentBranch = head !== undefined && isAgentBranch(head);
+  const agentBranch = isAgentBranch(read.pull_request.head.ref);
   const agentOpened = !fork && agentBranch && (merged || AGENT_OPENING_ACTIONS.has(read.action));
 
   return sender === GITHUB_SENDER.PEOPLE && agentOpened ? GITHUB_SENDER.APP_AGENTS : sender;
@@ -196,10 +111,23 @@ function itemEvent(
 }
 
 function pullRequestEvents(
-  read: typeof PullRequestSchema.Type,
+  read: PullRequestDelivery,
   agentLogin: string | undefined,
 ): readonly GitHubEventRead[] {
-  const { pull_request: pull, label, repository } = read;
+  const { pull_request: pull, label, repository, sender } = read;
+  const { title, html_url: url, labels, base } = pull;
+
+  if (
+    sender?.type === undefined ||
+    title === undefined ||
+    url === undefined ||
+    labels === undefined ||
+    base === undefined
+  ) {
+    return [];
+  }
+
+  const by = { type: sender.type, login: sender.login };
 
   const kind = itemEvent(
     read,
@@ -211,15 +139,15 @@ function pullRequestEvents(
   );
 
   const moment = UPDATE_MOMENT.get(read.action);
-  const head = pull.head === undefined ? repository.full_name : pull.head.repo?.full_name;
+  const head = pull.head.repo === undefined ? repository.full_name : pull.head.repo?.full_name;
   const fork = head?.toLowerCase() !== repository.full_name.toLowerCase();
 
   const shared = {
     repository: repository.full_name,
-    labels: label === undefined ? pull.labels.map((one) => one.name) : [label.name],
-    branch: pull.base.ref,
+    labels: label === undefined ? labels.map((one) => one.name) : [label.name],
+    branch: base.ref,
     defaultBranch: repository.default_branch,
-    sender: pullRequestSender(read, agentLogin, fork),
+    sender: pullRequestSender(read, by, agentLogin, fork),
     draft: pull.draft === true,
     fork,
     tag: undefined,
@@ -243,34 +171,18 @@ function pullRequestEvents(
       event,
       repository: repository.full_name,
       number: pull.number,
-      title: pull.title,
-      branch: pull.base.ref,
-      url: pull.html_url,
+      title,
+      branch: base.ref,
+      url,
     },
   }));
 }
 
-function githubEventsOf(
+const githubEventOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   event: string,
   payload: UnparsedWireValue,
   agentLogin: string | undefined,
-): readonly GitHubEventRead[] {
-  if (event === GITHUB_EVENT.PULL_REQUEST) {
-    const read = readDelivery(PullRequestSchema, payload);
-
-    return Result.isFailure(read) ? [] : pullRequestEvents(read.success, agentLogin);
-  }
-
-  const read = githubEventOf(event, payload, agentLogin);
-
-  return read === undefined ? [] : [read];
-}
-
-function githubEventOf(
-  event: string,
-  payload: UnparsedWireValue,
-  agentLogin: string | undefined,
-): GitHubEventRead | undefined {
+): Effect.fn.Return<GitHubEventRead | undefined> {
   const plain = {
     moment: undefined,
     draft: false,
@@ -280,14 +192,14 @@ function githubEventOf(
   } as const;
 
   switch (event) {
-    case GITHUB_EVENT.ISSUES: {
-      const read = readDelivery(IssueSchema, payload);
+    case GITHUB_WEBHOOK_EVENT.ISSUES: {
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read) || read.success.issue.pull_request !== undefined) return undefined;
-      const { issue, label, repository } = read.success;
+      if (read === undefined || read.issue.pull_request !== undefined) return undefined;
+      const { issue, label, repository } = read;
 
       const kind = itemEvent(
-        read.success,
+        read,
         {
           opened: GITHUB_TRIGGER_EVENT.ISSUE_OPENED,
           labeled: GITHUB_TRIGGER_EVENT.ISSUE_LABELED,
@@ -299,7 +211,7 @@ function githubEventOf(
 
       return {
         ...plain,
-        sender: senderOf(read.success.sender, agentLogin),
+        sender: senderOf(read.sender, agentLogin),
         event: kind,
         repository: repository.full_name,
         labels: label === undefined ? issue.labels.map((each) => each.name) : [label.name],
@@ -316,17 +228,19 @@ function githubEventOf(
       };
     }
 
-    case GITHUB_EVENT.CHECK_SUITE: {
-      const read = readDelivery(CheckSuiteSchema, payload);
+    case GITHUB_WEBHOOK_EVENT.CHECK_SUITE: {
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read)) return undefined;
-      const { check_suite: suite, repository, action } = read.success;
+      if (read === undefined) return undefined;
+      const { check_suite: suite, repository, action } = read;
       const branch = suite.head_branch;
 
       if (
         action !== GITHUB_ACTION.COMPLETED ||
         !FAILED_CONCLUSIONS.has(suite.conclusion ?? "") ||
         branch === null ||
+        repository.html_url === undefined ||
+        suite.head_sha === undefined ||
         isAgentBranch(branch)
       ) {
         return undefined;
@@ -350,11 +264,11 @@ function githubEventOf(
       };
     }
 
-    case GITHUB_EVENT.PUSH: {
-      const read = readDelivery(PushSchema, payload);
+    case GITHUB_WEBHOOK_EVENT.PUSH: {
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read)) return undefined;
-      const { ref, deleted, compare, repository, sender } = read.success;
+      if (read === undefined) return undefined;
+      const { ref, deleted, compare, repository, sender } = read;
 
       if (deleted || !ref.startsWith(BRANCH_REF)) return undefined;
       const branch = ref.slice(BRANCH_REF.length);
@@ -377,14 +291,14 @@ function githubEventOf(
       };
     }
 
-    case GITHUB_EVENT.RELEASE: {
-      const read = readDelivery(ReleaseSchema, payload);
+    case GITHUB_WEBHOOK_EVENT.RELEASE: {
+      const read = yield* decodeGitHubDelivery(event, payload);
 
-      if (Result.isFailure(read) || read.success.action !== GITHUB_ACTION.PUBLISHED) {
+      if (read === undefined || read.action !== GITHUB_ACTION.PUBLISHED) {
         return undefined;
       }
 
-      const { release, repository, sender } = read.success;
+      const { release, repository, sender } = read;
       const name = release.name?.trim();
 
       return {
@@ -411,7 +325,23 @@ function githubEventOf(
     default:
       return undefined;
   }
-}
+});
+
+const githubEventsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  event: string,
+  payload: UnparsedWireValue,
+  agentLogin: string | undefined,
+): Effect.fn.Return<readonly GitHubEventRead[]> {
+  if (event === GITHUB_WEBHOOK_EVENT.PULL_REQUEST) {
+    const read = yield* decodeGitHubDelivery(event, payload);
+
+    return read === undefined ? [] : pullRequestEvents(read, agentLogin);
+  }
+
+  const read = yield* githubEventOf(event, payload, agentLogin);
+
+  return read === undefined ? [] : [read];
+});
 
 function triggerMatches(trigger: AutomationTrigger, read: GitHubEventRead): boolean {
   if (trigger.kind !== AUTOMATION_TRIGGER.GITHUB || trigger.event !== read.event) return false;
@@ -460,11 +390,9 @@ function triggerMatches(trigger: AutomationTrigger, read: GitHubEventRead): bool
 }
 
 const queueRunsOf = Effect.fnUntraced(function* (deliveryId: string, read: GitHubEventRead) {
-  const listening = (yield* githubAutomationsOn(
-    read.repository,
-    read.event,
-    MAXIMUM_AUTOMATIONS,
-  )).filter((automation) => triggerMatches(automation.trigger, read));
+  const listening = (yield* githubAutomationsOn(read.repository, read.event)).filter((automation) =>
+    triggerMatches(automation.trigger, read),
+  );
 
   const firedAt = yield* Clock.currentTimeMillis;
   const cadence = yield* AutomationCadence;
@@ -480,18 +408,16 @@ const queueRunsOf = Effect.fnUntraced(function* (deliveryId: string, read: GitHu
   return listening.length;
 });
 
-export function queueGithubRuns(
+export const queueGithubRuns = /* @__PURE__ */ Effect.fnUntraced(function* (
   deliveryId: string,
   event: string,
   payload: UnparsedWireValue,
   agentLogin: string | undefined,
-): Effect.Effect<number, TaskStoreFailure | AutomationCadenceUnavailable, DatabaseServices> {
-  const reads = githubEventsOf(event, payload, agentLogin);
+): Effect.fn.Return<number, TaskStoreFailure | AutomationCadenceUnavailable, DatabaseServices> {
+  const reads = yield* githubEventsOf(event, payload, agentLogin);
 
-  if (reads.length === 0 || deliveryId.length === 0) return Effect.succeed(0);
+  if (deliveryId.length === 0) return 0;
+  const counts = yield* Effect.forEach(reads, (read) => queueRunsOf(deliveryId, read));
 
-  return Effect.map(
-    Effect.forEach(reads, (read) => queueRunsOf(deliveryId, read)),
-    (counts) => counts.reduce((sum, count) => sum + count, 0),
-  );
-}
+  return counts.reduce((sum, count) => sum + count, 0);
+});

@@ -112,12 +112,13 @@ export function mentionNode(drawMention: MentionDrawer | undefined) {
     parseHTML() {
       return [
         {
-          tag: `a[${COPIED_CHIP.ATTRIBUTE}="${COPIED_CHIP.MENTION}"][href]`,
+          tag: `[${COPIED_CHIP.ATTRIBUTE}="${COPIED_CHIP.MENTION}"]:is(a[href], [${COPIED_CHIP.TARGET}])`,
           priority: MENTION_RULE_PRIORITY,
           getAttrs: (element) => {
             const link = mentionLink({
               name: element.textContent.replace(/^@/u, ""),
-              target: element.getAttribute("href") ?? "",
+              target:
+                element.getAttribute("href") ?? element.getAttribute(COPIED_CHIP.TARGET) ?? "",
             });
 
             const [token] = mentionTokens(link);

@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
@@ -15,6 +15,7 @@ import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { dictationProcedures } from "./dictation-procedures.js";
 
 const ANALYTICS = recordingProductAnalytics();
@@ -31,22 +32,6 @@ const CLIP_BASE64 = Buffer.from(CLIP).toString("base64");
 
 const SAID = "Run pnpm install in apps/web, then open useEffect.";
 const KEYWORDS = ["luke", "Composer dictation", "apps/web/server/dictation-app.ts"];
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
-};
 
 interface Answer {
   readonly status: number;
@@ -84,15 +69,16 @@ const saveOwnKey = (userId: string, key: string) =>
       kind: PROVIDER_KEY_KIND.API_KEY,
     } as const;
 
-    yield* saveProviderKey(
+    yield* saveProviderKey({
       userId,
-      owner.provider,
-      owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(key)),
-      "sk-…dict",
-      null,
-      new Date(0),
-    );
+      workspaceId: yield* openWorkspace(userId),
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(ring.success, owner, Redacted.make(key)),
+      hint: "sk-…dict",
+      fastAccess: null,
+      now: new Date(0),
+    });
   });
 
 const openAccount = (
@@ -138,7 +124,7 @@ const answer = (
 ) =>
   Effect.gen(function* () {
     const environment: HostedEnvironmentValues = {
-      ...NO_ENVIRONMENT,
+      ...noHostedEnvironment,
       providerKeyEncryptionKeys: seams.ring === undefined ? undefined : Redacted.make(seams.ring),
       voiceOpenAiApiKey: seams.vespinKey === undefined ? undefined : Redacted.make(seams.vespinKey),
     };

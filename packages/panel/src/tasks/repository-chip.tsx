@@ -10,6 +10,7 @@ import { countWords, loadingWords, orList } from "@repo/features/words";
 import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
   AVATAR_SIZE,
@@ -35,21 +36,15 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import type { ChangeMessage } from "@tanstack/react-db";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
-import {
-  repositoryListsQuery,
-  repositoryListsRetryMutation,
-  repositoryScope,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { repositoryListsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useTaskMovesWhile } from "../task-list-collections.js";
-import { selectRepositoryList, useAppStateSlice } from "../use-app-state.js";
 
 const NO_RECENT: readonly string[] = [];
 
@@ -184,33 +179,50 @@ function repositoryRows(
   );
 }
 
-function useMenuPlace() {
-  const [open, setOpen] = useState(false);
+function useMenuPlace(controlled?: {
+  readonly open?: boolean | undefined;
+  readonly onClose?: (() => void) | undefined;
+}) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const controlledOpen = controlled?.open === true;
+  const open = localOpen || controlledOpen;
   const drawn = useDisclosure(open);
   const menuId = useId();
   const room = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const wasControlledOpen = useRef(false);
+
+  if (controlledOpen && !wasControlledOpen.current) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  wasControlledOpen.current = controlledOpen;
 
   return {
     open,
     drawn,
     menuId,
     room,
-    ask: () => {
-      opener.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setOpen(true);
-    },
     press: (from: HTMLElement) => {
       opener.current = from;
-      setOpen(!open);
+
+      if (open) {
+        setLocalOpen(false);
+        controlled?.onClose?.();
+      } else {
+        setLocalOpen(true);
+      }
     },
     close: () => {
-      setOpen(false);
+      setLocalOpen(false);
+      controlled?.onClose?.();
       opener.current?.focus();
     },
     leave: (left: EventTarget | null) => {
-      if (!(left instanceof Node && room.current?.contains(left))) setOpen(false);
+      if (!(left instanceof Node && room.current?.contains(left))) {
+        setLocalOpen(false);
+        controlled?.onClose?.();
+      }
     },
   };
 }
@@ -230,7 +242,6 @@ function repositoryMenuProps(menu: ListedMenu, id: string) {
     id,
     label: menu.checked === undefined ? "Repository" : "Repositories",
     placeholder: "Search repositories",
-    replayUnmasked: true,
     rows: menu.rows.map((row) => ({ ...row, replayMasked: true })),
     noMatch: NO_MATCH,
   };
@@ -265,8 +276,8 @@ interface RepositoryMenuProps {
   pending?: boolean | undefined;
   owed?: boolean | undefined;
   onListed?: ((repositories: readonly string[]) => void) | undefined;
-  openRequest?: number | undefined;
-  onAsked?: ((request: number) => void) | undefined;
+  open?: boolean | undefined;
+  onClose?: (() => void) | undefined;
   align?: PopoverAlign | undefined;
   omit?: readonly string[] | undefined;
 }
@@ -298,20 +309,13 @@ function useRepositoryListing(
   const { chooser, onUnreached, onListed, onClear, value } = props;
   const openSettings = useOpenSettings();
   const scope = chooser.scope ?? EVERY_WORKSPACE;
-  const list = useQuery(repositoryListsQuery(scope));
-  const retry = useMutation(repositoryListsRetryMutation());
+  const { held, retry } = useLiveRead(repositoryListsQuery(scope));
+  const listed = heldValue(held);
+  const live = held.standing === HELD_STANDING.LIVE ? held.value : undefined;
 
-  const keptSelect = useMemo(() => {
-    const read = selectRepositoryList(scope);
+  const failure =
+    held.standing === HELD_STANDING.NEVER_FAILED ? TASK_CALL_FAILURE.UNANSWERED : undefined;
 
-    return (state: Parameters<typeof read>[0]) => read(state)?.kept === true;
-  }, [scope]);
-
-  const kept = useAppStateSlice(keptSelect) ?? false;
-
-  const listed = list.data;
-  const live = kept ? undefined : listed;
-  const failure = list.isError ? TASK_CALL_FAILURE.UNANSWERED : undefined;
   const unreached = value !== null && live !== undefined && !listedIn(live.repositories, value);
   useEffect(() => {
     if (unreached) onUnreached?.();
@@ -380,7 +384,7 @@ function useRepositoryListing(
     failure !== undefined ? (
       <ErrorState
         failure={failureShown({ surface: FAILURE_SURFACE.REPOSITORIES_READ, cause: failure })}
-        onRetry={() => retry.mutate(repositoryScope(scope))}
+        onRetry={retry}
       >
         {repositoryFailureNote(failure)}
       </ErrorState>
@@ -439,15 +443,8 @@ function useRepositoryListing(
 }
 
 export function useRepositoryMenu(props: RepositoryMenuProps): RepositoryMenu {
-  const { openRequest, onAsked, value } = props;
-  const place = useMenuPlace();
-  const answered = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (openRequest === undefined || openRequest === 0 || openRequest === answered.current) return;
-    answered.current = openRequest;
-    place.ask();
-    onAsked?.(openRequest);
-  }, [openRequest, onAsked, place.ask]);
+  const { open, onClose, value } = props;
+  const place = useMenuPlace({ open, onClose });
 
   const listing = useRepositoryListing(props, place.drawn.mounted, (pick) => {
     place.close();
@@ -539,7 +536,9 @@ function MenuChip(
           }}
         >
           {menu.glyph}
-          <ChipName>{props.named ? <ReplayMask>{menu.label}</ReplayMask> : menu.label}</ChipName>
+          <ChipName>
+            {props.named ? <ReplayPrivate>{menu.label}</ReplayPrivate> : menu.label}
+          </ChipName>
         </Chip>
       </Tooltip>
       {menu.menu}

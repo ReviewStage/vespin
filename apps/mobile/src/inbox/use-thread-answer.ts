@@ -1,30 +1,17 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
-import {
-  type AgentDraftPicks,
-  type AgentDraftPlace,
-  type DraftPicks,
-  type InboxDraftPlace,
-  inboxDraftClearedFromCloud,
-  inboxDraftFromCloud,
-  sameInboxCloudContent,
-  withLocalAttachmentMarkers,
-} from "@repo/features/composer-draft-sync";
-import {
-  COMPOSER_DRAFT_PLACE,
-  type ComposerDraftRow,
-  composerDraftPlaceKey,
-} from "@repo/features/composer-draft-wire";
-import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
+import type { InboxDraftPlace } from "@repo/features/composer-draft-sync";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { missingWords } from "@repo/features/inbox-ask-words";
 import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import {
   answerWithBox,
+  draftHoldsPicks,
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
+  inboxItemReply,
   inboxMissing,
   inboxThreadSend,
   withChoice,
@@ -43,11 +30,11 @@ import {
 import { INBOX_PUSH_PRESS, type ThreadPushPress } from "@repo/features/inbox-push-wire";
 import {
   filesLost,
-  UNHEARD_UNDELIVERED,
+  sentReplyWords,
   type UndeliveredReply,
   undeliveredDraft,
-  undeliveredHoldsWords,
   undeliveredOn,
+  undeliveredRetryRevision,
   undeliveredTakenBack,
   withUndelivered,
 } from "@repo/features/inbox-undelivered";
@@ -80,16 +67,13 @@ import {
   inboxSendingFile,
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
-import { leftAskWords } from "@repo/features/manager-chat-ask";
 import { ACT_KIND } from "@repo/host/acts";
 import { QUEUED_MESSAGE_SEND_KIND } from "@repo/host/app-state";
 import {
   selectAccount,
   selectInboxStarts,
-  selectQueuedMessageSends,
   selectRefusedMessageSends,
 } from "@repo/host/app-state-reads";
-import { actRefusalSentence } from "@repo/host/contract";
 import {
   BUZZ,
   buzz,
@@ -102,29 +86,38 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import {
-  clearSentAgentDraft,
-  heardDrafts,
-  keepDraft,
-  keepPicks,
-  keepPictures,
-  keptDraft,
-  keptPicks,
-  keptPictures,
-  type LocalDraftsSnapshot,
-  lapseThreadPicks,
-  standingPicks,
-  tellThreadBox,
-} from "../agents/composer-drafts.js";
-import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { keepDraftFiles } from "../kept-draft-files.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
-import { type HeldPicture, heldPictureOf } from "../use-attached-pictures.js";
+import { heldPictureOf } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
+import { samePictures, threadAskOf } from "./ask-draft.js";
+import {
+  type AskPlace,
+  answerHeldOf,
+  changeInboxAnswer,
+  clearInboxAnswers,
+  holdDraft,
+  type InboxAnswer,
+  inboxAnswerOf,
+  inboxSends,
+  NO_ANSWER,
+  ownAnswerHeld,
+  placeThreadAsks,
+  settleDraft,
+  type ThreadSends,
+  withoutInboxPicks,
+} from "./inbox-answers.js";
+import {
+  clearStarts,
+  refusedWords,
+  sendInboxReply,
+  sendInboxStart,
+  startUnderWay,
+  undeliveredOfRefused,
+} from "./inbox-sends.js";
 import {
   dropUndelivered,
   keepUndelivered,
@@ -135,34 +128,7 @@ import {
 } from "./undelivered.js";
 import { useUnsentSends } from "./use-unsent-sends.js";
 
-interface ThreadHeld {
-  readonly draft: InboxDraft;
-  readonly sending: ReadonlyMap<string, InboxSending>;
-  readonly note: string | undefined;
-  readonly pressed?: ThreadPushPress;
-  readonly asNew?: boolean;
-  readonly started?: {
-    readonly key: string;
-    readonly words: string;
-    readonly attachments: readonly AgentAttachment[];
-  };
-  readonly nodding?: string | undefined;
-  readonly startOut?: string | undefined;
-  readonly edited?: { readonly key: string; readonly words: string } | undefined;
-  readonly taken?: ReadonlySet<string>;
-}
-
 const NONE_TAKEN: ReadonlySet<string> = new Set();
-
-const NOTHING_HELD: ThreadHeld = { draft: EMPTY_INBOX_DRAFT, sending: new Map(), note: undefined };
-
-export function refusedWords(failure: AgentCallFailure): string {
-  if (failure === AGENT_CALL_FAILURE.NOT_FOUND) return "This agent no longer exists.";
-
-  if (failure === AGENT_CALL_FAILURE.UNANSWERED) return "No answer came back. Try again.";
-
-  return "The message could not be sent. Try again.";
-}
 
 export const SETTLE = {
   RESOLVE: { actionName: SHAKE_UNDO_ACTION.RESOLVE, untaken: RESOLVE_UNTAKEN },
@@ -190,27 +156,11 @@ function emptyDraft(draft: InboxDraft): boolean {
   return draft.note.trim() === "" && draft.attachments.length === 0;
 }
 
-function samePictures(one: readonly AgentAttachment[], other: readonly AgentAttachment[]): boolean {
-  return (
-    one.length === other.length &&
-    one.every((each, at) => each.name === other[at]?.name && each.data === other[at]?.data)
-  );
-}
-
 interface ReplySent {
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
-  readonly clearsDraft?: ComposerDraftClear | undefined;
-}
-
-function sentWords({ text, attachments, answers }: ReplySent): string {
-  return JSON.stringify([text, attachments.map(({ name, data }) => [name, data]), answers]);
-}
-
-function heardRefusal(cause: unknown): boolean {
-  return actRefusalSentence(cause) !== undefined;
 }
 
 function pressedDraft(
@@ -230,372 +180,7 @@ function pressedDraft(
     : undefined;
 }
 
-const threads = new Map<string, HeldValue<ThreadHeld>>();
-
-interface ThreadSends {
-  readonly sending: ThreadHeld["sending"];
-  readonly taken: ReadonlySet<string>;
-}
-
-const sends = heldValue<ReadonlyMap<string, ThreadSends>>(new Map());
-
-const NO_THREAD = heldValue(NOTHING_HELD);
-
-const EMPTY_LOCAL_INBOX_DRAFTS: LocalDraftsSnapshot = { drafts: [], cleared: new Map() };
-
-const inboxDraftMeta = new Map<
-  string,
-  {
-    readonly place: InboxDraftPlace;
-    readonly revision?: number | undefined;
-    readonly updatedAt: number;
-    readonly workspaceId?: string | undefined;
-  }
->();
-
-type ThreadPlace = AgentDraftPlace & { readonly thread: string };
-
-type AskPlace = InboxDraftPlace | ThreadPlace;
-
-const askThreads = new Map<string, ThreadPlace>();
-
-const askItems = new Map<string, InboxItem>();
-
-function threadAskOf(item: InboxItem): ThreadPlace | undefined {
-  if (item.chatThread === undefined) return undefined;
-  askItems.set(item.id, item);
-  const kept = askThreads.get(item.id);
-
-  if (kept !== undefined) return kept;
-
-  const place: ThreadPlace = {
-    kind: COMPOSER_DRAFT_PLACE.AGENT,
-    taskId: null,
-    agentId: item.agentId,
-    thread: item.chatThread,
-  };
-
-  askThreads.set(item.id, place);
-
-  return place;
-}
-
-const askDrafts = new Map<
-  string,
-  {
-    readonly words: string;
-    readonly pictures: readonly HeldPicture[];
-    readonly picked: AgentDraftPicks | undefined;
-    readonly draft: InboxDraft;
-  }
->();
-
-function threadAskDraft(place: ThreadPlace, item: InboxItem | undefined): InboxDraft {
-  const { agentId, thread } = place;
-  const words = keptDraft(agentId, thread)?.words ?? "";
-  const pictures = keptPictures(agentId, thread);
-  const picked = standingPicks(agentId, thread, item);
-  const key = composerDraftPlaceKey(place);
-  const was = askDrafts.get(key);
-
-  if (
-    was !== undefined &&
-    was.words === words &&
-    was.picked === picked &&
-    (was.pictures === pictures || (was.pictures.length === 0 && pictures.length === 0))
-  ) {
-    return was.draft;
-  }
-
-  const draft: InboxDraft = {
-    ...EMPTY_INBOX_DRAFT,
-    ...picked?.picks,
-    note: words,
-    attachments: pictures.map((picture) => picture.file),
-  };
-
-  askDrafts.set(key, { words, pictures, picked, draft });
-
-  return draft;
-}
-
-function picksOf({ choices, values, steps, press }: InboxDraft): DraftPicks {
-  return { choices, values, steps, press };
-}
-
-function keepAskDraft(place: ThreadPlace, draft: InboxDraft): void {
-  const { agentId, thread } = place;
-  const was = keptDraft(agentId, thread);
-
-  if ((was?.words ?? "") !== draft.note) {
-    keepDraft(
-      agentId,
-      thread,
-      draft.note === "" ? undefined : { words: draft.note, laidFor: was?.laidFor },
-    );
-  }
-
-  const held = keptPictures(agentId, thread);
-
-  if (
-    !samePictures(
-      held.map((picture) => picture.file),
-      draft.attachments,
-    )
-  ) {
-    keepPictures(
-      agentId,
-      thread,
-      draft.attachments.map(
-        (file) => held.find((picture) => picture.file === file) ?? heldPictureOf(file),
-      ),
-    );
-  }
-
-  keepPicks(
-    agentId,
-    thread,
-    inboxDraftHasPicks(draft)
-      ? { picks: picksOf(draft), revision: keptPicks(agentId, thread)?.revision }
-      : undefined,
-  );
-  tellThreadBox(agentId, thread);
-}
-
-function revisionAt(place: AskPlace): number | undefined {
-  return place.kind === COMPOSER_DRAFT_PLACE.AGENT
-    ? keptPicks(place.agentId, place.thread)?.revision
-    : inboxDraftMeta.get(place.itemId)?.revision;
-}
-
-const clearedInboxAt = new Map<string, number>();
-
-const localInboxDrafts = heldValue<LocalDraftsSnapshot>(EMPTY_LOCAL_INBOX_DRAFTS);
-
-const NO_INBOX_DRAFT_AGENTS: ReadonlySet<string> = new Set();
-
-const inboxDraftAgents = heldValue<ReadonlySet<string>>(NO_INBOX_DRAFT_AGENTS);
-
-const keptInboxFiles = new Map<
-  string,
-  { readonly place: InboxDraftPlace; readonly files: readonly AgentAttachment[] }
->();
-
-function keepInboxFiles(): void {
-  const held = new Map<string, readonly AgentAttachment[]>();
-
-  for (const itemId of inboxDraftMeta.keys()) {
-    const files = threads.get(itemId)?.read().draft.attachments ?? [];
-
-    if (files.length > 0) held.set(itemId, files);
-  }
-
-  for (const [itemId, kept] of keptInboxFiles) {
-    if (held.has(itemId)) continue;
-    keptInboxFiles.delete(itemId);
-    keepDraftFiles(kept.place, [], 0);
-  }
-
-  for (const [itemId, files] of held) {
-    const meta = inboxDraftMeta.get(itemId);
-
-    if (meta === undefined || keptInboxFiles.get(itemId)?.files === files) continue;
-    keptInboxFiles.set(itemId, { place: meta.place, files });
-    keepDraftFiles(meta.place, files, meta.updatedAt);
-  }
-}
-
-export function inboxDraftFiles(itemId: string): readonly AgentAttachment[] {
-  return threads.get(itemId)?.read().draft.attachments ?? [];
-}
-
-export function restoreKeptInboxFiles(
-  place: InboxDraftPlace,
-  files: readonly AgentAttachment[],
-  updatedAt: number,
-): void {
-  const own = ownHeldOf(place.itemId);
-
-  if (files.length === 0 || own.read().draft.attachments.length > 0) return;
-  keptInboxFiles.set(place.itemId, { place, files });
-
-  if (!inboxDraftMeta.has(place.itemId)) inboxDraftMeta.set(place.itemId, { place, updatedAt });
-
-  holdOwn(place.itemId, (was) => ({
-    ...was,
-    draft: {
-      ...was.draft,
-      note: withLocalAttachmentMarkers(
-        was.draft.note,
-        files.map((file) => file.name),
-      ),
-      attachments: files,
-    },
-  }));
-  publishLocalInboxDrafts();
-  foldAskDraft(place.itemId);
-}
-
-function inboxDraftIsEmpty(draft: InboxDraft): boolean {
-  return !draftHasContent({
-    text: draft.note,
-    attachmentCount: draft.attachments.length,
-    choices: draft.choices,
-    values: draft.values,
-    steps: draft.steps,
-    press: draft.press,
-  });
-}
-
-function withoutInboxPicks(draft: InboxDraft): InboxDraft {
-  return {
-    ...EMPTY_INBOX_DRAFT,
-    note: draft.note,
-    attachments: draft.attachments,
-  };
-}
-
-function forgetAskPlace(place: AskPlace): void {
-  if (place.kind === COMPOSER_DRAFT_PLACE.AGENT) {
-    clearSentAgentDraft(place.agentId, place.thread);
-
-    return;
-  }
-
-  inboxDraftMeta.delete(place.itemId);
-  clearedInboxAt.set(composerDraftPlaceKey(place), Date.now());
-  publishLocalInboxDrafts();
-}
-
-function clearAskPlace(place: AskPlace, workspaceId: string | undefined): void {
-  forgetAskPlace(place);
-
-  if (workspaceId === undefined) return;
-
-  if (place.kind === COMPOSER_DRAFT_PLACE.AGENT)
-    composerDraftSync.clearAgentDraft(workspaceId, place);
-  else composerDraftSync.clearInboxDraft(workspaceId, place);
-}
-
-function sentAskPlace(place: AskPlace): ComposerDraftClear {
-  forgetAskPlace(place);
-
-  return place.kind === COMPOSER_DRAFT_PLACE.AGENT
-    ? composerDraftSync.clearAgentDraftOnSend(place)
-    : composerDraftSync.clearInboxDraftOnSend(place);
-}
-
-function noteAskDraft(
-  place: AskPlace,
-  draft: InboxDraft,
-  revision: number | undefined,
-  workspaceId: string | undefined,
-): void {
-  if (place.kind === COMPOSER_DRAFT_PLACE.AGENT) {
-    const picked = inboxDraftHasPicks(draft) ? { picks: picksOf(draft), revision } : undefined;
-    keepPicks(place.agentId, place.thread, picked);
-
-    if (workspaceId !== undefined) {
-      composerDraftSync.noteAgentDraft(workspaceId, place, draft.note, draft.attachments, picked);
-    }
-
-    return;
-  }
-
-  inboxDraftMeta.set(place.itemId, { place, revision, updatedAt: Date.now() });
-  clearedInboxAt.delete(composerDraftPlaceKey(place));
-  publishLocalInboxDrafts();
-
-  if (workspaceId !== undefined) {
-    composerDraftSync.noteInboxDraft(workspaceId, place, draft, revision);
-  }
-}
-
-function syncAskDraftChange(
-  place: AskPlace,
-  draft: InboxDraft,
-  workspaceId: string | undefined,
-  revision: number | undefined,
-): void {
-  if (inboxDraftIsEmpty(draft)) clearAskPlace(place, workspaceId);
-  else noteAskDraft(place, draft, revision, workspaceId);
-}
-
-function foldAskDraft(itemId: string, known?: string | undefined): void {
-  const at = askThreads.get(itemId);
-  const item = askItems.get(itemId);
-  const meta = inboxDraftMeta.get(itemId);
-  const workspaceId = known ?? meta?.workspaceId;
-
-  if (at === undefined || item === undefined || meta === undefined || workspaceId === undefined) {
-    return;
-  }
-
-  const own = threads.get(itemId);
-  const kept = own?.read().draft ?? EMPTY_INBOX_DRAFT;
-  const standing = item.status === INBOX_STATUS.OPEN && meta.revision === item.revision;
-
-  const left: InboxDraft = {
-    ...(standing ? kept : withoutInboxPicks(kept)),
-    note: leftAskWords(item, kept.note),
-  };
-
-  const was = threadAskDraft(at, item);
-  const takesPicks = !inboxDraftHasPicks(was) && inboxDraftHasPicks(left);
-
-  const folded: InboxDraft = {
-    ...(takesPicks ? left : was),
-    note: [was.note, left.note].filter((each) => each !== "").join("\n"),
-    attachments: [...was.attachments, ...left.attachments],
-  };
-
-  if (own !== undefined) own.set({ ...own.read(), draft: EMPTY_INBOX_DRAFT });
-  forgetAskPlace(meta.place);
-
-  composerDraftSync.clearInboxDraft(workspaceId, meta.place);
-
-  if (inboxDraftIsEmpty(left)) return;
-  keepAskDraft(at, folded);
-  noteAskDraft(at, folded, takesPicks ? meta.revision : revisionAt(at), workspaceId);
-}
-
-export function placeThreadAsks(
-  items: readonly InboxItem[],
-  workspaceOf: (agentId: string) => string | undefined,
-): void {
-  for (const item of items) {
-    if (threadAskOf(item) !== undefined) foldAskDraft(item.id, workspaceOf(item.agentId));
-  }
-
-  lapseAskPicks(items, workspaceOf);
-}
-
-function lapseAskPicks(
-  items: readonly InboxItem[],
-  workspaceOf: (agentId: string) => string | undefined,
-): void {
-  for (const { agentId, thread } of lapseThreadPicks(items)) {
-    const workspaceId = workspaceOf(agentId);
-
-    if (workspaceId === undefined) continue;
-
-    composerDraftSync.noteAgentDraft(
-      workspaceId,
-      { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId, thread },
-      keptDraft(agentId, thread)?.words ?? "",
-      keptPictures(agentId, thread).map((picture) => picture.file),
-    );
-  }
-}
-
-function inboxDraftHasPicks(draft: InboxDraft): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.some(({ value }) => String(value).trim() !== "") ||
-    (draft.steps?.length ?? 0) > 0 ||
-    draft.press !== undefined
-  );
-}
+const NO_THREAD = heldValue(NO_ANSWER);
 
 function sameInboxPicks(one: InboxDraft, other: InboxDraft): boolean {
   return (
@@ -612,164 +197,37 @@ function sameInboxPicks(one: InboxDraft, other: InboxDraft): boolean {
   );
 }
 
-function clearAskPicks(
-  itemId: string,
-  place: AskPlace,
-  workspaceId: string | undefined,
+function draftRevision(
+  item: InboxItem,
+  was: InboxDraft,
+  next: InboxDraft,
   revision: number | undefined,
-): void {
-  const current = heldNow(itemId).draft;
+): number | undefined {
+  if (!draftHoldsPicks(next)) return undefined;
 
-  if (!inboxDraftHasPicks(current)) return;
-
-  const remaining = withoutInboxPicks(current);
-  hold(itemId, (was) => ({ ...was, draft: remaining }));
-  syncAskDraftChange(place, remaining, workspaceId, revision);
+  return sameInboxPicks(was, next) ? revision : item.revision;
 }
 
-function sameAgents(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
-  return one.size === other.size && [...one].every((agentId) => other.has(agentId));
+function heldOf(item: InboxItem): HeldValue<InboxAnswer> {
+  return answerHeldOf(item, heldPictureOf);
 }
 
-function publishLocalInboxDrafts(): void {
-  const entries: ListedComposerDraft[] = [];
+function clearAskPicks(item: InboxItem, place: AskPlace): void {
+  const held = heldOf(item);
 
-  for (const [itemId, meta] of inboxDraftMeta) {
-    const held = threads.get(itemId)?.read().draft;
-
-    if (held === undefined) continue;
-    const placeKey = composerDraftPlaceKey(meta.place);
-
-    const draft: ListedComposerDraft = {
-      placeKey,
-      place: meta.place,
-      text: held.note,
-      attachmentCount: held.attachments.length,
-      choices: held.choices,
-      values: held.values,
-      ...(held.steps === undefined ? undefined : { steps: held.steps }),
-      ...(held.press === undefined ? undefined : { press: held.press }),
-      ...(meta.revision === undefined ? undefined : { revision: meta.revision }),
-      updatedAt: meta.updatedAt,
-    };
-
-    if (draftHasContent(draft)) entries.push(draft);
-  }
-
-  keepInboxFiles();
-  const drafting = new Set(entries.map((draft) => draft.place.agentId));
-
-  if (!sameAgents(inboxDraftAgents.read(), drafting)) {
-    inboxDraftAgents.set(drafting.size === 0 ? NO_INBOX_DRAFT_AGENTS : drafting);
-  }
-
-  localInboxDrafts.set(
-    entries.length === 0 && clearedInboxAt.size === 0
-      ? EMPTY_LOCAL_INBOX_DRAFTS
-      : { drafts: entries, cleared: new Map(clearedInboxAt) },
+  if (!draftHoldsPicks(held.read().draft)) return;
+  settleDraft(
+    held,
+    place,
+    (was) => ({ ...was, draft: withoutInboxPicks(was.draft) }),
+    item.revision,
   );
-}
-
-export function useLocalInboxDrafts(): LocalDraftsSnapshot {
-  return useHeldValue(localInboxDrafts);
-}
-
-export const heardLocalInboxDrafts = localInboxDrafts.subscribe;
-
-export const localInboxDraftsNow = localInboxDrafts.read;
-
-export function useLocalInboxDraftAgents(): ReadonlySet<string> {
-  return useHeldValue(inboxDraftAgents);
-}
-
-export function discardInboxDraft(place: InboxDraftPlace): void {
-  const placeKey = composerDraftPlaceKey(place);
-  inboxDraftMeta.delete(place.itemId);
-  clearedInboxAt.set(placeKey, Date.now());
-
-  holdOwn(place.itemId, (was) => ({ ...was, draft: EMPTY_INBOX_DRAFT, note: undefined }));
-  publishLocalInboxDrafts();
-}
-
-function ownHeldOf(itemId: string): HeldValue<ThreadHeld> {
-  const kept = threads.get(itemId);
-
-  if (kept !== undefined) return kept;
-  const made = heldValue(NOTHING_HELD);
-  threads.set(itemId, made);
-
-  return made;
-}
-
-function holdOwn(itemId: string, change: (was: ThreadHeld) => ThreadHeld): void {
-  const own = threads.get(itemId);
-
-  if (own === undefined) return;
-  const next = change(own.read());
-
-  if (next !== own.read()) own.set(next);
-}
-
-const shownThreads = new Map<string, HeldValue<ThreadHeld>>();
-
-function heldOf(itemId: string): HeldValue<ThreadHeld> {
-  const kept = shownThreads.get(itemId);
-
-  if (kept !== undefined) return kept;
-  const own = ownHeldOf(itemId);
-
-  let shown:
-    | { readonly own: ThreadHeld; readonly draft: InboxDraft; readonly held: ThreadHeld }
-    | undefined;
-
-  const read = (): ThreadHeld => {
-    const base = own.read();
-    const at = askThreads.get(itemId);
-
-    if (at === undefined) return base;
-    const draft = threadAskDraft(at, askItems.get(itemId));
-
-    if (shown?.own === base && shown.draft === draft) return shown.held;
-    shown = { own: base, draft, held: { ...base, draft } };
-
-    return shown.held;
-  };
-
-  const made: HeldValue<ThreadHeld> = {
-    subscribe: (listener) => {
-      const ownGone = own.subscribe(listener);
-      const draftsGone = heardDrafts(listener);
-
-      return () => {
-        ownGone();
-        draftsGone();
-      };
-    },
-    tell: own.tell,
-    read,
-    set: (next) => {
-      const at = askThreads.get(itemId);
-
-      if (at === undefined) {
-        own.set(next);
-
-        return;
-      }
-
-      if (next.draft !== read().draft) keepAskDraft(at, next.draft);
-      own.set({ ...next, draft: own.read().draft });
-    },
-  };
-
-  shownThreads.set(itemId, made);
-
-  return made;
 }
 
 function answerOut(
   held: {
-    readonly sending: ThreadHeld["sending"];
-    readonly taken?: ThreadHeld["taken"] | undefined;
+    readonly sending: InboxAnswer["sending"];
+    readonly taken?: InboxAnswer["taken"] | undefined;
   },
   askId: string,
 ): boolean {
@@ -781,24 +239,12 @@ function answerOut(
   );
 }
 
-function dropAnswersTo(itemId: string, askId: string | undefined): void {
-  if (askId === undefined) return;
-
-  for (const line of undeliveredOnItem(itemId)) {
-    if (line.answers?.ask === askId && !undeliveredHoldsWords(line)) dropUndelivered(line.key);
-  }
-}
-
-function heldNow(itemId: string): ThreadHeld {
-  return threads.has(itemId) || askThreads.has(itemId) ? heldOf(itemId).read() : NOTHING_HELD;
-}
-
 export function pendingThreadFile(
   itemId: string,
   attachmentId: string,
   thread: readonly InboxMessage[] | undefined,
 ): InboxHeldFile | undefined {
-  const sending = heldNow(itemId).sending.values();
+  const sending = inboxAnswerOf(itemId).sending.values();
 
   const undelivered = undeliveredOnItem(itemId).map(
     (line): InboxSending => ({
@@ -813,109 +259,43 @@ export function pendingThreadFile(
   return inboxSendingFile([...sending, ...undelivered], attachmentId, thread);
 }
 
-function hold(itemId: string, change: (was: ThreadHeld) => ThreadHeld): void {
-  const thread = heldOf(itemId);
-  const was = thread.read();
-  const next = change(was);
-  thread.set(next);
-
-  if (next.sending === was.sending && next.taken === was.taken) return;
-  const out = sends.read();
-
-  if (next.sending.size === 0) {
-    if (!out.has(itemId)) return;
-    const rest = new Map(out);
-    rest.delete(itemId);
-    sends.set(rest);
-
-    return;
-  }
-
-  sends.set(new Map(out).set(itemId, { sending: next.sending, taken: next.taken ?? NONE_TAKEN }));
+function hold(item: InboxItem, change: (was: InboxAnswer) => InboxAnswer): void {
+  const held = heldOf(item);
+  held.set(change(held.read()));
 }
 
 function letGoCarriedCloses(items: readonly Pick<InboxItem, "id" | "status">[]): void {
-  const carried = items.filter(
-    (item) =>
-      item.status !== INBOX_STATUS.OPEN &&
-      [...(sends.read().get(item.id)?.sending.values() ?? [])].some(
-        (sending) => sending.kind === INBOX_SENDING.CLOSE,
-      ),
-  );
-
-  for (const item of carried) {
-    hold(item.id, (was) => ({
-      ...was,
-      sending: new Map(
-        [...was.sending].filter(([, sending]) => sending.kind !== INBOX_SENDING.CLOSE),
-      ),
-    }));
+  for (const item of items) {
+    if (item.status !== INBOX_STATUS.OPEN) letGoCloses(item.id);
   }
 }
 
 function letGoCloses(itemId: string): void {
-  if (!threads.has(itemId)) return;
-  hold(itemId, (was) => ({
-    ...was,
-    sending: new Map(
-      [...was.sending].filter(([, sending]) => sending.kind !== INBOX_SENDING.CLOSE),
-    ),
-  }));
+  changeInboxAnswer(itemId, (was) => {
+    const left = [...was.sending].filter(([, sending]) => sending.kind !== INBOX_SENDING.CLOSE);
+
+    return left.length === was.sending.size ? was : { ...was, sending: new Map(left) };
+  });
 }
 
 export function pressFromNotification(press: ThreadPushPress): void {
-  hold(press.itemId, (was) => ({ ...was, pressed: press }));
+  changeInboxAnswer(press.itemId, (was) => ({ ...was, pressed: press }));
 }
 
-export function applyRemoteInboxDraft(
-  itemId: string,
-  row: ComposerDraftRow,
-  files?: readonly AgentAttachment[],
-): void {
-  if (row.place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-    inboxDraftMeta.set(itemId, {
-      place: row.place,
-      revision: row.revision ?? undefined,
-      updatedAt: row.updatedAt,
-      workspaceId: row.workspaceId,
-    });
-    clearedInboxAt.delete(composerDraftPlaceKey(row.place));
-  }
-
-  ownHeldOf(itemId);
-  holdOwn(itemId, (was) => {
-    const next = inboxDraftFromCloud(row, files ?? was.draft.attachments);
-
-    return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
-  });
-  publishLocalInboxDrafts();
-  foldAskDraft(itemId);
-}
-
-export function clearRemoteInboxDraft(itemId: string): void {
-  holdOwn(itemId, (was) => {
-    const next = inboxDraftClearedFromCloud([]);
-
-    return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
-  });
-  publishLocalInboxDrafts();
-}
-
-export function clearInboxDraftsOnSignOut(): void {
-  askThreads.clear();
-  askItems.clear();
-  askDrafts.clear();
-
-  for (const thread of threads.values()) thread.set(NOTHING_HELD);
-  threads.clear();
-  shownThreads.clear();
-  inboxDraftMeta.clear();
-  clearedInboxAt.clear();
-  keptInboxFiles.clear();
-  inboxDraftAgents.set(NO_INBOX_DRAFT_AGENTS);
-  localInboxDrafts.set(EMPTY_LOCAL_INBOX_DRAFTS);
-  sends.set(new Map());
+export function clearInboxDrafts(): void {
+  clearInboxAnswers();
   refusedMessagesKept.clear();
+  refusedStartsKept.clear();
+  clearStarts();
+}
+
+export function useInboxDraftsSignOut(signedIn: boolean): void {
+  const wasSignedIn = useRef(signedIn);
+
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn) clearInboxDrafts();
+    wasSignedIn.current = signedIn;
+  }, [signedIn]);
 }
 
 function useReader(): InboxReader | undefined {
@@ -933,7 +313,7 @@ function useReader(): InboxReader | undefined {
 export function useSendsDrawnOnRows<Group extends { readonly items: readonly InboxRow[] }>(
   groups: readonly Group[],
 ): readonly Group[] {
-  const store = useHeldValue(sends);
+  const store = useHeldValue(inboxSends);
   const starts = useStartsOut();
   const reader = useReader();
   useEffect(() => {
@@ -1039,28 +419,13 @@ export function useRefusedMessagesKept(): void {
 
       if (refusedMessagesKept.has(send.key)) continue;
       refusedMessagesKept.add(send.key);
-      keepUndelivered(readerId, {
-        key: send.key,
-        taskId: send.taskId,
-        itemId: send.itemId,
-        text: send.text,
-        attachments: [],
-        files: 0,
-        ...(send.answers === undefined ? undefined : { answers: send.answers }),
-        ...(send.revision === undefined ? undefined : { revision: send.revision }),
-        at: send.at,
-        why: refusedWords(send.failure),
-        failed: {
-          failure: send.failure,
-          ...(send.cause === undefined ? undefined : { cause: send.cause }),
-        },
-      });
+      keepUndelivered(readerId, undeliveredOfRefused(send));
     }
   }, [readerId, refused]);
 }
 
 function sendingOn(
-  store: ReturnType<typeof sends.read>,
+  store: ReadonlyMap<string, ThreadSends>,
   starts: ReadonlyMap<string, readonly InboxSending[]>,
   itemId: string,
 ): readonly InboxSending[] {
@@ -1073,7 +438,7 @@ function sendingOn(
 export function useSendsDrawn<Group extends { readonly items: readonly InboxItem[] }>(
   groups: readonly Group[],
 ): readonly Group[] {
-  const store = useHeldValue(sends);
+  const store = useHeldValue(inboxSends);
   const starts = useStartsOut();
   const reader = useReader();
   useEffect(() => {
@@ -1108,7 +473,7 @@ export interface UndeliveredShown {
 export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
   const reader = useReader();
   const all = useUndelivered(reader?.userId);
-  const thread = heldOf(item.id);
+  const thread = ownAnswerHeld(item.id);
   const sending = useHeldValue(thread, (held) => held.sending);
   const startOut = useHeldValue(thread, (held) => held.startOut);
   const started = useStartsOut().get(item.id);
@@ -1186,7 +551,7 @@ export interface ThreadDraftShown {
 }
 
 export interface ThreadAnswer {
-  readonly itemId: string;
+  readonly item: InboxItem;
   readonly shownWith: (draft: InboxDraft) => Omit<ThreadDraftShown, "draft">;
   readonly onDraft: (draft: InboxDraft | ((now: InboxDraft) => InboxDraft)) => void;
   readonly note: string | undefined;
@@ -1204,8 +569,6 @@ export interface ThreadAnswer {
   readonly deleteUndelivered: (key: string) => void;
 }
 
-const starting = new Set<string>();
-
 export function useThreadAnswer(
   listed: {
     readonly holder: InboxAnyHolder;
@@ -1222,8 +585,13 @@ export function useThreadAnswer(
   const settled = useSettleUndo();
   const { item } = listed;
   const itemId = item.id;
-  const threadPlace = threadAskOf(item);
-  const holding = heldOf(itemId);
+
+  const threadPlace = useMemo(
+    () => threadAskOf({ agentId: item.agentId, chatThread: item.chatThread }),
+    [item.agentId, item.chatThread],
+  );
+
+  const holding = useMemo(() => heldOf(item), [item]);
   const note = useHeldValue(holding, (held) => held.note);
   const asNew = useHeldValue(holding, (held) => held.asNew === true);
   const nodding = useHeldValue(holding, (held) => held.nodding);
@@ -1250,96 +618,36 @@ export function useThreadAnswer(
 
   useEffect(() => {
     if (threadPlace === undefined) return;
-    foldAskDraft(itemId, workspaceId);
-    lapseAskPicks([item], () => workspaceId);
-  }, [itemId, threadPlace, workspaceId, item]);
-
-  useEffect(
-    () => () =>
-      threadPlace === undefined
-        ? composerDraftSync.flushInboxDraft(itemId)
-        : composerDraftSync.flushAgentDraft(threadPlace.agentId, threadPlace.thread),
-    [itemId, threadPlace],
-  );
+    placeThreadAsks([item], heldPictureOf);
+  }, [threadPlace, item]);
 
   const onDraft = useCallback(
     (next: InboxDraft | ((now: InboxDraft) => InboxDraft)) => {
-      let prevDraft: InboxDraft | undefined;
-      let nextDraft: InboxDraft | undefined;
-      const prevRevision = revisionAt(draftPlace);
-      const picksLapsed = prevRevision !== undefined && prevRevision !== item.revision;
-
-      hold(itemId, (was) => {
-        prevDraft = was.draft;
+      holdDraft(heldOf(item), draftPlace, (was, revision) => {
+        const picksLapsed = revision !== undefined && revision !== item.revision;
         const rawNext = Predicate.isFunction(next) ? next(was.draft) : next;
 
-        nextDraft =
+        const draft =
           picksLapsed && sameInboxPicks(was.draft, rawNext) ? withoutInboxPicks(rawNext) : rawNext;
 
         return {
-          ...was,
-          draft: nextDraft,
-          note: undefined,
+          answer: { ...was, draft, note: undefined },
+          revision: draftRevision(item, was.draft, draft, revision),
         };
       });
-
-      if (nextDraft !== undefined && prevDraft !== undefined) {
-        const nextRevision = !inboxDraftHasPicks(nextDraft)
-          ? undefined
-          : sameInboxPicks(prevDraft, nextDraft)
-            ? prevRevision
-            : item.revision;
-
-        noteAskDraft(
-          draftPlace,
-          nextDraft,
-          nextRevision,
-          sameInboxCloudContent(prevDraft, nextDraft) ? undefined : workspaceId,
-        );
-      }
     },
-    [itemId, item.revision, workspaceId, draftPlace],
+    [item, draftPlace],
   );
 
   const refuse = (key: string, sent: InboxDraft, words: string) => {
-    hold(itemId, (was) => {
+    hold(item, (was) => {
       const sending = new Map(was.sending);
       sending.delete(key);
 
-      const typed = emptyDraft(was.draft) ? sent : was.draft;
+      const typed = was.sending.has(key) && emptyDraft(was.draft) ? sent : was.draft;
 
       return { ...was, draft: typed, sending, note: words };
     });
-  };
-
-  const isQueued = (key: string): boolean => {
-    const state = queryClient.getQueryData(appStateQuery.queryKey);
-
-    return state !== undefined && selectQueuedMessageSends(state).some((each) => each.key === key);
-  };
-
-  const undelivered = (
-    line: Omit<UndeliveredReply, "why">,
-    words: string,
-    heard: boolean,
-    failed?: UndeliveredReply["failed"],
-  ) => {
-    replyLetGo(line.key);
-    hold(itemId, (was) => {
-      const sending = new Map(was.sending);
-      sending.delete(line.key);
-
-      return { ...was, sending, note: heard ? words : was.note };
-    });
-
-    if (!heard && isQueued(line.key)) return;
-
-    if (readerId !== undefined)
-      keepUndelivered(readerId, {
-        ...line,
-        why: heard ? words : UNHEARD_UNDELIVERED,
-        ...(failed === undefined ? undefined : { failed }),
-      });
   };
 
   const donateThreadManager = () => {
@@ -1355,7 +663,7 @@ export function useThreadAnswer(
 
   const sendReply = (sent: ReplySent, key: string, at: number, onAccepted?: () => void) => {
     replyPressed(key, sent.attachments.length > 0);
-    hold(itemId, (was) => ({
+    hold(item, (was) => ({
       ...was,
       note: undefined,
       sending: new Map(was.sending).set(key, {
@@ -1378,74 +686,42 @@ export function useThreadAnswer(
       files: sent.attachments.length,
       answers: sent.answers,
       revision: sent.revision,
-      clearsDraft: sent.clearsDraft,
       at,
     };
 
-    let heard = true;
-    let failed: UndeliveredReply["failed"];
-    write(
-      () =>
-        acts[ACT_KIND.AGENTS_INBOX_MESSAGE]({
-          itemId,
-          text: sent.text,
-          ...(sent.attachments.length === 0 ? undefined : { attachments: [...sent.attachments] }),
-          ...(sent.answers === undefined ? undefined : { answers: sent.answers }),
-          ...(sent.revision === undefined ? undefined : { revision: sent.revision }),
-          ...(sent.clearsDraft === undefined ? undefined : { clearsDraft: sent.clearsDraft }),
-          clientKey: key,
-        }).then(
-          (answer) => {
-            if ("failure" in answer) {
-              heard = answer.failure !== AGENT_CALL_FAILURE.UNANSWERED;
-              failed = {
-                failure: answer.failure,
-                ...(answer.cause === undefined ? undefined : { cause: answer.cause }),
-              };
-            } else {
-              heard = true;
-              failed = undefined;
-            }
+    void sendInboxReply({ acts, write, readerId, queryClient }, line, {
+      refused: (words, heard) => {
+        replyLetGo(key);
+        hold(item, (was) => {
+          const sending = new Map(was.sending);
+          sending.delete(key);
 
-            return answer;
-          },
-          (cause: unknown) => {
-            heard = heardRefusal(cause);
-            failed = undefined;
-            throw cause;
-          },
-        ),
-      {
-        refused: (answer) => ("failure" in answer ? refusedWords(answer.failure) : undefined),
-        unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-        inPlace: (words) => undelivered(line, words, heard, failed),
-        went: sent.answers === undefined ? BUZZ.LIGHT : BUZZ.SUCCESS,
-        done: () => {
-          dropUndelivered(key);
-          dropAnswersTo(itemId, sent.answers?.ask);
-          hold(itemId, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
-          donateThreadManager();
-          onAccepted?.();
-        },
+          return { ...was, sending, note: heard ? words : was.note };
+        });
       },
-    );
+      done: () => {
+        hold(item, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
+        donateThreadManager();
+        onAccepted?.();
+      },
+    });
   };
 
   const sendDraft = (sending: InboxDraft, fromBox: boolean, ticks = true) => {
     const unreadable = unreadableNumber(thread, sending);
 
     if (unreadable !== undefined) {
-      hold(itemId, (was) => ({ ...was, note: unreadableWords(unreadable) }));
+      hold(item, (was) => ({ ...was, note: unreadableWords(unreadable) }));
       buzz(BUZZ.ERROR);
 
       return false;
     }
 
-    const message = inboxThreadSend(thread, sending, readers, ticks);
+    const message = inboxItemReply(item, sending, readerId, ticks);
 
     if (message === undefined) {
       const missing = inboxMissing(thread, sending, readers, ticks);
-      hold(itemId, (was) => ({
+      hold(item, (was) => ({
         ...was,
         note: missing === undefined ? undefined : missingWords(missing),
       }));
@@ -1456,41 +732,45 @@ export function useThreadAnswer(
 
     const asked = message.answers?.ask;
 
-    if (!fromBox && asked !== undefined && answerOut(heldNow(itemId), asked)) return false;
+    if (!fromBox && asked !== undefined && answerOut(heldOf(item).read(), asked)) return false;
 
-    const sent = { ...message, revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined };
-    const edited = fromBox ? heldNow(itemId).edited : undefined;
-    const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
+    const edited = fromBox ? heldOf(item).read().edited : undefined;
+    const key = edited?.words === sentReplyWords(message) ? edited.key : randomUUID();
 
     const clears = fromBox || !emptyDraft(sending);
 
     if (clears) {
-      hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
+      settleDraft(
+        heldOf(item),
+        draftPlace,
+        ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }),
+        undefined,
+      );
     }
 
     sendReply(
-      clears ? { ...sent, clearsDraft: sentAskPlace(draftPlace) } : sent,
+      message,
       key,
       Date.now(),
-      fromBox ? undefined : () => clearAskPicks(itemId, draftPlace, workspaceId, item.revision),
+      fromBox ? undefined : () => clearAskPicks(item, draftPlace),
     );
 
     return true;
   };
 
-  const send = (pressed?: InboxDraft) => sendDraft(pressed ?? heldNow(itemId).draft, true);
+  const send = (pressed?: InboxDraft) => sendDraft(pressed ?? heldOf(item).read().draft, true);
   const sendAnswer = (answer: InboxDraft) => sendDraft(answer, false);
 
   const sendPick = (answer: InboxDraft) => {
-    const held = heldNow(itemId);
+    const held = heldOf(item).read();
 
     return sendAnswer(answerWithBox(answer, held.draft, held.asNew === true));
   };
 
   const resolve = () => {
     const key = randomUUID();
-    const draft = heldNow(itemId).draft;
-    hold(itemId, (was) => ({
+    const draft = heldOf(item).read().draft;
+    hold(item, (was) => ({
       ...was,
       note: undefined,
       sending: new Map(was.sending).set(key, {
@@ -1515,17 +795,17 @@ export function useThreadAnswer(
           refuse(key, draft, words);
         },
         went: BUZZ.SUCCESS,
-        done: () => clearAskPicks(itemId, draftPlace, workspaceId, item.revision),
+        done: () => clearAskPicks(item, draftPlace),
       },
     );
   };
 
   const nod = (opened: boolean) => {
-    if (heldNow(itemId).nodding !== undefined) return;
+    if (heldOf(item).read().nodding !== undefined) return;
     const key = randomUUID();
     let taken = false;
-    const ours = () => heldNow(itemId).nodding === key;
-    hold(itemId, (was) => ({ ...was, note: undefined, nodding: key }));
+    const ours = () => heldOf(item).read().nodding === key;
+    hold(item, (was) => ({ ...was, note: undefined, nodding: key }));
     const withdraw = opened ? () => undefined : settled([{ item, key }], SETTLE.ACKNOWLEDGE);
     void write(
       () =>
@@ -1548,14 +828,14 @@ export function useThreadAnswer(
               : NOT_ACKNOWLEDGED,
         unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
         inPlace: (words) => {
-          if (ours()) hold(itemId, (was) => ({ ...was, note: words }));
+          if (ours()) hold(item, (was) => ({ ...was, note: words }));
         },
         went: opened ? undefined : BUZZ.SUCCESS,
       },
     ).then((went) => {
-      if (ours()) hold(itemId, (was) => ({ ...was, nodding: undefined }));
+      if (ours()) hold(item, (was) => ({ ...was, nodding: undefined }));
 
-      if (went && taken) clearAskPicks(itemId, draftPlace, workspaceId, item.revision);
+      if (went && taken) clearAskPicks(item, draftPlace);
 
       if (!went || !taken) withdraw();
     });
@@ -1568,120 +848,84 @@ export function useThreadAnswer(
 
   useEffect(() => {
     if (readerId === undefined || glance) return;
-    const opening = nodOnOpen(opened.current, inboxRowOf(item), readerId, heldNow(itemId).draft);
+
+    const opening = nodOnOpen(
+      opened.current,
+      inboxRowOf(item),
+      readerId,
+      heldOf(item).read().draft,
+    );
+
     opened.current = opening.opened;
 
     if (opening.nods) nod(true);
   }, [itemId, item.revision, readerId, glance, settlesOnOpen]);
 
   const setAsNew = useCallback(
-    (on: boolean) => hold(itemId, (was) => ({ ...was, asNew: on, note: undefined })),
-    [itemId],
+    (on: boolean) => hold(item, (was) => ({ ...was, asNew: on, note: undefined })),
+    [item],
   );
 
   const startUnder = (text: string, attachments: readonly AgentAttachment[], key: string) => {
-    if (starting.has(itemId)) return;
-    starting.add(itemId);
-    const at = undeliveredLine(key)?.at ?? Date.now();
-    let startedId: string | undefined;
-    let heard = true;
+    if (startUnderWay(itemId)) return;
 
-    const from =
-      workspaceId !== undefined
-        ? { itemId, workspaceId, taskId: holderTask(listed.holder)?.id ?? null }
-        : undefined;
-
-    hold(itemId, (was) => ({
+    hold(item, (was) => ({
       ...was,
       note: undefined,
       started: { key, words: text, attachments },
       startOut: key,
     }));
-    void write(
-      () =>
-        acts[ACT_KIND.AGENTS_INBOX_START]({
-          agentId: item.agentId,
-          text,
-          ...(attachments.length === 0 ? undefined : { attachments: [...attachments] }),
-          clientKey: key,
-          ...(from === undefined ? undefined : { from }),
-        }).then(
-          (answer) => {
-            if (!("failure" in answer)) startedId = answer.item.id;
-            else heard = answer.failure !== AGENT_CALL_FAILURE.UNANSWERED;
-
-            return answer;
-          },
-          (cause: unknown) => {
-            heard = heardRefusal(cause);
-            throw cause;
-          },
-        ),
+    void sendInboxStart(
+      { acts, write, readerId },
+      { agentId: item.agentId, workspaceId },
       {
-        refused: (answer) => ("failure" in answer ? refusedWords(answer.failure) : undefined),
-        unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-        inPlace: (words) => {
-          hold(itemId, (was) => ({ ...was, note: heard ? words : was.note }));
-
-          if (readerId === undefined) return;
-          keepUndelivered(readerId, {
-            key,
-            taskId: holderTask(listed.holder)?.id ?? null,
-            itemId,
-            text,
-            attachments,
-            files: attachments.length,
-            at,
-            why: heard ? words : UNHEARD_UNDELIVERED,
-            startsThread: true,
-          });
-        },
-        went: BUZZ.SUCCESS,
-        done: () => dropUndelivered(key),
+        key,
+        taskId,
+        itemId,
+        text,
+        attachments,
+        files: attachments.length,
+        at: undeliveredLine(key)?.at ?? Date.now(),
       },
-    ).then((went) => {
-      starting.delete(itemId);
-      hold(itemId, ({ startOut: _out, ...was }) => {
-        if (!was.sending.has(key)) return was;
-        const sending = new Map(was.sending);
-        sending.delete(key);
+      {
+        refused: (words, heard) =>
+          hold(item, (was) => ({ ...was, note: heard ? words : was.note })),
+        ended: (startedId) => {
+          hold(item, ({ startOut: _out, ...was }) => {
+            if (!was.sending.has(key)) return was;
+            const sending = new Map(was.sending);
+            sending.delete(key);
 
-        return { ...was, sending };
-      });
+            return { ...was, sending };
+          });
 
-      if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
-      donateThreadManager();
-      hold(itemId, ({ started: _sent, ...was }) => was);
-      onStarted?.(startedId);
-    });
+          if (startedId === undefined || heldOf(item).read().started?.key !== key) return;
+          donateThreadManager();
+          hold(item, ({ started: _sent, ...was }) => was);
+          onStarted?.(startedId);
+        },
+      },
+    );
   };
 
   const start = (sending: InboxDraft): boolean => {
     const text = sending.note.trim();
 
-    if (text === "" || starting.has(itemId)) return false;
+    if (text === "" || startUnderWay(itemId)) return false;
     const { attachments } = sending;
-    const before = heldNow(itemId).started;
+    const before = heldOf(item).read().started;
 
     const key =
       before?.words === text && samePictures(before.attachments, attachments)
         ? before.key
         : randomUUID();
 
-    let clearedDraft: InboxDraft | undefined;
-    hold(itemId, (was) => {
-      clearedDraft = { ...was.draft, note: "", attachments: [] };
-
-      return {
-        ...was,
-        draft: clearedDraft,
-        asNew: false,
-      };
-    });
-
-    if (clearedDraft !== undefined) {
-      syncAskDraftChange(draftPlace, clearedDraft, workspaceId, item.revision);
-    }
+    settleDraft(
+      heldOf(item),
+      draftPlace,
+      (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] }, asNew: false }),
+      item.revision,
+    );
 
     startUnder(text, attachments, key);
 
@@ -1696,7 +940,7 @@ export function useThreadAnswer(
     emptyDraft(held);
 
   const sendTyped = (typed: string): boolean => {
-    const now = heldNow(itemId);
+    const now = heldOf(item).read();
     const sending = { ...now.draft, note: typed };
 
     if (now.asNew === true) return start(sending);
@@ -1727,41 +971,31 @@ export function useThreadAnswer(
       return;
     }
 
-    if (heldNow(itemId).sending.has(key)) return;
-    sendReply(line, key, line.at);
+    if (heldOf(item).read().sending.has(key)) return;
+    const revision = undeliveredRetryRevision(item, line);
+    sendReply({ ...line, revision }, key, line.at);
   };
 
   const editUndelivered = (key: string) => {
     const line = undeliveredLine(key);
 
     if (line === undefined) return;
-    const prevRevision = revisionAt(draftPlace);
     const went = undeliveredDraft(thread, line);
-    let prevDraft: InboxDraft | undefined;
-    let restoredDraft: InboxDraft | undefined;
-    hold(itemId, (was) => {
-      prevDraft = was.draft;
-      restoredDraft = undeliveredTakenBack(was.draft, went);
+    holdDraft(heldOf(item), draftPlace, (was, revision) => {
+      const draft = undeliveredTakenBack(was.draft, went);
 
       return {
-        ...was,
-        draft: restoredDraft,
-        note: undefined,
-        ...(line.startsThread === true
-          ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
-          : { edited: { key, words: sentWords(line) } }),
+        answer: {
+          ...was,
+          draft,
+          note: undefined,
+          ...(line.startsThread === true
+            ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
+            : { edited: { key, words: sentReplyWords(line) } }),
+        },
+        revision: draftRevision(item, was.draft, draft, revision),
       };
     });
-
-    if (restoredDraft !== undefined && prevDraft !== undefined) {
-      const nextRevision = !inboxDraftHasPicks(restoredDraft)
-        ? undefined
-        : sameInboxPicks(prevDraft, restoredDraft)
-          ? prevRevision
-          : item.revision;
-
-      syncAskDraftChange(draftPlace, restoredDraft, workspaceId, nextRevision);
-    }
 
     dropUndelivered(key);
     void acts[ACT_KIND.AGENTS_INBOX_UNSEND]({ itemId, clientKey: key }).catch(() => undefined);
@@ -1777,13 +1011,13 @@ export function useThreadAnswer(
     const sending = pressedDraft(thread, notified);
 
     if (sending === undefined && reading) return;
-    hold(itemId, ({ pressed: _taken, ...was }) => was);
+    hold(item, ({ pressed: _taken, ...was }) => was);
 
     if (sending !== undefined) sendDraft(sending, true, false);
   }, [notified, glance, reading, item.thread]);
 
   return {
-    itemId,
+    item,
     shownWith: (held) => ({
       answerReady:
         unreadableNumber(thread, held) !== undefined ||
@@ -1809,13 +1043,19 @@ export function useThreadAnswer(
 
 export function useStartsAsNew(itemId: string | undefined): boolean {
   return useHeldValue(
-    itemId === undefined ? NO_THREAD : heldOf(itemId),
+    itemId === undefined ? NO_THREAD : ownAnswerHeld(itemId),
     (held) => held.asNew === true,
   );
 }
 
+export function useStoredThreadDraft(item: InboxItem): InboxDraft {
+  const holding = useMemo(() => heldOf(item), [item]);
+
+  return useHeldValue(holding, (held) => held.draft);
+}
+
 export function useThreadDraft(answer: ThreadAnswer): ThreadDraftShown {
-  const draft = useHeldValue(heldOf(answer.itemId), (held) => held.draft);
+  const draft = useStoredThreadDraft(answer.item);
 
   return { draft, ...answer.shownWith(draft) };
 }

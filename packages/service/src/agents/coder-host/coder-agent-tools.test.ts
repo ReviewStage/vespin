@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import {
   agentTaskId,
@@ -16,11 +17,12 @@ import {
   claimAutomationRun,
   createAutomation,
   deleteAutomation,
+  readAutomation,
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
-import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import {
   listMemories,
   listPinnedMemories,
@@ -36,7 +38,7 @@ import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
-  createTask,
+  createTaskCommittedOnce,
   listTasks,
   readTask,
   readTaskHeader,
@@ -53,11 +55,14 @@ import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   DEVICE_LAYOUT,
   joinWorkspace,
   leaveWorkspace,
   openHostedStoreTestDatabase,
   openManagerAgent,
+  openPrivateManager,
+  openPrivateTask,
   openRunningTurn,
   openWorkspace,
   startTask,
@@ -83,6 +88,7 @@ import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
+  AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
@@ -140,6 +146,7 @@ import {
   SERVER_EVENT,
 } from "../../events/server-events.js";
 import { LINK_OUTCOME } from "../../github/github-installations.js";
+import { taskHistoryServed } from "../../live/reads/task-history.js";
 import { PageLinks } from "../../pages/page-links.js";
 import {
   type ModelCatalog,
@@ -149,6 +156,8 @@ import {
 import { SlackApp, slackAppService } from "../../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { keepPictureNote } from "../../storage/attachment-keeps.js";
+import { COMMENT_TOOL_REFUSAL } from "../../tasks/comment-tools.js";
+import { SHOW_PAGE_REFUSAL } from "../../tasks/page-tool.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { SIZED_PNG } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
@@ -164,6 +173,7 @@ import {
 } from "../../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { openedOnBoot, scriptedHarness } from "../../testing/native-harness-fake.js";
+import { LinearApp, linearAppService } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import {
   AGENT_CALLER,
@@ -177,8 +187,10 @@ import {
   UPDATE_AGENT_REFUSAL,
   UPDATE_TASK_REFUSAL,
 } from "../agent-tools.js";
+import { PUBLIC_READ_ONLY } from "../answer-reach.js";
 import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
+import { calledId } from "../called-id.js";
 import { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { NEW_MEMORY } from "../memory-tools.js";
 import { agentLinePreviewOf } from "../message-quotes.js";
@@ -204,8 +216,9 @@ import type { AgentDoorSeams } from "./agent-doors.js";
 import { MESSAGE_AGENT_REFUSAL } from "./agent-message.js";
 import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
+import { DESCRIPTION_EDIT_REFUSAL } from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
-import { runCreateManager } from "./manager-create.js";
+import { CREATE_MANAGER_REFUSAL, runCreateManager } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { NativeAgentSessions, sessionsRouter } from "./runtime-sessions.js";
@@ -534,6 +547,7 @@ const UNREACHED = Layer.mergeAll(
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
   Layer.succeed(SlackApp, slackAppService(undefined, [])),
+  Layer.succeed(LinearApp, linearAppService(undefined, [])),
 );
 
 function callAsAgent(
@@ -714,18 +728,17 @@ function tailMessageIds(read: WireRecord): readonly string[] {
 
 async function openWorkspaces() {
   const alice = await database.createUser();
-  await database.run(connectAgentApiKeys(alice));
   const bob = await database.createUser();
-  await database.run(connectAgentApiKeys(bob));
   const carol = await database.createUser();
-  await database.run(connectAgentApiKeys(carol));
 
   const invitations = await database.run(
     startTask(alice, { name: "Teammate invitations", repository: RELAY_FULL_NAME }),
   );
 
   const workspaceId = invitations.workspaceId;
+  await database.run(connectAgentApiKeys(alice));
   await database.run(joinWorkspace(workspaceId, bob));
+  await database.run(connectAgentApiKeys(bob));
 
   const billing = await database.run(
     createTask(bob, { organizationId: workspaceId, name: "Billing", repository: RELAY_FULL_NAME }),
@@ -738,6 +751,7 @@ async function openWorkspaces() {
   await database.run(archiveAgent(alice, archived.id, true));
 
   const elsewhere = await database.run(openWorkspace(carol));
+  await database.run(connectAgentApiKeys(carol));
   await database.run(joinWorkspace(elsewhere, alice));
 
   const elsewhereTask = await database.run(
@@ -751,11 +765,12 @@ async function openWorkspaces() {
   const otherWorkspaces = await agentOn(carol, elsewhereTask.id);
 
   const stranger = await database.createUser();
-  await database.run(connectAgentApiKeys(stranger));
 
   const strangersTask = await database.run(
     startTask(stranger, { name: "Stranger's plan", repository: RELAY_FULL_NAME }),
   );
+
+  await database.run(connectAgentApiKeys(stranger));
 
   const strangers = await agentOn(stranger, strangersTask.id);
 
@@ -778,6 +793,7 @@ test("list_agents names every other agent of the caller's workspace, on any task
     model: OPUS,
     modelName: "Opus 5.5",
     effort: "high",
+    isPrivate: false,
     activity: null,
     lastActivityAt: null,
   };
@@ -1132,14 +1148,19 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   );
 
   assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
-  const stored = Option.getOrThrow(await database.run(readTask(owner, made.task.id)));
+  const madeId = made.task.id;
+
+  const stored = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(owner), (db) => readTask(db, madeId))),
+  );
+
   assert.deepEqual(
     [stored.ownerId, stored.task.assignee?.userId],
     [owner, agents.teammates.userId],
   );
 
   const teammateFollowers = Option.getOrThrow(
-    await database.run(listTaskFollowers(owner, made.task.id)),
+    await database.run(Effect.flatMap(memberDb(owner), (db) => listTaskFollowers(db, madeId))),
   );
 
   expect(teammateFollowers.map(({ userId }) => userId)).toEqual([agents.teammates.userId]);
@@ -1161,12 +1182,16 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   if (slackGuestTaskId === undefined) return;
 
-  const storedSlackGuest = Option.getOrThrow(await database.run(readTask(owner, slackGuestTaskId)));
+  const storedSlackGuest = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(owner), (db) => readTask(db, slackGuestTaskId))),
+  );
 
   expect(storedSlackGuest.task.assignee).toBeUndefined();
 
   const slackGuestFollowers = Option.getOrThrow(
-    await database.run(listTaskFollowers(owner, slackGuestTaskId)),
+    await database.run(
+      Effect.flatMap(memberDb(owner), (db) => listTaskFollowers(db, slackGuestTaskId)),
+    ),
   );
 
   expect(slackGuestFollowers).toEqual([]);
@@ -1254,7 +1279,7 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
   await database.run(
-    writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
+    writeMemberPreferences(owner, workspaceId, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
   );
 
   const fromFullAccess = await call(
@@ -1305,6 +1330,67 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   );
 
   expect((await storedStart(owner, fromAsk)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
+});
+
+test("start_agent without model resolves to the member's default model for both Managers and coding agents, while allowing explicit model overrides", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const managerCall = await peerCaller(hostOf(), manager, agentSessions.services);
+  const workerCall = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const defaultModel = "cursor/grok-4.7";
+
+  await database.run(
+    writeMemberPreferences(owner, workspaceId, {
+      agent: { model: defaultModel, effort: "high" },
+    }),
+  );
+
+  const managerOmitted = await managerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Use the developer's configured default model.",
+    },
+    "manager-default-model",
+  );
+
+  const managerOmittedStored = await storedStart(owner, managerOmitted);
+  expect([managerOmittedStored.model, managerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const workerOmitted = await workerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Worker omitting model also uses the member's configured default model.",
+    },
+    "worker-default-model",
+  );
+
+  const workerOmittedStored = await storedStart(owner, workerOmitted);
+  expect([workerOmittedStored.model, workerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const managerOverride = await managerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      model: OPUS,
+      effort: "low",
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Pick another connected model when appropriate.",
+    },
+    "manager-override-model",
+  );
+
+  const managerOverrideStored = await storedStart(owner, managerOverride);
+  expect([managerOverrideStored.model, managerOverrideStored.effort]).toEqual([OPUS, "low"]);
 });
 
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {
@@ -1747,6 +1833,7 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
   const outsidersMac = randomUUID();
   await database.run(
     Effect.gen(function* () {
+      yield* joinWorkspace(yield* openWorkspace(outsider), agents.caller.userId);
       yield* registerDevice(outsider, {
         id: outsidersMac,
         name: "Attic",
@@ -2081,6 +2168,47 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
   const paged = await call(AGENT_TOOL.LIST_TASKS, { offset: 1 });
   assert.equal(isWireArray(paged.tasks) ? paged.tasks.length : -1, 1);
   expect([billing.total, paged.total]).toEqual([1, 2]);
+
+  const exportNames = Array.from({ length: 60 }, (_, index) => `Export ${index}`);
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db.insert(task).values(
+        exportNames.map((name, index) => ({
+          organizationId: workspaceId,
+          userId: caller.userId,
+          name,
+          number: 1000 + index,
+          description: "",
+          status: index < 55 ? TASK_STATUS.DONE : TASK_STATUS.TODO,
+          createdAt: new Date(Date.UTC(2020, 0, 1, 0, index)),
+        })),
+      ),
+    ),
+  );
+
+  const exportsPage = async (offset: number) => {
+    const { tasks, total, nextOffset } = await call(AGENT_TOOL.LIST_TASKS, {
+      nameContains: "export",
+      status: TASK_STATUS.DONE,
+      offset,
+    });
+
+    assert.ok(isWireArray(tasks));
+
+    return { names: tasks.map((each) => isRecord(each) && each.name), total, nextOffset };
+  };
+
+  const newestDone = exportNames.slice(0, 55).toReversed();
+  expect(await exportsPage(0)).toEqual({
+    names: newestDone.slice(0, 50),
+    total: 55,
+    nextOffset: 50,
+  });
+  expect(await exportsPage(50)).toEqual({
+    names: newestDone.slice(50),
+    total: 55,
+    nextOffset: null,
+  });
   assert.deepEqual(await call(AGENT_TOOL.LIST_TASKS, { offset: -1 }), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
@@ -2214,7 +2342,7 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
 });
 
 async function tasksNamed(userId: string, workspaceId: string, name: string): Promise<string[]> {
-  const listed = await database.run(listTasks(userId));
+  const listed = await database.run(Effect.flatMap(memberDb(userId), listTasks));
 
   return listed
     .filter((each) => each.workspaceId === workspaceId && each.name === name)
@@ -2247,7 +2375,11 @@ test("create_task makes a task in the caller's workspace for the member the agen
   assert.equal(made.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(made));
   assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
   const taskId = made.task.id;
-  const stored = Option.getOrThrow(await database.run(readTask(bob, taskId)));
+
+  const stored = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(bob), (db) => readTask(db, taskId))),
+  );
+
   assert.deepEqual(made.task, {
     id: taskId,
     key: `TW-${stored.task.number}`,
@@ -2262,7 +2394,11 @@ test("create_task makes a task in the caller's workspace for the member the agen
     [stored.ownerId, stored.task.workspaceId, stored.task.repository, stored.text, stored.brief],
     [bob, workspaceId, RELAY_FULL_NAME, body, "Invites should lapse after a week."],
   );
-  const history = await database.run(listRevisions(bob, taskId));
+
+  const history = await database.run(
+    taskHistoryServed.read({ userId: bob, input: { id: taskId } }),
+  );
+
   assert.deepEqual(
     history.revisions.map((revision) => revision.agentId),
     [caller.id],
@@ -2294,8 +2430,11 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 
   assert.ok(isRecord(crlf.task) && isWireString(crlf.task.id), JSON.stringify(crlf));
+  const crlfId = crlf.task.id;
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(bob, crlf.task.id))).text,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(bob), (db) => readTask(db, crlfId))),
+    ).text,
     "## Goal\r\n\r\nBill by seat.",
   );
 
@@ -2311,8 +2450,11 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 
   assert.ok(isRecord(kept.task) && isWireString(kept.task.id), JSON.stringify(kept));
+  const keptId = kept.task.id;
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(bob, kept.task.id))).text,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(bob), (db) => readTask(db, keptId))),
+    ).text,
     "#define MAX 10\n\n## Goal\n\nUpdate limits.",
   );
 
@@ -2629,7 +2771,10 @@ test("update_task refuses a task of another workspace its starter is also in, a 
   ] as const;
 
   for (const [userId, taskId] of owners) {
-    const read = Option.getOrThrow(await database.run(readTask(userId, taskId)));
+    const read = Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(userId), (db) => readTask(db, taskId))),
+    );
+
     assert.equal(read.task.status, TASK_STATUS.TODO, taskId);
     assert.notEqual(read.task.name, "Mine now", taskId);
   }
@@ -2683,7 +2828,9 @@ test("update_task adds and takes away a task's blocks, which read_task names on 
   }
 
   const billing = Option.getOrThrow(
-    await database.run(readTask(agents.caller.userId, tasks.billing)),
+    await database.run(
+      Effect.flatMap(memberDb(agents.caller.userId), (db) => readTask(db, tasks.billing)),
+    ),
   );
 
   assert.notEqual(billing.task.name, "Seat billing", "the refused block took the rename back");
@@ -2712,7 +2859,9 @@ test("update_task puts a task under a parent and takes it out with null, answeri
   const rejected = (reason: string) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason });
 
   const parentOf = async (taskId: string) =>
-    Option.getOrThrow(await database.run(readTaskHeader(userId, taskId))).parentTaskId;
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId))),
+    ).parentTaskId;
 
   const under = await call(
     AGENT_TOOL.UPDATE_TASK,
@@ -2731,7 +2880,11 @@ test("update_task puts a task under a parent and takes it out with null, answeri
   );
 
   assert.deepEqual(loop, rejected(UPDATE_TASK_REFUSAL.PARENT_CYCLE));
-  const invitations = Option.getOrThrow(await database.run(readTask(userId, tasks.invitations)));
+
+  const invitations = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(userId), (db) => readTask(db, tasks.invitations))),
+  );
+
   assert.notEqual(
     invitations.task.name,
     "Seat invitations",
@@ -2815,27 +2968,55 @@ test("message_agent hands another agent of the workspace the words under the sen
   assert.equal(agentSessions.sent.length, sentBefore);
 });
 
-test("message_agent from a Chief of Staff closes on how to answer it only for its own member's agent, and tells it a teammate's Manager cannot answer", async () => {
-  const { workspaceId, agents } = await openWorkspaces();
+test("a Chief of Staff and a teammate's public Manager message each other, while a teammate's coding agent and private Manager never reach it, and none of them reads it", async () => {
+  const { workspaceId, elsewhere, agents } = await openWorkspaces();
   const served = agents.caller.userId;
   const teammate = agents.teammates.userId;
   const chief = await managerOn(served, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
   const manager = await managerOn(teammate, workspaceId);
+  const secret = await database.run(openPrivateManager(teammate, workspaceId));
+  const secretSession = sessionId();
+
+  const claimed = await database.run(claimRuntimeSession(secret, secretSession, new Date(NOW)));
+  expect(claimed).toBe(true);
+
   const agentSessions = await fakeCoderSessions(workspaceId);
-  const asChief = await peerCaller(hostOf(), chief, agentSessions.services);
-  const asManager = await peerCaller(hostOf(), manager, agentSessions.services);
+  const caller = (agent: CallingAgent) => peerCaller(hostOf(), agent, agentSessions.services);
+  const asChief = await caller(chief);
+  const asManager = await caller(manager);
+  const chiefId = await idOfAgent(chief);
+  const managerId = await idOfAgent(manager);
+  const noAgent = { status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NO_AGENT };
+  const lastWords = () => sentWords(agentSessions.sent.at(-1)?.body);
 
-  const idOf = async (agent: CallingAgent) =>
-    Option.getOrThrow(
-      await database.run(readAgentOfConversation(agent.userId, agent.conversationId)),
-    ).id;
+  const asked = await asChief(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: managerId, text: NOTE },
+    "asked",
+  );
 
-  const chiefId = await idOf(chief);
-  const managerId = await idOf(manager);
+  expect(asked.status, JSON.stringify(asked)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(asked).not.toHaveProperty("note");
+  expect(lastWords().endsWith(`${NOTE}\n\n${agentMessageReplyLine(chiefId)}`)).toBe(true);
+
+  expect(await asManager(AGENT_TOOL.REACT_TO_AGENT, { agentId: chiefId, name: "eyes" })).toEqual({
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    messageId: asked.messageId,
+  });
+
+  const answered = await asManager(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: chiefId, text: NOTE },
+    "answered",
+  );
+
+  expect(answered.status, JSON.stringify(answered)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(answered).not.toHaveProperty("note");
+  expect(lastWords().endsWith(`${NOTE}\n\n${agentMessageReplyLine(managerId)}`)).toBe(true);
 
   const oneWay = await asChief(
     AGENT_TOOL.MESSAGE_AGENT,
-    { agentId: managerId, text: NOTE },
+    { agentId: agents.teammates.id, text: NOTE },
     "one-way",
   );
 
@@ -2843,27 +3024,48 @@ test("message_agent from a Chief of Staff closes on how to answer it only for it
     status: ACTION_RESULT_STATUS.ACCEPTED,
     note: expect.stringContaining("cannot answer you with message_agent"),
   });
+  expect(agentMessageWords(lastWords())).toBe(NOTE);
+  expect(lastWords().endsWith(` to you:\n\n${NOTE}`)).toBe(true);
 
-  const oneWayWords = sentWords(agentSessions.sent.at(-1)?.body);
-  expect(oneWayWords.endsWith(` to you:\n\n${NOTE}`), oneWayWords).toBe(true);
-  expect(agentMessageWords(oneWayWords)).toBe(NOTE);
+  const handed = agentSessions.sent.length;
 
-  expect(
-    await asManager(AGENT_TOOL.MESSAGE_AGENT, { agentId: chiefId, text: NOTE }, "answer"),
-  ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NO_AGENT });
+  for (const outside of [agents.teammates, { ...secret, sessionId: secretSession }]) {
+    const call = await caller(outside);
 
-  const twoWay = await asChief(
+    expect(
+      await call(AGENT_TOOL.MESSAGE_AGENT, { agentId: chiefId, text: NOTE }, randomUUID()),
+    ).toEqual(noAgent);
+  }
+
+  const elsewheresManager = await caller(await managerOn(agents.otherWorkspaces.userId, elsewhere));
+
+  for (const [call, agentId] of [
+    [elsewheresManager, chiefId],
+    [await caller(await managerOn(served, workspaceId)), secret.id],
+    [asChief, secret.id],
+  ] as const) {
+    expect(await call(AGENT_TOOL.MESSAGE_AGENT, { agentId, text: NOTE }, randomUUID())).toEqual(
+      noAgent,
+    );
+  }
+
+  const nearby = await asManager(
     AGENT_TOOL.MESSAGE_AGENT,
-    { agentId: agents.caller.id, text: NOTE },
-    "two-way",
+    { agentId: chiefId.slice(0, 8), text: NOTE },
+    "prefix",
   );
 
-  expect(twoWay.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-  expect(twoWay).not.toHaveProperty("note");
-  const twoWayWords = sentWords(agentSessions.sent.at(-1)?.body);
-  expect(twoWayWords.endsWith(`${NOTE}\n\n${agentMessageReplyLine(chiefId)}`), twoWayWords).toBe(
-    true,
-  );
+  expect(nearby).toEqual(noAgent);
+  expect(agentSessions.sent.length).toBe(handed);
+
+  expect(listedIds(await asManager(AGENT_TOOL.LIST_AGENTS, {}), "agents")).not.toContain(chiefId);
+
+  for (const tool of [AGENT_TOOL.READ_AGENT, AGENT_TOOL.READ_AGENT_CHANGES]) {
+    expect(await asManager(tool, { agentId: chiefId })).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: AGENT_TOOL_REFUSAL.NO_AGENT,
+    });
+  }
 });
 
 test("react_to_agent puts the receiver's reaction on the message message_agent answered for, in the sender's transcript, waking no one", async () => {
@@ -3118,7 +3320,9 @@ test("show_page from a Manager stands the page on the Manager with no chat row, 
   );
 
   const chat = await database.run(
-    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+    ),
   );
 
   assert.deepEqual(chat, []);
@@ -3163,7 +3367,9 @@ test("show_page from a Manager stands the page on the Manager with no chat row, 
   );
 
   const chatAfterUpdate = await database.run(
-    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+    ),
   );
 
   assert.deepEqual(chatAfterUpdate, []);
@@ -3205,7 +3411,11 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
   expect([shown.status, shown.message_id]).toEqual([ACTION_RESULT_STATUS.ACCEPTED, undefined]);
 
   const chatOf = () =>
-    database.run(queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }));
+    database.run(
+      Effect.flatMap(memberDb(owner), (db) =>
+        queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+      ),
+    );
 
   expect(await chatOf()).toEqual([]);
 
@@ -3392,7 +3602,7 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
 
   const sectionsOf = async (userId: string, inWorkspace: string) => {
-    const kept = await database.run(listTaskSections(userId));
+    const kept = await database.run(Effect.flatMap(memberDb(userId), listTaskSections));
     const sections = kept.sections.filter((section) => section.workspaceId === inWorkspace);
     const ids = new Set(sections.map((section) => section.id));
 
@@ -3440,12 +3650,14 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   const theirs = randomUUID();
 
   const madeElsewhere = await database.run(
-    writeTaskSections(caller.userId, {
-      kind: TASK_SECTION_WRITE.CREATE,
-      id: theirs,
-      workspaceId: elsewhere,
-      title: "Elsewhere",
-    }),
+    Effect.flatMap(memberDb(caller.userId), (db) =>
+      writeTaskSections(db, {
+        kind: TASK_SECTION_WRITE.CREATE,
+        id: theirs,
+        workspaceId: elsewhere,
+        title: "Elsewhere",
+      }),
+    ),
   );
 
   assert.ok(Option.isSome(madeElsewhere));
@@ -3482,7 +3694,11 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
     tasksBackUnderTasks: 1,
   });
   assert.deepEqual(await sectionsOf(caller.userId, workspaceId), { sections: [], entries: [] });
-  const stillThere = await database.run(readTask(teammates.userId, taskIds.billing));
+
+  const stillThere = await database.run(
+    Effect.flatMap(memberDb(teammates.userId), (db) => readTask(db, taskIds.billing)),
+  );
+
   assert.ok(Option.isSome(stillThere), "deleting a section deletes none of its tasks");
   assert.deepEqual(await call(AGENT_TOOL.DELETE_SECTION, { sectionId: growth }), {
     ...NO_SECTION_DELETED,
@@ -3708,7 +3924,68 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
-test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, cuts a long description on a line, and reads no task of another workspace", async () => {
+test("create_task and read_task refuse in the task's own words when the store fails, and create_task asks for a changed call when its id is taken", async () => {
+  const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
+  const { caller, otherWorkspaces } = agents;
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), caller, agentSessions.services);
+  const asked = { name: "Unsaved", repository: null, status: TASK_STATUS.TODO };
+
+  const notSaved = {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: "Not run: the task could not be saved just now. The call may be made again.",
+  };
+
+  const withoutTable = async (table: string, asking: () => Promise<WireRecord>) => {
+    const rename = (from: string, to: string) =>
+      database.run(
+        Database.use((db) => db.execute(sql.raw(`alter table ${from} rename to ${to}`))),
+      );
+
+    await rename(table, `${table}_away`);
+
+    try {
+      return await asking();
+    } finally {
+      await rename(`${table}_away`, table);
+    }
+  };
+
+  expect(
+    await withoutTable("task_number_counter", () =>
+      call(AGENT_TOOL.CREATE_TASK, asked, "call-unsaved"),
+    ),
+  ).toEqual(notSaved);
+  expect(
+    await withoutTable("task_follower", () =>
+      call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations }),
+    ),
+  ).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: "Not read: the task could not be read just now. The call may be made again.",
+  });
+
+  await database.run(
+    Effect.flatMap(memberDb(otherWorkspaces.userId), (db) =>
+      createTaskCommittedOnce(db, {
+        id: calledId(caller.userId, "call-taken"),
+        organizationId: elsewhere,
+        name: "Taken",
+        repository: RELAY_FULL_NAME,
+      }),
+    ),
+  );
+
+  expect(await call(AGENT_TOOL.CREATE_TASK, asked, "call-taken")).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason:
+      "Not made: the id this call gives its task is already taken, and the same call again takes " +
+      "the same id; change the name or description and call again.",
+  });
+  expect(await tasksNamed(caller.userId, workspaceId, "Unsaved")).toEqual([]);
+});
+
+test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, reads a long description on from each nextOffset, and reads no task of another workspace", async () => {
   const { workspaceId, plans: taskIds, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -3716,7 +3993,11 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   const description = "# Billing\n\nCharge by seat.";
   assert.ok(
     Option.isSome(
-      await database.run(saveDescriptionText(teammates.userId, taskIds.billing, description)),
+      await database.run(
+        Effect.flatMap(memberDb(teammates.userId), (db) =>
+          saveDescriptionText(db, taskIds.billing, description),
+        ),
+      ),
     ),
   );
 
@@ -3727,7 +4008,14 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
     [read.task.name, read.task.isYourTask, read.task.startedByUserId],
     ["Billing", false, teammates.userId],
   );
-  assert.deepEqual(read.description, { text: description, saved: true, leftOutChars: 0 });
+  assert.deepEqual(read.description, {
+    text: description,
+    offset: 0,
+    totalChars: description.length,
+    leftOutChars: 0,
+    nextOffset: null,
+    saved: true,
+  });
   const own = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.invitations });
   assert.equal(isRecord(own.task) && own.task.isYourTask, true, JSON.stringify(own));
 
@@ -3744,14 +4032,59 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
 
   const line = `${"x".repeat(999)}\n`;
   const long = line.repeat(41);
-  await database.run(saveDescriptionText(teammates.userId, taskIds.billing, long));
-  const cut = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing });
-  assert.ok(
-    isRecord(cut.description) && isWireString(cut.description.text),
-    JSON.stringify(cut).slice(0, 200),
+  await database.run(
+    Effect.flatMap(memberDb(teammates.userId), (db) =>
+      saveDescriptionText(db, taskIds.billing, long),
+    ),
   );
-  assert.equal(cut.description.text, line.repeat(40).slice(0, -1));
-  assert.equal(cut.description.leftOutChars, long.length - (line.length * 40 - 1));
+
+  const readAt = async (offset?: number) =>
+    (
+      await call(AGENT_TOOL.READ_TASK, {
+        taskId: taskIds.billing,
+        ...(offset === undefined ? undefined : { offset }),
+      })
+    ).description;
+
+  expect(await readAt()).toEqual({
+    text: line.repeat(40),
+    offset: 0,
+    totalChars: 41_000,
+    leftOutChars: 1_000,
+    nextOffset: 40_000,
+    saved: true,
+  });
+
+  for (const [offset, text] of [
+    [40_000, line],
+    [41_000, ""],
+    [50_000, ""],
+  ] as const) {
+    expect(await readAt(offset)).toEqual({
+      text,
+      offset,
+      totalChars: 41_000,
+      leftOutChars: 0,
+      nextOffset: null,
+      saved: true,
+    });
+  }
+
+  const emoji = `${"a".repeat(39_999)}🚀b`;
+  await database.run(
+    Effect.flatMap(memberDb(teammates.userId), (db) =>
+      saveDescriptionText(db, taskIds.billing, emoji),
+    ),
+  );
+  expect(await readAt()).toMatchObject({ text: "a".repeat(39_999), nextOffset: 39_999 });
+  expect(await readAt(39_999)).toMatchObject({ text: "🚀b", nextOffset: null });
+
+  for (const offset of [-1, 1.5]) {
+    expect(await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing, offset })).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: READ_TASK_REFUSAL.UNREADABLE,
+    });
+  }
 
   const briefed = await database.run(
     createTask(teammates.userId, {
@@ -3815,7 +4148,12 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
 
   assert.ok(isWireString(filed.id) && isWireString(filed.assignee), JSON.stringify(filed));
   assert.ok(filed.assignee.endsWith(`(${personLink(teammates.userId)})`), filed.assignee);
-  const stored = Option.getOrThrow(await database.run(readTask(caller.userId, filed.id)));
+  const filedId = filed.id;
+
+  const stored = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(caller.userId), (db) => readTask(db, filedId))),
+  );
+
   assert.equal(stored.task.assignee?.userId, teammates.userId);
 
   assert.deepEqual(await listedIds({ assignee: filed.assignee }), [filed.id]);
@@ -3836,8 +4174,11 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
   );
 
   assert.ok(isWireString(child.id), JSON.stringify(child));
+  const childId = child.id;
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(caller.userId, child.id))).task.assignee,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(caller.userId), (db) => readTask(db, childId))),
+    ).task.assignee,
     undefined,
   );
 
@@ -3900,7 +4241,9 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
     { status: ACTION_RESULT_STATUS.REJECTED, reason: CREATE_TASK_REFUSAL.NOT_MEMBER },
   );
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(caller.userId, filed.id))).task.assignee,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(caller.userId), (db) => readTask(db, filedId))),
+    ).task.assignee,
     undefined,
   );
 });
@@ -3932,7 +4275,9 @@ test("update_task puts a task under a Manager by its agent link or bare id, whic
     JSON.stringify(put),
   );
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(alice, tasks.invitations))).task.manager?.agentId,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(alice), (db) => readTask(db, tasks.invitations))),
+    ).task.manager?.agentId,
     release.id,
   );
 
@@ -4001,7 +4346,9 @@ test("update_task puts a task under a Manager by its agent link or bare id, whic
     null,
   );
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(alice, tasks.invitations))).task.manager?.agentId,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(alice), (db) => readTask(db, tasks.invitations))),
+    ).task.manager?.agentId,
     own.id,
   );
 });
@@ -4033,8 +4380,11 @@ test("list_workspace_members answers the members of the agent's own workspace al
 
   assert.equal(assigned.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(assigned));
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(agents.caller.userId, plans.invitations))).task
-      .assignee?.userId,
+    Option.getOrThrow(
+      await database.run(
+        Effect.flatMap(memberDb(agents.caller.userId), (db) => readTask(db, plans.invitations)),
+      ),
+    ).task.assignee?.userId,
     agents.teammates.userId,
   );
 });
@@ -4759,6 +5109,395 @@ test("a member's Chief of Staff and its pages are never listed, read, stopped, a
   expect((await itself(AGENT_TOOL.READ_PAGE, { pageId: page.id, version: "newest" })).status).toBe(
     ACTION_RESULT_STATUS.ACCEPTED,
   );
+});
+
+test("a private Manager's tasks, agents, and automations are never named to its member's shared Manager or coding agent, while an agent on a private task reads that task and the others on it", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const manager = await database.run(openPrivateManager(alice, workspaceId));
+  const raise = await database.run(openPrivateTask(alice, workspaceId, manager.id, "Raise"));
+  const inside = await agentOn(alice, raise.id);
+  const beside = await agentOn(alice, raise.id);
+
+  const sweep = Option.getOrThrow(
+    await database.run(
+      createAutomation(alice, {
+        organizationId: workspaceId,
+        repositories: [],
+        name: "Runway sweep",
+        trigger: {
+          kind: AUTOMATION_TRIGGER.SCHEDULE,
+          cron: "0 9 * * 1",
+          timezone: "Europe/London",
+        },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+        target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
+      }),
+    ),
+  );
+
+  const rejected = (reason: string) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason });
+
+  for (const deputy of [
+    await peerCaller(hostOf(), agents.caller, agentSessions.services),
+    await peerCaller(hostOf(), await managerOn(alice, workspaceId), agentSessions.services),
+  ]) {
+    const listed = listedIds(await deputy(AGENT_TOOL.LIST_AGENTS, {}), "agents");
+    expect(listed).not.toContain(manager.id);
+    expect(listed).not.toContain(inside.id);
+    expect(listedIds(await deputy(AGENT_TOOL.LIST_TASKS, {}), "tasks")).not.toContain(raise.id);
+    expect(await deputy(AGENT_TOOL.LIST_AUTOMATIONS, {})).toEqual({
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      automations: [],
+    });
+
+    for (const agentId of [manager.id, inside.id]) {
+      expect(await deputy(AGENT_TOOL.READ_AGENT, { agentId })).toEqual(
+        rejected(AGENT_TOOL_REFUSAL.NO_AGENT),
+      );
+    }
+
+    expect(await deputy(AGENT_TOOL.READ_TASK, { taskId: raise.id })).toEqual(
+      rejected(READ_TASK_REFUSAL.NO_TASK),
+    );
+    expect(await deputy(AGENT_TOOL.LIST_AUTOMATIONS, { automationId: sweep.id })).toEqual(
+      rejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION),
+    );
+  }
+
+  const insider = await peerCaller(hostOf(), inside, agentSessions.services);
+
+  expect((await insider(AGENT_TOOL.READ_TASK, { taskId: raise.id })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+  expect((await insider(AGENT_TOOL.READ_AGENT, { agentId: beside.id })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+});
+
+async function openSides() {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const manager = await database.run(openPrivateManager(alice, workspaceId));
+  const raise = await database.run(openPrivateTask(alice, workspaceId, manager.id, "Raise"));
+  const inside = await agentOn(alice, raise.id);
+  const caller = (agent: CallingAgent) => peerCaller(hostOf(), agent, agentSessions.services);
+
+  return { workspaceId, tasks, agents, agentSessions, alice, manager, raise, inside, caller };
+}
+
+const idOfAgent = async ({ userId, conversationId }: CallingAgent) =>
+  Option.getOrThrow(await database.run(readAgentOfConversation(userId, conversationId))).id;
+
+const showOn = (userId: string, taskId: string, agentId: string) =>
+  Effect.map(
+    writePage(
+      userId,
+      taskPageOwner(taskId),
+      { title: "Plan", html: "<h1>Plan</h1>" },
+      { kind: PAGE_SHOWER.AGENT, agentId },
+    ),
+    Option.getOrThrow,
+  );
+
+test("an agent on a private Manager's side reads the public side and writes none of it, while a public agent finds nothing of the private side to write", async () => {
+  const { tasks, agents, alice, manager, raise, inside, caller } = await openSides();
+  const openPage = await database.run(showOn(alice, tasks.invitations, agents.caller.id));
+  const privatePage = await database.run(showOn(alice, raise.id, inside.id));
+
+  const htmlSandbox: InboxSandboxDoor = () =>
+    Promise.resolve({
+      checkout: "/work",
+      readFile: () => Promise.resolve(new Response("<h1>Taken</h1>").body),
+    });
+
+  const writesTo = async (
+    call: Awaited<ReturnType<typeof caller>>,
+    at: { readonly taskId: string; readonly agentId: string; readonly pageId: string },
+  ) => {
+    const { taskId, agentId, pageId } = at;
+
+    const start = {
+      ...CHOSEN,
+      runsOn: IN_THE_CLOUD,
+      branch: DEFAULT_BRANCH,
+      prompt: "Go.",
+    };
+
+    const answers = {
+      start: await call(AGENT_TOOL.START_AGENT, { ...start, taskId }, randomUUID()),
+      update: await call(AGENT_TOOL.UPDATE_TASK, { taskId, name: "Taken" }),
+      describe: await call(AGENT_TOOL.EDIT_DESCRIPTION, {
+        taskId,
+        notes: [{ kind: "add", section: "Notes", text: "Taken" }],
+      }),
+      reply: await call(AGENT_TOOL.REPLY_TO_COMMENT, {
+        taskId,
+        thread: randomUUID(),
+        words: "Taken",
+      }),
+      page: await call(
+        AGENT_TOOL.SHOW_PAGE,
+        { page: pageId, title: "Taken", path: "taken.html" },
+        "call-1",
+        htmlSandbox,
+      ),
+      message: await call(AGENT_TOOL.MESSAGE_AGENT, { agentId, text: NOTE }),
+      stop: await call(AGENT_TOOL.STOP_AGENT, { agentId }),
+      archive: await call(AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason: "Taken." }),
+      retitle: await call(AGENT_TOOL.UPDATE_AGENT, { agentId, title: "Taken" }),
+    };
+
+    return Object.fromEntries(
+      Object.entries(answers).map(([name, answer]) => [name, answer.reason ?? answer.status]),
+    );
+  };
+
+  const insider = await caller(inside);
+
+  expect((await insider(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+  expect((await insider(AGENT_TOOL.READ_AGENT, { agentId: agents.caller.id })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+
+  await database.run(openRunningTurn(inside, []));
+
+  expect(
+    await writesTo(insider, {
+      taskId: tasks.invitations,
+      agentId: agents.caller.id,
+      pageId: openPage.id,
+    }),
+  ).toEqual({
+    start: PUBLIC_READ_ONLY,
+    update: PUBLIC_READ_ONLY,
+    describe: PUBLIC_READ_ONLY,
+    reply: PUBLIC_READ_ONLY,
+    page: PUBLIC_READ_ONLY,
+    message: PUBLIC_READ_ONLY,
+    stop: PUBLIC_READ_ONLY,
+    archive: PUBLIC_READ_ONLY,
+    retitle: PUBLIC_READ_ONLY,
+  });
+
+  await database.run(openRunningTurn(agents.caller, []));
+
+  for (const agentId of [inside.id, manager.id]) {
+    expect(
+      await writesTo(await caller(agents.caller), {
+        taskId: raise.id,
+        agentId,
+        pageId: privatePage.id,
+      }),
+    ).toEqual({
+      start: START_AGENT_REFUSAL.NO_SUCH_TASK,
+      update: UPDATE_TASK_REFUSAL.NO_TASK,
+      describe: DESCRIPTION_EDIT_REFUSAL.NO_TASK,
+      reply: COMMENT_TOOL_REFUSAL.NO_TASK,
+      page: SHOW_PAGE_REFUSAL.NO_PAGE,
+      message: MESSAGE_AGENT_REFUSAL.NO_AGENT,
+      stop: AGENT_TOOL_REFUSAL.NO_AGENT,
+      archive: AGENT_TOOL_REFUSAL.NO_AGENT,
+      retitle: AGENT_TOOL_REFUSAL.NO_AGENT,
+    });
+  }
+});
+
+test("what an agent on a private task makes stays under its private Manager, and a public agent makes nothing there", async () => {
+  const { workspaceId, tasks, agents, alice, manager, raise, inside, caller } = await openSides();
+  const insider = await caller(inside);
+
+  const make = (
+    call: typeof insider,
+    input: Readonly<Record<string, WireBoundaryInput>>,
+    callId = randomUUID(),
+  ) =>
+    call(
+      AGENT_TOOL.CREATE_TASK,
+      { name: "Data room", status: TASK_STATUS.TODO, repository: RELAY_FULL_NAME, ...input },
+      callId,
+    );
+
+  const made = await make(insider, {});
+  const madeId = isRecord(made.task) ? String(made.task.id) : assert.fail(JSON.stringify(made));
+  const stored = await database.run(Effect.flatMap(memberDb(alice), (db) => readTask(db, madeId)));
+  expect(Option.getOrThrow(stored).privateManagerId).toBe(manager.id);
+
+  const rejected = (reason: string) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason });
+
+  const shared = await managerOn(alice, workspaceId);
+  const sharedId = await idOfAgent(shared);
+
+  expect(await make(insider, { manager: sharedId })).toEqual(
+    rejected(CREATE_TASK_REFUSAL.PRIVATE_MANAGER),
+  );
+  expect(await make(insider, { parentTaskId: tasks.invitations })).toEqual(
+    rejected(PUBLIC_READ_ONLY),
+  );
+
+  const outsider = await caller(agents.caller);
+  expect(await make(outsider, { manager: manager.id })).toEqual(
+    rejected(CREATE_TASK_REFUSAL.NOT_MANAGER),
+  );
+  expect(await make(outsider, { parentTaskId: raise.id })).toEqual(
+    rejected(CREATE_TASK_REFUSAL.NO_PARENT),
+  );
+
+  const schedule = {
+    name: "Runway sweep",
+    prompt: "Check the runway.",
+    trigger: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/London" },
+    model: OPUS,
+    effort: "low",
+    scope: "workspace",
+    repositories: [],
+    archiveSuccessful: true,
+    runsOn: IN_THE_CLOUD,
+  };
+
+  const saved = await insider(AGENT_TOOL.SAVE_AUTOMATION, schedule);
+
+  const automation = isRecord(saved.automation)
+    ? saved.automation
+    : assert.fail(JSON.stringify(saved));
+
+  const automationId = String(automation.id);
+
+  const bob = agents.teammates.userId;
+  expect(Option.isSome(await database.run(readAutomation(alice, automationId)))).toBe(true);
+  expect(Option.isNone(await database.run(readAutomation(bob, automationId)))).toBe(true);
+
+  expect(await outsider(AGENT_TOOL.DELETE_AUTOMATION, { automationId })).toEqual(
+    rejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION),
+  );
+  expect(
+    await insider(
+      AGENT_TOOL.SAVE_AUTOMATION,
+      { ...schedule, agentId: agents.caller.id },
+      randomUUID(),
+    ),
+  ).toEqual(rejected(PUBLIC_READ_ONLY));
+
+  const open = await outsider(AGENT_TOOL.SAVE_AUTOMATION, schedule, randomUUID());
+
+  const openId = isRecord(open.automation)
+    ? String(open.automation.id)
+    : assert.fail(JSON.stringify(open));
+
+  for (const tool of [AGENT_TOOL.DELETE_AUTOMATION, AGENT_TOOL.RUN_AUTOMATION]) {
+    expect(await insider(tool, { automationId: openId })).toEqual(rejected(PUBLIC_READ_ONLY));
+  }
+
+  await insider(AGENT_TOOL.SAVE_MEMORY, { text: "The lead is Zed.", replaces: NEW_MEMORY.NEW });
+  expect(await database.run(listMemories(workspaceId, WORKSPACE_MEMORIES))).toEqual([]);
+  const recalled = await insider(AGENT_TOOL.SEARCH_MEMORY, { query: "lead" });
+  expect(JSON.stringify(recalled)).toContain("The lead is Zed.");
+});
+
+test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none", async () => {
+  const { workspaceId, agents, alice, manager, caller } = await openSides();
+  const bob = agents.teammates.userId;
+  const outsider = await database.createUser();
+  const chief = await caller(await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF));
+  const shared = await managerOn(alice, workspaceId);
+  const sharedId = await idOfAgent(shared);
+  const asked = { name: "Fundraise", model: OPUS, effort: "low" };
+
+  const make = async (
+    call: typeof chief,
+    input: Readonly<Record<string, WireBoundaryInput>>,
+  ): Promise<WireRecord> => call(AGENT_TOOL.CREATE_MANAGER, { ...asked, ...input }, randomUUID());
+
+  const membersOf = async (input: Readonly<Record<string, WireBoundaryInput>>) => {
+    const made = await make(chief, input);
+    const id = isRecord(made.agent) ? String(made.agent.id) : assert.fail(JSON.stringify(made));
+    const read = await chief(AGENT_TOOL.READ_AGENT, { agentId: id });
+    const members = await database.run(listManagerMembers(id));
+
+    return {
+      isPrivate: isRecord(read.agent) ? read.agent.isPrivate : undefined,
+      members: members.map(({ userId }) => userId).sort(),
+    };
+  };
+
+  const both = { isPrivate: true, members: [alice, bob].sort() };
+  const mention = `[@Bob](https://vespin.dev/acme/person/${bob})`;
+
+  expect(await membersOf({ privateTo: [] })).toEqual({ isPrivate: true, members: [alice] });
+  expect(await membersOf({ privateTo: [mention, alice] })).toEqual(both);
+  expect(await membersOf({ privateTo: [bob, mention] })).toEqual(both);
+  expect(await membersOf({})).toEqual({ isPrivate: false, members: [] });
+
+  const listed = await chief(AGENT_TOOL.LIST_AGENTS, { manager: true });
+  const rows = isWireArray(listed.agents) ? listed.agents.filter(isRecord) : [];
+  const privacy = new Map(rows.map(({ id, isPrivate }) => [id, isPrivate]));
+  expect([privacy.get(manager.id), privacy.get(sharedId)]).toEqual([true, false]);
+
+  const refused = async (call: typeof chief, input: Readonly<Record<string, WireBoundaryInput>>) =>
+    (await make(call, input)).reason;
+
+  expect(await refused(chief, { privateTo: [outsider] })).toBe(
+    CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE,
+  );
+
+  const deputy = await caller(shared);
+
+  for (const input of [
+    { privateTo: [] },
+    { privateTo: [bob] },
+    { privateTo: [bob], propose: true },
+  ]) {
+    expect(await refused(deputy, input)).toBe(CREATE_MANAGER_REFUSAL.SHARED_CALLER);
+  }
+
+  const session = sessionId();
+  const own = { userId: alice, conversationId: manager.conversationId };
+  expect(await database.run(claimRuntimeSession(own, session, new Date(NOW)))).toBe(true);
+  const insider = await caller({ ...own, sessionId: session });
+
+  for (const input of [{}, { privateTo: [] }]) {
+    expect((await make(insider, input)).status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  }
+});
+
+test("a Chief of Staff hands work to its member's private and shared Managers alike, and a private agent answers its own member's Chief of Staff but never a teammate's", async () => {
+  const { workspaceId, agents, alice, inside, raise, caller } = await openSides();
+  const chief = await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+
+  const theirs = await managerOn(agents.teammates.userId, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+
+  const deputy = await caller(chief);
+  expect((await deputy(AGENT_TOOL.READ_TASK, { taskId: raise.id })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+
+  for (const agentId of [inside.id, agents.caller.id]) {
+    const sent = await deputy(AGENT_TOOL.MESSAGE_AGENT, { agentId, text: NOTE }, randomUUID());
+    expect(sent.status, JSON.stringify(sent)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  }
+
+  const insider = await caller(inside);
+
+  const answered = await insider(AGENT_TOOL.MESSAGE_AGENT, {
+    agentId: await idOfAgent(chief),
+    text: NOTE,
+  });
+
+  expect(answered.status, JSON.stringify(answered)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+  const away = { agentId: await idOfAgent(theirs), text: NOTE };
+
+  expect(await insider(AGENT_TOOL.MESSAGE_AGENT, away, randomUUID())).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: MESSAGE_AGENT_REFUSAL.NO_AGENT,
+  });
 });
 
 test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {

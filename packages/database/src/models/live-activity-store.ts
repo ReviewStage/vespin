@@ -2,11 +2,11 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { managerOfAgent } from "@repo/features/manager-of-agent";
 import { pushEnvironmentSchema, pushNotifySchema } from "@repo/features/push-device-wire";
-import { TURN_STATUS } from "@repo/wire";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, min, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { findRows } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { laterItem } from "../schemas/later-item.js";
@@ -17,6 +17,7 @@ import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentRowWorksFor } from "./origins.js";
 import type { PushDeviceToken } from "./push-device-store.js";
+import { startedTurn } from "./turn-standing.js";
 import { agentReachableBy, agentVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 type LiveActivityEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -128,8 +129,6 @@ const LiveActivityReadSchema = Schema.Struct({
   activityToken: Schema.NullOr(Schema.String),
 });
 
-const ClaimedRowSchema = Schema.Struct({ pushDeviceId: Schema.String });
-
 const findOwnPhone = SqlSchema.findOneOption({
   Request: OwnPhoneSchema,
   Result: Schema.Struct({ id: Schema.String }),
@@ -191,9 +190,8 @@ const clearOwnActivity = SqlSchema.void({
     ),
 });
 
-const clearOwnActivityAsRead = SqlSchema.findAll({
+const clearOwnActivityAsRead = findRows({
   Request: Schema.Struct({ ...OwnRowSchema.fields, read: LiveActivityReadSchema }),
-  Result: ClaimedRowSchema,
   execute: ({ userId, pushDeviceId, read }) =>
     Database.use((db) =>
       db
@@ -226,14 +224,13 @@ const clearOwnStartToken = SqlSchema.void({
     ),
 });
 
-const claimOwnStart = SqlSchema.findAll({
+const claimOwnStart = findRows({
   Request: Schema.Struct({
     ...OwnRowSchema.fields,
     startToken: Schema.String,
     read: LiveActivityReadSchema,
     now: Schema.Date,
   }),
-  Result: ClaimedRowSchema,
   execute: ({ userId, pushDeviceId, startToken, read, now }) =>
     Database.use((db) =>
       db
@@ -333,9 +330,8 @@ const findOwnActivities = SqlSchema.findAll({
     ),
 });
 
-const pullOwnRefreshDue = SqlSchema.findAll({
+const pullOwnRefreshDue = findRows({
   Request: Schema.Struct({ userId: Schema.String, dueAt: Schema.Date }),
-  Result: ClaimedRowSchema,
   execute: ({ userId, dueAt }) =>
     Database.use((db) =>
       db
@@ -351,13 +347,12 @@ const pullOwnRefreshDue = SqlSchema.findAll({
     ),
 });
 
-const updateOwnRefreshDue = SqlSchema.findAll({
+const updateOwnRefreshDue = findRows({
   Request: Schema.Struct({
     ...OwnRowSchema.fields,
     read: Schema.NullOr(Schema.Date),
     dueAt: Schema.NullOr(Schema.Date),
   }),
-  Result: ClaimedRowSchema,
   execute: ({ userId, pushDeviceId, read, dueAt }) =>
     Database.use((db) =>
       db
@@ -443,7 +438,7 @@ const findRunningAgentTurns = SqlSchema.findAll({
           and(
             agentRowWorksFor(userId, userId),
             agentVisibleTo(userId),
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             isNull(agentTable.archivedAt),
           ),
         )
@@ -466,7 +461,7 @@ const findRunningAgentsUnder = SqlSchema.findAll({
         .leftJoin(task, eq(task.id, agentTable.taskId))
         .where(
           and(
-            eq(turns.status, TURN_STATUS.RUNNING),
+            startedTurn(),
             isNull(agentTable.archivedAt),
             under === RUNNING_UNDER.TASK
               ? eq(agentTable.taskId, id)

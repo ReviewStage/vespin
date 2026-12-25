@@ -269,7 +269,7 @@ export default function FeedbackScreen() {
         </Fragment>
         <AttachRow
           pictures={pictures.attached}
-          onAdd={pictures.attach}
+          onAdd={pictures.attach.library}
           onDetach={pictures.detach}
           onDropPictures={pictures.drop}
           testId={TEST_IDS.ATTACH}

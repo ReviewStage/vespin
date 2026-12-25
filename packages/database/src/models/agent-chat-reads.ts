@@ -1,10 +1,14 @@
-import { eq, sql } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { type ManagerNotice, managerNoticeSchema } from "@repo/features/agent-wire";
+import { and, eq, sql } from "drizzle-orm";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRead } from "../schemas/agent-read.js";
+import { chatColumns, inboxMessage } from "../schemas/inbox-message.js";
+import { threadRead } from "../schemas/thread-read.js";
+import { THREAD_KIND } from "../thread-read-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
 const markLooked = SqlSchema.findAll({
@@ -58,6 +62,44 @@ const stampSaid = SqlSchema.void({
     ),
 });
 
+const stampNotice = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, notice: managerNoticeSchema }),
+  execute: ({ agentId, notice }) =>
+    Database.use((db) => db.update(agentTable).set({ notice }).where(eq(agentTable.id, agentId))),
+});
+
+const findUnreadMessage = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    messageId: Schema.String,
+  }),
+  Result: Schema.Struct({ text: Schema.String }),
+  execute: ({ userId, agentId, messageId }) =>
+    Database.use((db) =>
+      db
+        .select({ text: chatColumns.text })
+        .from(inboxMessage)
+        .leftJoin(agentRead, and(eq(agentRead.agentId, agentId), eq(agentRead.userId, userId)))
+        .leftJoin(
+          threadRead,
+          and(
+            eq(threadRead.agentId, agentId),
+            eq(threadRead.userId, userId),
+            eq(threadRead.threadKind, THREAD_KIND.MANAGER_CHAT),
+            sql`${threadRead.threadId} = coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`,
+          ),
+        )
+        .where(
+          and(
+            eq(chatColumns.agentId, agentId),
+            eq(chatColumns.id, messageId),
+            sql`coalesce(greatest(${agentRead.readThrough}, ${threadRead.readThrough}) < ${chatColumns.createdAt}, true)`,
+          ),
+        ),
+    ),
+});
+
 export function markAgentRead(
   userId: string,
   agentId: string,
@@ -84,4 +126,19 @@ export function markAgentUnread(
 
 export function stampAgentSaid(agentId: string, now: Date): AgentStoreEffect<void> {
   return stampSaid({ agentId, now });
+}
+
+export function stampManagerNotice(agentId: string, notice: ManagerNotice): AgentStoreEffect<void> {
+  return stampNotice({ agentId, notice });
+}
+
+export function readUnreadManagerMessage(
+  userId: string,
+  agentId: string,
+  messageId: string,
+): AgentStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findUnreadMessage({ userId, agentId, messageId }),
+    Option.map(({ text }) => text),
+  );
 }

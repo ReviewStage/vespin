@@ -20,7 +20,7 @@ const GITHUB_WAKES_OFF_MAX = 32;
 
 const GITHUB_WAKE_ID_MAX_CHARS = 64;
 
-const githubWakesOffJson = Schema.fromJsonString(
+export const githubWakesOffJson = Schema.fromJsonString(
   Schema.Array(Schema.String.check(Schema.isMaxLength(GITHUB_WAKE_ID_MAX_CHARS))).check(
     Schema.isMaxLength(GITHUB_WAKES_OFF_MAX),
   ),

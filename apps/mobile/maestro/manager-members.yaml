@@ -1,0 +1,67 @@
+appId: dev.vespin.ios
+tags: [managers]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Docs manager"
+- tapOn: "Docs manager"
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 15000
+- tapOn:
+    id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Settings…"
+    timeout: 10000
+- tapOn: "Settings…"
+- scrollUntilVisible:
+    element: "Members"
+    direction: DOWN
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: manager-members-settings
+- tapOn: "Members"
+- extendedWaitUntil:
+    visible: "Charles Pan"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-members
+- tapOn: "Dean Stratakos"
+- tapOn: "Leave"
+- extendedWaitUntil:
+    visible: "Leave Docs manager\\?"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-members-leave
+- tapOn: "Cancel"
+- tapOn: "Charles Pan"
+- tapOn: "Remove"
+- extendedWaitUntil:
+    visible: "Add person"
+    timeout: 10000
+- tapOn: "Add person"
+- extendedWaitUntil:
+    visible: "Charles Pan"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: manager-members-add
+- tapOn: "Charles Pan"
+- extendedWaitUntil:
+    notVisible: "Add person"
+    timeout: 10000
+- assertVisible: "Charles Pan"

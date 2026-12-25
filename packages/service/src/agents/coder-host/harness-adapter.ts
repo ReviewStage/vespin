@@ -15,8 +15,8 @@ import { geminiAdapter } from "./gemini-sessions.js";
 import type { CommandRoute } from "./harness-commands.js";
 import type {
   HarnessAhead,
-  HarnessLaunch,
   LaunchConfig,
+  PaidLaunch,
   RunnerServices,
   RunnerSessionsOptions,
 } from "./runner-sessions.js";
@@ -33,7 +33,7 @@ interface HarnessAdapter {
   readonly launch: (
     agent: Agent,
     layout: MachineLayout,
-  ) => Effect.Effect<HarnessLaunch, AdapterFailure, RunnerServices>;
+  ) => Effect.Effect<PaidLaunch, AdapterFailure, RunnerServices>;
   readonly config: (
     agent: Agent,
     layout: MachineLayout,

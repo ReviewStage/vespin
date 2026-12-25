@@ -79,7 +79,7 @@ export const taskSectionIconSchema = EffectSchema.Union([emojiIconSchema, glyphI
 
 export type TaskSectionIcon = typeof taskSectionIconSchema.Type;
 
-const taskSectionIconReadSchema = EffectSchema.Union([
+export const taskSectionIconReadSchema = EffectSchema.Union([
   emojiIconSchema,
   EffectSchema.Struct({
     ...glyphIconSchema.fields,
@@ -113,7 +113,7 @@ export const taskSectionSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   workspaceId: workspaceIdSchema,
   title: taskSectionTitleSchema,
-  icon: EffectSchema.optionalKey(taskSectionIconReadSchema),
+  icon: optionalReadingUnknown(taskSectionIconReadSchema),
   position: EffectSchema.optionalKey(pinPositionSchema),
   createdAt: countedNumber,
 });
@@ -165,7 +165,7 @@ export const taskSectionWriteSchema = EffectSchema.Union([
     kind: EffectSchema.Literal(TASK_SECTION_WRITE.EDIT),
     id: wireUuidSchema,
     title: taskSectionTitleSchema,
-    icon: EffectSchema.NullOr(taskSectionIconSchema),
+    icon: EffectSchema.optionalKey(EffectSchema.NullOr(taskSectionIconSchema)),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(TASK_SECTION_WRITE.MOVE),

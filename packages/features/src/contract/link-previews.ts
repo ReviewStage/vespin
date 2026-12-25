@@ -17,6 +17,13 @@ export const linkPreviewsContract = {
     .errors(refuses(HOSTED_API_ERROR.QUOTA_EXHAUSTED))
     .meta(bodyCap(PREVIEW_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.LINK_PREVIEW }))
-    .input(exactInput(EffectSchema.Struct({ [LINK_PREVIEW_QUERY.URL]: linkPreviewUrlSchema })))
+    .input(
+      exactInput(
+        EffectSchema.Struct({
+          [LINK_PREVIEW_QUERY.URL]: linkPreviewUrlSchema,
+          [LINK_PREVIEW_QUERY.WORKSPACE]: EffectSchema.optionalKey(EffectSchema.String),
+        }),
+      ),
+    )
     .output(EffectSchema.flip(linkPreviewAnswerSchema)),
 };

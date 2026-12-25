@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  callRefusalWords,
   keptRefusedAgent,
   messageRefusalWords,
   startFailureWords,
@@ -32,6 +33,16 @@ describe("refusal words drawn with no Settings button beside them", () => {
         "reader",
       ),
       "Your saved API key can't be read. Save it again in Settings to message this agent.",
+    ],
+    [
+      "a call to a teammate's agent refused for its starter's missing credential",
+      callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING }, "Ada"),
+      "Ada has no plan or API key connected for this agent. They connect one in Settings to unblock it.",
+    ],
+    [
+      "a call to the reader's own agent refused for a missing credential",
+      callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING }, undefined),
+      "Connect Claude, Codex, Gemini, or Cursor in Settings to call this agent.",
     ],
   ])("%s says where to fix it", (_, words, expected) => {
     expect(words).toBe(expected);

@@ -9,8 +9,16 @@ import {
   withPicks,
   withValue,
 } from "./inbox-draft.js";
-import { FEED_ENTRY, type FeedAgent, type FeedEntry, feedOrder } from "./inbox-feed-model.js";
 import {
+  agentFeedEntries,
+  FEED_ENTRY,
+  type FeedAgent,
+  type FeedEntry,
+  feedOrder,
+} from "./inbox-feed-model.js";
+import {
+  AGENT_THREADS_WAITING_WORDS,
+  type AgentThreadsLine,
   type InboxDecideAsk,
   type InboxKnownAsk,
   inboxItemPutOff,
@@ -213,6 +221,17 @@ export function catchUpAsks<Holder, Item extends InboxRow, Agent extends FeedAge
       ),
     ),
   ];
+}
+
+export function managerInboxLine<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entries: readonly FeedEntry<Holder, Item, Agent>[],
+  managerId: string,
+  readerId: string | undefined,
+  now: number,
+): AgentThreadsLine | undefined {
+  const waiting = catchUpAsks(agentFeedEntries(entries, managerId), readerId, now).length;
+
+  return waiting === 0 ? undefined : { words: AGENT_THREADS_WAITING_WORDS, waiting };
 }
 
 export function catchUpOpenAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(

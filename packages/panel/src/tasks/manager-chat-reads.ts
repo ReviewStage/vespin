@@ -1,6 +1,6 @@
 import { heldValue } from "@repo/host/held-read";
 import { POOL_INDEX } from "@repo/host/pool-rows";
-import { managerChatQuery, managerChatThreadQuery, useHeld } from "../live-reads.js";
+import { managerChatQuery, managerChatThreadQuery, useLiveRead } from "../live-reads.js";
 import {
   threadReadOf,
   useMessagesFromDevice,
@@ -22,8 +22,15 @@ export function useManagerChatReads(agentId: string, held: boolean, thread: stri
   const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, onDevice ? agentId : undefined);
   const threadOnDevice = onDevice && thread !== undefined;
   const pooledThread = usePoolThread<ThreadOlderAsk>(agentId, threadOnDevice ? thread : undefined);
-  const read = useHeld(managerChatQuery(held && !fromDevice ? agentId : undefined));
-  const threadRead = useHeld(managerChatThreadQuery(agentId, fromDevice ? undefined : thread));
+
+  const { held: read, retry: retryChat } = useLiveRead(
+    managerChatQuery(held && !fromDevice ? agentId : undefined),
+  );
+
+  const { held: threadRead, retry: retryThread } = useLiveRead(
+    managerChatThreadQuery(agentId, fromDevice ? undefined : thread),
+  );
+
   const chat = fromDevice ? pooled.chat : heldValue(read);
 
   const threadPage =
@@ -31,5 +38,16 @@ export function useManagerChatReads(agentId: string, held: boolean, thread: stri
       ? threadReadOf(pooledThread.chat, thread)
       : heldValue(threadRead);
 
-  return { fromDevice, pooled, threadOnDevice, pooledThread, read, threadRead, chat, threadPage };
+  return {
+    fromDevice,
+    pooled,
+    threadOnDevice,
+    pooledThread,
+    read,
+    retryChat,
+    threadRead,
+    retryThread,
+    chat,
+    threadPage,
+  };
 }

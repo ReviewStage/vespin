@@ -19,7 +19,6 @@ import {
   type WorkspaceSwitcher,
 } from "@repo/ui-native";
 import {
-  type NativeStackHeaderItem,
   type NativeStackHeaderItemMenu,
   type NativeStackHeaderItemMenuAction,
   type NativeStackHeaderItemMenuSubmenu,
@@ -133,7 +132,7 @@ function menuItems(menu: BarMenu): NativeMenuItem[] {
   ];
 }
 
-function nativeMenu(menu: BarMenu): NativeStackHeaderItemMenu {
+export function nativeMenu(menu: BarMenu): NativeStackHeaderItemMenu {
   return {
     type: "menu",
     label: menu.label,
@@ -182,10 +181,6 @@ function toolbarItem(item: NativeMenuItem, at: number): ReactElement {
   );
 }
 
-export function barMenuItem(menu: BarMenu): NativeStackHeaderItem {
-  return nativeMenu(menu);
-}
-
 export function stackBarMenu(menu: BarMenu, key?: string | undefined): ReactElement {
   const item = nativeMenu(menu);
 
@@ -212,7 +207,7 @@ function workspaceIcon(workspace: SwitcherWorkspace, size: number) {
   return { icon: glyphSymbol(switcherLetterGlyph(workspace)) };
 }
 
-function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
+export function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
   const { workspaces, chosen, onChoose, account, actions, waitingElsewhere = false } = switcher;
   const heard = switcherHeard(chosen, waitingElsewhere);
 
@@ -265,8 +260,4 @@ function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
       )}
     </Stack.Toolbar.Menu>
   );
-}
-
-export function railSwitcher(switcher: Switcher, attention: string): ReactElement {
-  return nativeSwitcher(switcher, attention);
 }

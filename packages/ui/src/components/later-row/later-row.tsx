@@ -9,7 +9,6 @@ import {
 import { LATER_WORDS } from "@repo/features/later-words";
 import { type ReactNode, useCallback, useRef } from "react";
 import { GLYPH } from "../../icons/icons.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { LIST_ROW_META, LIST_ROW_TITLE_LINES, ListRow } from "../list-row/list-row.js";
 import type { MenuAction, MenuEntry } from "../menu/menu.js";
 import { LATER_MARK, LaterMarkShown, ReminderDue } from "../message/reminder-mark.js";
@@ -80,9 +79,9 @@ function LaterWhen({ row, now }: { row: LaterKnownRow; now: number }): ReactNode
     return <ReminderDue at={remindAt} now={now} />;
 
   return (
-    <span className="ui-later-when inline-flex items-center gap-icon-gap-compact text-caption font-ui-semibold text-attention [&_svg]:size-ui-12">
+    <span className="ui-later-when inline-flex items-center gap-icon-gap-compact text-caption font-ui-semibold text-attention [&_svg]:size-caption-glyph">
       <GLYPH.TIME aria-hidden="true" />
-      <ReplayUnmask>{LATER_SECTION_LABEL[LATER_FILTER.OVERDUE]}</ReplayUnmask>
+      {LATER_SECTION_LABEL[LATER_FILTER.OVERDUE]}
       <Time
         at={remindAt}
         look={TIME_LOOK.DUE}
@@ -156,7 +155,6 @@ export function LaterRow({
       menu={{
         thing: LATER_ROW_WORDS.THING,
         groups: laterGroups(doors, () => element.current),
-        replayUnmasked: true,
       }}
     />
   );

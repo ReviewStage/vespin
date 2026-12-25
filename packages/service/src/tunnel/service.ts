@@ -2,7 +2,6 @@ import type { IncomingHttpHeaders } from "node:http";
 import { FORWARD_PORT, SANDBOX_TUNNEL, TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import { readEither } from "@repo/wire/effect";
 import { type Cause, Effect, Option, Result, Schema, type Scope } from "effect";
-import { SANDBOX_BROWSER } from "../agents/browser/sandbox-browser.js";
 import { isSandboxServicePort } from "../agents/sandbox-port-proxy.js";
 import { unparsedWire, wireUuidSchema } from "../core.js";
 import {
@@ -23,9 +22,7 @@ const PortSchema = Schema.NumberFromString.pipe(
   Schema.decodeTo(
     Schema.Int.check(
       Schema.isBetween({ minimum: FORWARD_PORT.MIN, maximum: FORWARD_PORT.MAX }),
-      Schema.makeFilter(
-        (port) => port !== SANDBOX_BROWSER.DEVTOOLS_PORT && !isSandboxServicePort(port),
-      ),
+      Schema.makeFilter((port) => !isSandboxServicePort(port)),
     ),
   ),
 );

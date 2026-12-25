@@ -12,12 +12,14 @@ import {
 } from "@repo/features/workspace-managers-model";
 import {
   BUTTON_SIZE,
+  GAP,
   GROUP_ACTION_STATE,
   GroupAction,
   GroupHeader,
   IconButton,
   NavItem,
   PlusIcon,
+  Stack,
   Tooltip,
   useMenu,
 } from "@repo/ui";
@@ -29,7 +31,6 @@ import {
   GLYPH,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
 
 import { m } from "motion/react";
 import { type RefObject, useContext, useMemo, useRef } from "react";
@@ -132,7 +133,6 @@ function ManagerViewOptions({
         <ActionMenu
           label={VIEW_OPTIONS}
           menu={menu.drawn}
-          replayUnmasked
           groups={[[sortBy], foldAll]}
           onClose={menu.close}
         />
@@ -243,19 +243,17 @@ export function SidebarManagers({
   const standing = sorted.filter((agent) => standsUnderFold(agent, groups));
 
   const rows = (tops: readonly ListedAgent[], drawnFolded: boolean) => (
-    <ReplayMask>
-      <AgentRun
-        tops={tops}
-        tasks={tasks}
-        shown={shown}
-        runs={runs}
-        drops={false}
-        onMove={undefined}
-        onDropOut={drawnFolded ? undefined : drops?.onDropOut}
-        onCarried={drops?.onCarried}
-        folded={drawnFolded}
-      />
-    </ReplayMask>
+    <AgentRun
+      tops={tops}
+      tasks={tasks}
+      shown={shown}
+      runs={runs}
+      drops={false}
+      onMove={undefined}
+      onDropOut={drawnFolded ? undefined : drops?.onDropOut}
+      onCarried={drops?.onCarried}
+      folded={drawnFolded}
+    />
   );
 
   return (
@@ -413,8 +411,8 @@ export function ChiefOfStaffGroup({
       aria-label={SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF}
       data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
     >
-      <ChiefOfStaffWorkContext value={work}>
-        <ReplayMask>
+      <Stack gap={GAP.ROW}>
+        <ChiefOfStaffWorkContext value={work}>
           <AgentRun
             tops={tops}
             tasks={tasks}
@@ -431,8 +429,11 @@ export function ChiefOfStaffGroup({
             }
             onCarried={drops?.onCarried}
           />
-        </ReplayMask>
-      </ChiefOfStaffWorkContext>
+        </ChiefOfStaffWorkContext>
+        <NavItem icon={<PlusIcon />} onClick={() => askNewManager.current()}>
+          {NEW_MANAGER}
+        </NavItem>
+      </Stack>
       <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />
     </nav>
   );
@@ -462,19 +463,17 @@ export function OtherAgents({
   const standing = agents.filter((agent) => standsUnderFold(agent, groups));
 
   const rows = (tops: readonly ListedAgent[], drawnFolded: boolean) => (
-    <ReplayMask>
-      <AgentRun
-        tops={tops}
-        tasks={tasks}
-        shown={shown}
-        runs={runs}
-        drops={false}
-        onMove={undefined}
-        onDropOut={drawnFolded ? undefined : drops?.onDropOut}
-        onCarried={drops?.onCarried}
-        folded={drawnFolded}
-      />
-    </ReplayMask>
+    <AgentRun
+      tops={tops}
+      tasks={tasks}
+      shown={shown}
+      runs={runs}
+      drops={false}
+      onMove={undefined}
+      onDropOut={drawnFolded ? undefined : drops?.onDropOut}
+      onCarried={drops?.onCarried}
+      folded={drawnFolded}
+    />
   );
 
   return (

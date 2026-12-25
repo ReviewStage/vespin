@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { recordRevision } from "@repo/database/models/description-revisions";
 import {
   addTaskBlock,
@@ -81,7 +82,7 @@ function blockPairOf(taskId: string, otherId: string, kind: TaskBlockRelation): 
 }
 
 const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   relation: TaskCreateRelation,
   repositoryAsked: string | null | undefined,
@@ -93,7 +94,7 @@ const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { kind, taskId } = relation;
 
   if (kind === TASK_CREATE_RELATION_KIND.SUB_TASK_OF) return undefined;
-  const header = yield* readTaskHeader(userId, taskId);
+  const header = yield* readTaskHeader(db, taskId);
 
   if (Option.isNone(header) || header.value.workspaceId !== workspaceId) {
     return yield* new TaskRelationUnreached();
@@ -110,7 +111,7 @@ const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const relationsAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   relations: readonly TaskCreateRelation[],
   repositoryAsked: string | null | undefined,
@@ -123,7 +124,7 @@ const relationsAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   let repository = repositoryAsked;
 
   for (const relation of relations) {
-    const asked = yield* relationAsked(userId, workspaceId, relation, repository);
+    const asked = yield* relationAsked(db, workspaceId, relation, repository);
 
     if (asked === undefined) continue;
 
@@ -135,7 +136,7 @@ const relationsAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const parentTaken = (
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   otherId: string,
 ): Effect.Effect<
@@ -148,20 +149,20 @@ const parentTaken = (
   DatabaseServices
 > =>
   Effect.gen(function* () {
-    const reached = yield* lockTasksForBlocks(userId, [otherId]);
+    const reached = yield* lockTasksForBlocks(db, [otherId]);
 
     if (reached !== 1) return Option.none();
-    const header = yield* readTaskHeader(userId, otherId);
+    const header = yield* readTaskHeader(db, otherId);
 
     if (Option.isNone(header)) return Option.none();
 
     if (header.value.parentTaskId !== null) return yield* new TaskParentHeld();
 
-    return Option.map(yield* setTaskParent(userId, otherId, taskId), () => undefined);
+    return Option.map(yield* setTaskParent(db, otherId, taskId), () => undefined);
   });
 
 function relationWritten(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   asked: TaskCreateRelationAsked,
 ): Effect.Effect<void, StoreFailure | TaskCreateRelationRefused, DatabaseServices> {
@@ -170,9 +171,9 @@ function relationWritten(
     StoreFailure | TaskCreateRelationRefused,
     DatabaseServices
   > = asked.kind === TASK_CREATE_RELATION_KIND.PARENT_OF
-    ? parentTaken(userId, taskId, asked.taskId)
+    ? parentTaken(db, taskId, asked.taskId)
     : Effect.map(
-        addTaskBlock(userId, blockPairOf(taskId, asked.taskId, asked.kind)),
+        addTaskBlock(db, blockPairOf(taskId, asked.taskId, asked.kind)),
         Option.map(() => undefined),
       );
 
@@ -182,7 +183,7 @@ function relationWritten(
 }
 
 function taskStarted(
-  userId: string,
+  db: MemberDatabase,
   started: NewTask & { readonly id?: string },
   holding: readonly string[],
 ): Effect.Effect<
@@ -192,16 +193,16 @@ function taskStarted(
 > {
   const { id } = started;
 
-  if (id !== undefined) return createTaskCommittedOnce(userId, { ...started, id }, holding);
+  if (id !== undefined) return createTaskCommittedOnce(db, { ...started, id }, holding);
 
-  return Effect.map(createTaskCommitted(userId, started, holding), (created) => ({
+  return Effect.map(createTaskCommitted(db, started, holding), (created) => ({
     ...created,
     made: true,
   }));
 }
 
 function createTaskRelated(
-  userId: string,
+  db: MemberDatabase,
   started: NewTask & { readonly id?: string },
   asked: readonly TaskCreateRelationAsked[],
 ): Effect.Effect<
@@ -213,7 +214,7 @@ function createTaskRelated(
   | TaskCreateRelationRefused,
   DatabaseServices
 > {
-  if (asked.length === 0) return taskStarted(userId, started, []);
+  if (asked.length === 0) return taskStarted(db, started, []);
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -221,7 +222,7 @@ function createTaskRelated(
         const touched = asked.map((relation) => relation.taskId);
 
         const created = yield* taskStarted(
-          userId,
+          db,
           started,
           started.parentTaskId === undefined ? touched : [started.parentTaskId, ...touched],
         );
@@ -229,8 +230,8 @@ function createTaskRelated(
         if (!created.made) return created;
         const taskId = created.task.task.id;
 
-        for (const relation of asked) yield* relationWritten(userId, taskId, relation);
-        const read = yield* readTask(userId, taskId);
+        for (const relation of asked) yield* relationWritten(db, taskId, relation);
+        const read = yield* readTask(db, taskId);
 
         if (Option.isNone(read))
           return yield* Effect.die(new Error("the task started did not read"));
@@ -263,10 +264,23 @@ export interface TaskCreated extends TaskStartCommitted {
   readonly githubAccess: GitHubAccess;
 }
 
-export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
+type ServerTaskSource = (typeof SERVER_TASK_SOURCE)[keyof typeof SERVER_TASK_SOURCE];
+
+export function taskCreateReported(
   userId: string,
+  workspaceId: string,
+  source: ServerTaskSource,
+): Effect.Effect<void, never, DatabaseServices> {
+  return Effect.andThen(
+    recordServerEvent(SERVER_EVENT.TASK_CREATE, { userId, workspaceId }, { source }),
+    taskActivityReported(userId),
+  );
+}
+
+export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
   asked: TaskCreateAsked,
-  source: (typeof SERVER_TASK_SOURCE)[keyof typeof SERVER_TASK_SOURCE],
+  source: ServerTaskSource,
 ): Effect.fn.Return<
   TaskCreated,
   | StoreFailure
@@ -295,10 +309,10 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   const parent =
     parentTaskId === undefined
       ? undefined
-      : yield* taskParentOf(userId, organizationId, parentTaskId, repository);
+      : yield* taskParentOf(db, organizationId, parentTaskId, repository);
 
   const beside = yield* relationsAsked(
-    userId,
+    db,
     organizationId,
     relations,
     parent === undefined ? repository : parent.repository,
@@ -322,7 +336,7 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   const reached =
     named === null
       ? { repository: null, githubAccess: GITHUB_ACCESS.APP }
-      : yield* Effect.map(workspaceRepository(organizationId, named, userId), (each) => ({
+      : yield* Effect.map(workspaceRepository(organizationId, named, db.userId), (each) => ({
           repository: each.repository.fullName,
           githubAccess: each.access,
         }));
@@ -338,17 +352,17 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 
   const text = started.text ?? "";
-  const write = createTaskRelated(userId, started, beside);
+  const write = createTaskRelated(db, started, beside);
 
   const revised = (taskId: string) =>
     text === "" || writer === undefined
       ? Effect.void
       : Effect.andThen(
-          Effect.flatMap(viaClientOf(userId), (viaClientId) =>
+          Effect.flatMap(viaClientOf(db.userId), (viaClientId) =>
             recordRevision({
               taskId,
               writer,
-              userId,
+              userId: db.userId,
               before: "",
               after: text,
               changes: 1,
@@ -375,16 +389,7 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
           ),
         );
 
-  if (created.made) {
-    yield* recordServerEvent(
-      SERVER_EVENT.TASK_CREATE,
-      { userId, workspaceId: organizationId },
-      {
-        source,
-      },
-    );
-    yield* taskActivityReported(userId);
-  }
+  if (created.made) yield* taskCreateReported(db.userId, organizationId, source);
 
   return { ...created, ...reached };
 });

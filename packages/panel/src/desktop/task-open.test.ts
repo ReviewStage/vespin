@@ -14,7 +14,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
-import type { Task } from "@repo/features/task-wire";
+import { TASK_PRIORITY, TASK_STATUS, type Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -45,7 +45,7 @@ import {
   useRoutedStanding,
   useWindowHistory,
 } from "../places/window-history.js";
-import { SHELL_ROOM } from "../shell-room.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
 import { MAIN_TAB } from "../tasks/task-tab-model.js";
 import { loadTasksFixture } from "../tasks/tasks-fixture-loader.js";
@@ -100,6 +100,8 @@ beforeEach(installScrollIntoView);
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
+  localStorage.clear();
+  sessionStorage.clear();
 });
 
 function heldTranscript() {
@@ -143,7 +145,7 @@ function opened(input: { read: boolean; listed: boolean }): TasksControl {
   });
 }
 
-function mount(tasks: TasksControl) {
+function mount(tasks: TasksControl, room: ShellRoom = SHELL_ROOM.WIDE) {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
@@ -156,6 +158,7 @@ function mount(tasks: TasksControl) {
             createElement(DesktopTasks, {
               looks: NO_LOOKS,
               tasks: next,
+              room,
             }),
           ),
         ),
@@ -253,6 +256,61 @@ const ACME = {
   role: WORKSPACE_ROLE.MEMBER,
   github: null,
 };
+
+const ADA = {
+  userId: "ada",
+  name: "Ada",
+  email: "ada@acme.test",
+  role: WORKSPACE_ROLE.OWNER,
+  joinedAt: 1,
+};
+
+const GRACE = {
+  userId: "grace",
+  name: "Grace",
+  email: "grace@acme.test",
+  role: WORKSPACE_ROLE.MEMBER,
+  joinedAt: 2,
+};
+
+test("the open task's menu offers every member of its workspace as assignee", async () => {
+  const row = { ...ROW, status: TASK_STATUS.TODO, priority: TASK_PRIORITY.NONE };
+
+  handState(
+    {},
+    {
+      tasks: { ...IDLE_TASKS_VIEW, tasks: [row] },
+      [LIVE_READ.WORKSPACE_MEMBERS]: { [PERSONAL.id]: { rows: { members: [ADA, GRACE] } } },
+    },
+  );
+
+  const read = opened({ read: true, listed: true });
+
+  const page = mount(
+    {
+      ...read,
+      workspaces: [PERSONAL],
+      me: ADA.userId,
+      mainTabs: { ...read.mainTabs, tab: MAIN_TAB.OVERVIEW },
+    },
+    SHELL_ROOM.NARROW,
+  );
+
+  await settle();
+
+  act(() => page.container.querySelector<HTMLElement>('[aria-label="Task actions"]')?.click());
+  await settle();
+
+  const item = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((each) =>
+      each.textContent?.includes(name),
+    );
+
+  act(() => item("Assignee")?.click());
+  await settle();
+
+  expect(item(GRACE.name)).toBeDefined();
+});
 
 const LISTED = {
   ...IDLE_TASKS_VIEW,
@@ -741,6 +799,40 @@ test("a link to a Manager's page opened from elsewhere opens the page beside the
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
 });
 
+test("a link to a Manager's page abandoned for another navigation does not open when visiting the Manager later", async () => {
+  const manager: ListedAgent = {
+    ...AGENT,
+    id: MANAGER_ID,
+    taskId: null,
+    workspaceId: PERSONAL.id,
+    repository: null,
+    title: "Release manager",
+    kind: AGENT_KIND.MANAGER,
+  };
+
+  const pageId = "3c9e5a7b-1d2f-4e4c-8b6a-8f0d2c4e6a8b";
+  const listed = { ...LISTED, taskAgents: [manager] };
+  handState({}, { tasks: listed });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true) });
+
+  const tab = mountTab(listed);
+  await settle();
+  act(() => {
+    tab.control().onOpenLink({
+      workspace: PERSONAL.slug,
+      place: { kind: LINK_DESTINATION.PAGE, agentId: manager.id, pageId },
+    });
+    tab.control().onSelect("alerts");
+  });
+  await settle();
+
+  act(() => tab.control().agentView.onOpen(manager.id));
+  await settle();
+
+  expect(tab.control().sidePanel.open).toBe(false);
+  expect(tab.control().sidePanel.tab).not.toEqual(pageTab(pageId));
+});
+
 test("a page chosen in a Manager's side panel stands on the Manager", async () => {
   const manager = { ...AGENT, id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32", taskId: null };
   const pageId = "2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a";
@@ -870,16 +962,18 @@ test("a link to a task's page opened from elsewhere opens the page beside the ta
   assert.notEqual(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW, "the details hide the panel");
 });
 
-test("a page beside the task that its own task no longer lists leaves no tab holding the panel open", async () => {
+test("a link to a page its task does not list for the reader says it is not found", async () => {
   const pageId = "6e8a0c2d-4f6b-4c8d-9e0f-2a4c6e8a0b1d";
   const elsewhere = { taskId: "alerts" };
   const tasks = opened({ read: true, listed: true });
   let sidePanel: SidePanelControl | undefined;
 
+  const row = { ...ROW, status: TASK_STATUS.TODO, priority: TASK_PRIORITY.NONE };
+
   handState(
     {},
     {
-      tasks: { ...IDLE_TASKS_VIEW, tasks: [ROW] },
+      tasks: { ...IDLE_TASKS_VIEW, tasks: [row] },
       [LIVE_READ.PAGES]: { [PAGE_OWNER.TASK]: { alerts: { rows: [] } }, [PAGE_OWNER.AGENT]: {} },
     },
   );
@@ -897,7 +991,9 @@ test("a page beside the task that its own task no longer lists leaves no tab hol
   act(() => sidePanel?.onOpen(pageTab(pageId), elsewhere));
   await settle();
 
-  assert.equal(sidePanel?.open, false);
+  expect(document.body.textContent).toContain(
+    "This page doesn't exist, or you don't have access to it.",
+  );
 });
 
 test("a press on a row a staged fixture cannot open stays where it is, rather than opening the fixture's open task", async () => {

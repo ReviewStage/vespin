@@ -17,12 +17,7 @@ import {
   AgentPicturesProvider,
   ComputerAppsProvider,
 } from "./agent-pictures.js";
-import {
-  ARCHIVED_DOCK_PLACE,
-  ArchivedDock,
-  type SharedUnarchive,
-  useSharedUnarchive,
-} from "./archived-dock.js";
+import { ArchivedDock, type SharedUnarchive, useSharedUnarchive } from "./archived-dock.js";
 import type { SkillSource } from "./skill-picker.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import type { HeldComposer } from "./use-agent-composer.js";
@@ -73,12 +68,12 @@ function DrawnComposerDock({
   place,
   wording,
   firstAsk,
-  talks = true,
   takesFocus = true,
   sendable = true,
   unpaid,
   takesDrops = false,
   suggestsIn,
+  modelAsked,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -107,12 +102,12 @@ function DrawnComposerDock({
   };
   wording?: ComposerWords | undefined;
   firstAsk?: string | undefined;
-  talks?: boolean | undefined;
   takesFocus?: boolean | undefined;
   sendable?: boolean | undefined;
   unpaid?: ConnectFailure | undefined;
   takesDrops?: boolean | undefined;
   suggestsIn?: string | undefined;
+  modelAsked?: number | undefined;
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
 
@@ -136,10 +131,6 @@ function DrawnComposerDock({
 
   const archived = onUnarchive !== undefined;
 
-  if (archived && continuedNote !== undefined) {
-    return <ArchivedDock place={ARCHIVED_DOCK_PLACE.DOCK} shared={shared} />;
-  }
-
   if (continuedNote !== undefined) return continuedNote;
 
   return (
@@ -148,8 +139,8 @@ function DrawnComposerDock({
         <ComputerAppsProvider value={place.computerApps}>
           <AgentComposer
             {...box}
+            modelAsked={modelAsked}
             uploadsMedia
-            talksIn={talks && !archived ? agent.taskId : undefined}
             takesFocus={takesFocus}
             sendable={sendable}
             unpaid={unpaid}
@@ -172,11 +163,7 @@ function DrawnComposerDock({
             closedRemedy={closedRemedy}
             wording={wording}
             sendSays={archived ? ARCHIVED_AGENT_WORDS.SEND : undefined}
-            over={
-              archived ? (
-                <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} />
-              ) : undefined
-            }
+            over={archived ? <ArchivedDock shared={shared} /> : undefined}
             queueing={
               archived ||
               queue === undefined ||

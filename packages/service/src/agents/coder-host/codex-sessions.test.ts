@@ -52,8 +52,10 @@ import {
   sealCodexDeviceCredentials,
 } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { homeWorkspaceIdOf } from "../../testing/agent-credentials.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { instructionsHolding } from "../../testing/runner-rig.js";
 import {
   launchBearer,
@@ -122,19 +124,8 @@ function openAi() {
 }
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(KEK),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 function machineOver<E, R>(http: Layer.Layer<HttpClient.HttpClient | Sandbox, E, R>) {
@@ -204,16 +195,17 @@ const signIn = (userId: string, minutesLeft: number) =>
       accessExpiresAt,
     });
 
-    return yield* saveProviderKey(
+    return yield* saveProviderKey({
       userId,
-      PROVIDER_KEY_PROVIDER.OPENAI,
-      PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      workspaceId: yield* homeWorkspaceIdOf(userId),
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
       sealed,
       hint,
-      null,
+      fastAccess: null,
       now,
       accessExpiresAt,
-    );
+    });
   });
 
 function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
@@ -558,15 +550,16 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           kind: PROVIDER_KEY_KIND.API_KEY,
         };
 
-        yield* saveProviderKey(
+        yield* saveProviderKey({
           userId,
-          owner.provider,
-          owner.kind,
-          sealProviderKey(ring(), owner, Redacted.make(apiKey)),
-          "sk-proj…-key",
-          null,
-          new Date(0),
-        );
+          workspaceId: agent.organizationId,
+          provider: owner.provider,
+          kind: owner.kind,
+          sealed: sealProviderKey(ring(), owner, Redacted.make(apiKey)),
+          hint: "sk-proj…-key",
+          fastAccess: null,
+          now: new Date(0),
+        });
 
         const api = runnerSandboxApi();
         const openai = openAi();
@@ -593,7 +586,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         );
         assert.equal(openai.state.renewals, 0);
 
-        yield* removeProviderKey(userId, owner.provider, owner.kind);
+        yield* removeProviderKey(userId, agent.organizationId, owner.provider, owner.kind);
         const gone = runnerSandboxApi();
         const without = yield* sessionsFor(userId).pipe(Effect.provide(services(gone)));
         assert.equal(
@@ -646,17 +639,17 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         };
 
         const saved = (key: string, baseUrl: string, add: boolean) =>
-          saveProviderKey(
+          saveProviderKey({
             userId,
-            owner.provider,
-            owner.kind,
-            sealProviderKey(ring(), owner, Redacted.make(key)),
-            "…ture",
-            null,
-            new Date(0),
-            null,
-            { baseUrl, add },
-          );
+            workspaceId: task.workspaceId,
+            provider: owner.provider,
+            kind: owner.kind,
+            sealed: sealProviderKey(ring(), owner, Redacted.make(key)),
+            hint: "…ture",
+            fastAccess: null,
+            now: new Date(0),
+            placement: { baseUrl, add },
+          });
 
         yield* saved("host-only-token", "http://localhost:8317/v1", false);
         const publicKey = yield* saved(token, gateway.url, true);
@@ -683,7 +676,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(command.env[GATEWAY_ENV.ANTHROPIC_BASE_URL], undefined);
         assert.equal(JSON.stringify([command, api.sandboxes]).includes("host-only-token"), false);
 
-        yield* removeProviderKey(userId, owner.provider, owner.kind, publicKey);
+        yield* removeProviderKey(userId, task.workspaceId, owner.provider, owner.kind, publicKey);
         const unreached = runnerSandboxApi();
         const without = yield* sessionsFor(userId).pipe(Effect.provide(services(unreached)));
         const refused = yield* deliveredOpen(without, yield* writtenLine(agent, "Go."));

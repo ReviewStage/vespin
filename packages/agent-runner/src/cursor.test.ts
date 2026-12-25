@@ -125,15 +125,22 @@ function fakeMcpRoute(silent: boolean) {
   const called = Deferred.makeUnsafe<void>();
 
   const respond = async (_url: string, init: RequestInit) => {
+    if (init.method !== "POST") return new Response(null, { status: 405 });
     const body = JSON.parse(String(init.body));
     calls.push({ authorization: new Headers(init.headers).get("authorization"), body });
+
+    if (body.id === undefined) return new Response(null, { status: 202 });
 
     if (body.method === "tools/call") Deferred.doneUnsafe(called, Exit.void);
 
     if (silent && body.method === "tools/call") return new Promise<Response>(() => {});
 
     const result = Match.value(body.method).pipe(
-      Match.when("initialize", () => ({ protocolVersion: "2025-06-18", capabilities: {} })),
+      Match.when("initialize", () => ({
+        protocolVersion: body.params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: "team", version: "1" },
+      })),
       Match.when("tools/list", () => ({
         tools: [
           {
@@ -146,7 +153,7 @@ function fakeMcpRoute(silent: boolean) {
       Match.orElse(() => ({ content: [{ type: "text", text: "Posted." }], isError: false })),
     );
 
-    return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }));
+    return Response.json({ jsonrpc: "2.0", id: body.id, result });
   };
 
   return { calls, called: Deferred.await(called), respond };

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  type ListedAgent,
+  MANAGER_ROLE,
+} from "@repo/features/agent-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { act } from "react";
@@ -26,6 +32,14 @@ const ACME = {
   github: null,
 };
 
+const READER = {
+  status: ACCOUNT_STATUS.SIGNED_IN,
+  id: "user-reader",
+  email: "dana@example.com",
+  name: "Dana Reyes",
+  provider: "github",
+} as const;
+
 const RELEASE: ListedAgent = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
   taskId: null,
@@ -45,6 +59,13 @@ const SUPPORT: ListedAgent = {
   ...RELEASE,
   id: "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
   title: "Support manager",
+};
+
+const CHIEF: ListedAgent = {
+  ...RELEASE,
+  id: "1e2f3a4b-5c6d-4e7f-8a8b-9c0d1e2f3a4b",
+  title: "Chief of Staff",
+  managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
 };
 
 function coderOf(manager: ListedAgent, id: string, title: string): ListedAgent {
@@ -100,16 +121,17 @@ afterEach(() => {
 async function drawSidebar(
   tasks: ListedTasksView = LISTED,
   at = `/${ACME.slug}/agent/${RELEASE.id}`,
+  group = "Managers",
 ): Promise<HTMLElement> {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
-  handState({}, { tasks });
+  handState({}, { tasks, account: READER });
   const visit = await drawAppWindow();
   await visit(at);
-  const managers = document.querySelector<HTMLElement>('nav[aria-label="Managers"]');
+  const managers = document.querySelector<HTMLElement>(`nav[aria-label="${group}"]`);
 
-  if (managers === null) throw new Error("No Managers group is drawn.");
+  if (managers === null) throw new Error(`No ${group} group is drawn.`);
 
   return managers;
 }
@@ -204,6 +226,12 @@ function buttonsOf(within: HTMLElement): readonly string[] {
   );
 }
 
+function dialogNames(): readonly (string | null | undefined)[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map(
+    (dialog) => dialog.getAttribute("aria-label") ?? dialog.querySelector("h2")?.textContent,
+  );
+}
+
 test("with no Manager yet, the Managers group is one New Manager row that opens the new-Manager dialog", async () => {
   const managers = await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`);
 
@@ -214,11 +242,31 @@ test("with no Manager yet, the Managers group is one New Manager row that opens 
   if (row === undefined) throw new Error("No New Manager row.");
   await click(row);
 
-  expect(
-    [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map(
-      (dialog) => dialog.getAttribute("aria-label") ?? dialog.querySelector("h2")?.textContent,
-    ),
-  ).toContain("New Manager");
+  expect(dialogNames()).toContain("New Manager");
+});
+
+test("a New Manager row stands last under the Chief of Staff's tree, open or folded, and opens the new-Manager dialog", async () => {
+  const chief = await drawSidebar(
+    { ...LISTED, taskAgents: [CHIEF, RELEASE, SUPPORT, ...CODERS] },
+    `/${ACME.slug}`,
+    "Chief of Staff",
+  );
+
+  const fold = foldOf(chief, "Agents of Chief of Staff");
+
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  expect(chief.textContent).toContain(SUPPORT.title);
+  expect(buttonsOf(chief).at(-1)).toBe("New Manager");
+
+  await click(fold);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  expect(buttonsOf(chief).at(-1)).toBe("New Manager");
+
+  const row = [...chief.querySelectorAll<HTMLElement>("button")].at(-1);
+
+  if (row === undefined) throw new Error("No New Manager row.");
+  await click(row);
+  expect(dialogNames()).toContain("New Manager");
 });
 
 test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {

@@ -37,6 +37,8 @@ const TAB_ROOT = {
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 
+const LARGE_TITLE_ROOTS: ReadonlySet<string> = new Set([TAB_ROOT.TASKS, TAB_ROOT.AUTOMATIONS]);
+
 const AGENTS_ROOT = "agents/index";
 
 const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
@@ -56,9 +58,7 @@ function rootTitle(routeName: string, regular: boolean, appSidebar: boolean): st
 }
 
 function drawsLargeTitle(routeName: string, appSidebar: boolean): boolean {
-  if (!TAB_ROOTS.has(routeName)) return false;
-
-  return !appSidebar;
+  return LARGE_TITLE_ROOTS.has(routeName) && !appSidebar;
 }
 
 function hidesTabs(routeName: string): boolean {

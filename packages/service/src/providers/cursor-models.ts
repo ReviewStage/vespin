@@ -9,6 +9,7 @@ import {
   Cache,
   Clock,
   Context,
+  Data,
   Duration,
   Effect,
   Exit,
@@ -34,6 +35,8 @@ const CURSOR_MODELS_TTL = Duration.minutes(10);
 const CURSOR_MODELS_REFRESH_GRACE = Duration.minutes(1);
 
 const CURSOR_KEY_REFUSED_STATUSES: readonly number[] = [401, 403];
+
+export const CURSOR_PLAN_REQUIRED = "plan_required";
 
 const CURSOR_MODELS_KEPT = 1_000;
 
@@ -300,6 +303,7 @@ function cursorModelsOf(items: readonly unknown[]): readonly CursorModel[] {
 export interface CursorModelReader {
   readonly forAccount: (
     userId: string,
+    workspaceId: string,
   ) => Effect.Effect<readonly CursorModel[], never, DatabaseServices>;
 }
 
@@ -330,16 +334,34 @@ function keyRefused(failure: { readonly _tag: string }): boolean {
   return CURSOR_KEY_REFUSED_STATUSES.some((refused) => refused === status);
 }
 
+const CursorRefusalSchema = Schema.Struct({ error: Schema.Struct({ code: Schema.String }) });
+
+function cursorModelsRequest(key: Redacted.Redacted) {
+  return HttpClientRequest.get(CURSOR_MODELS_URL).pipe(
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.bearerToken(key),
+  );
+}
+
+export const cursorPlanRequired = /* @__PURE__ */ Effect.fnUntraced(function* (
+  key: Redacted.Redacted,
+): Effect.fn.Return<boolean, never, HttpClient.HttpClient> {
+  const client = yield* HttpClient.HttpClient;
+
+  return yield* client.execute(cursorModelsRequest(key)).pipe(
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(CursorRefusalSchema)),
+    Effect.scoped,
+    Effect.timeout(CURSOR_MODELS_TIMEOUT),
+    Effect.map(({ error }) => error.code === CURSOR_PLAN_REQUIRED),
+    Effect.orElseSucceed(() => false),
+  );
+});
+
 const readCursorList = Effect.fnUntraced(function* (
   client: HttpClient.HttpClient,
   key: Redacted.Redacted,
 ) {
-  const request = HttpClientRequest.get(CURSOR_MODELS_URL).pipe(
-    HttpClientRequest.acceptJson,
-    HttpClientRequest.bearerToken(key),
-  );
-
-  return yield* client.execute(request).pipe(
+  return yield* client.execute(cursorModelsRequest(key)).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(HttpClientResponse.schemaBodyJson(CursorListSchema)),
     Effect.scoped,
@@ -358,6 +380,11 @@ const readCursorList = Effect.fnUntraced(function* (
   );
 });
 
+class KeptListKey extends Data.Class<{
+  readonly userId: string;
+  readonly workspaceId: string;
+}> {}
+
 interface KeptList {
   readonly until: number;
   readonly models: readonly CursorModel[];
@@ -370,7 +397,7 @@ export const cursorModelCatalogLayer = Layer.effect(
     const environment = yield* HostedEnvironment;
 
     const kept = yield* Cache.makeWith(
-      (_userId: string): Effect.Effect<Option.Option<KeptList>> => Effect.succeedNone,
+      (_key: KeptListKey): Effect.Effect<Option.Option<KeptList>> => Effect.succeedNone,
       {
         capacity: CURSOR_MODELS_KEPT,
         timeToLive: (exit) =>
@@ -378,54 +405,60 @@ export const cursorModelCatalogLayer = Layer.effect(
       },
     );
 
-    const readAndKeep = Effect.fnUntraced(function* (userId: string) {
-      const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.CURSOR, environment).pipe(
+    const readAndKeep = Effect.fnUntraced(function* (owner: KeptListKey) {
+      const key = yield* ownApiKeyOf(
+        owner.userId,
+        owner.workspaceId,
+        PROVIDER_KEY_PROVIDER.CURSOR,
+        environment,
+      ).pipe(
         Effect.tapError(logStoreFailure),
         Effect.catch(() => Effect.succeed(undefined)),
       );
 
       if (key === undefined || key === PROVIDER_KEY_UNREADABLE) {
-        yield* Cache.invalidate(kept, userId);
+        yield* Cache.invalidate(kept, owner);
 
         return Option.none<readonly CursorModel[]>();
       }
 
       const read = yield* readCursorList(client, key);
 
-      if (read.kind === CURSOR_READ.REFUSED) yield* Cache.invalidate(kept, userId);
+      if (read.kind === CURSOR_READ.REFUSED) yield* Cache.invalidate(kept, owner);
 
       if (read.kind !== CURSOR_READ.LIST) return Option.none<readonly CursorModel[]>();
       const now = yield* Clock.currentTimeMillis;
 
       yield* Cache.set(
         kept,
-        userId,
+        owner,
         Option.some({ until: now + Duration.toMillis(CURSOR_MODELS_TTL), models: read.models }),
       );
 
       return Option.some(read.models);
     });
 
-    const forAccount = Effect.fnUntraced(function* (userId: string) {
+    const forAccount = Effect.fnUntraced(function* (userId: string, workspaceId: string) {
+      const owner = new KeptListKey({ userId, workspaceId });
       const now = yield* Clock.currentTimeMillis;
-      const standing = Option.flatten(yield* Cache.getOption(kept, userId));
+      const standing = Option.flatten(yield* Cache.getOption(kept, owner));
 
       if (Option.isNone(standing)) {
-        return Option.getOrElse(yield* readAndKeep(userId), () => PINNED_CURSOR_MODELS);
+        return Option.getOrElse(yield* readAndKeep(owner), () => PINNED_CURSOR_MODELS);
       }
 
       if (standing.value.until > now) return standing.value.models;
 
       yield* Cache.set(
         kept,
-        userId,
+        owner,
         Option.some({
           until: now + Duration.toMillis(CURSOR_MODELS_REFRESH_GRACE),
           models: standing.value.models,
         }),
       );
 
-      yield* afterResponse("Cursor's model list refresh", readAndKeep(userId));
+      yield* afterResponse("Cursor's model list refresh", readAndKeep(owner));
 
       return standing.value.models;
     });

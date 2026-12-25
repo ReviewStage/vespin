@@ -36,6 +36,7 @@ export const TERM = {
   THREAD: { one: "thread", many: "threads" },
   CHECK: { one: "check", many: "checks" },
   TURN: { one: "turn", many: "turns" },
+  UPDATE: { one: "update", many: "updates" },
 } as const satisfies Record<string, Noun>;
 
 export const VERB = {
@@ -59,6 +60,9 @@ export const FIELD_WORDS = {
   SAVED: "Saved",
   SHOW: "Show",
   HIDE: "Hide",
+  CLEAR: "Clear",
+  COPY: "Copy",
+  COPIED: "Copied",
 } as const;
 
 export const IRREVERSIBLE_WORDS = "This cannot be undone.";
@@ -167,9 +171,6 @@ export const SELECTION_WORDS = {
   SELECT_NONE: "Select none",
   DESELECT_ALL: "Deselect all",
   SELECT_ITEMS: "Select items",
-  SELECT: "Select",
-  ALL: "All",
-  NONE: "None",
 } as const;
 
 const NEW_INBOX_ITEM: Noun = {

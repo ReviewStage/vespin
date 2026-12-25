@@ -1,7 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readPageVersion } from "@repo/database/models/task-pages";
 import { withPageScripts } from "@repo/features/page-find";
 import { sandboxPageResponseHeaders } from "@repo/features/page-policy";
+import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Effect, Layer, Option, type Scope } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -21,7 +23,6 @@ import {
   readPageLink,
   readPageShareLink,
 } from "./page-links.js";
-import { standalonePageDocument } from "./standalone-page-document.js";
 
 export type PageSandboxAppServices = DatabaseServices | PageLinks;
 
@@ -60,7 +61,10 @@ const sandboxPageEndpoint = /* @__PURE__ */ Effect.fn("web/sandboxPageEndpoint")
 
     if (linked === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     const { userId, owner, pageId, version } = linked;
-    const page = yield* hostedStoreOrUnavailable(readPageVersion(userId, owner, pageId, version));
+
+    const page = yield* hostedStoreOrUnavailable(
+      readPageVersion(yield* memberDb(userId), owner, pageId, version),
+    );
 
     if (Option.isNone(page)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

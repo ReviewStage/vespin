@@ -29,6 +29,10 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/workspace-environment/data-key",
     SECRET: "luke/workspace-environment/value",
   },
+  AGENT_ENVIRONMENT: {
+    DATA_KEY: "luke/agent-environment/data-key",
+    SECRET: "luke/agent-environment/value",
+  },
   SLACK_BOT_TOKEN: {
     DATA_KEY: "luke/slack-bot-token/data-key",
     SECRET: "luke/slack-bot-token/token",
@@ -75,7 +79,7 @@ type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
 
 const KEY_ENTRY = /^(\d{1,6}):([A-Za-z0-9+/]{43}=)$/u;
 
-const KEY_RING_FAULT = {
+export const KEY_RING_FAULT = {
   EMPTY: "it names no key",
   MALFORMED: "an entry is not <version>:<base64 of 32 bytes>",
   DUPLICATE: "a version is named twice",
@@ -119,6 +123,12 @@ export interface CustomMcpCredentialOwner {
 
 export interface WorkspaceVariableOwner {
   readonly organizationId: string;
+  readonly name: string;
+}
+
+export interface AgentVariableOwner {
+  readonly organizationId: string;
+  readonly agentId: string;
   readonly name: string;
 }
 
@@ -348,7 +358,11 @@ function providerNames(owner: SealOwner): SealNames {
     : [owner.userId, owner.provider, owner.kind];
 }
 
-export function parseKeyRing(value: Redacted.Redacted): Result.Result<KeyRing, KeyRingFault> {
+export function parseKeyRing(
+  value: Redacted.Redacted | undefined,
+): Result.Result<KeyRing, KeyRingFault> {
+  if (value === undefined) return Result.fail(KEY_RING_FAULT.EMPTY);
+
   const entries = Redacted.value(value)
     .split(",")
     .map((entry) => entry.trim())
@@ -604,6 +618,37 @@ export function openWorkspaceVariable(
     ring,
     SEAL_PURPOSE.WORKSPACE_ENVIRONMENT,
     [owner.organizationId, owner.name],
+    sealed,
+    sealed.sealedValue,
+  );
+
+  return value === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(value);
+}
+
+function agentVariableNames(owner: AgentVariableOwner): SealNames {
+  return [owner.organizationId, owner.agentId, owner.name];
+}
+
+export function sealAgentVariable(
+  ring: KeyRing,
+  owner: AgentVariableOwner,
+  value: Redacted.Redacted<string>,
+): SealedWorkspaceVariable {
+  const names = agentVariableNames(owner);
+  const { sealed, ...wrapped } = sealSecret(ring, SEAL_PURPOSE.AGENT_ENVIRONMENT, names, value);
+
+  return { ...wrapped, sealedValue: sealed };
+}
+
+export function openAgentVariable(
+  ring: KeyRing,
+  owner: AgentVariableOwner,
+  sealed: SealedWorkspaceVariable,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const value = openSecret(
+    ring,
+    SEAL_PURPOSE.AGENT_ENVIRONMENT,
+    agentVariableNames(owner),
     sealed,
     sealed.sealedValue,
   );

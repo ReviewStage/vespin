@@ -40,11 +40,16 @@ import {
   Text,
   TextButton,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
+import { ShownWorkspaceProvider } from "../current-workspace.js";
 import { INTEGRATION_ROW_NAMED, IntegrationLinkRow, IntegrationRow } from "../integration-row.js";
-import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
+import {
+  type IntegrationStatuses,
+  IntegrationStatusesProvider,
+  useIntegrationStatuses,
+} from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
@@ -124,9 +129,9 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
   useAnnounceShown(ANNOUNCE.POLITE, words);
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <SettingsEmpty>{words}</SettingsEmpty>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -344,8 +349,15 @@ export function IntegrationsSection({
 }): React.JSX.Element {
   if (!signedIn) return <PageNote>{PAGE_LINE.SIGNED_OUT}</PageNote>;
 
-  if (sub !== undefined && !isRepositorySubPage(sub))
-    return <IntegrationProviderPage provider={sub} />;
-
-  return <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />;
+  return (
+    <ShownWorkspaceProvider value={workspace?.id}>
+      <IntegrationStatusesProvider>
+        {sub !== undefined && !isRepositorySubPage(sub) ? (
+          <IntegrationProviderPage provider={sub} />
+        ) : (
+          <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />
+        )}
+      </IntegrationStatusesProvider>
+    </ShownWorkspaceProvider>
+  );
 }

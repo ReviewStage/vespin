@@ -1,5 +1,6 @@
 import { FEED_BADGE, type FeedBadge } from "@repo/features/inbox-feed-model";
 import type { AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
+import { linkClientNotices } from "@repo/host/client";
 import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/settings-controls";
 import { playCompletionSound } from "@repo/ui/completion-sound";
 
@@ -135,7 +136,21 @@ export function webNoticeDoors(): WebNoticeDoors {
   return {
     post: postNotice,
     badge: badge.set,
+    waitingCount: () => undefined,
     chime: playCompletionSound,
     close: badge.close,
   };
+}
+
+type TabNoticesDependencies = Omit<
+  Parameters<typeof linkClientNotices>[0],
+  "onPanelFocusChanged" | "remindsLater"
+>;
+
+export function linkTabNotices(dependencies: TabNoticesDependencies) {
+  return linkClientNotices({
+    ...dependencies,
+    onPanelFocusChanged: onTabShownChanged,
+    remindsLater: true,
+  });
 }

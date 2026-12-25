@@ -1,5 +1,6 @@
 import {
   createSQLiteCorePersistenceAdapter,
+  DEFAULT_APPLIED_TX_PRUNE_MAX_ROWS,
   type PersistenceAdapter,
   persistedCollectionOptions,
   SingleProcessCoordinator,
@@ -265,7 +266,11 @@ export async function keptSqliteStore(
 ): Promise<KeptSqliteStore> {
   const opening = new Set<string>();
   const driver = queuedSqliteDriver(primitives, opening);
-  const adapter = createSQLiteCorePersistenceAdapter({ driver });
+
+  const adapter = createSQLiteCorePersistenceAdapter({
+    driver,
+    appliedTxPruneMaxRows: DEFAULT_APPLIED_TX_PRUNE_MAX_ROWS,
+  });
 
   const evictedKinds = await prepared(driver, adapter, sizes).catch(async (cause: unknown) => {
     await primitives.close();

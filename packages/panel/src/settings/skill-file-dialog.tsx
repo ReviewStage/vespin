@@ -22,14 +22,9 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useMutation } from "@tanstack/react-query";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { unreadShown } from "../failure-report.js";
-import {
-  installedSkillContentQuery,
-  installedSkillContentRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { installedSkillContentQuery, useLiveRead } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 
 export const SKILL_CONTENT_READ = {
@@ -65,10 +60,9 @@ interface SkillContent {
 }
 
 export function useSkillContent(workspaceId: string, skillId: string): SkillContent {
-  const held = useHeld(installedSkillContentQuery(workspaceId, skillId));
-  const { mutate: readAgain } = useMutation(installedSkillContentRetryMutation());
+  const { held, retry } = useLiveRead(installedSkillContentQuery(workspaceId, skillId));
 
-  return { read: heldContentRead(held), retry: () => readAgain({ workspaceId, skillId }) };
+  return { read: heldContentRead(held), retry };
 }
 
 export function SkillFileDialog({
@@ -91,25 +85,24 @@ export function SkillFileDialog({
       open={open}
       title={skill.name}
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       titleReplayMasked
       onDismiss={onClose}
       onExited={onExited}
       actions={<DialogActions onDone={onClose} />}
     >
       {read.kind === SKILL_CONTENT_READ.READING ? (
-        <ReplayMask>
+        <ReplayPrivate>
           <SpinnerRegion label={`Loading ${skill.name}`} delay />
-        </ReplayMask>
+        </ReplayPrivate>
       ) : read.kind === SKILL_CONTENT_READ.FAILED ? (
         <ErrorState failure={unreadShown(FAILURE_SURFACE.SKILL_READ)} onRetry={retry}>
-          <ReplayMask>{read.line}</ReplayMask>
+          <ReplayPrivate>{read.line}</ReplayPrivate>
         </ErrorState>
       ) : (
         <Stack gap={GAP.FIELD}>
-          <ReplayMask>
+          <ReplayPrivate>
             <MarkdownMessage words={fencedSkillFile(read.content.skillFile)} link={null} />
-          </ReplayMask>
+          </ReplayPrivate>
           <Stack gap={GAP.ITEM}>
             <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.H3}>
               {SKILLS_LINE.FILES}
@@ -124,7 +117,7 @@ export function SkillFileDialog({
                       variant={TEXT_VARIANT.INHERIT}
                       font={TEXT_FONT.MONO}
                     >
-                      <ReplayMask>{file.path}</ReplayMask>
+                      <ReplayPrivate>{file.path}</ReplayPrivate>
                     </Text>
                   }
                 >

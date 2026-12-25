@@ -1,3 +1,9 @@
+import { presentedClient } from "@repo/features/client-identity";
+import {
+  type InstalledSkillDraft,
+  SKILL_DRAFT_KIND,
+} from "@repo/features/installed-skill-route-wire";
+import { FRONTMATTER_INVOCATION_API_VERSION, toggledSkillForm } from "@repo/features/skill-form";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
@@ -14,6 +20,19 @@ import {
 
 export interface InstalledSkillsProcedureSeams {
   resolveUserId: UserIdResolver;
+}
+
+function draftForClient(draft: InstalledSkillDraft, request: Request): InstalledSkillDraft {
+  const client = presentedClient(request.headers);
+
+  if (
+    draft.kind !== SKILL_DRAFT_KIND.DRAFT ||
+    (client !== undefined && client.apiVersion >= FRONTMATTER_INVOCATION_API_VERSION)
+  ) {
+    return draft;
+  }
+
+  return { ...draft, form: toggledSkillForm(draft.form) };
 }
 
 export function installedSkillsProcedures(seams: InstalledSkillsProcedureSeams) {
@@ -40,8 +59,8 @@ export function installedSkillsProcedures(seams: InstalledSkillsProcedureSeams) 
       return yield* importSkill(userId, input);
     }),
 
-    draft: skills.draft.effect(function* ({ input, context: { userId } }) {
-      return yield* draftSkillPaste(userId, input);
+    draft: skills.draft.effect(function* ({ input, context: { userId, request } }) {
+      return draftForClient(yield* draftSkillPaste(userId, input), request);
     }),
 
     create: skills.create.effect(function* ({ input, context: { userId } }) {

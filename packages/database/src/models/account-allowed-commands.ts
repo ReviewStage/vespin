@@ -4,8 +4,8 @@ import { and, asc, count, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
 import { accountAllowedCommand } from "../schemas/account-allowed-command.js";
-import { InstantColumnSchema } from "./columns.js";
 
 type AllowedCommandEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -20,14 +20,11 @@ export const ALLOWED_COMMAND_ADDED = {
 export type AllowedCommandAdded =
   (typeof ALLOWED_COMMAND_ADDED)[keyof typeof ALLOWED_COMMAND_ADDED];
 
-const AllowedCommandRowSchema = Schema.Struct({
-  id: Schema.String,
+const ALLOWED_COMMAND_ROW_DECODERS = {
   prefix: Schema.Array(Schema.String),
-  agentId: Schema.NullOr(Schema.String),
-  createdAt: InstantColumnSchema,
-});
+};
 
-export type AllowedCommandRow = typeof AllowedCommandRowSchema.Type;
+export type AllowedCommandRow = RowOf<typeof findOfUser>;
 
 const ROW_COLUMNS = {
   id: accountAllowedCommand.id,
@@ -41,9 +38,9 @@ const PrefixKeySchema = Schema.Struct({
   prefix: Schema.Array(Schema.String),
 });
 
-const findOfUser = SqlSchema.findAll({
+const findOfUser = findRows({
   Request: Schema.Struct({ userId: Schema.String }),
-  Result: AllowedCommandRowSchema,
+  decode: ALLOWED_COMMAND_ROW_DECODERS,
   execute: ({ userId }) =>
     Database.use((db) =>
       db

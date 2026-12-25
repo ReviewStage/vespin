@@ -31,6 +31,7 @@ import {
 } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -78,22 +79,22 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
-import { memoriesQuery, memoriesRetryMutation } from "../live-reads.js";
+import { memoriesQuery, useLiveRead } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useHandedWords } from "../tasks/box-words.js";
@@ -483,7 +484,6 @@ function forgetQuestion(asked: readonly MemorySummary[], left: number, scope: Me
   return {
     ...forgetWords(asked.length, left, scope.kind),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -502,7 +502,6 @@ function NothingShown({
         icon={<SearchIcon />}
         title={PAGE_LINE.NO_MATCH}
         action={{ label: PAGE_LINE.CLEAR, onClick: onClear }}
-        replayUnmasked
       />
     );
   }
@@ -612,7 +611,6 @@ function MemoryCard({
       labelledBy={titleId}
       ref={dialog}
       initialFocus={field}
-      replayUnmasked
       onDismiss={onDismiss}
       onExited={onExited}
     >
@@ -620,7 +618,7 @@ function MemoryCard({
         <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
           {title}
         </Text>
-        <ReplayMask>
+        <ReplayPrivate>
           <MessageBox
             box={box}
             className="memory-field"
@@ -629,7 +627,7 @@ function MemoryCard({
               empty: editing.text.trim() === "",
             }}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       </div>
     </Dialog>
   );
@@ -821,15 +819,14 @@ function MemoryList({
     forgettingAll,
     {
       send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: forgetRefusalToast },
   );
 
   const forgetConfirm = useConfirmDialog(
-    { subject: asked.length > 0, surfaceOpen: true },
     forgetConfirmAct,
     confirmFailure(FAILURE_SURFACE.MEMORY_FORGET),
+    { subject: asked.length > 0 },
   );
 
   const askForget = (memories: readonly MemorySummary[]) => {
@@ -994,8 +991,8 @@ export function MemorySection({
 }): React.JSX.Element {
   const workspaceId = workspace?.id;
   const managerId = scope.kind === MEMORY_SCOPE.MANAGER ? scope.managerId : undefined;
-  const memories = useQuery(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
-  const retryMemories = useMutation(memoriesRetryMutation());
+  const { held, retry } = useLiveRead(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
+  const memories = heldValue(held);
 
   if (!signedIn) return <SettingsLine>{PAGE_LINE.SIGNED_OUT}</SettingsLine>;
 
@@ -1012,26 +1009,26 @@ export function MemorySection({
     );
   }
 
-  return memories.data !== undefined ? (
+  return memories !== undefined ? (
     <MemberDirectory workspace={workspace} readerId={readerId}>
-      <ReplayMask>
+      <ReplayPrivate>
         <MemoryList
           key={workspace.id}
           readerId={readerId}
-          memories={memories.data}
+          memories={memories}
           scope={scope}
           place={placeOf(workspace.id, scope)}
           workspaceStep={workspace.slug ?? workspace.id}
         />
-      </ReplayMask>
+      </ReplayPrivate>
     </MemberDirectory>
-  ) : memories.isError ? (
+  ) : held.standing === HELD_STANDING.NEVER_FAILED ? (
     <ReadFailed
       line={PAGE_LINE.FAILED}
       surface={FAILURE_SURFACE.MEMORIES_READ}
-      error={memories.error}
+      error={held}
       about={{ workspaceId: workspace.id }}
-      onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
+      onRetry={retry}
     />
   ) : (
     <MemoriesSkeleton label={READING_LABEL.MEMORY} />

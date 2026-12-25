@@ -1,7 +1,7 @@
 import { workspaceSharedWords } from "@repo/features/workspace-tile";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { cn, HoverCard, HoverCardHead, OneLine, SKELETON_KIND, Skeleton, Tooltip } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
@@ -88,7 +88,7 @@ export function WorkspaceRef({
   const nameClass = cn("workspace-ref-name", NAME_OF_SIZE[size]);
 
   const named = (
-    <ReplayMask>
+    <ReplayPrivate>
       {name === undefined ? (
         <OneLine className={nameClass} words={workspace.name}>
           {workspace.name}
@@ -96,14 +96,14 @@ export function WorkspaceRef({
       ) : (
         <OneLine className={nameClass}>{name}</OneLine>
       )}
-    </ReplayMask>
+    </ReplayPrivate>
   );
 
   const ref = (
     <RefBox size={size} lined={line !== undefined}>
-      <ReplayMask>
+      <ReplayPrivate>
         <WorkspaceTile workspace={workspace} size={TILE_OF_SIZE[size]} />
-      </ReplayMask>
+      </ReplayPrivate>
       {line === undefined ? (
         named
       ) : (
@@ -128,14 +128,14 @@ export function WorkspaceRef({
 
 export function WorkspaceHeadName({ workspace }: { workspace: NamedWorkspace }): React.JSX.Element {
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <OneLine
         className="workspace-head-name min-w-0 flex-1 text-foreground font-ui-semibold"
         words={workspace.name}
       >
         {workspace.name}
       </OneLine>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 

@@ -3,6 +3,10 @@ import {
   GITHUB_INSTALLATION_STATUS,
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
+import {
+  PULL_REQUEST_IDENTITY,
+  PULL_REQUEST_MERGED_AT_MS,
+} from "@repo/database/models/agent-pull-requests";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
 import { agentPullRequest } from "@repo/database/schemas";
@@ -38,6 +42,7 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { isAdminRole, USER_ROLE } from "./admin-access.js";
+import { DEVELOPER_REVISION } from "./admin-activity-queries.js";
 import { lastNDayKeys } from "./admin-metrics.js";
 import { ACCOUNT_FACE_COLUMNS, ACCOUNT_FACE_FIELDS } from "./admin-queries.js";
 import { searchLikePatterns } from "./admin-users.js";
@@ -89,11 +94,11 @@ function agentsSince(since: Date): SQL<number> {
 }
 
 function revisionsSince(since: Date): SQL<number> {
-  return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), gte(descriptionRevision.at, since))})`;
+  return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), DEVELOPER_REVISION, gte(descriptionRevision.at, since))})`;
 }
 
 function prsMergedSince(sinceMs: number): SQL<number> {
-  return sql<number>`(select count(distinct ${agentPullRequest.pullRequest} ->> 'url')::int from ${agentPullRequest} inner join ${agentTable} on ${agentTable.id} = ${agentPullRequest.agentId} where ${eq(agentTable.organizationId, organization.id)} and (${agentPullRequest.pullRequest} ->> 'mergedAt')::numeric >= ${sinceMs})`;
+  return sql<number>`(select count(distinct ${PULL_REQUEST_IDENTITY})::int from ${agentPullRequest} inner join ${agentTable} on ${agentTable.id} = ${agentPullRequest.agentId} where ${and(eq(agentTable.organizationId, organization.id), gte(PULL_REQUEST_MERGED_AT_MS, sinceMs))})`;
 }
 
 function activeSince(since: Date): SQL<boolean> {

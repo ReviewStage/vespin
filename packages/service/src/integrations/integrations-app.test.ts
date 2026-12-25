@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -78,6 +78,7 @@ const openAccount = (email: string) =>
     const db = yield* Database;
     const userId = `user-${randomUUID()}`;
     yield* db.insert(user).values({ id: userId, name: "Test User", email });
+    yield* openWorkspace(userId);
 
     return userId;
   });
@@ -146,7 +147,12 @@ const standing = (
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const procedures = hostedFetchAsClient({ integrations: integrationsProcedures(groupSeams) });
+    const procedures = hostedFetchAsClient({
+      integrations: integrationsProcedures({
+        ...groupSeams,
+        integrationReads: { tools: new Map(), unnamed: new Map() },
+      }),
+    });
 
     const pages: readonly string[] = [
       HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_BEGIN,
@@ -305,6 +311,43 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
           yield* group.redirect(callback, { cookieOf: owner }),
           integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.CONNECTED),
         );
+      }),
+  );
+
+  it.effect(
+    "a connect naming no workspace lands in the member's most recently active one, one naming another of theirs mints its own grant there, and one naming a workspace they are not in is not found",
+    () =>
+      Effect.gen(function* () {
+        const group = yield* standing(SLACK_CONNECTOR);
+        const owner = yield* openAccount("di@workspace-connect.example");
+        const stranger = yield* openAccount("ed@workspace-connect.example");
+        const quiet = yield* openWorkspace(owner);
+        const active = yield* openWorkspace(owner);
+        yield* openAgentOnOwnTask(owner, active);
+
+        const connectIn = (workspaceId: string) =>
+          group.ask(`/api/account/integrations/${SLACK}/connect?workspaceId=${workspaceId}`, {
+            method: "POST",
+            userId: owner,
+          });
+
+        const subjectsIn = (organizationId: string) =>
+          Effect.map(readIntegrationConnections({ organizationId, userId: owner }), (rows) =>
+            rows.map((row) => row.connectSubject),
+          );
+
+        assert.equal((yield* group.connectSlack(owner)).status, HOSTED_HTTP_STATUS.OK);
+        assert.equal((yield* connectIn(quiet)).status, HOSTED_HTTP_STATUS.OK);
+        const [activeSubject] = yield* subjectsIn(active);
+        const [quietSubject] = yield* subjectsIn(quiet);
+
+        assert.ok(activeSubject !== undefined && quietSubject !== undefined);
+        assert.notEqual(activeSubject, quietSubject);
+        assert.notEqual(activeSubject, owner);
+        assert.deepEqual(yield* connectIn(yield* openWorkspace(stranger)), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
       }),
   );
 

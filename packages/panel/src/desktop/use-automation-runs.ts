@@ -1,19 +1,27 @@
 import {
   AUTOMATION_CALL_FAILURE,
-  AUTOMATION_FOLLOW,
-  type AutomationFollow,
+  type AutomationRunsDailyView,
   type AutomationRunView,
 } from "@repo/features/automation-view";
-import type { AutomationRunSummary, AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import type {
+  AutomationRunDailyAnswer,
+  AutomationRunSummary,
+  AutomationWorkspaceRun,
+} from "@repo/features/automation-wire";
+import type { DayRange } from "@repo/features/day-range";
 import { ACT_KIND } from "@repo/host/acts";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import {
   automationRunsQuery,
-  automationsRetryMutation,
   automationWorkspaceRunsQuery,
+  type LiveReadHeld,
+  useLiveRead,
 } from "../live-reads.js";
+import { QUERY_ROOT } from "../query-keys.js";
 
 export type RunsRead =
   | {
@@ -29,14 +37,105 @@ const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
 const NO_RUNS: readonly AutomationRunSummary[] = [];
 
-function useRunsRead<Run>(
-  kind: AutomationFollow["kind"],
-  id: string | undefined,
-  held: UseQueryResult<readonly Run[]>,
+const RUNS_DAILY_FRESH_MS = 30_000;
+
+function automationRunsDailyQuery(automationId: string, range: DayRange) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.AUTOMATION_RUNS_DAILY, automationId, range.from, range.to],
+    queryFn: (): Promise<AutomationRunsDailyView> =>
+      askAct(ACT_KIND.AUTOMATIONS_RUNS_DAILY, {
+        automationId,
+        from: range.from,
+        to: range.to,
+      }),
+    staleTime: RUNS_DAILY_FRESH_MS,
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === automationId ? previousData : undefined,
+  });
+}
+
+export type RunsDailyRead =
+  | { readonly answer: AutomationRunDailyAnswer }
+  | { readonly failed: true }
+  | undefined;
+
+export function useAutomationRunsDaily(
+  automationId: string | undefined,
+  range: DayRange,
+  latestRun?: AutomationRunSummary | undefined,
 ) {
-  const { mutateAsync: retry } = useMutation(automationsRetryMutation());
-  const rows = held.data;
-  const failed = held.isError;
+  const queryClient = useQueryClient();
+
+  const query = useQuery({
+    ...automationRunsDailyQuery(automationId ?? "", range),
+    enabled: automationId !== undefined,
+  });
+
+  const latestId = latestRun?.id;
+  const latestStatus = latestRun?.status;
+  const latestAgentStatus = latestRun?.agent?.status;
+
+  const seen = useRef<{
+    automationId: string | undefined;
+    id: string | undefined;
+    status: string | undefined;
+    agentStatus: string | undefined;
+  }>({
+    automationId,
+    id: latestId,
+    status: latestStatus,
+    agentStatus: latestAgentStatus,
+  });
+
+  useEffect(() => {
+    const previous = seen.current;
+
+    seen.current = {
+      automationId,
+      id: latestId,
+      status: latestStatus,
+      agentStatus: latestAgentStatus,
+    };
+
+    if (automationId === undefined || previous.automationId !== automationId) return;
+
+    if (
+      previous.id !== latestId ||
+      previous.status !== latestStatus ||
+      previous.agentStatus !== latestAgentStatus
+    ) {
+      void queryClient.invalidateQueries({
+        queryKey: [QUERY_ROOT.AUTOMATION_RUNS_DAILY, automationId],
+      });
+    }
+  }, [automationId, latestId, latestStatus, latestAgentStatus, queryClient]);
+
+  const data = query.data;
+  const isError = query.isError;
+  const refetch = query.refetch;
+
+  const read = useMemo((): RunsDailyRead => {
+    if (automationId === undefined) return undefined;
+
+    if (data !== undefined) {
+      return "failure" in data ? RUNS_FAILED : { answer: data };
+    }
+
+    return isError ? RUNS_FAILED : undefined;
+  }, [automationId, data, isError]);
+
+  const retry = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+
+  return { read, retry };
+}
+
+function useRunsRead<Run>(id: string | undefined, { held, retry }: LiveReadHeld<readonly Run[]>) {
+  const rows = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   const read = useMemo((): { readonly runs: readonly Run[] } | typeof RUNS_FAILED | undefined => {
     if (id === undefined) return undefined;
@@ -46,18 +145,7 @@ function useRunsRead<Run>(
     return failed ? RUNS_FAILED : undefined;
   }, [id, rows, failed]);
 
-  const reload = useCallback(
-    (): Promise<void> =>
-      id === undefined
-        ? Promise.resolve()
-        : retry({ kind, id }).then(
-            () => undefined,
-            () => undefined,
-          ),
-    [retry, kind, id],
-  );
-
-  return { read, reload };
+  return { read, reload: retry };
 }
 
 export interface RunNowOptions {
@@ -68,11 +156,7 @@ export interface RunNowOptions {
 export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
 
-  const held = useRunsRead(
-    AUTOMATION_FOLLOW.RUNS,
-    automationId,
-    useQuery(automationRunsQuery(automationId)),
-  );
+  const held = useRunsRead(automationId, useLiveRead(automationRunsQuery(automationId)));
 
   const heldRead = held.read;
 
@@ -155,11 +239,7 @@ export type WorkspaceRunsRead =
   | undefined;
 
 export function useWorkspaceRuns(workspaceId: string | undefined) {
-  return useRunsRead(
-    AUTOMATION_FOLLOW.WORKSPACE_RUNS,
-    workspaceId,
-    useQuery(automationWorkspaceRunsQuery(workspaceId)),
-  );
+  return useRunsRead(workspaceId, useLiveRead(automationWorkspaceRunsQuery(workspaceId)));
 }
 
 export interface OlderWorkspaceRuns {

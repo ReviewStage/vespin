@@ -53,6 +53,7 @@ import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentsOnTasks } from "../tasks/task-windows.js";
 import {
   type DescriptionPictures,
@@ -413,7 +414,7 @@ function Version({
   const name = at === undefined ? VERSION_HISTORY_WORDS.TITLE : dayAndTimeText(at);
 
   return (
-    <>
+    <LinkWorkspace id={overview?.task.workspaceId}>
       <Stack.Screen options={{ title: name }} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
@@ -428,6 +429,6 @@ function Version({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>{body}</Screen>
-    </>
+    </LinkWorkspace>
   );
 }

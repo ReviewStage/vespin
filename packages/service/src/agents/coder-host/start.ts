@@ -4,7 +4,13 @@ import {
   READ_CONCURRENCY,
   type StoreFailure,
 } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readMemberPreferences } from "@repo/database/models/account-store";
+import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
 import {
   type Agent,
   type AgentIdTaken,
@@ -18,7 +24,7 @@ import {
   taskNamesOf,
 } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
-import { devicesNamed } from "@repo/database/models/device-store";
+import { deviceReachedBy } from "@repo/database/models/device-store";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -29,18 +35,22 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
 import {
-  type AwaitingLineMetadata,
   automationLineMetadata,
   type ConversationTarget,
   type LineSender,
   storeWriter,
 } from "@repo/database/models/writer";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
+import type {
+  StoredArchive,
+  StoredAutomationOrigin,
+  StoredStartedFrom,
+} from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
+import { CONTINUED_ARCHIVE_REASON } from "@repo/features/agent-continue-model";
 import {
   firstMessageText,
   type NoteFiles,
@@ -49,6 +59,7 @@ import {
   type StartNoteHeading,
 } from "@repo/features/agent-replay";
 import {
+  AGENT_ARCHIVER,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_SOURCE,
@@ -84,6 +95,7 @@ import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import {
+  type AwaitingLineMetadata,
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
   type SandboxProviderKey,
@@ -205,6 +217,7 @@ export type StartAsk = StartPlace & {
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
   readonly automationRunId?: string | undefined;
   readonly startedBy?: Agent | undefined;
+  readonly archivesSource?: StoredArchive | undefined;
   readonly startedFor?: Agent | undefined;
   readonly cause?: WorkCause | undefined;
   readonly title?: string | undefined;
@@ -212,6 +225,7 @@ export type StartAsk = StartPlace & {
   readonly face?: ManagerFace | undefined;
   readonly managerTemplate?: ManagerTemplate | undefined;
   readonly instructions?: string | undefined;
+  readonly privateTo?: readonly string[] | undefined;
   readonly carried?: SlackLineMetadata | undefined;
   readonly summaryModel?: SummaryModelOf | undefined;
   readonly serverWords?: string | undefined;
@@ -247,11 +261,12 @@ export interface AccountModelChoices {
   readonly defaultChoice: ModelChoice;
 }
 
-export const accountModelChoices = (userId: string, persistent = false) =>
-  Effect.map(modelChoicesRead(userId, undefined, persistent), (read) => read.choices);
+export const accountModelChoices = (userId: string, workspaceId: string, persistent = false) =>
+  Effect.map(modelChoicesRead(userId, workspaceId, undefined, persistent), (read) => read.choices);
 
 export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   persistent = false,
 ): Effect.fn.Return<
   {
@@ -261,14 +276,15 @@ export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | ModelCatalog
 > {
-  const { choices, keys } = yield* modelChoicesRead(userId, undefined, persistent);
-  const payers = yield* hostedStoreOrUnavailable(providerPayerKinds(userId, keys));
+  const { choices, keys } = yield* modelChoicesRead(userId, workspaceId, undefined, persistent);
+  const payers = yield* hostedStoreOrUnavailable(providerPayerKinds(userId, workspaceId, keys));
 
   return { choices, payers };
 });
 
 const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   cursorWanted: (stored: ModelChoice | undefined) => boolean = () => true,
   persistent = false,
 ): Effect.fn.Return<
@@ -286,22 +302,27 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { preferences, keys, read } = yield* Effect.all(
     {
-      preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
-      keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
+      preferences: hostedStoreOrUnavailable(readMemberPreferences(userId, workspaceId)),
+      keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId, workspaceId)),
       read: catalog.read,
     },
     { concurrency: READ_CONCURRENCY },
   );
 
-  const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, keys));
+  const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, workspaceId, keys));
 
   const cursorRead = cursorWanted(preferences?.agent);
 
-  const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
+  const cursorModels = cursorRead
+    ? yield* (yield* CursorModelCatalog).forAccount(userId, workspaceId)
+    : [];
 
   const accountListed = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
   const listed = persistent ? accountListed : withoutPersistent(accountListed);
-  const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed, keys));
+
+  const offered = yield* hostedStoreOrUnavailable(
+    markedRunnable(userId, workspaceId, listed, keys),
+  );
 
   const stored = preferences?.agent;
 
@@ -322,12 +343,18 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const acceptedAgentChoice = (
   userId: string,
+  workspaceId: string,
   named: ModelChoice | undefined,
   persistent = false,
-) => Effect.map(acceptedChoiceRead(userId, named, persistent), (accepted) => accepted.choice);
+) =>
+  Effect.map(
+    acceptedChoiceRead(userId, workspaceId, named, persistent),
+    (accepted) => accepted.choice,
+  );
 
 const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   named: ModelChoice | undefined,
   persistent = false,
 ): Effect.fn.Return<
@@ -344,6 +371,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const first = yield* modelChoicesRead(
     userId,
+    workspaceId,
     (stored) => runsOnCursor(named ?? stored),
     persistent,
   );
@@ -355,7 +383,9 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
       (model) => model.id !== first.choices.defaultChoice.model || model.credentialMissing === true,
     );
 
-  const read = unpaidDefault ? yield* modelChoicesRead(userId, undefined, persistent) : first;
+  const read = unpaidDefault
+    ? yield* modelChoicesRead(userId, workspaceId, undefined, persistent)
+    : first;
 
   const { choices, keys, permissionMode } = read;
   const { offered, defaultChoice } = choices;
@@ -370,7 +400,9 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     return { choice: validated.success, keys, permissionMode };
   }
 
-  const whole = read.complete ? read : yield* modelChoicesRead(userId, undefined, persistent);
+  const whole = read.complete
+    ? read
+    : yield* modelChoicesRead(userId, workspaceId, undefined, persistent);
 
   return yield* Effect.fail(
     choiceRefusedFor(whole.listed, whole.choices.offered, choice, validated.failure),
@@ -529,6 +561,21 @@ const tasklessLandingOf = Effect.fnUntraced(function* (
   };
 });
 
+const startWorkspaceOf = Effect.fnUntraced(function* (
+  userId: string,
+  place: StartWhere,
+  landed: StoredTask | undefined,
+): Effect.fn.Return<string, HostedRefusal, DatabaseServices> {
+  if (place.taskId === null) return place.workspaceId;
+
+  if (landed !== undefined && landed.task.id === place.taskId) return landed.task.workspaceId;
+  const read = yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
+
+  if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return read.value.task.workspaceId;
+});
+
 const landingOf = Effect.fnUntraced(function* (
   userId: string,
   place: StartPlace,
@@ -542,7 +589,7 @@ const landingOf = Effect.fnUntraced(function* (
   const read =
     landed !== undefined && landed.task.id === place.taskId
       ? Option.some(landed)
-      : yield* hostedStoreOrUnavailable(readTask(userId, place.taskId));
+      : yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { task, ownerId } = read.value;
@@ -619,13 +666,14 @@ const starterOf = (ask: Pick<StartAsk, "startedBy" | "automationOrigin">) =>
 
 function startRuntimeOf(
   userId: string,
+  workspaceId: string,
   model: string,
   keys: AccountKeyRows,
   asked: SandboxedAgent & { readonly deviceId?: string | undefined },
 ) {
   if (!runsInSandbox(asked)) return localAgentRuntimeChoice(model);
 
-  return Effect.catch(placedRuntimeChoice(userId, model, keys, asked), (failure) => {
+  return Effect.catch(placedRuntimeChoice(userId, workspaceId, model, keys, asked), (failure) => {
     if (failure instanceof AgentCredentialMissing)
       return Effect.fail(credentialMissing(failure.provider));
 
@@ -846,9 +894,11 @@ const machineOfStart = Effect.fnUntraced(function* (
       ? inheritedPlaceOf(userId, source)
       : yield* defaultPlaceOf(userId, task, ask.automationOrigin !== undefined));
 
-  if (place.machine === AGENT_MACHINE.VERCEL) return IN_THE_CLOUD;
+  const placed = agentPlaceOf(place);
 
-  const { deviceId, name, paused } = yield* ownDeviceOf(userId, place.deviceId);
+  if (placed.kind === AGENT_PLACE.CLOUD) return IN_THE_CLOUD;
+
+  const { deviceId, name, paused } = yield* ownDeviceOf(userId, placed);
 
   if (paused && ask.runsOn === undefined && source === undefined) return IN_THE_CLOUD;
 
@@ -859,7 +909,7 @@ const machineOfStart = Effect.fnUntraced(function* (
 
 const ownDeviceOf = Effect.fnUntraced(function* (
   userId: string,
-  deviceId: string | null | undefined,
+  place: Exclude<AgentMachinePlace, { readonly kind: typeof AGENT_PLACE.CLOUD }>,
 ): Effect.fn.Return<
   {
     readonly machine: typeof AGENT_MACHINE.DEVICE;
@@ -871,18 +921,18 @@ const ownDeviceOf = Effect.fnUntraced(function* (
   DatabaseServices
 > {
   const device =
-    deviceId === null || deviceId === undefined
+    place.kind === AGENT_PLACE.DEVICE_REMOVED
       ? undefined
-      : (yield* hostedStoreOrUnavailable(devicesNamed([deviceId]))).get(deviceId);
+      : Option.getOrUndefined(
+          yield* hostedStoreOrUnavailable(deviceReachedBy(userId, place.deviceId)),
+        );
 
   if (device === undefined) {
     return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY));
   }
 
   if (device.userId !== userId) {
-    const owner = (yield* hostedStoreOrUnavailable(readAccountNames([device.userId]))).get(
-      device.userId,
-    );
+    const owner = yield* hostedStoreOrUnavailable(readAccountName(device.userId));
 
     return yield* Effect.fail(
       localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, {
@@ -926,10 +976,10 @@ const startedAsOf = Effect.fnUntraced(function* (
   const { runsOn } = ask;
 
   if (runsOn?.machine !== AGENT_MACHINE.DEVICE || ask.forTeammate === true) return userId;
-  const found = yield* hostedStoreOrUnavailable(devicesNamed([runsOn.deviceId]));
-  const device = found.get(runsOn.deviceId);
+  const found = yield* hostedStoreOrUnavailable(deviceReachedBy(userId, runsOn.deviceId));
 
-  if (device === undefined || device.userId === userId) return userId;
+  if (Option.isNone(found) || found.value.userId === userId) return userId;
+  const device = found.value;
   const owner = device.userId;
 
   const seen =
@@ -939,7 +989,7 @@ const startedAsOf = Effect.fnUntraced(function* (
 
   if (yield* hostedStoreOrUnavailable(seen)) return owner;
 
-  const name = (yield* hostedStoreOrUnavailable(readAccountNames([owner]))).get(owner);
+  const name = yield* hostedStoreOrUnavailable(readAccountName(owner));
 
   return yield* Effect.fail(
     localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, {
@@ -1014,12 +1064,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   const rules = takeoverRules(taken.from, ask);
   const inherited: Inherited = { from: taken.from, rules };
+  const workspaceId = yield* startWorkspaceOf(userId, ask, ask.landed);
 
   const { read, landing } = yield* landedInheriting(
     userId,
     ask,
     inherited,
-    acceptedChoiceRead(userId, rules.choice, true),
+    acceptedChoiceRead(userId, workspaceId, rules.choice, true),
     modelRuntimeOf,
     (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
   );
@@ -1053,7 +1104,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
             readMentioned(userId, words, {
               task: landing.task,
               workspaceId: landing.workspaceId,
-              reach: undefined,
+              viewer: undefined,
             }),
           ),
         );
@@ -1070,7 +1121,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       ? yield* macDefaultChoice(userId, where.asked.deviceId, read.choice)
       : read.choice;
 
-  const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked);
+  const runtime = yield* startRuntimeOf(userId, workspaceId, choice.model, keys, where.asked);
 
   const startingMode = startingPermissionMode(
     runtime.runtime,
@@ -1110,6 +1161,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     face: ask.face,
     managerTemplate: ask.managerTemplate,
     instructions: ask.instructions,
+    privateTo: ask.privateTo,
     id: ask.id,
     idempotencyKey: ask.idempotencyKey,
     model: choice.model,
@@ -1238,10 +1290,10 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       Effect.annotateLogs(agentLogIds(agent)),
     );
 
-    if (opened === undefined || opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
-      const refusal = opened === undefined ? HOSTED_REFUSAL.UNAVAILABLE : failedCallRefusal(opened);
+    if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+      const refusal = failedCallRefusal(opened);
 
-      if (opened !== undefined && opened.runtimeRefusal === RUNTIME_REFUSAL.NOT_HERE) {
+      if (opened.runtimeRefusal === RUNTIME_REFUSAL.NOT_HERE) {
         yield* agentFailureSaid(
           `a Start's open was refused: ${refusal.error}, status ${opened.status}`,
           refusal.error,
@@ -1253,10 +1305,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
         Effect.annotateLogs(agentLogIds(agent)),
       );
       yield* startFailed(userId, agent, {
-        failure:
-          opened === undefined
-            ? SERVER_AGENT_START_FAILURE.UNREACHABLE
-            : SERVER_AGENT_START_FAILURE.REFUSED,
+        failure: SERVER_AGENT_START_FAILURE.REFUSED,
         startedBy: starterOf(ask),
       });
 
@@ -1268,13 +1317,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     );
   }).pipe(Effect.andThen(keptPick(userId, ask)));
 
-  yield* openedTakingOver(agentSessions, ask.startedBy, inherited, agent, opening);
+  yield* openedTakingOver(agentSessions, ask, inherited, agent, opening);
   let committed = txid;
 
   const { task } = landing;
 
   if (handed !== null && ask.byTool !== true && task !== undefined) {
-    const begun = yield* beginTaskWorkCommitted(userId, task.id).pipe(
+    const begun = yield* beginTaskWorkCommitted(yield* memberDb(userId), task.id).pipe(
       Effect.catch((failure) => Effect.as(logStoreFailure(failure), Option.none())),
     );
 
@@ -1282,7 +1331,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   }
 
   if (ask.automationOrigin === undefined && ask.byTool !== true && task !== undefined) {
-    const assigned = yield* assignUnassignedTaskCommitted(userId, task.id).pipe(
+    const assigned = yield* assignUnassignedTaskCommitted(yield* memberDb(userId), task.id).pipe(
       Effect.catch((failure) => Effect.as(logStoreFailure(failure), Option.none())),
     );
 
@@ -1300,6 +1349,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       started_by: starterOf(ask),
       has_task: task !== undefined,
       agent_kind: agent.kind,
+      machine: agent.machine ?? AGENT_MACHINE.VERCEL,
     },
   );
 
@@ -1371,6 +1421,11 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     keptFiles,
     disabledServers: request.disabledServers,
     from: request.from,
+    archivesSource: {
+      by: AGENT_ARCHIVER.MEMBER,
+      userId,
+      reason: CONTINUED_ARCHIVE_REASON,
+    },
     note,
     blank: request.blank,
     call: request.call,

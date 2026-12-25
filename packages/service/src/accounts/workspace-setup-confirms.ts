@@ -4,7 +4,7 @@ import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { workspaceMemberRoleSchema } from "@repo/features/workspace-wire";
 import { Effect, Schema } from "effect";
 import { deleteCustomMcpServer } from "../custom-mcp/custom-mcp-servers.js";
-import { deploymentOrigin } from "../deployment-origin.js";
+import { HostedEnvironment } from "../environment.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import type { SetupConfirm } from "../inbox/setup-confirm.js";
 import { integrationAccountSeams } from "../integrations/integration-account-seams.js";
@@ -30,13 +30,11 @@ function roleOf(ask: InboxSetupAsk) {
   return isAssignable(to) ? Effect.succeed(to) : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 }
 
-function originOf() {
-  const own = deploymentOrigin();
+const deploymentOrigin = Effect.gen(function* () {
+  const { deploymentOrigin: own } = yield* HostedEnvironment;
 
-  return own === undefined
-    ? Effect.fail(HOSTED_REFUSAL.UNAVAILABLE)
-    : Effect.succeed(new URL(own).origin);
-}
+  return own === undefined ? yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE) : new URL(own).origin;
+});
 
 const memberRemoved: SetupConfirm = ({ userId, workspaceId }, ask) =>
   Effect.map(subjectOf(ask), (removed) =>
@@ -55,7 +53,7 @@ const invited: SetupConfirm = ({ userId, workspaceId }, ask) =>
   Effect.gen(function* () {
     const email = yield* subjectOf(ask);
     const role = yield* roleOf(ask);
-    const origin = yield* originOf();
+    const origin = yield* deploymentOrigin;
 
     return Effect.asVoid(workspaceInvite(userId, { workspaceId, email, role }, origin));
   });
@@ -63,12 +61,12 @@ const invited: SetupConfirm = ({ userId, workspaceId }, ask) =>
 const invitationCanceled: SetupConfirm = ({ userId, workspaceId }, ask) =>
   Effect.gen(function* () {
     const invitationId = yield* subjectOf(ask);
-    const origin = yield* originOf();
+    const origin = yield* deploymentOrigin;
 
     return Effect.asVoid(workspaceInvitationCancel(userId, workspaceId, invitationId, origin));
   });
 
-const integrationDisconnected: SetupConfirm = ({ userId }, ask) =>
+const integrationDisconnected: SetupConfirm = ({ userId, workspaceId }, ask) =>
   Effect.gen(function* () {
     const connectionName = yield* subjectOf(ask);
     const account = integrationConnectionOf(connectionName);
@@ -76,10 +74,14 @@ const integrationDisconnected: SetupConfirm = ({ userId }, ask) =>
     if (account === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
     return Effect.asVoid(
-      disconnectAccount(integrationAccountSeams(), userId, {
-        provider: account.provider,
-        connectionName,
-      }),
+      disconnectAccount(
+        integrationAccountSeams(),
+        { organizationId: workspaceId, userId },
+        {
+          provider: account.provider,
+          connectionName,
+        },
+      ),
     );
   });
 
@@ -94,12 +96,12 @@ const variableDeleted: SetupConfirm = ({ userId, workspaceId }, ask) =>
   );
 
 const serverDeleted: SetupConfirm = ({ userId }, ask) =>
-  Effect.map(subjectOf(ask), (name) => Effect.asVoid(deleteCustomMcpServer(userId, name)));
+  Effect.map(subjectOf(ask), (name) => deleteCustomMcpServer(userId, name));
 
 const clientRevoked: SetupConfirm = ({ userId }, ask) =>
   Effect.gen(function* () {
     const clientId = yield* subjectOf(ask);
-    const origin = yield* originOf();
+    const origin = yield* deploymentOrigin;
 
     return Effect.asVoid(mcpClientRevoke(userId, clientId, memberMcpResourceUrl(origin)));
   });

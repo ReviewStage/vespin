@@ -95,11 +95,11 @@ export const FAILURE_SURFACE = {
   INBOX_FILES_READ: "inbox_files.read",
   INBOX_ITEM_READ: "inbox_item.read",
   INBOX_MARK: "inbox.mark",
-  INBOX_RANK: "inbox.rank",
   INBOX_READ: "inbox.read",
   INTEGRATIONS_READ: "integrations.read",
   CUSTOM_MCP_SERVERS_READ: "custom_mcp_servers.read",
   CUSTOM_MCP_SERVER_ADD: "custom_mcp_server.add",
+  CUSTOM_MCP_SERVER_EDIT: "custom_mcp_server.edit",
   CUSTOM_MCP_SERVER_REMOVE: "custom_mcp_server.remove",
   CUSTOM_MCP_SERVER_SIGN_IN: "custom_mcp_server.sign_in",
   INTEGRATION_DISCONNECT: "integration.disconnect",
@@ -155,7 +155,6 @@ export const FAILURE_SURFACE = {
   REPOSITORIES_READ: "repositories.read",
   REPOSITORY_PIN: "repository.pin",
   SECTION_WRITE: "section.write",
-  SETTINGS_RESET: "settings.reset",
   SETTING_WRITE: "setting.write",
   SKILLS_READ: "skills.read",
   SKILL_ADD: "skill.add",
@@ -216,6 +215,7 @@ export const FAILURE_SURFACE = {
   WORKSPACE_SLACK_BOT_CHANNEL: "workspace_slack_bot.channel",
   WORKSPACE_SLACK_BOT_DISCONNECT: "workspace_slack_bot.disconnect",
   WORKSPACE_SLACK_BOT_READ: "workspace_slack_bot.read",
+  WORKSPACE_SLACK_CHANNELS_READ: "workspace_slack_channels.read",
   WORKSPACE_SLACK_BOT_REPOSITORY: "workspace_slack_bot.repository",
   WORKSPACE_SLACK_CONFIG_TOKEN: "workspace_slack_config_token.write",
   WORKSPACE_SLACK_MANAGER_APP: "workspace_slack_manager_app.write",
@@ -301,6 +301,7 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.WORKSPACE_LINEAR_READ,
   FAILURE_SURFACE.WORKSPACE_SENTRY_READ,
   FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ,
+  FAILURE_SURFACE.WORKSPACE_SLACK_CHANNELS_READ,
 ]);
 
 export const FAILURE_CONDITION = {

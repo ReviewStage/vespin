@@ -40,9 +40,12 @@ it and records what a release adds.
    asks. Whatever the shot needs beyond that, write in the patch as one more
    story of the Manager whose work it is, typed as `@repo/demo`'s
    `StorySpec` and `InboxSpec`, with ids from `livedInId`.
-3. A shot on another fixture profile takes its people, workspaces, and
+3. A shot of one agent's pull request, checks, files, chapters, approval,
+   ports, run actions, browser, or call opens an `agent-*` profile, which draws
+   the Picture comments task (#15190) over the same cast.
+4. A shot on another fixture profile takes its people, workspaces, and
    repository from `@repo/demo`'s exports, so it reads as the same world.
-4. Check every line the patch adds against `packages/demo/README.md`: each
+5. Check every line the patch adds against `packages/demo/README.md`: each
    is invented and shaped like Stage's work, never copied from a real
    transcript, chat, Slack message, email, or customer.
 
@@ -51,8 +54,8 @@ stageshow card) draws Stage's Slack and `ReviewStage/vespin`'s GitHub with the
 same names and portraits, and a Manager's face from `assets/manager-face-*.png`.
 A page or picture an agent shows inside Vespin is a screen of Vespin itself.
 
-The patches for 0.64.0 and earlier under `staging/releases/` stage an earlier
-invented company. A retake keeps such a patch's hooks, layout, and crop, and
+The patches for 0.64.0 and earlier, in git history
+(`staging/releases/README.md`), stage an earlier invented company. A retake keeps such a patch's hooks, layout, and crop, and
 swaps its data for this world.
 
 ## Time

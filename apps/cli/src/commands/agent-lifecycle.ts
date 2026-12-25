@@ -1,3 +1,4 @@
+import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -17,7 +18,7 @@ export const rewindCommand = Command.make(
     agent: agentArgument,
     message: Argument.String("message").pipe(
       Argument.withDescription(
-        "The line to go back to just before, by its message id (vespin agent logs <id> --json)",
+        "The line to go back to the moment before, by its message id (vespin agent logs <id> --json)",
       ),
     ),
   },
@@ -25,10 +26,14 @@ export const rewindCommand = Command.make(
     Effect.gen(function* () {
       const { hosted } = yield* session;
 
-      const { agent } = yield* askService(hosted.agents.rewind, {
-        params: { id },
-        body: { messageId: message },
-      });
+      const { agent } = yield* askService(
+        hosted.agents.rewind,
+        {
+          params: { id },
+          body: { messageId: message },
+        },
+        HOSTED_DEADLINE.STEER,
+      );
 
       yield* answer({
         json: agent,
@@ -38,7 +43,7 @@ export const rewindCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Take an agent back to just before one of the lines sent to it, stopping it first; its checkout stays",
+    "Take an agent back to the moment before one of the lines sent to it, stopping it first; its checkout stays",
   ),
   Command.withExamples([
     {

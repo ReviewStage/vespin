@@ -12,6 +12,6 @@ export function cardMessageWords(message: CardMessageWords): ReactNode {
       words={message.text}
     />
   ) : (
-    <TranscriptWords text={message.text} />
+    <TranscriptWords text={message.text} typed />
   );
 }

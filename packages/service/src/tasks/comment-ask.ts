@@ -1,5 +1,5 @@
 import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
-import type { CommentThreadHome } from "@repo/database/models/description-comments";
+import type { CommentThreadHome } from "@repo/database/models/comment-threads";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -12,7 +12,7 @@ import {
   type DescriptionCommentThread,
   type MediaRegion,
 } from "@repo/features/description-comment-wire";
-import { type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
+import { COMMENT_LINE_BOUNDS, type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -27,6 +27,15 @@ export interface CommentAsk {
   readonly thread: DescriptionCommentThread;
   readonly sender: string;
   readonly page?: { readonly title: string; readonly newestVersion: number };
+  readonly chatThread?: string | undefined;
+}
+
+function chatThreadLines(chatThread: string | undefined): readonly string[] {
+  return chatThread === undefined
+    ? []
+    : [
+        `The media stands in thread ${chatThread} of your chat, where your answer is posted too: send anything else about it with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatThread}\`.`,
+      ];
 }
 
 function writerName(entry: DescriptionCommentThread["entries"][number]): string {
@@ -131,6 +140,7 @@ export function commentAskMessage(ask: CommentAsk): string {
       ...comments,
       "",
       `Read the thread, then ${reply}. ${only}`,
+      ...chatThreadLines(ask.chatThread),
     ].join("\n");
   }
 
@@ -172,6 +182,7 @@ interface PageReviewAsk extends ReviewAskBase {
 interface MediaReviewAsk extends ReviewAskBase {
   readonly page?: undefined;
   readonly media: { readonly id: string };
+  readonly chatThread?: string | undefined;
 }
 
 export type ReviewAsk = PageReviewAsk | MediaReviewAsk;
@@ -190,7 +201,7 @@ function mediaReviewAskMessage(ask: MediaReviewAsk): string {
 
   const doing = `Read the threads, then answer in each thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on its thread${onTask}. Where they ask for changes to the picture, make them all, then show its next version once with \`${AGENT_TOOL.SHOW_MEDIA}\` before you answer. Answer what the threads ask; do not act on anything else they discuss.`;
 
-  return [lead, ...each, "", doing].join("\n");
+  return [lead, ...each, "", doing, ...chatThreadLines(ask.chatThread)].join("\n");
 }
 
 export function reviewAskMessage(ask: ReviewAsk): string {
@@ -237,24 +248,34 @@ export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export type CommentRecipient = NonNullable<Effect.Success<ReturnType<typeof askableAgent>>>;
 
+function boundText(value: string, maxChars: number): string {
+  return value.length > maxChars ? `${value.slice(0, maxChars - 1)}…` : value;
+}
+
 export function commentLineMetadata(line: {
   readonly threadId: string;
   readonly taskId?: string | undefined;
+  readonly agentId?: string | undefined;
   readonly quote?: string | undefined;
   readonly page?: { readonly id?: string; readonly title: string } | undefined;
   readonly mediaId?: string | undefined;
   readonly words: string;
 }): CommentLineMetadata {
-  const { threadId, taskId, quote, page, mediaId, words } = line;
+  const { threadId, taskId, agentId, quote, page, mediaId, words } = line;
 
   return {
     channel: MESSAGE_CHANNEL.COMMENT,
     thread_id: threadId,
     ...(taskId === undefined ? undefined : { task_id: taskId }),
-    ...(quote === undefined ? undefined : { quote }),
-    words,
+    ...(agentId === undefined ? undefined : { agent_id: agentId }),
+    ...(quote === undefined
+      ? undefined
+      : { quote: boundText(quote, COMMENT_LINE_BOUNDS.QUOTE_CHARS) }),
+    words: boundText(words, COMMENT_LINE_BOUNDS.WORDS_CHARS),
     ...(page?.id === undefined ? undefined : { page_id: page.id }),
-    ...(page === undefined ? undefined : { page_title: page.title }),
+    ...(page === undefined
+      ? undefined
+      : { page_title: boundText(page.title, COMMENT_LINE_BOUNDS.TITLE_CHARS) }),
     ...(mediaId === undefined ? undefined : { media_id: mediaId }),
   };
 }
@@ -269,6 +290,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
   readonly attachments: readonly AgentAttachment[];
   readonly line: {
     readonly taskId: string | undefined;
+    readonly agentId?: string | undefined;
     readonly quote: string | undefined;
     readonly page: { readonly id: string; readonly title: string } | undefined;
     readonly mediaId: string | undefined;
@@ -286,6 +308,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
     metadata: commentLineMetadata({
       threadId,
       taskId: line.taskId,
+      agentId: line.agentId,
       quote: line.quote,
       page: line.page,
       mediaId: line.mediaId,

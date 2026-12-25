@@ -49,16 +49,15 @@ export interface AdminCostSecondsRow {
   seconds: number;
 }
 
-export interface AdminCostMergedRow {
-  day: string;
-  userId: string;
-  merged: number;
+export interface AdminCostMerged {
+  total: number;
+  byAccount: ReadonlyMap<string, number>;
 }
 
 export interface AdminCostUsage {
   tokens: readonly AdminCostTokenRow[];
   seconds: readonly AdminCostSecondsRow[];
-  merged: readonly AdminCostMergedRow[];
+  merged: AdminCostMerged;
 }
 
 export interface PricedCostRow {
@@ -268,27 +267,13 @@ function spendByHarness(
   ).map(([runtime, spend]) => ({ runtime, ...spendWords(spend) }));
 }
 
-function mergedByAccount(
-  merged: readonly AdminCostMergedRow[],
-  days: ReadonlySet<string>,
-): Map<string, number> {
-  const byAccount = new Map<string, number>();
-
-  for (const row of merged) {
-    if (!days.has(row.day)) continue;
-    byAccount.set(row.userId, (byAccount.get(row.userId) ?? 0) + row.merged);
-  }
-
-  return byAccount;
-}
-
 function pricedSum(rows: readonly PricedCostRow[], days: ReadonlySet<string>): number {
   return sum(rows.flatMap((row) => (days.has(row.day) ? [row.usd ?? 0] : [])));
 }
 
 export function buildAdminCost(input: {
   priced: readonly PricedCostRow[];
-  merged: readonly AdminCostMergedRow[];
+  merged: AdminCostMerged;
   accounts: ReadonlyMap<string, AdminCostAccountInfo>;
   catalogAvailable: boolean;
   now: number;
@@ -301,8 +286,7 @@ export function buildAdminCost(input: {
   const spendUsd = pricedSum(input.priced, window);
   const accounts = spendByAccount(input.priced, window);
   const accountSpends = [...accounts.values()].filter((spend) => spend.usd > 0);
-  const mergedInWindow = mergedByAccount(input.merged, window);
-  const mergedPullRequests = sum([...mergedInWindow.values()]);
+  const { total: mergedPullRequests, byAccount: mergedInWindow } = input.merged;
 
   const topAccounts = topCostAccountIds(input.priced, input.now, input.windowDays).flatMap((id) => {
     const info = input.accounts.get(id);

@@ -76,6 +76,10 @@ public final class PillFieldModule: Module {
       AsyncFunction("blur") { (view: PillFieldView) in
         view.blur()
       }
+
+      AsyncFunction("pastedPictures") { (view: PillFieldView, paste: Int) async -> [String] in
+        await view.pastedPictures(paste)
+      }
     }
 
     View(DocumentFieldView.self) {
@@ -767,6 +771,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   let onOffer = EventDispatcher()
   let onBareOffer = EventDispatcher()
   let onPastePictures = EventDispatcher()
+  private var newestPaste = 0
+  private var pastes: [Int: Task<[String], Never>] = [:]
 
   var pastesPictures = false
 
@@ -877,8 +883,17 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     }
   }
 
+  private var focusAwaitsEditable = false
+
   var editable = true {
-    didSet { textView.isEditable = editable }
+    didSet {
+      textView.isEditable = editable
+      guard editable, focusAwaitsEditable else { return }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.focusAwaitsEditable else { return }
+        self.focus()
+      }
+    }
   }
 
   required init(appContext: AppContext? = nil) {
@@ -1022,10 +1037,13 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func focus() {
+    focusAwaitsEditable = !editable
+    guard editable else { return }
     textView.becomeFirstResponder()
   }
 
   func blur() {
+    focusAwaitsEditable = false
     textView.resignFirstResponder()
   }
 
@@ -1366,7 +1384,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     guard !before.isEmpty, before.last?.isWhitespace != true else { return ("", "") }
     let string = textView.textStorage.string as NSString
     let caret = min(textView.selectedRange.location, string.length)
-    if insideFence(string.substring(to: caret)) { return ("", "") }
+    if insideCode(string as String, at: max(caret - 1, 0)) { return ("", "") }
     let afterHead = after.first.map(String.init) ?? ""
     var spaces = 0
     var index = before.endIndex
@@ -1423,7 +1441,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       let string = textView.textStorage.string as NSString
       let caret = min(textView.selectedRange.location, string.length)
       let mark = max(caret - (query as NSString).length - 1, 0)
-      if !insideFence(string.substring(to: mark)) {
+      if !insideCode(string as String, at: mark) {
         if let slash, query.contains(" "), offerNewest?.sigil == OfferSigil.skill { return slash }
         return OfferWord(sigil: OfferSigil.mention, query: query)
       }
@@ -1437,19 +1455,48 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let string = textView.textStorage.string as NSString
     let mark = max(string.length - (query as NSString).length - 1, 0)
     let ahead = string.substring(to: mark)
-    guard !insideFence(ahead) else { return nil }
+    guard !insideCode(string as String, at: mark) else { return nil }
     return OfferWord(sigil: OfferSigil.skill, query: query, leads: ahead.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
 
-  private func insideFence(_ ahead: String) -> Bool {
-    var open = false
-    let lines = ahead.split(separator: "\n", omittingEmptySubsequences: false)
-    for line in lines.dropLast() {
-      let trimmed = line.drop(while: { $0 == " " })
-      if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { open.toggle() }
+  private static let fenceLine = try? NSRegularExpression(pattern: "^ {0,3}(`{3,}|~{3,})([^\\r\\n]*)\\r?$")
+
+  private static let ticks = try? NSRegularExpression(pattern: "`+")
+
+  private func fenceAfter(_ open: String?, _ line: String) -> String? {
+    let words = line as NSString
+    let range = NSRange(location: 0, length: words.length)
+    guard let match = Self.fenceLine?.firstMatch(in: line, options: [], range: range) else { return open }
+    let run = words.substring(with: match.range(at: 1))
+    let tail = words.substring(with: match.range(at: 2))
+    guard let open else { return run.hasPrefix("`") && tail.contains("`") ? nil : run }
+    let closes = run.hasPrefix(open) && tail.allSatisfy { $0 == " " || $0 == "\t" }
+    return closes ? nil : open
+  }
+
+  private func insideSpan(_ line: String, at offset: Int) -> Bool {
+    let range = NSRange(location: 0, length: (line as NSString).length)
+    var runs = (Self.ticks?.matches(in: line, options: [], range: range) ?? []).map(\.range)[...]
+    while let opening = runs.popFirst() {
+      guard let closing = runs.firstIndex(where: { $0.length == opening.length }) else { continue }
+      if offset >= NSMaxRange(opening), offset < runs[closing].location { return true }
+      runs = runs[(closing + 1)...]
     }
-    let last = lines.last ?? ""
-    return open || last.filter({ $0 == "`" }).count % 2 == 1
+    return false
+  }
+
+  private func insideCode(_ text: String, at offset: Int) -> Bool {
+    var open: String?
+    var start = 0
+    for line in text.components(separatedBy: "\n") {
+      let end = start + (line as NSString).length
+      if offset <= end {
+        return open != nil || fenceAfter(nil, line) != nil || insideSpan(line, at: offset - start)
+      }
+      open = fenceAfter(open, line)
+      start = end + 1
+    }
+    return false
   }
 
   private func treeFor(_ word: OfferWord) -> OfferTreeData? {
@@ -1613,9 +1660,14 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     if !plan.words.isEmpty { textView.insertText(plan.words) }
     guard pastesPictures else { return true }
 
-    let kept = keptPastedPictures(plan, from: board)
-    onPastePictures(["uris": kept.uris, "dropped": kept.pasted])
+    newestPaste += 1
+    pastes[newestPaste] = keepingPictures(pastedProviders(plan, from: board))
+    onPastePictures(["paste": newestPaste, "pasted": plan.pictures.count + plan.paths])
     return true
+  }
+
+  func pastedPictures(_ paste: Int) async -> [String] {
+    await pastes.removeValue(forKey: paste)?.value ?? []
   }
 
   func copySelection() {

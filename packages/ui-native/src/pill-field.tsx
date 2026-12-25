@@ -1,5 +1,4 @@
 import type { ProductKeySurface } from "@repo/features/analytics";
-import { readerZone } from "@repo/features/date-mention";
 import { writtenMarkers } from "@repo/features/file-marker";
 import {
   PILL_KIND,
@@ -19,20 +18,19 @@ import {
   useRef,
   useState,
 } from "react";
-import { type NativeSyntheticEvent, useColorScheme } from "react-native";
+import type { NativeSyntheticEvent } from "react-native";
 import {
   type CaretAtWord,
   type CaretBareContext,
   caretAtWord,
   caretBareContext,
-  drawnPill,
   sameAtWord,
   sameBareContext,
   toldWord,
 } from "./caret-at-word.js";
-import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
 import { FieldRowContext } from "./field-row.js";
+import type { DroppedPictures } from "./interactions.js";
 import { type KeyField, KeyHeardContext } from "./key-heard.js";
 import {
   type BareMentionOffer,
@@ -40,6 +38,7 @@ import {
   offerPressOf,
   useBareOfferTree,
 } from "./offer-tree.js";
+import { useDrawnPill } from "./pill-drawn.js";
 import {
   type NativeBareHighlight,
   NativePillField,
@@ -50,8 +49,7 @@ import {
   type NativeWord,
   type NativeWords,
 } from "./pill-field-native.js";
-import { nativePillLook } from "./pill-look.js";
-import { toneColor, useColors } from "./tokens/colors.js";
+import { useColors } from "./tokens/colors.js";
 
 const NO_FILES: ReadonlySet<string> = new Set();
 
@@ -111,7 +109,7 @@ interface PillFieldProps {
   readonly files?: ReadonlySet<string> | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
   readonly onPicturePress?: ((name: string) => void) | undefined;
-  readonly onPastePictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
+  readonly onPastePictures?: ((pictures: Promise<DroppedPictures>) => void) | undefined;
   readonly repository?: string | null | undefined;
   readonly placeholder?: string | undefined;
   readonly placeholderInReplay?: boolean | undefined;
@@ -154,15 +152,21 @@ export function PillField({
   testID,
 }: PillFieldProps) {
   const colors = useColors();
-  const dark = useColorScheme() === "dark";
   const native = useRef<NativePillFieldDoors>(null);
   const focusedFirst = useRef(false);
+  const laidOut = useRef(false);
   const newest = useRef(0);
   const told = useRef<{ markdown: string | undefined }>({ markdown: value });
   const atWord = useRef<CaretAtWord | undefined>(undefined);
   const bareWord = useRef<CaretBareContext | undefined>(undefined);
 
-  const markOf = useChipMarkOf();
+  const pills = useMemo(
+    () =>
+      typedPillRuns(value, files).flatMap((run) => (run.kind === PILL_RUN.PILL ? [run.pill] : [])),
+    [value, files],
+  );
+
+  const drawnPill = useDrawnPill(pills, repository);
   const keyHeard = useContext(KeyHeardContext);
   const keyField = useMemo((): KeyField => ({ surface: keySurface }), [keySurface]);
   const fieldRow = useContext(FieldRowContext);
@@ -180,27 +184,23 @@ export function PillField({
     if (letGo) void native.current?.blur();
   }, [letGo]);
 
+  const focusFirst = useCallback(() => {
+    if (autoFocus !== true || !laidOut.current || focusedFirst.current) return;
+
+    focusedFirst.current = true;
+    void native.current?.focus();
+  }, [autoFocus]);
+
+  useEffect(focusFirst, [focusFirst]);
+
   const runsOf = useCallback(
-    (markdown: string): NativeRun[] => {
-      const reading = { repository, now: Date.now(), zone: readerZone() };
-
-      const drawn = (pill: Pill) => ({
-        pill: nativePillLook(
-          pill,
-          reading,
-          (tone) => toneColor(colors, tone),
-          dark,
-          markOf,
-          undefined,
-          thumbnailOf(pill, thumbnails),
-        ),
-      });
-
-      return typedPillRuns(markdown, files).map((run) =>
-        run.kind === PILL_RUN.WORDS ? { text: run.text } : drawn(run.pill),
-      );
-    },
-    [files, thumbnails, repository, colors, dark, markOf],
+    (markdown: string): NativeRun[] =>
+      typedPillRuns(markdown, files).map((run) =>
+        run.kind === PILL_RUN.WORDS
+          ? { text: run.text }
+          : { pill: drawnPill(run.pill, thumbnailOf(run.pill, thumbnails)) },
+      ),
+    [files, thumbnails, drawnPill],
   );
 
   const handedRunsOf = useRef(runsOf);
@@ -264,24 +264,12 @@ export function PillField({
     ref,
     () => ({
       pick: (pill, word) => {
-        void native.current?.insertPills(
-          [drawnPill(pill, repository, (tone) => toneColor(colors, tone), dark, markOf)],
-          word ?? toldWord(atWord.current),
-        );
+        void native.current?.insertPills([drawnPill(pill)], word ?? toldWord(atWord.current));
       },
       rewrite: (words) => void native.current?.rewriteWord(words, toldWord(atWord.current)),
       place: (pills) => {
         void native.current?.insertPills(
-          pills.map((pill) =>
-            drawnPill(
-              pill,
-              repository,
-              (tone) => toneColor(colors, tone),
-              dark,
-              markOf,
-              thumbnailOf(pill, thumbnails),
-            ),
-          ),
+          pills.map((pill) => drawnPill(pill, thumbnailOf(pill, thumbnails))),
           undefined,
         );
       },
@@ -308,7 +296,7 @@ export function PillField({
       focus: () => void native.current?.focus(),
       blur: () => void native.current?.blur(),
     }),
-    [repository, thumbnails, colors, dark, markOf, runsOf, heard],
+    [thumbnails, drawnPill, runsOf, heard],
   );
 
   const onPillPress = ({ nativeEvent }: NativeSyntheticEvent<{ readonly markdown: string }>) => {
@@ -334,17 +322,19 @@ export function PillField({
       testID={testID}
       onWords={onWords}
       onPastePictures={({ nativeEvent }) => {
-        const unreadable = Math.max(0, nativeEvent.dropped - nativeEvent.uris.length);
+        const { paste, pasted } = nativeEvent;
+        const reading = native.current?.pastedPictures(paste);
 
-        if (nativeEvent.dropped > 0) onPastePictures?.(nativeEvent.uris, unreadable);
+        if (reading === undefined) return;
+
+        onPastePictures?.(
+          reading.then((uris) => ({ uris, unreadable: Math.max(0, pasted - uris.length) })),
+        );
       }}
       onHeight={({ nativeEvent }) => {
         onHeight?.(nativeEvent.height);
-
-        if (autoFocus !== true || focusedFirst.current) return;
-
-        focusedFirst.current = true;
-        void native.current?.focus();
+        laidOut.current = true;
+        focusFirst();
       }}
       onFocusChange={({ nativeEvent }) => {
         fieldRow?.heard(nativeEvent.focused);

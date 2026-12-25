@@ -1,6 +1,6 @@
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { and, asc, desc, eq, exists, type SQLWrapper, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, or, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -42,7 +42,7 @@ export type AgentMessageReactionGiven = typeof AgentMessageReactionGivenSchema.T
 
 const reactor = alias(agentTable, "reactor");
 
-function agentSeenBy(readerId: string, agentId: SQLWrapper) {
+function agentSeenBy(readerId: string, agentId: SQLWrapper | string) {
   return exists(
     queryBuilder
       .select({ one: agentTable.id })
@@ -114,9 +114,9 @@ const deleteReaction = SqlSchema.void({
 });
 
 const findGiven = SqlSchema.findAll({
-  Request: Schema.Struct({ readerId: Schema.String, senderAgentId: Schema.String }),
+  Request: Schema.Struct({ readerId: Schema.String, agentId: Schema.String }),
   Result: AgentMessageReactionGivenSchema,
-  execute: ({ readerId, senderAgentId }) =>
+  execute: ({ readerId, agentId }) =>
     Database.use((db) =>
       db
         .select({
@@ -132,8 +132,11 @@ const findGiven = SqlSchema.findAll({
         .innerJoin(reactor, eq(reactor.id, agentMessageReaction.reactorAgentId))
         .where(
           and(
-            eq(agentMessageReaction.senderAgentId, senderAgentId),
-            agentSeenBy(readerId, agentMessageReaction.senderAgentId),
+            or(
+              eq(agentMessageReaction.senderAgentId, agentId),
+              eq(agentMessageReaction.reactorAgentId, agentId),
+            ),
+            agentSeenBy(readerId, agentId),
             agentSeenBy(readerId, agentMessageReaction.reactorAgentId),
           ),
         )
@@ -156,7 +159,7 @@ export function reactAgentMessage(write: AgentMessageReactionWrite): ReactionEff
 
 export function readAgentMessageReactions(
   readerId: string,
-  senderAgentId: string,
+  agentId: string,
 ): ReactionEffect<readonly AgentMessageReactionGiven[]> {
-  return findGiven({ readerId, senderAgentId });
+  return findGiven({ readerId, agentId });
 }

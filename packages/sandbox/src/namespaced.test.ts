@@ -92,6 +92,7 @@ it.effect(
         ...previewScope,
         records: {
           holds: () => Effect.succeed(true),
+          borrows: () => Effect.succeed(false),
           record: () => Effect.fail(new SandboxUnavailable({ retryable: true })),
           forget: () => Effect.void,
         },

@@ -41,12 +41,14 @@ import { COMPLETION_SOUNDS_EXAMPLE } from "./examples/completion-sounds";
 import { COMPOSER_FOOTS_EXAMPLE } from "./examples/composer-foots";
 import { COMPOSER_FRAMES_EXAMPLE } from "./examples/composer-frames";
 import { CONFIRM_DIALOGS_EXAMPLE } from "./examples/confirm-dialogs";
+import { CONNECT_FORMS_EXAMPLE } from "./examples/connect-forms";
 import { COPY_BUTTONS_EXAMPLE } from "./examples/copy-buttons";
 import { CORNER_COUNTS_EXAMPLE } from "./examples/corner-counts";
 import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
+import { DATE_PICKER_EXAMPLE } from "./examples/date-picker";
 import { DATE_RANGE_PICKER_EXAMPLE } from "./examples/date-range-picker";
 import { DETAIL_PAGE_EXAMPLE } from "./examples/detail-page";
 import { DEVICE_CODE_STEPS_EXAMPLE } from "./examples/device-code-steps";
@@ -94,7 +96,6 @@ import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
 import { MAC_DOWNLOAD_LINK_EXAMPLE } from "./examples/mac-download-link";
-import { MACHINE_CARDS_EXAMPLE } from "./examples/machine-cards";
 import { MANAGER_FACE_PICKER_EXAMPLE } from "./examples/manager-face-picker";
 import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
@@ -151,12 +152,14 @@ import { SEARCH_MATCHES_EXAMPLE } from "./examples/search-matches";
 import { SEARCHABLE_MENU_EXAMPLE } from "./examples/searchable-menu";
 import { SECRET_FIELDS_EXAMPLE } from "./examples/secret-fields";
 import { SELECTION_EXAMPLE } from "./examples/selection";
+import { SELECTS_EXAMPLE } from "./examples/selects";
 import { SETTINGS_DIALOG_EXAMPLE } from "./examples/settings-dialog";
 import { SETTINGS_ORDERED_ROWS_EXAMPLE } from "./examples/settings-ordered-rows";
 import { SETTINGS_PAGE_EXAMPLE } from "./examples/settings-page";
 import { SETTINGS_ROW_EXAMPLE } from "./examples/settings-row";
 import { SETTINGS_SECTION_EXAMPLE } from "./examples/settings-section";
 import { SETUP_CARDS_EXAMPLE } from "./examples/setup-cards";
+import { SHARE_PICKER_EXAMPLE } from "./examples/share-picker";
 import { SHORTCUTS_EXAMPLE } from "./examples/shortcuts";
 import { SHOW_MORE_ROWS_EXAMPLE } from "./examples/show-more-rows";
 import { SIDE_SPLITS_EXAMPLE } from "./examples/side-splits";
@@ -218,8 +221,11 @@ export const EXAMPLES: readonly Example[] = [
   BUTTONS_EXAMPLE,
   READABLE_CONTROLS_EXAMPLE,
   CALENDAR_EXAMPLE,
+  DATE_PICKER_EXAMPLE,
   DATE_RANGE_PICKER_EXAMPLE,
   CALL_CONTROLS_EXAMPLE,
+  SELECTS_EXAMPLE,
+  SHARE_PICKER_EXAMPLE,
   LENGTH_COUNTERS_EXAMPLE,
   CARDS_EXAMPLE,
   CHECK_GLYPHS_EXAMPLE,
@@ -238,6 +244,7 @@ export const EXAMPLES: readonly Example[] = [
   COLLECTION_PAGE_EXAMPLE,
   COMBOBOX_EXAMPLE,
   CONFIRM_DIALOGS_EXAMPLE,
+  CONNECT_FORMS_EXAMPLE,
   COPY_BUTTONS_EXAMPLE,
   CODE_CARDS_EXAMPLE,
   COMMAND_ASK_EXAMPLE,
@@ -276,7 +283,6 @@ export const EXAMPLES: readonly Example[] = [
   INTRO_CARDS_EXAMPLE,
   SIDEBAR_CARDS_EXAMPLE,
   SUGGESTION_CARDS_EXAMPLE,
-  MACHINE_CARDS_EXAMPLE,
   SWATCHES_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,

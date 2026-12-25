@@ -2,7 +2,7 @@
 title: The best tools to run multiple coding agents in parallel
 description: The apps and cloud services that run several Claude Code, Codex, or other coding agents at once, and what each costs.
 published: 2026-11-12
-updated: 2026-11-13
+updated: 2026-12-22
 faq:
   - q: Can I run Claude Code and Codex at the same time?
     a: Yes. Most of the local apps on this page run both, each in its own worktree. In the cloud, Warp and Vespin run both, and GitHub Copilot can hand a task to either while that feature is in preview. Claude Code on the web and Codex cloud run only their own agent.
@@ -64,7 +64,7 @@ Anthropic, OpenAI, GitHub, Cursor, and Cognition each run their own agent in the
 | Cursor cloud agents | Cloud VMs | Cursor's agent | Yes | Premium plan or higher | Hosted service |
 | Devin | Devin's cloud | Devin | Yes | From $20/mo | Hosted service |
 | Warp | Warp's cloud | Warp's agent, Claude Code, Codex | Yes | Free tier; from $20/mo | Hosted service |
-| Vespin | Cloud, your Mac, or Linux | Claude Code, Codex | Yes | Free | Apache-2.0 |
+| Vespin | Cloud, your Mac, or Linux | Claude Code, Codex, Gemini, Cursor | Yes | Free | Apache-2.0 |
 
 We checked these prices on November 13, 2026. They're for the tool alone, and the model is billed on top unless the vendor's plan includes it.
 
@@ -74,8 +74,8 @@ If you use one agent and already pay for its plan, use that vendor's cloud agent
 
 ## What Vespin does, and what it doesn't
 
-Vespin runs Claude Code and Codex in cloud sandboxes, on your Mac, or on a Linux machine you add. The center of it is an inbox: an agent posts there only when it needs a decision or a review, so you aren't checking terminals to find out. Agents can also split a task into sub-tasks and start other agents on them. Your team shares a workspace, and our Slack bot can start agents and send you inbox threads as DMs.
+Vespin runs Claude Code, Codex, Gemini, and Cursor in cloud sandboxes or on your Mac. A Linux machine you add runs all of them but Cursor. The center of it is an inbox: an agent posts there only when it needs a decision or a review, so you aren't checking terminals to find out. Agents can also split a task into sub-tasks and start other agents on them. Your team shares a workspace, and our Slack bot can start agents and send you inbox threads as DMs.
 
-It's free and open source under Apache-2.0. Agents run on your own Claude or ChatGPT plan or API key, so we never bill you for model usage. There's a Mac app for Apple silicon and a [web app](https://vespin.dev/app) you can open on your phone.
+It's free and open source under Apache-2.0. Agents run on your own Claude, ChatGPT, or Google AI plan or API key, so we never bill you for model usage. Cursor agents in the cloud need an API key from a paid Cursor plan. There's a Mac app for Apple silicon and a [web app](https://vespin.dev/app) you can open on your phone.
 
-We run only Claude Code and Codex. If you want Gemini, Amp, or Aider, use one of the local apps instead: Paradev runs Gemini, Emdash runs Amp, and Claude Squad runs Aider. And if you only ever run one agent, its vendor's own cloud agent is simpler than adding us.
+We don't run Amp or Aider. If you want one of those, use a local app instead: Emdash runs Amp, and Claude Squad runs Aider. And if you only ever run one agent, its vendor's own cloud agent is simpler than adding us.

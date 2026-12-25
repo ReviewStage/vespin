@@ -2,7 +2,6 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { describe, expect, it } from "vitest";
 import {
   lineLinkCard,
-  linkCardLine,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
   type MarkdownBlock,
@@ -23,13 +22,8 @@ function cardOf(words: string): MarkdownChip | undefined {
 }
 
 describe("lineLinkCard", () => {
-  it("draws a line holding one link alone as a card, its kind under its name", () => {
-    const card = cardOf(` ${PAGE_LINK} `);
-
-    expect(card === undefined ? undefined : [card.name, linkCardLine(card)]).toEqual([
-      "Release plan",
-      "Page",
-    ]);
+  it("draws a line holding one link alone as a card", () => {
+    expect(cardOf(` ${PAGE_LINK} `)?.name).toBe("Release plan");
   });
 
   it.each([

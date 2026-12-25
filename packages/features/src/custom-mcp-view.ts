@@ -7,6 +7,8 @@ import {
   customMcpServersAnswerSchema,
   customMcpSignInAnswerSchema,
   customMcpSignInRequestSchema,
+  customMcpUpdateAnswerSchema,
+  customMcpUpdateRequestSchema,
 } from "./custom-mcp-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
@@ -20,6 +22,8 @@ const failedViewSchema = EffectSchema.Struct({
   failure: EffectSchema.Literals(Object.values(CUSTOM_MCP_CALL_FAILURE)),
   cause: EffectSchema.optionalKey(failureFactsSchema),
 });
+
+export type CustomMcpFailedView = typeof failedViewSchema.Type;
 
 export const customMcpServersViewSchema = answerView(customMcpServersContract.list);
 
@@ -39,6 +43,21 @@ export type CustomMcpAddView = typeof customMcpAddViewSchema.Type;
 export const customMcpAddParamsSchema = customMcpAddRequestSchema;
 
 export type CustomMcpAddParams = typeof customMcpAddParamsSchema.Type;
+
+export const customMcpUpdateViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    updated: EffectSchema.Literal(true),
+    servers: customMcpServersAnswerSchema.fields.servers,
+  }),
+  customMcpUpdateAnswerSchema.members[1],
+  failedViewSchema,
+]);
+
+export type CustomMcpUpdateView = typeof customMcpUpdateViewSchema.Type;
+
+export const customMcpUpdateParamsSchema = customMcpUpdateRequestSchema;
+
+export type CustomMcpUpdateParams = typeof customMcpUpdateParamsSchema.Type;
 
 export const customMcpRemoveParamsSchema = customMcpDeleteRequestSchema;
 

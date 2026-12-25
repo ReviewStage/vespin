@@ -7,6 +7,7 @@ import {
 } from "@repo/features";
 import {
   type AgentBrowserTab,
+  agentBrowserTabOf,
   BROWSER_TABS_PLACE,
   type BrowserTabsPlace,
   type BrowserTabsPlaceKind,
@@ -21,7 +22,6 @@ import {
 } from "@repo/features/analytics";
 import {
   AGENT_BROWSER_TABS_READ,
-  browserTabsOfLiveRows,
   nextBrowserTabLapse,
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
@@ -46,6 +46,7 @@ import {
   type LiveReadAnswer,
   type LiveReadAsked,
   liveRowsInSlices,
+  orderedLiveRows,
 } from "@repo/features/live-read";
 import {
   type LIVE_READ,
@@ -64,7 +65,7 @@ import { pinStampsAfter } from "@repo/features/pin-order";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
-import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
+import { revisionsOf, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
   type SettledPageCursor,
@@ -76,7 +77,7 @@ import {
   TASK_SEARCH_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
-import { AGENT_PAGES_READ, pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { AGENT_PAGES_READ, pageLineOf, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   assigneeAfterChange,
@@ -140,7 +141,7 @@ import {
   tasksSetStandingParamsSchema,
   type tasksSettledPageAnswerSchema,
 } from "@repo/features/tasks-view";
-import { carried, GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
 import {
   type AnyWrite,
   anyWrite,
@@ -179,6 +180,7 @@ import {
   Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { gateOf } from "./account-gate.js";
 import { type AppRepositoryWrites, appRepositoryWrites } from "./app-repository-writes.js";
 import {
   type AppLinkStanding,
@@ -211,11 +213,11 @@ import { descriptionWrites, draftOf } from "./description-writes.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
+import { type DeltaCursor, followedDelta } from "./followed-delta.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
-  type HeldKept,
   type HeldKeptStore,
   keptHeld,
   keptNested,
@@ -239,7 +241,6 @@ import {
   FOLLOW_BACKOFF,
   firstRead,
   followTakingRows,
-  LIVE_GONE,
   LIVE_RESTART,
   restarting,
   type SyncStanding,
@@ -317,11 +318,7 @@ function keptLinkStandings(
   dependencies: Pick<TasksDependencies, "held">,
   reachesWorkspace: (workspaceId: string) => boolean,
 ): HeldKeeping<LinkStandingKey, AppLinkStanding> {
-  const store = dependencies.held;
-
-  if (store === undefined) return NOT_STORED;
-
-  const kept = keptNested(store, {
+  const kept = keptNested(dependencies.held, {
     read: "link-standings",
     version: 1,
     entries: KEPT_LINK_STANDINGS.WORKSPACES,
@@ -684,7 +681,9 @@ function editOutcome(answer: TasksEditAnswer): WriteOutcome {
 
 const KEPT_TASK_READS = { PAGES: 40 } as const;
 
-function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLine[]> {
+function keptPages(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<PageOwnerKey, readonly PageLine[]> {
   return keptHeld(store, {
     read: "taskPages",
     version: 1,
@@ -731,7 +730,9 @@ function rowFollowerFields(followers: readonly RowFollower[]): Partial<PlanRow> 
 
 const KEPT_REPOSITORY_LISTS = 20;
 
-function keptRepositoryLists(store: HeldKeptStore): HeldKept<string, GitHubRepositoriesAnswer> {
+function keptRepositoryLists(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, GitHubRepositoriesAnswer> {
   return keptHeld(store, {
     read: "repositoryList",
     version: 1,
@@ -797,9 +798,9 @@ function coldHolds(): ColdHolds {
   };
 }
 
-const TASK_SET_ROWS = liveRowsInSlices(TASK_ROWS_READ.parts);
+const TASK_SET_ROWS = liveRowsInSlices(TASK_ROWS_READ);
 
-const PERSON_PAGE_ROWS = liveRowsInSlices(PERSON_PAGE_READ.parts);
+const PERSON_PAGE_ROWS = liveRowsInSlices(PERSON_PAGE_READ);
 
 type PersonPageRows = typeof PERSON_PAGE_READ.rows.Type;
 
@@ -815,6 +816,14 @@ function wholeCursorOf(sealed: {
   const { sync } = sealed.queries.tasks;
 
   return sync?.page === undefined ? sync?.next : undefined;
+}
+
+function mapCursor(cursors: Map<string, string>, key: string): DeltaCursor {
+  return {
+    get: () => cursors.get(key),
+    set: (sync) => cursors.set(key, sync),
+    drop: () => cursors.delete(key),
+  };
 }
 
 function heldIn(
@@ -851,7 +860,7 @@ const isTaskInput = Schema.is(Schema.Struct({ taskId: Schema.String }));
 export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(function* (
   dependencies: TasksDependencies,
 ): Effect.fn.Return<TasksComposer, never, Scope.Scope | HttpClient.HttpClient> {
-  const { kernel, account, client, kept } = dependencies;
+  const { kernel, client, kept } = dependencies;
   const countDropped = droppedRowsCount(dependencies.recordProductEvent);
   const http = yield* HttpClient.HttpClient;
 
@@ -871,7 +880,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     );
 
   const idleView = (): ListedTasksView => ({ ...IDLE_TASKS_VIEW, ...NO_TASK_LIST });
-  const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
+  const gate = gateOf(dependencies);
 
   const pullRequestReads = yield* Cache.makeWith(
     (key: LinkReadKey) =>
@@ -982,7 +991,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (listed) =>
           listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
-    kept: dependencies.held === undefined ? NOT_STORED : keptRepositoryLists(dependencies.held),
+    kept: keptRepositoryLists(dependencies.held),
     refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
     tell: (held: AppRepositoryLists) => {
       repositoryListsFetched = held;
@@ -1054,7 +1063,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     view = { ...kept, ...lists };
     published = view;
-    kernel.emit(GATEWAY_EVENT.TASKS_CHANGED, carried(view));
+    kernel.emit(GATEWAY_EVENT.TASKS_CHANGED, view);
 
     if (view.listStatus === TASKS_READ.READY) laid();
   }
@@ -1137,7 +1146,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (rows) =>
           Effect.sync(() => {
             historiesAnswered.add(taskId);
-            answers.answered(withNewestPage(answers.rows(), revisionsOfLiveRows(rows)));
+            answers.answered(withNewestPage(answers.rows(), revisionsOf(rows)));
           }),
       ).pipe(Effect.ignore);
       historiesAnswered.delete(taskId);
@@ -1154,8 +1163,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
   const wholeSyncParams = () => (syncsTasks() ? pagedSyncParams("", undefined) : undefined);
 
-  const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> =
-    dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held);
+  const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> = keptHistories(
+    dependencies.held,
+  );
 
   const heldHistories = yield* heldSlice<typeof LIVE_READ.HISTORY, string>({
     empty: NO_KEYS_HELD,
@@ -1180,7 +1190,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     const place = browserTabsPlaceOf(owner);
     const userId = dependencies.accountId();
-    const tell = (rows: Rows, now: number) => answers.answered(browserTabsOfLiveRows(rows, now));
+
+    const tell = (rows: Rows, now: number) =>
+      answers.answered(
+        orderedLiveRows(TASK_BROWSER_TABS_READ.parts.tabs, rows.tabs).map((line) =>
+          agentBrowserTabOf(line, now),
+        ),
+      );
 
     const toldUntilMoved = (rows: Rows) =>
       Effect.gen(function* () {
@@ -1217,6 +1233,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   after,
                 )
               : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+          rows: ("taskId" in place ? TASK_BROWSER_TABS_READ : AGENT_BROWSER_TABS_READ).rows,
           decode: (rows) => decodeBrowserTabs(rows),
           publish: (rows) =>
             Effect.sync(() => {
@@ -1251,7 +1268,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
               },
             )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-      decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
+      rows: (owner.kind === PAGE_OWNER.TASK ? TASK_PAGES_READ : AGENT_PAGES_READ).rows,
+      decode: (rows) =>
+        Option.map(decodePages(rows), ({ pages }) =>
+          orderedLiveRows(TASK_PAGES_READ.parts.pages, pages).map(pageLineOf),
+        ),
       publish: (pages, cause) =>
         Effect.sync(() => {
           if (pages !== undefined) return answers.answered(pages);
@@ -1263,8 +1284,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
   }
 
-  const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> =
-    dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held);
+  const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> = keptPages(dependencies.held);
 
   const heldPageReads = yield* heldSlice<typeof LIVE_READ.PAGES, PageOwnerKey>({
     empty: NO_PAGES,
@@ -1931,36 +1951,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     taskId: string,
     cursors: Map<string, string>,
     holdOf: (holds: ColdHolds, collections: TaskListCollections) => ColdHold,
-    collections: TaskListCollections,
     userId: string,
   ): Effect.Effect<void> => {
-    let failed = false;
-
-    const asked = (sync: string, page: string | undefined) =>
-      Effect.map(
-        served(
-          client.liveRead(
-            read,
-            {
-              id: taskId,
-              userId,
-              ...(failed ? pagedSyncParams("", undefined) : pagedSyncParams(sync, page)),
-            },
-            {},
-          ),
-        ),
-        (sealed) => {
-          failed = "failure" in sealed;
-
-          return "failure" in sealed
-            ? { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure }
-            : sealed;
-        },
-      );
-
-    const take = (carried: TaskListLiveRows, standing: SyncStanding | undefined) =>
+    const take = (
+      carried: TaskListLiveRows,
+      standing: SyncStanding | undefined,
+      collections: TaskListCollections,
+    ) =>
       Effect.gen(function* () {
-        if (taskList.collections !== collections) return;
         const hold = holdOf(taskList.holds, collections);
         const delta = standing?.past !== undefined && standing.carried === undefined;
         const rows = newestOf(carried, syncIdOf(standing));
@@ -1972,32 +1970,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         if (gone.length > 0) yield* hold.gone(gone);
 
-        if (standing !== undefined && standing.next !== "") cursors.set(taskId, standing.next);
+        return true;
       });
 
-    const attempt = Effect.gen(function* () {
-      const first = yield* firstRead(asked(cursors.get(taskId) ?? "", undefined));
-
-      if ("failure" in first) return first.gone !== true;
-
-      return yield* followTakingRows(
-        { poll: (_after, _cursor, sync, page) => asked(sync ?? "", page) },
-        first,
-        TASK_SET_ROWS,
-        take,
-      ).pipe(
-        Effect.as(false),
-        Effect.catch((broken) =>
-          Effect.sync(() => {
-            failed = true;
-
-            return broken.reason !== LIVE_GONE;
-          }),
+    return followedDelta({
+      drawnIn: () => taskList.collections,
+      cursor: mapCursor(cursors, taskId),
+      ask: (sync) =>
+        served(
+          client.liveRead(read, { id: taskId, userId, ...pagedSyncParams(sync, undefined) }, {}),
         ),
-      );
+      rows: TASK_SET_ROWS,
+      take,
     });
-
-    return restarting(attempt);
   };
 
   const rowsFollowed = (taskId: string): Effect.Effect<void> =>
@@ -2021,7 +2006,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           taskId,
           rowsCursors,
           (holds, now) => heldIn(holds.rows, taskId, now),
-          collections,
           userId,
         ),
       );
@@ -2032,7 +2016,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const followTask = (taskId: string): Effect.Effect<void> =>
     Effect.suspend(() => {
       const userId = dependencies.accountId();
-      const { collections } = taskList;
 
       if (!syncsTasks()) return Effect.void;
 
@@ -2049,7 +2032,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           taskId,
           relationsCursors,
           (holds, now) => heldIn(holds.relations, taskId, now),
-          collections,
           userId,
         ),
       );
@@ -2086,30 +2068,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const personSets = MutableHashMap.empty<PersonPageKey, PersonSet>();
   const peopleWaiting = MutableHashSet.empty<PersonPageKey>();
 
-  const personAsked = (key: PersonPageKey, userId: string, sync: string, page?: string) =>
-    Effect.map(
-      served(
-        client.liveRead(
-          PERSON_PAGE_READ,
-          {
-            workspaceId: key.workspaceId,
-            personId: key.personId,
-            userId,
-            ...(MutableHashMap.has(personCursors, key)
-              ? pagedSyncParams(sync, page)
-              : pagedSyncParams("", undefined)),
-          },
-          {},
-        ),
-      ),
-      (sealed) => {
-        if (!("failure" in sealed)) return sealed;
-        MutableHashMap.remove(personCursors, key);
-
-        return { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure };
-      },
-    );
-
   const personSetOf = (key: PersonPageKey): PersonSet =>
     Option.getOrElse(MutableHashMap.get(personSets, key), () => {
       const made = personSet(key.personId);
@@ -2119,10 +2077,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   const personTaken =
-    (key: PersonPageKey, answers: HeldAnswers<AppPersonPage>, collections: TaskListCollections) =>
-    (carried: PersonPageRows, standing: SyncStanding | undefined) =>
+    (key: PersonPageKey, answers: HeldAnswers<AppPersonPage>) =>
+    (
+      carried: PersonPageRows,
+      standing: SyncStanding | undefined,
+      collections: TaskListCollections,
+    ) =>
       Effect.gen(function* () {
-        if (taskList.collections !== collections) return;
         const hold = personHeld(taskList.holds, key, collections);
         const delta = standing?.past !== undefined && standing.carried === undefined;
         const counted = carried.counts[0];
@@ -2143,10 +2104,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         if (counted !== undefined && counts !== undefined) answers.answered({ counts });
 
-        if (short) MutableHashMap.remove(personCursors, key);
-        else if (standing !== undefined && standing.next !== "") {
-          MutableHashMap.set(personCursors, key, standing.next);
-        }
+        return !short;
       });
 
   const followedPerson = (
@@ -2163,36 +2121,31 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }
 
       if (answers.rows() === undefined || answers.kept()) MutableHashMap.remove(personCursors, key);
-      const take = personTaken(key, answers, taskList.collections);
 
-      const attempt = Effect.gen(function* () {
-        const cursor = Option.getOrElse(MutableHashMap.get(personCursors, key), () => "");
-        const first = yield* firstRead(personAsked(key, userId, cursor));
-
-        if ("failure" in first) {
-          answers.unanswered();
-
-          return first.gone !== true;
-        }
-
-        return yield* followTakingRows(
-          { poll: (_after, _cursor, sync, page) => personAsked(key, userId, sync ?? "", page) },
-          first,
-          PERSON_PAGE_ROWS,
-          take,
-        ).pipe(
-          Effect.as(false),
-          Effect.catch((broken) =>
-            Effect.sync(() => {
-              MutableHashMap.remove(personCursors, key);
-
-              return broken.reason !== LIVE_GONE;
-            }),
+      return followedDelta({
+        drawnIn: () => taskList.collections,
+        cursor: {
+          get: () => Option.getOrUndefined(MutableHashMap.get(personCursors, key)),
+          set: (sync) => MutableHashMap.set(personCursors, key, sync),
+          drop: () => MutableHashMap.remove(personCursors, key),
+        },
+        ask: (sync) =>
+          served(
+            client.liveRead(
+              PERSON_PAGE_READ,
+              {
+                workspaceId: key.workspaceId,
+                personId: key.personId,
+                userId,
+                ...pagedSyncParams(sync, undefined),
+              },
+              {},
+            ),
           ),
-        );
+        rows: PERSON_PAGE_ROWS,
+        take: personTaken(key, answers),
+        unanswered: answers.unanswered,
       });
-
-      return restarting(attempt);
     });
 
   const personRead = (key: PersonPageKey, answers: HeldAnswers<AppPersonPage>) =>
@@ -2319,45 +2272,55 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return Exit.isSuccess(read) ? read.value : { failure: TASK_CALL_FAILURE.UNANSWERED };
     });
 
-  const settledAsked = (workspaceId: string, userId: string, sync: string, page?: string) =>
-    Effect.map(
-      served(
+  const settledAsked = (
+    workspaceId: string,
+    answers: HeldAnswers<AppSettledRun>,
+    collections: TaskListCollections,
+    userId: string,
+    sync: string,
+  ) =>
+    Effect.gen(function* () {
+      let from = sync;
+
+      if (from === "") {
+        const run = yield* settledRunRead(workspaceId, userId, collections);
+        const cursor = settledCursors.get(workspaceId);
+
+        if ("failure" in run || cursor === undefined) {
+          return { failure: TASK_CALL_FAILURE.UNANSWERED };
+        }
+
+        answers.answered(settledKeep.end(workspaceId) ?? {});
+        from = cursor;
+      }
+
+      return yield* served(
         client.liveRead(
           TASK_PAGE_READ,
-          { workspaceId, userId, ...pagedSyncParams(sync, page) },
+          { workspaceId, userId, ...pagedSyncParams(from, undefined) },
           {},
         ),
-      ),
-      (sealed) => {
-        if (!("failure" in sealed)) return sealed;
-        settledCursors.delete(workspaceId);
-
-        return { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure };
-      },
-    );
+      );
+    });
 
   const settledTaken =
+    (workspaceId: string, answers: HeldAnswers<AppSettledRun>, userId: string) =>
     (
-      workspaceId: string,
-      answers: HeldAnswers<AppSettledRun>,
+      carried: TaskListLiveRows,
+      standing: SyncStanding | undefined,
       collections: TaskListCollections,
-      userId: string,
     ) =>
-    (carried: TaskListLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
-        if (taskList.collections !== collections) return;
-
         const delta =
           standing?.past !== undefined &&
           standing.carried === undefined &&
           settledCursors.has(workspaceId);
 
         if (!delta) {
-          settledCursors.delete(workspaceId);
-          yield* settledRunRead(workspaceId, userId, collections);
+          const run = yield* settledRunRead(workspaceId, userId, collections);
           answers.answered(settledKeep.end(workspaceId) ?? {});
 
-          return;
+          return !("failure" in run);
         }
 
         const hold = heldIn(taskList.holds.settled, workspaceId, collections);
@@ -2368,66 +2331,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         if (left.length > 0) yield* hold.gone(left);
 
-        if (standing.next !== "") settledCursors.set(workspaceId, standing.next);
+        const run = moved.short
+          ? yield* settledRunRead(workspaceId, userId, collections)
+          : undefined;
 
-        if (moved.short) yield* settledRunRead(workspaceId, userId, collections);
         answers.answered(settledKeep.end(workspaceId) ?? {});
+
+        return run === undefined || !("failure" in run);
       });
-
-  const settledFollowedFrom = (
-    workspaceId: string,
-    userId: string,
-    cursor: string,
-    take: ReturnType<typeof settledTaken>,
-  ): Effect.Effect<boolean> =>
-    Effect.gen(function* () {
-      const first = yield* firstRead(settledAsked(workspaceId, userId, cursor));
-
-      if ("failure" in first) return first.gone !== true;
-
-      return yield* followTakingRows(
-        {
-          poll: (_after, _cursor, sync, page) =>
-            settledAsked(workspaceId, userId, sync ?? "", page),
-        },
-        first,
-        TASK_SET_ROWS,
-        take,
-      ).pipe(
-        Effect.as(false),
-        Effect.catch((broken) =>
-          Effect.sync(() => {
-            settledCursors.delete(workspaceId);
-
-            return broken.reason !== LIVE_GONE;
-          }),
-        ),
-      );
-    });
-
-  const settledFollowAttempt = (
-    workspaceId: string,
-    answers: HeldAnswers<AppSettledRun>,
-    userId: string,
-  ): Effect.Effect<boolean> =>
-    Effect.gen(function* () {
-      const { collections } = taskList;
-
-      const run = settledCursors.has(workspaceId)
-        ? undefined
-        : yield* settledRunRead(workspaceId, userId, collections);
-
-      const failed = run !== undefined && "failure" in run;
-      const cursor = settledCursors.get(workspaceId);
-
-      if (failed) answers.unanswered();
-      else answers.answered(settledKeep.end(workspaceId) ?? {});
-
-      if (failed || cursor === undefined) return failed;
-      const take = settledTaken(workspaceId, answers, collections, userId);
-
-      return yield* settledFollowedFrom(workspaceId, userId, cursor, take);
-    });
 
   const followedSettled = (
     workspaceId: string,
@@ -2436,13 +2347,24 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     Effect.suspend(() => {
       const userId = dependencies.accountId();
 
-      if (readableOutside() && userId !== undefined) {
-        return restarting(settledFollowAttempt(workspaceId, answers, userId));
+      if (!readableOutside() || userId === undefined) {
+        settledWaiting.add(workspaceId);
+
+        return Effect.void;
       }
 
-      settledWaiting.add(workspaceId);
+      if (settledCursors.has(workspaceId)) {
+        answers.answered(settledKeep.end(workspaceId) ?? {});
+      }
 
-      return Effect.void;
+      return followedDelta({
+        drawnIn: () => taskList.collections,
+        cursor: mapCursor(settledCursors, workspaceId),
+        ask: (sync, collections) => settledAsked(workspaceId, answers, collections, userId, sync),
+        rows: TASK_SET_ROWS,
+        take: settledTaken(workspaceId, answers, userId),
+        unanswered: answers.unanswered,
+      });
     });
 
   const settledHeld = (
@@ -3534,7 +3456,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       gate()
         ? serial(
             Effect.map(served(declared.call(input)), (changed) => {
-              if (!changed.ok) return { refused: { failure: changed.failure } };
+              if (!changed.ok) {
+                const { failure, cause } = changed;
+
+                return { refused: cause === undefined ? { failure } : { failure, cause } };
+              }
+
               const { followers, txid } = changed.answer;
 
               return {
@@ -4035,7 +3962,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           "reading a page names its task, the page, and its version",
         );
 
-        return carried<TasksPageAnswer>(yield* pageRead(read));
+        return yield* pageRead(read);
       }),
   };
 

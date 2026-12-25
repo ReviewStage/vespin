@@ -1,4 +1,4 @@
-import { ALIGN, Checkbox, CodeCard, GAP, Stack } from "@repo/ui";
+import { ALIGN, CHECKBOX_SIZE, Checkbox, CodeCard, GAP, Stack } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -60,6 +60,24 @@ function Checkboxes(): React.JSX.Element {
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
           <Wordless label="Send the invite" />
           <Checkbox label="Pick a date" checked disabled onChange={() => undefined} />
+        </Stack>
+      </CatalogSection>
+      <CatalogSection id="checkbox-choice" title="A choice list's size, for the box over its rows">
+        <Stack gap={GAP.CONTROL} align={ALIGN.START}>
+          {[
+            { checked: false, mixed: false },
+            { checked: false, mixed: true },
+            { checked: true, mixed: false },
+          ].map((state) => (
+            <Checkbox
+              key={`${state.checked}-${state.mixed}`}
+              size={CHECKBOX_SIZE.CHOICE}
+              {...state}
+              onChange={() => undefined}
+            >
+              Select all
+            </Checkbox>
+          ))}
         </Stack>
       </CatalogSection>
       <CatalogSection id="checkbox-detail" title="A detail under its words, a to-do step's command">

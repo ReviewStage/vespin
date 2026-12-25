@@ -1,14 +1,19 @@
 # Retired classes, glyphs and patterns
 
 `vespin/retired` reads every `*.json` file here. Each file is one kind's
-guard: what that kind's last PR deleted, kept from coming back. A kind adds its
-own file, named for the kind (`toolbar.json`), and never edits another kind's,
-so guard PRs that land together never touch the same file.
+guard: the names that belong to the component that owns them, kept from being
+used outside it. A kind adds its own file, named for the kind (`pane-bar.json`),
+and never edits another kind's, so guard PRs that land together never touch the
+same file.
+
+A name with no remaining owner is deleted, not listed, once its last use is
+gone, and so is a file this leaves empty. An empty `allow` is only for a prop or
+an import someone would plausibly reach for again.
 
 ```json
 {
-  "instead": "Draw the bar with Toolbar from @repo/ui.",
-  "classes": [{ "class": "desktop-toolbar*", "allow": ["packages/ui/src/components/toolbar/"] }],
+  "instead": "Draw the bar with PaneBar from @repo/ui.",
+  "classes": [{ "class": "chapter-head*", "allow": ["packages/ui/src/components/pane-bar/"] }],
   "glyphs": [{ "glyph": "ArrowLeft", "allow": ["packages/ui/src/components/back-button/"] }],
   "patterns": [
     { "prop": "contextMenu", "allow": [] },

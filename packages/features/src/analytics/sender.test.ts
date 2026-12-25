@@ -359,6 +359,28 @@ it.effect(
     }),
 );
 
+it.effect("a client with PostHog's SDK hands it each event at once and posts none itself", () =>
+  Effect.gen(function* () {
+    const captured: string[] = [];
+
+    const { sender, requests } = yield* senderWith({
+      recordedDays: keptDays(),
+      readAccountKey: () => Effect.succeed("ada@app.test"),
+      capture: (event) => captured.push(event.name),
+    });
+
+    sender.record(PRODUCT_EVENT.ACCOUNT_SIGN_IN, {});
+    sender.arm();
+    sender.record(PRODUCT_EVENT.APP_LAUNCH, { app_version: APP_VERSION });
+    yield* sender.markDayActive();
+    yield* sender.markDayActive();
+    yield* sender.flush;
+
+    assert.deepEqual(captured, [PRODUCT_EVENT.APP_LAUNCH, PRODUCT_EVENT.APP_DAY_ACTIVE]);
+    assert.equal(requests.length, 0);
+  }),
+);
+
 it.effect("the flush runs once a cadence, the first a cadence after the sender is built", () =>
   Effect.gen(function* () {
     const { sender, requests } = yield* sharingSender({ flushIntervalMs: 1_000 });

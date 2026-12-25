@@ -47,17 +47,23 @@ const REFUSAL = {
   [ACCOUNT_ASK_ACT_KIND.DICTATION_TRANSCRIBE]: "Could not transcribe the recording on this system.",
 } as const;
 
+const KEYS_IN = "workspace-a";
+
 const ASKS: readonly {
   readonly kind: keyof typeof REFUSAL;
   readonly payload: WireBoundaryInput;
 }[] = [
   {
     kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_SAVE,
-    payload: { provider: PROVIDER_KEY_PROVIDER.OPENAI, key: PROVIDER_KEY },
+    payload: { provider: PROVIDER_KEY_PROVIDER.OPENAI, key: PROVIDER_KEY, workspaceId: KEYS_IN },
   },
   {
     kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_REMOVE,
-    payload: { provider: PROVIDER_KEY_PROVIDER.OPENAI, kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH },
+    payload: {
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      workspaceId: KEYS_IN,
+    },
   },
   {
     kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOR_AGENTS,
@@ -65,9 +71,10 @@ const ASKS: readonly {
       provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
       kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
       forAgents: false,
+      workspaceId: KEYS_IN,
     },
   },
-  { kind: ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_START, payload: undefined },
+  { kind: ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_START, payload: { workspaceId: KEYS_IN } },
   {
     kind: ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_WAIT,
     payload: { loginId: "login-1", intervalSeconds: 5 },
@@ -131,7 +138,11 @@ it.effect(
       const saved = yield* port.perform(
         {
           kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_SAVE,
-          payload: { provider: PROVIDER_KEY_PROVIDER.OPENAI, key: PROVIDER_KEY },
+          payload: {
+            provider: PROVIDER_KEY_PROVIDER.OPENAI,
+            key: PROVIDER_KEY,
+            workspaceId: KEYS_IN,
+          },
         },
         PANEL,
       );
@@ -139,7 +150,16 @@ it.effect(
       assert.deepEqual(saved, { answer: { keys: [KEPT] } });
       assert.deepEqual(
         asksSent(requests).map((request) => [request.method, request.body]),
-        [["PUT", JSON.stringify({ provider: PROVIDER_KEY_PROVIDER.OPENAI, key: PROVIDER_KEY })]],
+        [
+          [
+            "PUT",
+            JSON.stringify({
+              workspaceId: KEYS_IN,
+              provider: PROVIDER_KEY_PROVIDER.OPENAI,
+              key: PROVIDER_KEY,
+            }),
+          ],
+        ],
       );
     }),
 );

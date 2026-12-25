@@ -56,16 +56,18 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { keepsPlace } from "./interactions.js";
+import { keepsPlace, replayPrivate } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
   LongPressMenu,
   RailWell,
   ROW_ACTION_TONE,
+  ROW_HEAD_LOOK,
   type RowAction,
   rowPlacement,
   useKeptInsetSelection,
+  useOnHomeColumn,
 } from "./list-row.js";
 import {
   Avatar,
@@ -202,7 +204,6 @@ function PressedRow({
   onPress,
   children,
   testId,
-  clear = false,
   selected = false,
   disabled: off = false,
 }: {
@@ -211,7 +212,6 @@ function PressedRow({
   readonly onPress: () => void;
   readonly children: ReactElement;
   readonly testId?: string | undefined;
-  readonly clear?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly disabled?: boolean | undefined;
 }) {
@@ -224,7 +224,7 @@ function PressedRow({
         accessibilityLabel(label),
         ...spokenValue(...(value ?? [])),
         ...(selected ? [accessibilityAddTraits(["isSelected"])] : []),
-        listRowBackground(clear ? "clear" : colors.RAISED),
+        listRowBackground(colors.RAISED),
         disabled(off),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
@@ -235,10 +235,12 @@ function PressedRow({
 }
 
 export function SettingsForm({
+  privateContent = false,
   clear = false,
   spacing = FORM_SPACING.REGULAR,
   children,
 }: {
+  readonly privateContent?: boolean | undefined;
   readonly clear?: boolean | undefined;
   readonly spacing?: FormSpacing;
   readonly children: ReactNode;
@@ -251,6 +253,7 @@ export function SettingsForm({
     <Form
       modifiers={[
         ...reading.modifiers,
+        ...(privateContent ? [replayPrivate()] : []),
         ...(spacing === FORM_SPACING.COMPACT ? [listSectionSpacing("compact")] : []),
         ...(sheetFit === null ? [] : [sheetFit]),
         scrollContentBackground("hidden"),
@@ -503,6 +506,7 @@ export function PictureRow({
 
 type ToggleRowProps = {
   readonly label: string;
+  readonly mark?: IntegrationMarkAsset | undefined;
   readonly detail?: string | undefined;
   readonly on: boolean;
   readonly disabled?: boolean | undefined;
@@ -518,6 +522,7 @@ interface ToggleRowLink {
 
 export function ToggleRow({
   label,
+  mark,
   detail,
   on,
   disabled: off = false,
@@ -539,8 +544,17 @@ export function ToggleRow({
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
-      {detail === undefined ? null : (
+      {mark === undefined ? (
+        <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+      ) : (
+        <ConnectionBody
+          lead={<ConnectionMark mark={mark} />}
+          name={label}
+          lines={detail === undefined ? [] : [{ text: detail }]}
+          end={null}
+        />
+      )}
+      {mark !== undefined || detail === undefined ? null : (
         <Text
           modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
         >
@@ -774,6 +788,7 @@ export type PickOption = {
   readonly symbol?: Glyph | undefined;
   readonly mark?: ReactNode | undefined;
   readonly lead?: ChoiceMark | undefined;
+  readonly disabled?: boolean | undefined;
 };
 
 type PickRowsProps = {
@@ -813,6 +828,7 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
             accessibilityLabel(option.label),
             ...(option.hint === undefined ? [] : [accessibilityValue(option.hint)]),
             ...(pickedIds.includes(option.id) ? [accessibilityAddTraits(["isSelected"])] : []),
+            disabled(option.disabled === true),
             listRowBackground(colors.RAISED),
           ]}
         >
@@ -826,7 +842,13 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
                 <Image {...glyphImage(option.symbol)} color={colors.TEXT_MUTED} />
               ))}
             <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-              <Text modifiers={[foregroundStyle(colors.TEXT)]}>{option.label}</Text>
+              <Text
+                modifiers={[
+                  foregroundStyle(option.disabled === true ? colors.TEXT_MUTED : colors.TEXT),
+                ]}
+              >
+                {option.label}
+              </Text>
               {option.hint === undefined ? null : (
                 <Text
                   modifiers={[
@@ -979,16 +1001,7 @@ export interface MenuRowAct {
 
 export type MemberRowAct = MenuRowAct;
 
-export const MEMBER_ROW_LOOK = {
-  FORM: "form",
-  LIST: "list",
-  BESIDE: "beside",
-} as const;
-
-export type MemberRowLook = (typeof MEMBER_ROW_LOOK)[keyof typeof MEMBER_ROW_LOOK];
-
 type MemberRowProps = {
-  readonly look?: MemberRowLook | undefined;
   readonly id?: string | undefined;
   readonly name: string;
   readonly line: string;
@@ -997,28 +1010,25 @@ type MemberRowProps = {
   readonly onOpen: () => void;
 };
 
-export function MemberRow({
-  look = MEMBER_ROW_LOOK.FORM,
-  id,
-  name,
-  line,
-  picture,
-  role,
-  onOpen,
-}: MemberRowProps) {
+export function MemberRow({ id, name, line, picture, role, onOpen }: MemberRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
-  const faceSize = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : ROW_FACE_SIZE);
+  const home = useOnHomeColumn();
+  const placed = grouped || home;
+
+  const faceSize = useScaledSize(
+    grouped ? MARK_SIZE.ROW_RAIL : home ? ROW_HEAD_LOOK.AGENTS.mark : ROW_FACE_SIZE,
+  );
+
   const selection = useKeptInsetSelection(id);
-  const showChevron = look !== MEMBER_ROW_LOOK.BESIDE && !grouped;
 
   const content = (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={home ? ROW_HEAD_LOOK.AGENTS.gap : SPACE_OFF_GRID.S2_5}
       modifiers={[
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ...(grouped ? [] : selection.fill),
+        ...(placed ? [] : selection.fill),
       ]}
     >
       <Avatar name={name} picture={picture} size={faceSize} />
@@ -1028,7 +1038,7 @@ export function MemberRow({
             <Text
               modifiers={[
                 foregroundStyle(colors.TEXT),
-                ...(grouped ? [] : [alignmentGuide("listRowSeparatorLeading", 0)]),
+                ...(placed ? [] : [alignmentGuide("listRowSeparatorLeading", 0)]),
               ]}
             >
               {name}
@@ -1047,11 +1057,11 @@ export function MemberRow({
           role === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{role}</Text>
         }
       />
-      {showChevron ? <GoesMark goes={PUSH_ROW_GOES.PAGE} /> : null}
+      {!placed ? <GoesMark goes={PUSH_ROW_GOES.PAGE} /> : null}
     </HStack>
   );
 
-  if (grouped) {
+  if (placed) {
     return (
       <SwiftUIButton
         onPress={onOpen}
@@ -1059,7 +1069,10 @@ export function MemberRow({
           ...rowPlacement(colors, inset, {
             dot: false,
             selected: selection.selected,
-            grouped: true,
+            grouped,
+            column: ROW_HEAD_LOOK.AGENTS.column,
+            vertical: home ? ROW_HEAD_LOOK.AGENTS.vertical : ROW_INSET.VERTICAL,
+            rule: !home,
           }),
           buttonStyle("borderless"),
           accessibilityLabel(name),
@@ -1073,13 +1086,7 @@ export function MemberRow({
   }
 
   return (
-    <PressedRow
-      label={name}
-      value={[line, role]}
-      onPress={onOpen}
-      clear={look !== MEMBER_ROW_LOOK.FORM}
-      selected={selection.selected}
-    >
+    <PressedRow label={name} value={[line, role]} onPress={onOpen} selected={selection.selected}>
       {content}
     </PressedRow>
   );
@@ -1134,26 +1141,37 @@ type MenuRowProps = {
   readonly label: string;
   readonly symbol: Glyph;
   readonly lead?: ChoiceMark | undefined;
+  readonly person?: { readonly id: string; readonly picture: string | undefined } | undefined;
   readonly detail?: string | undefined;
   readonly value?: string | undefined;
   readonly acts: readonly MenuRowAct[];
 };
 
-export function MenuRow({ label, symbol, lead, detail, value, acts }: MenuRowProps) {
+export function MenuRow({ label, symbol, lead, person, detail, value, acts }: MenuRowProps) {
   const colors = useColors();
   const glyphSize = useScaledSize(GLYPH_SIZE);
+  const personSize = useScaledSize(ACCOUNT_FACE_SIZE);
 
   const face = (
     <HStack spacing={SPACE_OFF_GRID.S2_5}>
-      {lead === undefined ? (
+      {person !== undefined ? (
+        <Avatar name={label} id={person.id} picture={person.picture} size={personSize} />
+      ) : lead === undefined ? (
         <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
       ) : (
         <LeadMark lead={lead} />
       )}
       <WordsAndEnd
         words={
-          <VStack alignment="leading" spacing={0}>
-            <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+          <VStack alignment="leading" spacing={person === undefined ? 0 : SPACE.S1}>
+            <Text
+              modifiers={[
+                foregroundStyle(colors.TEXT),
+                ...(person === undefined ? [] : [alignmentGuide("listRowSeparatorLeading", 0)]),
+              ]}
+            >
+              {label}
+            </Text>
             {detail === undefined ? null : (
               <Text
                 modifiers={[
@@ -1170,6 +1188,12 @@ export function MenuRow({ label, symbol, lead, detail, value, acts }: MenuRowPro
           value === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{value}</Text>
         }
       />
+      {person === undefined || acts.length === 0 ? null : (
+        <Image
+          {...glyphImage(GLYPH.MORE)}
+          modifiers={[foregroundStyle(VALUE_INK), accessibilityHidden()]}
+        />
+      )}
     </HStack>
   );
 
@@ -1193,6 +1217,7 @@ const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
 type NoteAct = { readonly label: string; readonly onPress: () => void };
 
 type NoteRowProps = {
+  readonly code?: boolean;
   readonly symbol?: Glyph | undefined;
   readonly harness?: ModelProvider | undefined;
   readonly mark?: IntegrationMarkAsset | undefined;
@@ -1205,6 +1230,7 @@ type NoteRowProps = {
 };
 
 export function NoteRow({
+  code = false,
   symbol,
   harness,
   mark,
@@ -1220,7 +1246,19 @@ export function NoteRow({
 
   const lines = (
     <VStack alignment="leading" spacing={SPACE.S1}>
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{words}</Text>
+      <Text
+        modifiers={[
+          foregroundStyle(colors.TEXT),
+          ...(code
+            ? [
+                font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced", weight: "medium" }),
+                alignmentGuide("listRowSeparatorLeading", 0),
+              ]
+            : []),
+        ]}
+      >
+        {words}
+      </Text>
       {detail === undefined ? null : (
         <Text
           modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_BODY)]}
@@ -1590,11 +1628,23 @@ export function AutomationRow({
   const grouped = useContext(RowGroupedContext);
   const fills = useSystemColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
-  const leadWidth = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : LEAD_COLUMN.FORM.width);
+  const home = useOnHomeColumn();
+  const placedRow = grouped || home;
+  const stacked = useAccessibilitySize();
+
+  const leadWidth = useScaledSize(
+    grouped
+      ? MARK_SIZE.ROW_RAIL
+      : home
+        ? ROW_HEAD_LOOK.AGENTS.column.width
+        : LEAD_COLUMN.FORM.width,
+  );
+
   const faceSize = useScaledSize(MARK_SIZE.FACE);
   const selection = useKeptInsetSelection(id);
   const ink = faded ? colors.TEXT_MUTED : colors.TEXT;
-  const showChevron = onPress !== undefined && !grouped;
+  const showChevron = onPress !== undefined && !placedRow;
+  const wordLines = home && !stacked ? 1 : 2;
 
   const lastLine =
     manager === undefined
@@ -1614,10 +1664,10 @@ export function AutomationRow({
 
   const content = (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={home ? ROW_HEAD_LOOK.AGENTS.gap : SPACE_OFF_GRID.S2_5}
       modifiers={[
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ...(grouped ? [] : selection.fill),
+        ...(placedRow ? [] : selection.fill),
       ]}
     >
       {grouped ? (
@@ -1629,13 +1679,13 @@ export function AutomationRow({
       )}
       <WordsAndEnd
         words={
-          <VStack alignment="leading" spacing={SPACE.S1}>
-            <Text modifiers={[foregroundStyle(ink), lineLimit(2)]}>{title}</Text>
+          <VStack alignment="leading" spacing={home ? SPACE_OFF_GRID.S0_5 : SPACE.S1}>
+            <Text modifiers={[foregroundStyle(ink), lineLimit(wordLines)]}>{title}</Text>
             <Text
               modifiers={[
                 font({ textStyle: TYPE_ROLE.ROW_LINE }),
                 foregroundStyle(colors.TEXT_MUTED),
-                lineLimit(2),
+                lineLimit(wordLines),
               ]}
             >
               {line}
@@ -1649,7 +1699,7 @@ export function AutomationRow({
                   modifiers={[
                     font({ textStyle: TYPE_ROLE.ROW_LINE }),
                     foregroundStyle(colors.TEXT_MUTED),
-                    lineLimit(2),
+                    lineLimit(wordLines),
                   ]}
                 >
                   {lastLine}
@@ -1676,12 +1726,14 @@ export function AutomationRow({
   );
 
   const placed = [
-    ...(grouped
+    ...(placedRow
       ? rowPlacement(colors, inset, {
           dot: false,
           selected: selection.selected,
-          vertical: ROW_INSET.CARD_VERTICAL,
-          grouped: true,
+          vertical: home ? ROW_HEAD_LOOK.AGENTS.vertical : ROW_INSET.CARD_VERTICAL,
+          grouped,
+          column: ROW_HEAD_LOOK.AGENTS.column,
+          rule: !home,
         })
       : [listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED)]),
     accessibilityElement("combine"),
@@ -1695,7 +1747,7 @@ export function AutomationRow({
     onPress === undefined ? (
       content
     ) : (
-      <SwiftUIButton onPress={onPress} modifiers={grouped ? [buttonStyle("borderless")] : []}>
+      <SwiftUIButton onPress={onPress} modifiers={placedRow ? [buttonStyle("borderless")] : []}>
         {content}
       </SwiftUIButton>
     );

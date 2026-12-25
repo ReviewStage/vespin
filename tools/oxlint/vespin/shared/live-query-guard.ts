@@ -1,5 +1,3 @@
-export const LIVE_QUERY_GUARD_RULE = "vespin/live-query-through-window";
-
 const WINDOW_FILE = "apps/mobile/src/host/use-window.ts";
 
 export const LIVE_QUERY_MODULE = "@tanstack/react-db";

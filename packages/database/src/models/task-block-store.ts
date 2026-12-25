@@ -6,6 +6,7 @@ import {
 import { and, asc, eq, exists, inArray, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import {
   Database,
   type DatabaseServices,
@@ -13,10 +14,11 @@ import {
   readConcurrency,
   type StoreFailure,
 } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
-import { reachableTask, taskReachableBy } from "./workspace-store.js";
+import { TASK_PRIVATE_MANAGER_ID, taskReachableBy } from "./workspace-store.js";
 
 export type TaskBlockEffect<A, E = never> = Effect.Effect<A, StoreFailure | E, DatabaseServices>;
 
@@ -42,68 +44,57 @@ const IdRowSchema = Schema.Struct({ id: Schema.String });
 const PairSchema = Schema.Struct({ blockerTaskId: Schema.String, blockedTaskId: Schema.String });
 
 const findReachableTask = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.String }),
   Result: IdRowSchema,
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db.select({ id: task.id }).from(task).where(reachableTask(userId, taskId)).limit(1),
-    ),
+  execute: ({ db, taskId }) => db.selectTasks({ id: task.id }, eq(task.id, taskId)).limit(1),
 });
 
 const lockReachableTasks = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({ id: Schema.String, organizationId: Schema.String }),
-  execute: ({ userId, taskIds }) =>
-    Database.use((db) =>
-      db
-        .select({ id: task.id, organizationId: task.organizationId })
-        .from(task)
-        .where(and(inArray(task.id, taskIds), taskReachableBy(userId)))
-        .orderBy(asc(task.id))
-        .for("share"),
-    ),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskIds: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    organizationId: Schema.String,
+    privateManagerId: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ db, taskIds }) =>
+    db
+      .selectTasks(
+        {
+          id: task.id,
+          organizationId: task.organizationId,
+          privateManagerId: TASK_PRIVATE_MANAGER_ID,
+        },
+        inArray(task.id, taskIds),
+      )
+      .orderBy(asc(task.id))
+      .for("share"),
 });
 
 const lockReachableTasksForUpdate = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskIds: Schema.Array(Schema.String) }),
   Result: IdRowSchema,
-  execute: ({ userId, taskIds }) =>
-    Database.use((db) =>
-      db
-        .select({ id: task.id })
-        .from(task)
-        .where(and(inArray(task.id, taskIds), taskReachableBy(userId)))
-        .orderBy(asc(task.id))
-        .for("update"),
-    ),
+  execute: ({ db, taskIds }) =>
+    db.selectTasks({ id: task.id }, inArray(task.id, taskIds)).orderBy(asc(task.id)).for("update"),
 });
 
 const findBlockers = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.String }),
   Result: IdRowSchema,
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: taskBlock.blockerTaskId })
-        .from(taskBlock)
-        .innerJoin(task, eq(task.id, taskBlock.blockerTaskId))
-        .where(and(eq(taskBlock.blockedTaskId, taskId), taskReachableBy(userId)))
-        .orderBy(asc(taskBlock.createdAt), asc(taskBlock.blockerTaskId)),
-    ),
+  execute: ({ db, taskId }) =>
+    db
+      .selectTasks({ id: task.id }, eq(taskBlock.blockedTaskId, taskId))
+      .innerJoin(taskBlock, eq(taskBlock.blockerTaskId, task.id))
+      .orderBy(asc(taskBlock.createdAt), asc(taskBlock.blockerTaskId)),
 });
 
 const findBlocked = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.String }),
   Result: IdRowSchema,
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: taskBlock.blockedTaskId })
-        .from(taskBlock)
-        .innerJoin(task, eq(task.id, taskBlock.blockedTaskId))
-        .where(and(eq(taskBlock.blockerTaskId, taskId), taskReachableBy(userId)))
-        .orderBy(asc(taskBlock.createdAt), asc(taskBlock.blockedTaskId)),
-    ),
+  execute: ({ db, taskId }) =>
+    db
+      .selectTasks({ id: task.id }, eq(taskBlock.blockerTaskId, taskId))
+      .innerJoin(taskBlock, eq(taskBlock.blockedTaskId, task.id))
+      .orderBy(asc(taskBlock.createdAt), asc(taskBlock.blockedTaskId)),
 });
 
 const insertBlock = SqlSchema.findOneOption({
@@ -168,18 +159,22 @@ function writtenOf(row: Option.Option<typeof TxidRowSchema.Type>): TaskBlockWrit
 }
 
 function lockedPair(
-  userId: string,
+  db: MemberDatabase,
   pair: TaskBlockPair,
 ): TaskBlockEffect<Option.Option<string>, TaskBlockSelf | TaskBlockAcrossWorkspaces> {
   return Effect.gen(function* () {
     if (pair.blockerTaskId === pair.blockedTaskId) return yield* new TaskBlockSelf();
     const taskIds = [pair.blockerTaskId, pair.blockedTaskId];
-    const reached = yield* lockReachableTasks({ userId, taskIds });
+    const reached = yield* lockReachableTasks({ db, taskIds });
 
     if (reached.length !== taskIds.length) return Option.none();
     const [first, second] = reached;
 
-    if (first === undefined || first.organizationId !== second?.organizationId) {
+    if (
+      first === undefined ||
+      first.organizationId !== second?.organizationId ||
+      first.privateManagerId !== second.privateManagerId
+    ) {
       return yield* new TaskBlockAcrossWorkspaces();
     }
 
@@ -219,16 +214,16 @@ export function taskBlockIdsFor(userId: string, side: TaskBlockRelation): SQL<st
 }
 
 export function readTaskBlocks(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
 ): TaskBlockEffect<Option.Option<TaskBlocks>> {
   return Effect.gen(function* () {
-    const reached = yield* findReachableTask({ userId, taskId });
+    const reached = yield* findReachableTask({ db, taskId });
 
     if (Option.isNone(reached)) return Option.none();
 
     const { blockers, blocked } = yield* Effect.all(
-      { blockers: findBlockers({ userId, taskId }), blocked: findBlocked({ userId, taskId }) },
+      { blockers: findBlockers({ db, taskId }), blocked: findBlocked({ db, taskId }) },
       { concurrency: yield* readConcurrency },
     );
 
@@ -240,7 +235,7 @@ export function readTaskBlocks(
 }
 
 export function addTaskBlock(
-  userId: string,
+  db: MemberDatabase,
   pair: TaskBlockPair,
 ): TaskBlockEffect<
   Option.Option<TaskBlockWritten>,
@@ -249,7 +244,7 @@ export function addTaskBlock(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const workspace = yield* lockedPair(userId, pair);
+        const workspace = yield* lockedPair(db, pair);
 
         if (Option.isNone(workspace)) return Option.none();
         yield* client`select pg_advisory_xact_lock(hashtextextended(${workspace.value}, 0))`;
@@ -264,24 +259,24 @@ export function addTaskBlock(
 }
 
 export function lockTasksForBlocks(
-  userId: string,
+  db: MemberDatabase,
   taskIds: readonly string[],
 ): TaskBlockEffect<number> {
   return Effect.map(
-    lockReachableTasksForUpdate({ userId, taskIds: [...new Set(taskIds)] }),
+    lockReachableTasksForUpdate({ db, taskIds: [...new Set(taskIds)] }),
     (rows) => rows.length,
   );
 }
 
 export function removeTaskBlock(
-  userId: string,
+  db: MemberDatabase,
   pair: TaskBlockPair,
 ): TaskBlockEffect<Option.Option<TaskBlockWritten>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const taskIds = [...new Set([pair.blockerTaskId, pair.blockedTaskId])];
-        const reached = yield* lockReachableTasks({ userId, taskIds });
+        const reached = yield* lockReachableTasks({ db, taskIds });
 
         if (reached.length !== taskIds.length) return Option.none();
 

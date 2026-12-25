@@ -1,4 +1,4 @@
-export { webResponseFromClientResponse } from "./http.js";
+export { fetchThrough, webResponseFromClientResponse } from "./http.js";
 
 export {
   declareReader,

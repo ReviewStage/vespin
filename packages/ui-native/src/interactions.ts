@@ -31,6 +31,7 @@ const MODIFIER = {
   WORKING_BREATH: "vespinWorkingBreath",
   DICTATION_WAVE: "vespinDictationWave",
   SPARED_MARKS: "vespinSparedMarks",
+  CORNER_DOT: "vespinCornerDot",
   REPLAY_PRIVATE: "vespinReplayPrivate",
   REPLAY_SHOWN_GLYPH: "vespinReplayShownGlyph",
 } as const;
@@ -74,6 +75,16 @@ export function sparedMarks(options: SparedMarksOptions): ModifierConfig {
     drops: [...options.drops],
     ends: [...options.ends],
   });
+}
+
+export interface CornerDotOptions {
+  readonly color: string;
+  readonly size: number;
+  readonly gap: number;
+}
+
+export function cornerDot(options: CornerDotOptions): ModifierConfig {
+  return createModifier(MODIFIER.CORNER_DOT, { ...options });
 }
 
 export function replayPrivate(): ModifierConfig {
@@ -218,9 +229,14 @@ const decodeHeaderMenuEvent = Schema.decodeUnknownOption(HeaderMenuEventSchema);
 const decodeDroppedPictures = Schema.decodeUnknownOption(DroppedPicturesSchema);
 const decodeDroppedLink = Schema.decodeUnknownOption(DroppedLinkSchema);
 
-export function dropPictures(
-  onDrop: (uris: readonly string[], unreadable: number) => void,
-): ModifierConfig {
+export interface DroppedPictures {
+  readonly uris: readonly string[];
+  readonly unreadable: number;
+}
+
+export type TakeDroppedPictures = (pictures: DroppedPictures | Promise<DroppedPictures>) => void;
+
+export function dropPictures(onDrop: (pictures: DroppedPictures) => void): ModifierConfig {
   return createModifierWithEventListener(
     MODIFIER.DROP_PICTURES,
     flow(
@@ -230,7 +246,7 @@ export function dropPictures(
         onSome: ({ uris, dropped }) => {
           const unreadable = Math.max(0, (dropped ?? uris.length) - uris.length);
 
-          if (uris.length + unreadable > 0) onDrop(uris, unreadable);
+          if (uris.length + unreadable > 0) onDrop({ uris, unreadable });
         },
       }),
     ),

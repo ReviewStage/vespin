@@ -1,6 +1,11 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, readAgentRouting, recordAgentPayer } from "@repo/database/models/agent-store";
+import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
+import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import {
   deviceLoginLimitedUntil,
   recordDeviceLoginLimit,
@@ -76,7 +81,7 @@ import {
   keyReachedFrom,
   previewKeysOf,
 } from "../../accounts/own-api-key.js";
-import { refreshStalePlanUsage, usageStale } from "../../accounts/plan-usage-refresh.js";
+import { refreshStalePlanUsage, usageDue } from "../../accounts/plan-usage-refresh.js";
 import {
   HostedEnvironment,
   type HostedEnvironmentValues,
@@ -160,9 +165,10 @@ export type AccountKeyRows = readonly ProviderKeyRow[];
 
 const keyRowsOf = (
   userId: string,
+  workspaceId: string,
   rows: AccountKeyRows | undefined,
 ): Effect.Effect<AccountKeyRows, StoreFailure, DatabaseServices> =>
-  rows === undefined ? listAccountProviderKeyRows(userId) : Effect.succeed(rows);
+  rows === undefined ? listAccountProviderKeyRows(userId, workspaceId) : Effect.succeed(rows);
 
 function keptPlans(
   userId: string,
@@ -179,9 +185,9 @@ function keptPlans(
 
   if (kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) return ofPlan;
 
-  const parsed = ring === undefined ? undefined : parseKeyRing(ring);
+  const parsed = parseKeyRing(ring);
 
-  if (parsed === undefined || Result.isFailure(parsed)) return [];
+  if (Result.isFailure(parsed)) return [];
 
   return ofPlan.filter(
     (row) =>
@@ -230,6 +236,7 @@ const keepsApiKey = (
 
 const apiKeyOnHostVm = Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   provider: ModelProvider,
   environment: AccountKeyEnvironment,
   reach: KeyReach,
@@ -238,7 +245,7 @@ const apiKeyOnHostVm = Effect.fnUntraced(function* (
   StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable,
   DatabaseServices
 > {
-  const key = yield* agentApiKeyOf(userId, provider, environment, reach, undefined);
+  const key = yield* agentApiKeyOf(userId, workspaceId, provider, environment, reach, undefined);
 
   if (key === undefined) return yield* Effect.fail(new AgentCredentialMissing({ provider }));
 
@@ -328,6 +335,7 @@ type PlacedAgent = SandboxedAgent & { readonly deviceId?: string | null | undefi
 
 const providerRuntimeChoice = Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   provider: ModelProvider,
   rows: AccountKeyRows,
   place: PlacedAgent,
@@ -348,7 +356,13 @@ const providerRuntimeChoice = Effect.fnUntraced(function* (
   if (plans.length > 0) return onPlan(provider);
 
   if (runsOnHostVm(place) && environment !== undefined) {
-    yield* apiKeyOnHostVm(userId, provider, environment, yield* keyReachOf(userId, place));
+    yield* apiKeyOnHostVm(
+      userId,
+      workspaceId,
+      provider,
+      environment,
+      yield* keyReachOf(userId, place),
+    );
 
     return onApiKey(provider);
   }
@@ -361,22 +375,32 @@ const providerRuntimeChoice = Effect.fnUntraced(function* (
 
 export const placedRuntimeChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   model: string,
   rows: AccountKeyRows | undefined,
   place: PlacedAgent,
 ): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
   const provider = yield* providerOfModel(model);
 
-  return yield* providerRuntimeChoice(userId, provider, yield* keyRowsOf(userId, rows), place);
+  return yield* providerRuntimeChoice(
+    userId,
+    workspaceId,
+    provider,
+    yield* keyRowsOf(userId, workspaceId, rows),
+    place,
+  );
 });
 
 export const agentRuntimeChoice = (
   userId: string,
+  workspaceId: string,
   model: string,
   rows?: AccountKeyRows,
 ): Effect.Effect<AgentRuntimeChoice, StoreFailure | AgentCredentialMissing, DatabaseServices> =>
-  Effect.catchTag(placedRuntimeChoice(userId, model, rows, {}), "AgentApiKeyUnreadable", (unread) =>
-    Effect.die(unread),
+  Effect.catchTag(
+    placedRuntimeChoice(userId, workspaceId, model, rows, {}),
+    "AgentApiKeyUnreadable",
+    (unread) => Effect.die(unread),
   );
 
 export const modelRuntimeOf = (model: string): Effect.Effect<NativeRuntime> =>
@@ -484,13 +508,13 @@ const SETUP_REFUSAL = {
 
 const freshDevice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  deviceId: string | null | undefined,
+  place: AgentMachinePlace,
 ): Effect.fn.Return<Device | undefined, StoreFailure, DatabaseServices> {
-  if (deviceId === null || deviceId === undefined) return undefined;
+  if (place.kind !== AGENT_PLACE.DEVICE) return undefined;
   const now = yield* Clock.currentTimeMillis;
   const since = new Date(now - Duration.toMillis(THIS_MAC.FRESH));
 
-  return (yield* devicesSeenSince(userId, since)).find((each) => each.id === deviceId);
+  return (yield* devicesSeenSince(userId, since)).find((each) => each.id === place.deviceId);
 });
 
 export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -504,7 +528,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   inRepository: boolean,
 ): Effect.fn.Return<AgentMachineChoice, StoreFailure | LocalAgentRefused, DatabaseServices> {
   if (asked.machine !== AGENT_MACHINE.DEVICE) return IN_A_SANDBOX;
-  const device = yield* freshDevice(userId, asked.deviceId);
+  const device = yield* freshDevice(userId, agentPlaceOf(asked));
 
   if (device === undefined) {
     return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.MAC_AWAY });
@@ -556,10 +580,10 @@ const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCa
     Option.exists(standing, (device) => device.capabilities.includes(capability)),
   );
 
-export const hostMeets = (userId: string, deviceId: string | null | undefined, floor: string) => {
-  if (deviceId === null || deviceId === undefined) return Effect.succeed(false);
+export const hostMeets = (userId: string, place: AgentMachinePlace, floor: string) => {
+  if (place.kind !== AGENT_PLACE.DEVICE) return Effect.succeed(false);
 
-  return Effect.map(deviceLayout(userId, deviceId), (standing) => {
+  return Effect.map(deviceLayout(userId, place.deviceId), (standing) => {
     const version = Option.getOrUndefined(standing)?.version;
 
     return version !== null && version !== undefined && hostVersionMeets(version, floor);
@@ -571,14 +595,15 @@ export const keyReachOf = (
   agent: PlacedAgent,
 ): Effect.Effect<KeyReach, StoreFailure, DatabaseServices> => {
   if (runsOnHostVm(agent)) {
-    return Effect.map(hostMeets(userId, agent.deviceId, HOST_VM_GATEWAY_HOST_FLOOR), (meets) =>
-      meets ? KEY_REACH.HOST_VM : KEY_REACH.CLOUD,
+    return Effect.map(
+      hostMeets(userId, agentPlaceOf(agent), HOST_VM_GATEWAY_HOST_FLOOR),
+      (meets) => (meets ? KEY_REACH.HOST_VM : KEY_REACH.CLOUD),
     );
   }
 
   if (runsInSandbox(agent)) return Effect.succeed(KEY_REACH.CLOUD);
 
-  return Effect.map(hostMeets(userId, agent.deviceId, GATEWAY_HOST_FLOOR), (meets) =>
+  return Effect.map(hostMeets(userId, agentPlaceOf(agent), GATEWAY_HOST_FLOOR), (meets) =>
     meets ? KEY_REACH.MACHINE : KEY_REACH.NO_GATEWAY,
   );
 };
@@ -599,6 +624,7 @@ const keysOf = (provider: ModelProvider, rows: AccountKeyRows): readonly Provide
 
 const payersOf = Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   provider: ModelProvider,
   reach: KeyReach = KEY_REACH.CLOUD,
 ): Effect.fn.Return<
@@ -613,7 +639,7 @@ const payersOf = Effect.fnUntraced(function* (
   StoreFailure,
   DatabaseServices
 > {
-  const rows = yield* keyRowsOf(userId, undefined);
+  const rows = yield* keyRowsOf(userId, workspaceId, undefined);
   const environment = yield* deploymentEnvironment;
   const now = yield* Clock.currentTimeMillis;
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
@@ -641,11 +667,11 @@ function plansToRead(ordered: readonly ProviderKeyRow[], now: number): readonly 
   const toRead: ProviderKeyRow[] = [];
 
   for (const row of ordered) {
-    const stale = usageStale(row, now);
+    const due = usageDue(row, now);
 
-    if (!stale && hasRoom(row, now)) break;
+    if (!due && hasRoom(row, now)) break;
 
-    if (stale && !UNUSABLE_STATUS.has(row.status)) toRead.push(row);
+    if (due && !UNUSABLE_STATUS.has(row.status)) toRead.push(row);
   }
 
   return toRead;
@@ -653,14 +679,15 @@ function plansToRead(ordered: readonly ProviderKeyRow[], now: number): readonly 
 
 export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   provider: ModelProvider,
   reach: KeyReach = KEY_REACH.CLOUD,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const stood = yield* payersOf(userId, provider, reach);
+  const stood = yield* payersOf(userId, workspaceId, provider, reach);
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
 
   const { rows, plans, keys, ordered, environment, now } = asked
-    ? yield* payersOf(userId, provider, reach)
+    ? yield* payersOf(userId, workspaceId, provider, reach)
     : stood;
 
   const first = firstPayerRow(ordered, now) ?? keys[0];
@@ -675,18 +702,6 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       };
 });
 
-const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  agentId: string,
-  provider: ModelProvider,
-  reach: KeyReach,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const chosen = yield* nextTurnPayerOf(userId, provider, reach);
-  yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
-
-  return chosen;
-});
-
 interface MachineOrder {
   readonly loginLimitedUntil: number | undefined;
   readonly handed: readonly ProviderKeyRow[];
@@ -696,15 +711,17 @@ interface MachineOrder {
 
 const machineOrderOf = Effect.fnUntraced(function* (
   userId: string,
-  deviceId: string | null | undefined,
+  workspaceId: string,
+  place: AgentMachinePlace,
   provider: ModelProvider,
 ): Effect.fn.Return<MachineOrder, StoreFailure, DatabaseServices> {
   const now = yield* Clock.currentTimeMillis;
 
-  if (deviceId === null || deviceId === undefined) {
+  if (place.kind !== AGENT_PLACE.DEVICE) {
     return { loginLimitedUntil: undefined, handed: [], rows: [], now };
   }
 
+  const { deviceId } = place;
   const runtime = harnessOfProvider(provider);
   const limited = yield* deviceLoginLimitedUntil(userId, deviceId, runtime, new Date(now));
   const loginLimitedUntil = limited?.getTime();
@@ -714,7 +731,7 @@ const machineOrderOf = Effect.fnUntraced(function* (
   }
 
   const reach = yield* keyReachOf(userId, { machine: AGENT_MACHINE.DEVICE, deviceId });
-  const { rows, ordered } = yield* payersOf(userId, provider, reach);
+  const { rows, ordered } = yield* payersOf(userId, workspaceId, provider, reach);
   const handed = ordered.filter((row) => HANDED_TO_MACHINE.has(row.kind));
 
   return { loginLimitedUntil, handed, rows, now };
@@ -722,15 +739,20 @@ const machineOrderOf = Effect.fnUntraced(function* (
 
 const machineTurnPayerOf = Effect.fnUntraced(function* (
   userId: string,
-  deviceId: string | null | undefined,
+  workspaceId: string,
+  place: AgentMachinePlace,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const stood = yield* machineOrderOf(userId, deviceId, provider);
+  const stood = yield* machineOrderOf(userId, workspaceId, place, provider);
 
   if (stood.loginLimitedUntil === undefined) return ON_MACHINE_LOGIN;
 
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.handed, stood.now));
-  const { handed, now } = asked ? yield* machineOrderOf(userId, deviceId, provider) : stood;
+
+  const { handed, now } = asked
+    ? yield* machineOrderOf(userId, workspaceId, place, provider)
+    : stood;
+
   const first = firstPayerRow(handed, now);
 
   return first === undefined ? ON_MACHINE_LOGIN : rowPayer(provider, first);
@@ -738,13 +760,15 @@ const machineTurnPayerOf = Effect.fnUntraced(function* (
 
 export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "deviceId"> & SandboxedAgent,
+  agent: Pick<Agent, "id" | "deviceId" | "organizationId"> & SandboxedAgent,
   provider: ModelProvider,
 ): Effect.fn.Return<
   TurnPayer,
   StoreFailure | LaunchRefused,
   DatabaseServices | HttpClient.HttpClient
 > {
+  const workspaceId = agent.organizationId;
+
   if (runsInSandbox(agent)) {
     const deployment = yield* deploymentEnvironment;
     const environment = deployment === undefined ? undefined : keyEnvironmentOn(agent, deployment);
@@ -758,19 +782,13 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       onPreview === PREVIEW_PAYER.STAND_IN ||
       (yield* paysOnStandIn(userId, provider, environment))
     ) {
-      const onStandIn: TurnPayer = { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined };
-      yield* recordAgentPayer(userId, agent.id, onStandIn.payer, null);
-
-      return onStandIn;
+      return { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined };
     }
 
-    return yield* turnPayerOf(userId, agent.id, provider, yield* keyReachOf(userId, agent));
+    return yield* nextTurnPayerOf(userId, workspaceId, provider, yield* keyReachOf(userId, agent));
   }
 
-  const chosen = yield* machineTurnPayerOf(userId, agent.deviceId, provider);
-  yield* recordAgentPayer(userId, agent.id, chosen.payer, chosen.subscriptionId ?? null);
-
-  return chosen;
+  return yield* machineTurnPayerOf(userId, workspaceId, agentPlaceOf(agent), provider);
 });
 
 function payerNameOf(provider: ModelProvider, rows: AccountKeyRows, row: ProviderKeyRow): string {
@@ -795,10 +813,11 @@ function payerNameOf(provider: ModelProvider, rows: AccountKeyRows, row: Provide
 
 export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   provider: ModelProvider,
   limitedSubscriptionId: string | undefined,
 ): Effect.fn.Return<UsageLimitMove | undefined, StoreFailure, DatabaseServices> {
-  const { rows, ordered, environment, now } = yield* payersOf(userId, provider);
+  const { rows, ordered, environment, now } = yield* payersOf(userId, workspaceId, provider);
   const limited = rows.find((row) => row.id === limitedSubscriptionId);
 
   if (isGateway(limited)) return undefined;
@@ -816,10 +835,11 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   provider: ModelProvider,
   limitedSubscriptionId: string | undefined,
 ): Effect.fn.Return<number | undefined, StoreFailure, DatabaseServices> {
-  const rows = yield* keyRowsOf(userId, undefined);
+  const rows = yield* keyRowsOf(userId, workspaceId, undefined);
   const environment = yield* deploymentEnvironment;
   const now = yield* Clock.currentTimeMillis;
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
@@ -840,18 +860,19 @@ export interface AfterLimit {
 
 export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  deviceId: string | null | undefined,
+  workspaceId: string,
+  place: AgentMachinePlace,
   provider: ModelProvider,
   cutShort: TurnPayer,
   loginResetsAt: number | undefined,
 ): Effect.fn.Return<AfterLimit, StoreFailure, DatabaseServices> {
   const onLogin = cutShort.payer === AGENT_PAYER.MAC_SIGN_IN;
 
-  if (onLogin && deviceId !== null && deviceId !== undefined) {
+  if (onLogin && place.kind === AGENT_PLACE.DEVICE) {
     const now = yield* Clock.currentTimeMillis;
     const resetsAt = loginResetsAt ?? now + Duration.toMillis(MACHINE_LOGIN.UNNAMED_RESET_HOLD);
 
-    yield* recordDeviceLoginLimit(userId, deviceId, harnessOfProvider(provider), {
+    yield* recordDeviceLoginLimit(userId, place.deviceId, harnessOfProvider(provider), {
       resetsAt: new Date(resetsAt),
       named: loginResetsAt !== undefined,
     });
@@ -859,7 +880,8 @@ export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function*
 
   const { loginLimitedUntil, handed, rows, now } = yield* machineOrderOf(
     userId,
-    deviceId,
+    workspaceId,
+    place,
     provider,
   );
 
@@ -893,9 +915,9 @@ export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function*
 export const keyRingOf = (
   keys: Redacted.Redacted | undefined,
 ): Effect.Effect<KeyRing, LaunchRefused> => {
-  const parsed = keys === undefined ? undefined : parseKeyRing(keys);
+  const parsed = parseKeyRing(keys);
 
-  return parsed === undefined || Result.isFailure(parsed)
+  return Result.isFailure(parsed)
     ? Effect.fail(new LaunchRefused({ reason: "no key ring" }))
     : Effect.succeed(parsed.success);
 };
@@ -907,6 +929,7 @@ export const deploymentKeyRing: Effect.Effect<KeyRing, LaunchRefused, HostedEnvi
 
 export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   runtime: NativeRuntime,
   subscriptionId: string | undefined,
 ): Effect.fn.Return<ProviderKeyRow, StoreFailure | LaunchRefused, DatabaseServices> {
@@ -915,7 +938,7 @@ export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* 
   const rows =
     kind === undefined
       ? []
-      : (yield* listProviderKeyRows(userId, kind)).filter(
+      : (yield* listProviderKeyRows(userId, workspaceId, kind)).filter(
           (each) => each.provider === SUBSCRIPTION_KIND_PROVIDER[kind],
         );
 
@@ -925,7 +948,7 @@ export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* 
   if (row === undefined) {
     return yield* new LaunchRefused({
       reason: "no subscription",
-      planRefusal: PLAN_REFUSAL.SIGNED_OUT,
+      planRefusal: PLAN_REFUSAL.NONE,
     });
   }
 
@@ -969,11 +992,13 @@ export const recordedPayer = (
 
 export const planStandsAhead = <E, R>(
   userId: string,
-  agent: Pick<Agent, "id"> & SandboxedAgent,
+  agent: Pick<Agent, "id" | "organizationId"> & SandboxedAgent,
   provider: ModelProvider,
   standing: (subscriptionId: string | undefined) => Effect.Effect<unknown, E | LaunchRefused, R>,
 ): Effect.Effect<void, E | StoreFailure | LaunchRefused, R | DatabaseServices> =>
   Effect.gen(function* () {
+    const workspaceId = agent.organizationId;
+
     if (!runsInSandbox(agent)) return;
 
     const onPreview = yield* previewPayerOf(userId, provider, agent);
@@ -988,15 +1013,16 @@ export const planStandsAhead = <E, R>(
     if (recorded.payer === AGENT_PAYER.API_KEY) return;
     yield* standing(recorded.subscriptionId).pipe(
       Effect.catchTag("LaunchRefused", (refused) =>
-        Effect.flatMap(roomAfterLimit(userId, provider, recorded.subscriptionId), (room) =>
-          room ? Effect.void : Effect.fail(refused),
+        Effect.flatMap(
+          roomAfterLimit(userId, workspaceId, provider, recorded.subscriptionId),
+          (room) => (room ? Effect.void : Effect.fail(refused)),
         ),
       ),
     );
   });
 
 export const messageCredentialMissing = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agent: Pick<Agent, "userId" | "model"> & SandboxedAgent,
+  agent: Pick<Agent, "userId" | "organizationId" | "model"> & SandboxedAgent,
   routing: { readonly payer: AgentPayer | null },
 ): Effect.fn.Return<ModelProvider | undefined, StoreFailure, DatabaseServices> {
   if (routing.payer !== AGENT_PAYER.API_KEY || !runsInSandbox(agent)) {
@@ -1005,18 +1031,21 @@ export const messageCredentialMissing = /* @__PURE__ */ Effect.fnUntraced(functi
 
   const provider = yield* providerOfModel(agent.model);
 
-  return (yield* unconnectedProviders(agent.userId)).has(provider) ? provider : undefined;
+  return (yield* unconnectedProviders(agent.userId, agent.organizationId)).has(provider)
+    ? provider
+    : undefined;
 });
 
 export const unconnectedProviders = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   read?: AccountKeyRows,
 ): Effect.fn.Return<ReadonlySet<ModelProvider>, StoreFailure, DatabaseServices> {
-  const rows = yield* keyRowsOf(userId, read);
+  const rows = yield* keyRowsOf(userId, workspaceId, read);
   const missing = new Set<ModelProvider>();
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
-    const paid = yield* providerRuntimeChoice(userId, provider, rows, {}).pipe(
+    const paid = yield* providerRuntimeChoice(userId, workspaceId, provider, rows, {}).pipe(
       Effect.as(true),
       Effect.catchTags({
         AgentCredentialMissing: () => Effect.succeed(false),
@@ -1039,13 +1068,14 @@ export type PayerKind = (typeof PAYER_KIND)[keyof typeof PAYER_KIND];
 
 export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   read?: AccountKeyRows,
 ): Effect.fn.Return<
   ReadonlyMap<ModelProvider, readonly PayerKind[]>,
   StoreFailure,
   DatabaseServices
 > {
-  const rows = yield* keyRowsOf(userId, read);
+  const rows = yield* keyRowsOf(userId, workspaceId, read);
   const environment = yield* deploymentEnvironment;
   const ring = environment?.providerKeyEncryptionKeys;
   const kinds = new Map<ModelProvider, readonly PayerKind[]>();
@@ -1097,10 +1127,11 @@ export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <
   },
 >(
   userId: string,
+  workspaceId: string,
   offered: readonly Model[],
   rows?: AccountKeyRows,
 ): Effect.fn.Return<readonly Model[], StoreFailure, DatabaseServices> {
-  const payers = yield* providerPayerKinds(userId, rows);
+  const payers = yield* providerPayerKinds(userId, workspaceId, rows);
 
   return offered.flatMap((model) => {
     const paying = payingCredentialOf(model.provider, payers.get(model.provider) ?? []);
@@ -1113,9 +1144,10 @@ export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <
 
 export const accountFastOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   read?: AccountKeyRows,
 ): Effect.fn.Return<AccountFastOffer, StoreFailure, DatabaseServices> {
-  const rows = yield* keyRowsOf(userId, read);
+  const rows = yield* keyRowsOf(userId, workspaceId, read);
 
   const anthropic = rows.find(
     (row) =>

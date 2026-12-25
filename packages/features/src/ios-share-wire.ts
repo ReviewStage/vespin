@@ -93,6 +93,7 @@ interface ShareSnapshot {
   readonly chief?: ShareChief | undefined;
   readonly service: ShareService;
   readonly destinations?: ShareDestinations | undefined;
+  readonly pictures: Readonly<Record<string, string>>;
   readonly chats?: KeptShareChats | undefined;
 }
 
@@ -150,6 +151,7 @@ const shareSnapshotReadSchema = EffectSchema.Struct({
   accountId: EffectSchema.String,
   service: shareServiceSchema,
   destinations: EffectSchema.optionalKey(EffectSchema.Unknown),
+  pictures: EffectSchema.optionalKey(EffectSchema.Record(EffectSchema.String, EffectSchema.String)),
 });
 
 const shareDestinationsSchema = EffectSchema.Struct({
@@ -168,6 +170,7 @@ export interface ShareSnapshotRead {
   readonly accountId: string;
   readonly service: ShareService;
   readonly destinations: ShareDestinations | undefined;
+  readonly pictures: ReadonlyMap<string, string>;
 }
 
 export function shareSnapshotRead(json: string): ShareSnapshotRead | undefined {
@@ -179,6 +182,7 @@ export function shareSnapshotRead(json: string): ShareSnapshotRead | undefined {
     accountId: read.accountId,
     service: read.service,
     destinations: Option.getOrUndefined(decodeDestinations(read.destinations)),
+    pictures: new Map(Object.entries(read.pictures ?? {})),
   };
 }
 
@@ -219,6 +223,7 @@ export function shareSnapshotOf(
   workspaceName: string | undefined,
   service: { readonly origin: string; readonly client: ClientIdentity },
   destinations: ShareDestinations | undefined,
+  pictures: ReadonlyMap<string, string>,
   chats?: KeptShareChats | undefined,
 ): ShareSnapshot {
   const chief = destinations?.chief;
@@ -230,6 +235,7 @@ export function shareSnapshotOf(
       : { chief: { id: chief.id, workspaceName } }),
     service: { origin: service.origin, headers: clientHeaders(service.client) },
     ...(destinations === undefined ? undefined : { destinations }),
+    pictures: Object.fromEntries(pictures),
     ...(chats === undefined || Object.keys(chats).length === 0 ? undefined : { chats }),
   };
 }

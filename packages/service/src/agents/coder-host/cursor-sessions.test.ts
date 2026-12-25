@@ -26,6 +26,7 @@ import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { instructionsHolding, writtenLine } from "../../testing/runner-rig.js";
 import {
   launchConfig,
@@ -58,19 +59,8 @@ const OPTIONS = {
 };
 
 const NO_KEYS: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(KEK),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 function ring(): KeyRing {
@@ -129,15 +119,16 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
           kind: PROVIDER_KEY_KIND.API_KEY,
         };
 
-        yield* saveProviderKey(
+        yield* saveProviderKey({
           userId,
-          owner.provider,
-          owner.kind,
-          sealProviderKey(ring(), owner, Redacted.make(apiKey)),
-          "crsr…-key",
-          null,
-          new Date(0),
-        );
+          workspaceId: agent.organizationId,
+          provider: owner.provider,
+          kind: owner.kind,
+          sealed: sealProviderKey(ring(), owner, Redacted.make(apiKey)),
+          hint: "crsr…-key",
+          fastAccess: null,
+          now: new Date(0),
+        });
 
         const api = runnerSandboxApi();
 

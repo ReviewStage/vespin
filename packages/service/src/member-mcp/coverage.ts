@@ -3,7 +3,7 @@ import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "./tools.js";
 
 type HostedContract = typeof hostedContract;
 
-type HostedResource = keyof HostedContract;
+type HostedResource = Exclude<keyof HostedContract, "live">;
 
 type HostedProcedureNames = {
   readonly [Resource in HostedResource]?: readonly [
@@ -56,6 +56,12 @@ export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.READ_TASK]: { tasks: ["open", "find"] },
   [MEMBER_MCP_TOOL.LIST_AGENTS]: { agents: ["listOfWorkspace", "listOfTask"] },
   [MEMBER_MCP_TOOL.CREATE_MANAGER]: { agents: ["createManager"] },
+  [MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS]: { managerMembers: ["list"] },
+  [MEMBER_MCP_TOOL.ADD_MANAGER_MEMBER]: { managerMembers: ["add"] },
+  [MEMBER_MCP_TOOL.REMOVE_MANAGER_MEMBER]: { managerMembers: ["remove"] },
+  [MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE]: { managerMembers: ["makePrivate"] },
+  [MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS]: { managerMembers: ["servers"] },
+  [MEMBER_MCP_TOOL.SET_MANAGER_SERVERS]: { managerMembers: ["allowServers"] },
   [MEMBER_MCP_TOOL.READ_AGENT]: { agents: ["read"] },
   [MEMBER_MCP_TOOL.READ_AGENT_CHANGES]: { agentPullRequests: ["pullRequest"], agents: ["changes"] },
   [MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT]: {
@@ -95,7 +101,9 @@ export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.LIST_AGENT_PORTS]: { agentPorts: ["list", "shared"] },
   [MEMBER_MCP_TOOL.SHARE_AGENT_PORT]: { agentPorts: ["share", "unshare"] },
   [MEMBER_MCP_TOOL.LIST_REPOSITORIES]: { github: ["repositories", "tokenRepositories"] },
-  [MEMBER_MCP_TOOL.SET_TOKEN_REPOSITORY]: { github: ["setTokenRepository"] },
+  [MEMBER_MCP_TOOL.SET_TOKEN_REPOSITORY]: {
+    github: ["setTokenRepository", "setTokenRepositories"],
+  },
   [MEMBER_MCP_TOOL.READ_REPOSITORY_FILE]: { github: ["repositoryFile"], taskFiles: ["file"] },
   [MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER]: { github: ["repositoryTree"], taskFiles: ["tree"] },
   [MEMBER_MCP_TOOL.LIST_REPOSITORY_SKILLS]: { github: ["repositorySkills"] },
@@ -166,6 +174,7 @@ export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.LIST_ENVIRONMENT_VARIABLES]: { workspaceEnvironment: ["list"] },
   [MEMBER_MCP_TOOL.SET_ENVIRONMENT_VARIABLE]: { workspaceEnvironment: ["put"] },
   [MEMBER_MCP_TOOL.DELETE_ENVIRONMENT_VARIABLE]: { workspaceEnvironment: ["delete"] },
+  [MEMBER_MCP_TOOL.LIST_MANAGER_ENVIRONMENT_VARIABLES]: { agentEnvironment: ["list"] },
   [MEMBER_MCP_TOOL.LIST_INSTALLED_SKILLS]: { installedSkills: ["list"] },
   [MEMBER_MCP_TOOL.READ_INSTALLED_SKILL]: { installedSkills: ["read"] },
   [MEMBER_MCP_TOOL.PREVIEW_SKILL_INSTALL]: { installedSkills: ["preview"] },
@@ -218,6 +227,7 @@ type MemberMcpExclusions = {
 export const MEMBER_MCP_EXCLUSIONS = {
   account: {
     access: INTERNAL,
+    rollouts: INTERNAL,
     active: INTERNAL,
     writeTimeZone: INTERNAL,
     sound: SCREEN_ONLY,
@@ -284,6 +294,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   customMcpServers: {
     list: NOT_YET_BUILT,
     add: SECRET,
+    update: SECRET,
     delete: NOT_YET_BUILT,
     signIn: NEEDS_BROWSER,
   },
@@ -302,6 +313,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   events: { record: INTERNAL },
   automations: {
+    runsDaily: SCREEN_ONLY,
     workspaceRuns: SCREEN_ONLY,
   },
   github: {
@@ -309,6 +321,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     claim: NEEDS_BROWSER,
     disconnect: SECURITY,
     setAppRepository: NOT_YET_BUILT,
+    setAppRepositories: NOT_YET_BUILT,
   },
   githubToken: { read: SECRET, save: SECRET, remove: SECRET },
   hosts: {
@@ -332,65 +345,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
   integrations: {
     github: NEEDS_BROWSER,
     cancel: NEEDS_BROWSER,
-  },
-  live: {
-    inbox: SCREEN_ONLY,
-    inboxItems: SCREEN_ONLY,
-    inboxOlder: SCREEN_ONLY,
-    inboxThread: SCREEN_ONLY,
-    inboxSearch: SCREEN_ONLY,
-    messageSearch: SCREEN_ONLY,
-    taskRecord: SCREEN_ONLY,
-    taskPages: SCREEN_ONLY,
-    agentPages: SCREEN_ONLY,
-    agentOrigin: SCREEN_ONLY,
-    agentSuggestion: SCREEN_ONLY,
-    taskHistory: SCREEN_ONLY,
-    taskComments: SCREEN_ONLY,
-    mediaComments: SCREEN_ONLY,
-    pageComments: SCREEN_ONLY,
-    managerChat: SCREEN_ONLY,
-    managerChatThread: SCREEN_ONLY,
-    managerChatPins: SCREEN_ONLY,
-    managerThreads: SCREEN_ONLY,
-    managerThreadRows: SCREEN_ONLY,
-    managerChatPinRows: SCREEN_ONLY,
-    messages: SCREEN_ONLY,
-    agentFollowers: SCREEN_ONLY,
-    taskBrowserTabs: SCREEN_ONLY,
-    agentBrowserTabs: SCREEN_ONLY,
-    tasks: SCREEN_ONLY,
-    taskRows: SCREEN_ONLY,
-    taskSearch: SCREEN_ONLY,
-    taskPage: SCREEN_ONLY,
-    taskRelations: SCREEN_ONLY,
-    personPage: SCREEN_ONLY,
-    automations: SCREEN_ONLY,
-    automationWorkspaceRuns: SCREEN_ONLY,
-    automationRuns: SCREEN_ONLY,
-    agentTranscript: SCREEN_ONLY,
-    macCommands: SCREEN_ONLY,
-    taskInbox: SCREEN_ONLY,
-    sidebar: SCREEN_ONLY,
-    workspaces: SCREEN_ONLY,
-    workspaceMembers: SCREEN_ONLY,
-    workspaceInvitations: SCREEN_ONLY,
-    hosts: SCREEN_ONLY,
-    machines: SCREEN_ONLY,
-    machineAsks: SCREEN_ONLY,
-    viewChoices: SCREEN_ONLY,
-    later: SCREEN_ONLY,
-    composerDrafts: SCREEN_ONLY,
-    workspaceMemories: SCREEN_ONLY,
-    installedSkills: SCREEN_ONLY,
-    workspaceIntegrations: SCREEN_ONLY,
-    workspaceSandboxMoved: SCREEN_ONLY,
-    workspaceEnvironment: SCREEN_ONLY,
-    pullRequestChapters: SCREEN_ONLY,
-    repositoryPullRequestChapters: SCREEN_ONLY,
-    repositoryPullRequestMoved: SCREEN_ONLY,
-    integrationStatuses: SCREEN_ONLY,
-    accountPreferences: SCREEN_ONLY,
   },
   deviceAgents: {
     startPairing: INTERNAL,
@@ -467,6 +421,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     counts: SCREEN_ONLY,
   },
   sent: { list: SCREEN_ONLY },
+  agentEnvironment: { save: SECRET, delete: SECRET },
+  managerMembers: { makePublic: MEMBER_ONLY, handOver: MEMBER_ONLY },
   agentFollowers: {
     list: SCREEN_ONLY,
     follow: MEMBER_ONLY,
@@ -499,8 +455,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     create: NOT_YET_BUILT,
     update: NOT_YET_BUILT,
   },
-  workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED },
-  workspaceInvitations: { offer: NEEDS_BROWSER },
+  workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED, move: NOT_YET_BUILT },
+  workspaceInvitations: { offer: NEEDS_BROWSER, inviteBatch: SCREEN_ONLY },
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
   workspaceLinear: {
     install: NEEDS_BROWSER,
@@ -509,7 +465,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   workspaceSentry: { install: NEEDS_BROWSER },
   voice: { open: SCREEN_ONLY },
-  workspaceSlackBot: { install: NEEDS_BROWSER },
+  workspaceSlackBot: { channels: SCREEN_ONLY, install: NEEDS_BROWSER },
   workspaceEnvironment: { save: NOT_YET_BUILT },
   workspaces: {
     machines: SCREEN_ONLY,

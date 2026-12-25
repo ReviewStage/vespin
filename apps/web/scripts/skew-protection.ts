@@ -82,6 +82,7 @@ function withOwnDeploymentRetry(code: string): string {
 
 export function skewProtection({ deployment, commit }: DeploymentBuild): Plugin {
   const pinned = deployment !== undefined && deployment !== "";
+  let retriedImports = 0;
 
   return {
     name: "skew-protection",
@@ -96,9 +97,16 @@ export function skewProtection({ deployment, commit }: DeploymentBuild): Plugin 
       return { code: withPinnedPreload(code), map: null };
     },
     renderChunk(code) {
-      const retried = pinned ? withOwnDeploymentRetry(code) : code;
+      if (!pinned) return undefined;
+      const found = code.match(DYNAMIC_IMPORT)?.length ?? 0;
 
-      return retried === code ? undefined : { code: retried, map: null };
+      retriedImports += found;
+
+      return found === 0 ? undefined : { code: withOwnDeploymentRetry(code), map: null };
+    },
+    generateBundle() {
+      if (pinned && retriedImports === 0)
+        throw new Error("No dynamic import matched the retry from its own deployment");
     },
   };
 }
