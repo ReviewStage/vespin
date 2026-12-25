@@ -53,7 +53,11 @@ import { setInstallScript } from "@repo/database/models/workspace-sandbox-script
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { AGENT_SANDBOX_BEAT_KIND, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  AGENT_SANDBOX_STATE,
+  agentSandboxTable,
+} from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
@@ -3962,6 +3966,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   } as const;
 
   const pausedADay = Effect.gen(function* () {
+    yield* Database.use((db) =>
+      db.update(agentSandboxTable).set({ state: AGENT_SANDBOX_STATE.RELEASED }),
+    );
+
     const placed = runnerSandboxApi({
       pauses: true,
       pauseKeepsMemory: true,
@@ -4010,13 +4018,16 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
     const swept = sweptOver(registrySlowed((api) => api));
 
-    const openedElsewhere = openAgentSandbox({
-      sessionId,
-      agentId: agent.id,
-      tags: {},
-      vcpus: undefined,
-      provider: undefined,
-    }).pipe(Effect.provide(services(placed, sandboxes)));
+    const openedOver = (slowed: ReturnType<typeof registrySlowed>) =>
+      openAgentSandbox({
+        sessionId,
+        agentId: agent.id,
+        tags: {},
+        vcpus: undefined,
+        provider: undefined,
+      }).pipe(Effect.provide(slowed), Effect.provide(services(placed, sandboxes)));
+
+    const openedElsewhere = openedOver(registrySlowed((api) => api));
 
     const messaged = Effect.gen(function* () {
       const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
@@ -4035,6 +4046,17 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
     const standing = () =>
       placed.sandboxes.map(({ deleted, status }) => (deleted ? "gone" : status));
+
+    const leftAtUnseal: number[] = [];
+
+    placed.hooks.runExit = (args) => {
+      if (args.includes("credentials-unsealed")) {
+        const { snapshots } = placed.memory.state;
+        leftAtUnseal.push(snapshots.filter(({ id }) => !placed.goneSnapshots.has(id)).length);
+      }
+
+      return 0;
+    };
 
     const alive = () =>
       placed.memory.state.commands
@@ -4058,7 +4080,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       sandboxes,
       swept,
       sweptOver,
+      openedOver,
       openedElsewhere,
+      leftAtUnseal,
       messaged,
       snapshotNow,
       standing,
@@ -4126,6 +4150,92 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
           },
         );
+      }),
+  );
+
+  it.effect.each([
+    { recorded: "is recorded", refused: false },
+    { recorded: "could not be recorded", refused: true },
+  ])(
+    "an open during a save deletes the snapshot, whose id $recorded, before any credential can be written",
+    ({ refused }) =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        const sql = yield* SqlClient.SqlClient;
+
+        if (refused) {
+          yield* sql`create function refuse_id() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`;
+          yield* sql`create trigger refuse_id before update on agent_session_sandbox for each row when (new.taking_snapshot_id is not null) execute function refuse_id()`;
+        }
+
+        yield* at.swept;
+
+        if (refused) yield* sql`drop function refuse_id cascade`;
+
+        const refusing = registrySlowed((api) => ({
+          ...api,
+          deleteSnapshot: () => Effect.fail(new SandboxUnavailable({ detail: "not deleted" })),
+        }));
+
+        assert.ok(Exit.isFailure(yield* Effect.exit(at.openedOver(refusing))));
+        const whileKept = [...at.leftAtUnseal];
+        yield* at.openedElsewhere;
+
+        assert.deepEqual(
+          { whileKept, once: at.leftAtUnseal, standing: at.standing(), tempRuns: at.tempRuns() },
+          {
+            whileKept: [],
+            once: [0, 0],
+            standing: [SANDBOX_STATUS.RUNNING],
+            tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
+          },
+        );
+      }),
+  );
+
+  it.effect("a sandbox whose sudo log cannot be cleared is not saved", () =>
+    Effect.gen(function* () {
+      const at = yield* pausedADay;
+      at.placed.hooks.runExit = (args) => (args.includes("sudo-log-cleared") ? 1 : 0);
+      yield* at.swept;
+      assert.deepEqual(at.placed.memory.state.snapshots, []);
+    }),
+  );
+
+  it.effect(
+    "a snapshot still being made after half an hour is deleted before its sandbox's seal is lifted",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        yield* at.swept;
+        yield* TestClock.adjust(Duration.minutes(31));
+        yield* at.swept;
+
+        assert.deepEqual(
+          { left: at.leftAtUnseal, standing: at.standing() },
+          { left: [0, 0], standing: [SANDBOX_STATUS.STOPPED] },
+        );
+      }),
+  );
+
+  it.effect(
+    "a sandbox made again from its save has no deadline, and the sweep still pauses it",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        yield* at.swept;
+        yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.READY);
+        yield* TestClock.adjust(Duration.minutes(7));
+        yield* at.swept;
+        yield* at.openedElsewhere;
+        const deadlines = [...at.placed.memory.state.sandboxes.values()].map(
+          (each) => each.expiresAt,
+        );
+        yield* TestClock.adjust(Duration.days(3));
+        yield* at.swept;
+
+        assert.equal(deadlines.at(-1), Infinity);
+        assert.deepEqual(at.standing(), ["gone", SANDBOX_STATUS.STOPPED]);
       }),
   );
 

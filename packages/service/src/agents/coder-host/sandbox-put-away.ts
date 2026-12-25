@@ -244,7 +244,7 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
     const api = yield* Sandbox;
 
     const usedAfter =
-      api.untouchedLifetime === undefined
+      api.untouchedLifetime === undefined || api.pausedSavedAfter !== undefined
         ? undefined
         : new Date(
             now - Duration.toMillis(Duration.sum(api.untouchedLifetime, SANDBOX_STOP_AFTER)),

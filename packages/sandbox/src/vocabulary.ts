@@ -66,7 +66,7 @@ export const SNAPSHOT_PROGRESS = {
 } as const;
 
 export type SnapshotProgress =
-  | { readonly status: typeof SNAPSHOT_PROGRESS.TAKING }
+  | { readonly status: typeof SNAPSHOT_PROGRESS.TAKING; readonly snapshotId: string | undefined }
   | { readonly status: typeof SNAPSHOT_PROGRESS.TAKEN; readonly snapshotId: string }
   | { readonly status: typeof SNAPSHOT_PROGRESS.FAILED; readonly snapshotId: string | undefined }
   | { readonly status: typeof SNAPSHOT_PROGRESS.NONE };

@@ -47,7 +47,7 @@ it.effect.each([
   {
     said: "an InstaBox snapshot still being saved is taking",
     status: "pending",
-    read: { status: SNAPSHOT_PROGRESS.TAKING },
+    read: { status: SNAPSHOT_PROGRESS.TAKING, snapshotId: SNAPSHOT },
   },
   {
     said: "an InstaBox snapshot saved is taken",
@@ -80,7 +80,7 @@ it.effect.each([
     said: "a Vercel session still snapshotting is taking",
     session: "snapshotting",
     listed: [],
-    read: { status: SNAPSHOT_PROGRESS.TAKING },
+    read: { status: SNAPSHOT_PROGRESS.TAKING, snapshotId: undefined },
   },
   {
     said: "a Vercel snapshot created from the put-away's session is taken",

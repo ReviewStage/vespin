@@ -37,6 +37,16 @@ const CLEAR_SCRIPT = [
   'for file in "$@"; do for left in "$HOME"/$file; do [ ! -e "$left" ] || exit 1; done; done',
 ].join("\n");
 
+const SUDO_LOG_CLEAR_MARK = "sudo-log-cleared";
+
+const SUDO_LOG_CLEAR_SCRIPT = [
+  "set -u",
+  "[ -d /var/log/journal ] || exit 0",
+  "if systemctl is-active --quiet systemd-journald 2>/dev/null; then journalctl --relinquish-var || exit 1; fi",
+  "find /var/log/journal -type f -delete || exit 1",
+  '[ -z "$(find /var/log/journal -type f)" ]',
+].join("\n");
+
 const CLEAR_STDERR_CHARS = 500;
 
 const NOT_CLEARED = "the sandbox's credentials were not cleared before its snapshot";
@@ -63,7 +73,13 @@ const notCleared = (exitCode: number, stderr: string) =>
 
 export const credentialsCleared = (api: SandboxService, place: SandboxRunning) =>
   Effect.forEach(
-    inBothHomes(CLEAR_SCRIPT, CREDENTIALS_CLEAR_MARK, CREDENTIAL_FILES),
+    [
+      ...inBothHomes(CLEAR_SCRIPT, CREDENTIALS_CLEAR_MARK, CREDENTIAL_FILES),
+      {
+        command: "sudo",
+        args: ["-n", "bash", "-c", SUDO_LOG_CLEAR_SCRIPT, SUDO_LOG_CLEAR_MARK],
+      },
+    ],
     (ask) =>
       Effect.flatMap(api.run(place, ask), (ran) =>
         ran.exitCode === 0 ? Effect.void : notCleared(ran.exitCode, ran.stderr),
