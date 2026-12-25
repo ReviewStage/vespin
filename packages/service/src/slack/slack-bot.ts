@@ -19,7 +19,7 @@ import {
   type SlackMemberCalls,
   type SlackWebApi,
 } from "./slack-bot-contract.js";
-import { slackFileTransfer, slackWebApi } from "./slack-bot-transport.js";
+import { sendSlackFile, slackFileTransfer, slackWebApi } from "./slack-bot-transport.js";
 import { memberVoiceOf, voiceBorrowableOf } from "./slack-member-voice.js";
 import { managerFaceUrl } from "./slack-sender.js";
 import { slackWorkspaceBotOver } from "./slack-workspace-bot.js";
@@ -42,7 +42,7 @@ export function slackBotOver(
 
   return {
     configured: api !== undefined,
-    memberVoice: memberVoiceOf(api === undefined ? undefined : members, api),
+    memberVoice: memberVoiceOf(api === undefined ? undefined : members, api, transfer),
     voiceBorrowable: voiceBorrowableOf(api),
     forWorkspace,
     forAgent: (agent) => forWorkspace(agent.organizationId),
@@ -125,6 +125,7 @@ export const slackBotFromEnvironment: Layer.Layer<
     const memberVoice = memberVoiceOf(
       { ring: ring.value, api: (token) => slackWebApi(token, members, client) },
       borrowed,
+      { send: sendSlackFile },
     );
 
     const voiceBorrowable = voiceBorrowableOf(borrowed);

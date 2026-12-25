@@ -127,6 +127,8 @@ export interface SlackFileTransfer {
   ) => Effect.Effect<SlackFileBody, SlackFileFailure, Scope.Scope>;
 }
 
+export type SlackFileSender = Pick<SlackFileTransfer, "send">;
+
 export type SlackWebApi = (
   method: SlackMethod,
   args: Readonly<Record<string, string>>,

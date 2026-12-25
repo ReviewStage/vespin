@@ -15,9 +15,9 @@ import { replayMaskedError } from "./marks.js";
 import { SLACK_MARK, useSignedInAccountId } from "./slack-config-token.js";
 
 const WORDS = {
-  CONNECTED: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you. Files stay in ${PRODUCT_NAME}.`,
+  CONNECTED: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you.`,
   UNCONNECTED: `Your replies and reactions stay in ${PRODUCT_NAME}. Connect to send them to Slack as you.`,
-  THROUGH_AGENTS: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you, through the Slack sign-in your agents use. Files stay in ${PRODUCT_NAME}.`,
+  THROUGH_AGENTS: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you, through the Slack sign-in your agents use.`,
   CONNECT: "Connect",
   READ_FAILED: "Couldn't check whether your Slack account is connected.",
   RETRY: "Retry",

@@ -11,6 +11,7 @@ import {
   readAgentOfConversation,
   readChosenIdHolder,
 } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { chiefOfStaffOf, ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
@@ -3184,6 +3185,21 @@ it.layer(SUITE)("our Slack route", (it) => {
           return Effect.fail(new SlackBotFailure({ method: "chat.postMessage", code: refusal }));
         }
 
+        if (method === "files.getUploadURLExternal") {
+          return Effect.succeed({
+            ok: true,
+            upload_url: "https://files.slack.test/upload",
+            file_id: `F-${args.filename}`,
+          });
+        }
+
+        if (method === "files.info") {
+          return Effect.succeed({
+            ok: true,
+            file: { shares: { public: { C0001: [{ ts: "1700000004.000150" }] } } },
+          });
+        }
+
         if (method !== "chat.postMessage") return Effect.succeed({ ok: true });
         const ts = memberReplies.shift() ?? "1700000004.000999";
         const posted = { ok: true, channel: args.channel ?? "C0001", ts };
@@ -3205,6 +3221,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         borrowedPosts.push([method, memberSubject, args.text]);
 
+        if (method.startsWith("files.")) return botApi(method, args);
+
         return Effect.succeed({
           ok: true,
           channel: args.channel ?? "C0001",
@@ -3212,7 +3230,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         });
       };
 
-      const slack = slackBotOver(sharedApi, undefined, {
+      const slack = slackBotOver(sharedApi, FILE_TRANSFER, {
         ring: RING,
         api: () => memberApi,
       });
@@ -3260,7 +3278,13 @@ it.layer(SUITE)("our Slack route", (it) => {
           }),
         );
 
-        const memberReply = (id: string, text: string) =>
+        const picture = {
+          name: "Picture 1",
+          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          data: Buffer.from("png").toString("base64"),
+        };
+
+        const memberReply = (id: string, text: string, attachments: readonly HandedFile[] = []) =>
           Effect.gen(function* () {
             yield* writeManagerChatMessage(yield* memberDb(owner), {
               agentId: manager.id,
@@ -3281,7 +3305,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             return yield* postChatReplyToSlack(manager, rootId, text, {
               memberId: owner,
               messageId: id,
-              attachments: [{ name: "Picture 1" }],
+              attachments,
             }).pipe(Effect.provide(bot));
           });
 
@@ -3317,7 +3341,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.deepEqual(
           memberCalls.map(({ method, args }) => [method, args.channel, args.thread_ts, args.text]),
-          [["chat.postMessage", "C0001", thread, "[Picture 1] On it !channel"]],
+          [["chat.postMessage", "C0001", thread, "On it !channel"]],
           "the reply goes out once, through the member's own token",
         );
         assert.deepEqual(
@@ -3340,6 +3364,27 @@ it.layer(SUITE)("our Slack route", (it) => {
             .where(eq(inboxMessage.agentId, manager.id))).map(({ text }) => text),
           ["Pricing ships Friday.", "On it <!channel>"],
           "nor lands in the Manager's chat a second time",
+        );
+
+        const filedBefore = memberCalls.length;
+        assert.equal(yield* memberReply("m-file", "[Picture 1] as drawn", [picture]), true);
+        assert.deepEqual(
+          memberCalls.slice(filedBefore).map(({ method, args }) => [method, args.thread_ts]),
+          [
+            ["files.getUploadURLExternal", undefined],
+            ["files.completeUploadExternal", thread],
+            ["files.info", undefined],
+          ],
+          "a file in the reply goes to Slack as the member",
+        );
+        assert.match(memberCalls[filedBefore + 1]?.args.blocks ?? "", /"as drawn"/u);
+
+        memberRefusals.push("missing_scope");
+        assert.equal(yield* memberReply("m-unfiled", "Second try", [picture]), true);
+        assert.equal(
+          memberCalls.at(-1)?.args.text,
+          "[Picture 1] Second try",
+          "a member who connected before files were asked for still replies, the file only named",
         );
 
         const queuedBefore = memberCalls.length;
@@ -3426,10 +3471,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         yield* beginIntegrationSignIn(held, account, `s-${owner}`);
         yield* completeIntegrationSignIn(held, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
 
-        assert.equal(yield* memberReply("m-borrowed", "Through my agents' Slack"), true);
+        assert.equal(yield* memberReply("m-borrowed", "Through my agents' Slack", [picture]), true);
         assert.deepEqual(
           borrowedPosts,
-          [["chat.postMessage", account.connectSubject, "[Picture 1] Through my agents' Slack"]],
+          [
+            ["files.getUploadURLExternal", account.connectSubject, undefined],
+            ["files.completeUploadExternal", account.connectSubject, undefined],
+            ["files.info", account.connectSubject, undefined],
+          ],
           "with no Slack account of their own, the member's reply goes out through the Slack sign-in their agents use",
         );
         assert.deepEqual(botPosts(), [], "the bot does not post it as well");

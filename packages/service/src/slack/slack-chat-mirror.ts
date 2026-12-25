@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAgent } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import {
   recordSlackChatMessage,
   removeSlackMemberToken,
@@ -15,6 +16,7 @@ import {
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
+import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -28,6 +30,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { agentViewer, sharedAbroad } from "../agents/answer-reach.js";
+import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { withSharedPageLinks } from "../pages/page-share-links.js";
@@ -68,13 +71,24 @@ const NOTIFICATION_CHARS = 2_500;
 
 const ANSWERED_NOTIFICATION = "Answered";
 
+const ATTACHMENT_EXTENSION: ReadonlyMap<string, string> = new Map([
+  [AGENT_ATTACHMENT_TYPE.PNG, "png"],
+  [AGENT_ATTACHMENT_TYPE.JPEG, "jpg"],
+  [AGENT_ATTACHMENT_TYPE.WEBP, "webp"],
+  [AGENT_ATTACHMENT_TYPE.GIF, "gif"],
+  [AGENT_ATTACHMENT_TYPE.PDF, "pdf"],
+  [AGENT_ATTACHMENT_TYPE.TEXT, "txt"],
+]);
+
+const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
+
 const NO_PLACE: ChatAskPlace = { link: undefined, workspace: undefined };
 
 export type ChatReplyAuthor =
   | {
       readonly memberId: string;
       readonly messageId: string;
-      readonly attachments?: readonly { readonly name?: string | undefined }[] | undefined;
+      readonly attachments?: readonly HandedFile[] | undefined;
       readonly answer?: readonly SlackBlock[] | undefined;
     }
   | {
@@ -197,14 +211,42 @@ interface MirroredAttachment {
   readonly upload: SlackUpload | undefined;
 }
 
+function slackUploadOf(attachment: HandedFile): SlackUpload | undefined {
+  const extension = ATTACHMENT_EXTENSION.get(attachment.mediaType);
+
+  const name =
+    extension === undefined || HAS_EXTENSION.test(attachment.name)
+      ? attachment.name
+      : `${attachment.name}.${extension}`;
+
+  if (attachment.data === "") {
+    const { stored } = attachment;
+
+    return stored === undefined
+      ? undefined
+      : {
+          name,
+          title: attachment.name,
+          stored: { blobKey: stored.blobKey, byteCount: stored.byteCount },
+        };
+  }
+
+  const bytes = new Uint8Array(Buffer.from(attachment.data, "base64"));
+
+  if (bytes.byteLength > SANDBOX_DOOR_MAX_BYTES) return undefined;
+
+  return { name, title: attachment.name, bytes };
+}
+
 function mirroredAttachments(author: PostedAuthor): readonly MirroredAttachment[] {
   if ("manager" in author) {
     return (author.uploads ?? []).map((upload) => ({ marker: upload.name, upload }));
   }
 
-  return (author.attachments ?? []).flatMap(({ name }) =>
-    name === undefined ? [] : [{ marker: name, upload: undefined }],
-  );
+  return (author.attachments ?? []).map((attachment) => ({
+    marker: attachment.name,
+    upload: slackUploadOf(attachment),
+  }));
 }
 
 function postedOf(author: ChatReplyAuthor, uploads: readonly SlackUpload[]): PostedAuthor {
@@ -649,7 +691,7 @@ export function editMemberMessageInSlack(
     const slack = yield* Effect.serviceOption(SlackBot);
 
     if (Option.isNone(slack) || !slack.value.configured) return;
-    const { chatId, authorUserId, attachments, answer } = message;
+    const { chatId, authorUserId, attachments = [], answer } = message;
     const post = yield* slackPostOfChatMessage(manager.id, chatId);
 
     if (Option.isNone(post) || !post.value.asMember || authorUserId === null) return;
@@ -659,12 +701,14 @@ export function editMemberMessageInSlack(
 
     if (!bot.connected) return;
 
+    const attached = new Set(attachments.flatMap(({ name }) => (name === undefined ? [] : [name])));
+
     const content = yield* chatReplyContent(
       bot,
       organizationId,
       manager,
-      message.text,
-      { memberId: authorUserId, messageId: chatId, attachments, answer },
+      withoutMarkers(message.text, attached),
+      { memberId: authorUserId, messageId: chatId, answer },
       false,
       AS_POSTED,
     );

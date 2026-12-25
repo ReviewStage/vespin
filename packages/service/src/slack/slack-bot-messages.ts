@@ -4,7 +4,7 @@ import {
   type SlackBotFailure,
   type SlackFileBody,
   SlackFileFailure,
-  type SlackFileTransfer,
+  type SlackFileSender,
   type SlackMessage,
   type SlackMessageContent,
   type SlackSendFailure,
@@ -109,7 +109,7 @@ function openedBody(file: SlackUpload): Effect.Effect<SlackFileBody, SlackFileFa
 }
 
 function bodySent(
-  files: SlackFileTransfer,
+  files: SlackFileSender,
   url: string,
   file: SlackUpload,
 ): Effect.Effect<void, SlackFileFailure> {
@@ -122,7 +122,7 @@ function bodySent(
 
 function sentFile(
   api: SlackWebApi,
-  files: SlackFileTransfer,
+  files: SlackFileSender,
   file: SlackUpload,
 ): Effect.Effect<{ readonly id: string; readonly title: string }, SlackSendFailure> {
   return api(SLACK_METHOD.FILES_GET_UPLOAD_URL_EXTERNAL, {
@@ -190,7 +190,7 @@ function withUnsentSaid(
 
 const messageWithFiles = Effect.fnUntraced(function* (
   api: SlackWebApi,
-  transfer: SlackFileTransfer,
+  transfer: SlackFileSender,
   place: SlackPlace,
   wanted: SlackMessageContent,
   ownFace: string | undefined,
@@ -259,7 +259,7 @@ const messageWithFiles = Effect.fnUntraced(function* (
 
 export function sentMessage(
   api: SlackWebApi,
-  transfer: SlackFileTransfer | undefined,
+  transfer: SlackFileSender | undefined,
   place: SlackPlace,
   content: SlackMessageContent,
   ownFace: string | undefined,
