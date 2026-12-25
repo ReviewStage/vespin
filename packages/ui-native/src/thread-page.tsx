@@ -1732,9 +1732,20 @@ export function CatchUpCard(props: CatchUpCardProps) {
   const olderFrom = older?.from;
   const askingId = asking?.messageId;
   const dividedFrom = newLineFrom(messages, newFrom, older?.words !== undefined);
-  const [opensAtNew] = useState(newFrom !== undefined);
-  const [opening] = useState(() => at ?? (dividedFrom === undefined ? undefined : THREAD_NEW));
+  const [opensAtNew, setOpensAtNew] = useState(newFrom !== undefined);
+
+  const [opening, setOpening] = useState(
+    () => at ?? (dividedFrom === undefined ? undefined : THREAD_NEW),
+  );
+
   const [openedFrom, setOpenedFrom] = useState<string | undefined>(undefined);
+
+  if (!opensAtNew && newFrom !== undefined) {
+    setOpensAtNew(true);
+
+    if (opening === undefined && openedFrom === undefined) setOpening(newFrom);
+  }
+
   const showsEarlier = useRef(false);
   const lastEarlier = messages[messages.findIndex(({ id }) => id === openedFrom) - 1]?.id;
   const position = useNativeState<string | null>(null);

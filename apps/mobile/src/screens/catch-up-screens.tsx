@@ -308,7 +308,7 @@ function DeckThreadCard({
     : undefined;
 
   const chatRoot = chat === undefined ? undefined : laid[0]?.id;
-  const older = chat === undefined ? olderLine(thread.older, thread.carried) : chat.older;
+  const older = chat?.older ?? olderLine(thread.older, thread.carried);
 
   if (thread.messages.length === 0) return null;
 
