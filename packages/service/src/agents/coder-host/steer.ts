@@ -84,7 +84,7 @@ import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
 import { handedForMember } from "../agent-reach.js";
-import { answerReachOf } from "../answer-reach.js";
+import { agentViewer } from "../answer-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { memberMessaged } from "../idle-check-ins.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
@@ -579,7 +579,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
           readMentioned(userId, pointed, {
             task,
             workspaceId: agent.organizationId,
-            reach: answerReachOf(agent),
+            viewer: { ...agentViewer(agent), userId },
           }),
         ),
   );

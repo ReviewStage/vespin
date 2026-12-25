@@ -25,7 +25,7 @@ import { PAGE_OWNER, PAGE_SHOWER, type PageOwner } from "@repo/features/page-wir
 import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
-import { agentAnswerReach } from "../agents/answer-reach.js";
+import { agentViewer } from "../agents/answer-reach.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
@@ -356,13 +356,11 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           `See [the plan](${plain}) and ${bare}. Not \`${spanned}\`.\n\n` +
           `\`\`\`\n${fenced}\n\`\`\``;
 
-        const reach = agentAnswerReach(manager);
+        const viewer = agentViewer(manager);
+        const side = { ...viewer.side, onPrivateSide: true, privateManagerId: manager.id };
 
-        for (const side of [
-          reach,
-          { ...reach, onPrivateSide: true, privateManagerId: manager.id },
-        ]) {
-          const uploads = yield* slackPageFilesOf(owner, workspaceId, text, side);
+        for (const reader of [viewer, { ...viewer, side }]) {
+          const uploads = yield* slackPageFilesOf(owner, workspaceId, text, reader);
 
           expect(uploads.map((upload) => upload.name)).toEqual(["plain.html", "bare.html"]);
         }

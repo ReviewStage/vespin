@@ -392,6 +392,12 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
                   taskId: agent.taskId,
                   repository: scoped ? { ownerId: agent.userId, repository: "acme/relay" } : null,
                 },
+                side: {
+                  soleReader: null,
+                  seesPrivate: false,
+                  onPrivateSide: false,
+                  privateManagerId: null,
+                },
               }),
             ),
           ],

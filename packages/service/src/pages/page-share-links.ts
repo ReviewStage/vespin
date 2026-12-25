@@ -9,7 +9,7 @@ import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
 import { taskNumberIn } from "@repo/features/workspace-key";
 import { Effect, Option } from "effect";
 import {
-  agentAnswerReach,
+  agentViewer,
   answerableTaskIds,
   publicOrOwnAgentIds,
   sharedAbroad,
@@ -70,9 +70,9 @@ const sameOwner = (one: PageOwner, other: PageOwner) =>
 const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address: string) =>
   Effect.gen(function* () {
     const { userId } = manager;
-    const reach = sharedAbroad(agentAnswerReach(manager));
+    const viewer = sharedAbroad(agentViewer(manager));
 
-    if (reach.onPrivateSide) return Option.none<LinkedPage>();
+    if (viewer.side.onPrivateSide) return Option.none<LinkedPage>();
     const named = yield* ownerNamed(userId, address);
 
     if (Option.isNone(named)) return Option.none<LinkedPage>();
@@ -93,11 +93,11 @@ const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address
     if (page.at > sharedAt) return Option.none<LinkedPage>();
 
     if (home.kind === PAGE_OWNER.TASK) {
-      const reached = yield* answerableTaskIds(reach, userId, [home.taskId]);
+      const reached = yield* answerableTaskIds(viewer, [home.taskId]);
 
       if (!reached.has(home.taskId)) return Option.none<LinkedPage>();
     } else {
-      const reached = yield* publicOrOwnAgentIds(reach, [home.agentId]);
+      const reached = yield* publicOrOwnAgentIds(viewer, [home.agentId]);
 
       if (!reached.has(home.agentId)) return Option.none<LinkedPage>();
     }

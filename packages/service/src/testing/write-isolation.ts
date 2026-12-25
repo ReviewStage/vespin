@@ -4,6 +4,7 @@ import type { TestTenant } from "@repo/database/testing";
 import { hostedContract } from "@repo/features/contract";
 import type { UnparsedWireValue, WireValue } from "@repo/wire";
 import { Effect, Schema } from "effect";
+import { TOOL_CATALOG } from "../agents/tool-catalog/catalog.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { MEMBER_MCP_TOOLS } from "../member-mcp/tools.js";
 import { encodedCases } from "./contract-cases.js";
@@ -18,7 +19,12 @@ import {
   type StoredRow,
   storedRows,
 } from "./isolation-tenants.js";
-import { MEMBER_TOOLS, openToolCaller } from "./isolation-tools.js";
+import {
+  AGENT_TOOLS,
+  MEMBER_TOOLS,
+  openAgentToolCaller,
+  openToolCaller,
+} from "./isolation-tools.js";
 import { MOST_UNREACHED, UNREACHED } from "./isolation-unreached.js";
 
 export const FAMILY = {
@@ -69,6 +75,14 @@ const TOOLS: readonly Procedure[] = MEMBER_MCP_TOOLS.map(({ name, input }) => ({
   input,
   segments: new Map(),
   open: openToolCaller,
+}));
+
+const TOOLS_OF_AGENTS: readonly Procedure[] = [...TOOL_CATALOG.values()].map(({ name, input }) => ({
+  name: `${AGENT_TOOLS}.${name}`,
+  path: [AGENT_TOOLS, name],
+  input,
+  segments: new Map(),
+  open: openAgentToolCaller,
 }));
 
 const UUIDS = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
@@ -258,11 +272,18 @@ export function provesMemberTools(part: number, parts: number) {
   register(TOOLS.filter((_, index) => index % parts === part));
 }
 
+export function provesAgentTools(part: number, parts: number) {
+  register(TOOLS_OF_AGENTS.filter((_, index) => index % parts === part));
+}
+
 export function provesEveryOtherFamily() {
   register(PROCEDURES.filter(({ path: [resource] }) => !CLAIMED.has(resource)));
 
   it("UNREACHED names only procedures the router registers, and never more than it did", () => {
-    const registered = new Set([...PROCEDURES, ...TOOLS].map(({ name }) => name));
+    const registered = new Set(
+      [...PROCEDURES, ...TOOLS, ...TOOLS_OF_AGENTS].map(({ name }) => name),
+    );
+
     expect([...UNREACHED].filter((name) => !registered.has(name))).toEqual([]);
     expect([...INPUTS_NO_SCHEMA_SAYS.keys()].filter((name) => !registered.has(name))).toEqual([]);
     expect(UNREACHED.size).toBeLessThanOrEqual(MOST_UNREACHED);
