@@ -9,9 +9,6 @@ const BAR_ITEM =
 const BAR_ITEMS =
   "ui-bar-items flex min-w-0 flex-1 items-center rounded-ui-full bg-ground p-ui-4 shadow-floating-edge";
 
-const BAR_ACTION =
-  "ui-bar-action flex size-bar-action flex-none items-center justify-center rounded-ui-full border-0 bg-primary text-primary-foreground shadow-floating-edge disabled:opacity-disabled [&_svg]:size-ui-24";
-
 const BAR_ITEM_COUNT =
   "absolute -top-ui-4 left-bar-count-reach h-caption-leading min-w-caption-leading rounded-ui-full px-ui-4 text-center text-caption font-emphasis tabular-nums shadow-bar-count-ring";
 
@@ -87,32 +84,4 @@ export function BarItem({
 
 export function BarItems({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className={BAR_ITEMS}>{children}</div>;
-}
-
-export interface BarActionProps {
-  icon: ReactNode;
-  label: string;
-  disabled?: boolean | undefined;
-  onPress: () => void;
-}
-
-export function BarAction({
-  icon,
-  label,
-  disabled = false,
-  onPress,
-}: BarActionProps): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      className={BAR_ACTION}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onPress}
-    >
-      <span className="flex" aria-hidden="true">
-        {icon}
-      </span>
-    </button>
-  );
 }

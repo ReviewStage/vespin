@@ -2,7 +2,6 @@ import { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide } from "@repo/features
 import type { ReactNode } from "react";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu, yieldingToInner } from "../menu/context-menu.js";
-import { type MessageLineInset, OPENING_INSET } from "./message-line.js";
 
 export { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide };
 
@@ -88,17 +87,5 @@ export function ChatBubble({
         )}
       </div>
     </div>
-  );
-}
-
-export function ChatAside({
-  inset,
-  children,
-}: {
-  inset: MessageLineInset;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className={`ui-chat-aside min-w-0 max-w-full ${OPENING_INSET[inset]}`}>{children}</div>
   );
 }
