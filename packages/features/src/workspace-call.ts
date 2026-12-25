@@ -1,4 +1,3 @@
-import { billingContract } from "./contract/billing.js";
 import { githubContract } from "./contract/github.js";
 import { operationsContract } from "./contract/operations.js";
 import { workspaceGithubContract } from "./contract/workspace-github.js";
@@ -21,7 +20,7 @@ const WORKSPACE_CALLS = {
   workspaceEnvironment: operationsContract.workspaceEnvironment,
   workspaceSandboxSetup: operationsContract.workspaceSandboxSetup,
   workspaceSandboxSize: operationsContract.workspaceSandboxSize,
-  billing: billingContract,
+  billing: operationsContract.billing,
   workspaceGithub: workspaceGithubContract,
   workspaceLinear: workspaceLinearContract,
   workspaceSentry: workspaceSentryContract,

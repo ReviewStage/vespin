@@ -4,6 +4,7 @@ import { middlewareGen, type WithEffectContext } from "@orpc/experimental-effect
 import {
   implement,
   type MergedContext,
+  os,
   type RouterImplementer,
   type RouterImplementerWithMiddlewares,
 } from "@orpc/server";
@@ -209,6 +210,8 @@ export const hosted: RouterImplementerWithMiddlewares<
   HostedContext,
   WithEffectContext<WebServices>
 > = hostedRoot.use(procedureTraced);
+
+export const hostedPart = os.$context<HostedContext>().use(procedureTraced);
 
 export const heldReadMiddleware = middlewareGen<HostedContext, WithEffectContext<WebServices>>(
   function* ({ context, next }) {

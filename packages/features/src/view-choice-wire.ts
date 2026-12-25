@@ -1,19 +1,14 @@
 import { type WireValue, WireValueSchema } from "@repo/wire";
+import { VIEW_CHOICE_BOUNDS, VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/wire/account";
 import { Option, Schema } from "effect";
 import { AUTOMATIONS_ORDER } from "./automation-list-model.js";
 import { AUTOMATION_LIST_GROUP } from "./automation-wire.js";
 import { INBOX_RUNS, INBOX_SHOW, INBOX_WHOSE } from "./inbox-list-model.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { mergeMethodSchema } from "./pull-request-write-wire.js";
-import { wireUuidSchema } from "./service-wire.js";
 import { ASSIGNED_TO, TASK_GROUPING } from "./task-list-model.js";
 import { taskSectionIconSchema } from "./task-section-wire.js";
-import {
-  TASK_PRIORITY_ORDER,
-  TASK_STATUS,
-  TASK_STATUS_ORDER,
-  workspaceIdSchema,
-} from "./task-wire.js";
+import { TASK_PRIORITY_ORDER, TASK_STATUS, TASK_STATUS_ORDER } from "./task-wire.js";
 import {
   COMPLETED_WINDOW,
   TASK_MAKER_ORDER,
@@ -24,46 +19,20 @@ import {
 } from "./tasks-page-model.js";
 import { MANAGER_SORT } from "./workspace-managers-model.js";
 
+export {
+  VIEW_CHOICE_KEY,
+  type ViewChoiceKey,
+  type ViewChoiceWrite,
+  type ViewChoiceWritten,
+  viewChoiceWriteSchema,
+} from "@repo/wire/account";
+
 const VIEW_CHOICE_SCOPE = {
   ACCOUNT: "account",
   WORKSPACE: "workspace",
 } as const;
 
 type ViewChoiceScope = (typeof VIEW_CHOICE_SCOPE)[keyof typeof VIEW_CHOICE_SCOPE];
-
-export const VIEW_CHOICE_KEY = {
-  MANAGER_SORT: "managerSort",
-  SIDEBAR_TASK_VIEW: "sidebarTaskView",
-  SIDEBAR_FOLDED_GROUPS: "sidebarFoldedGroups",
-  SIDEBAR_PINNED_FOLDED: "sidebarPinnedFolded",
-  SIDEBAR_FOLLOWING_FOLDED: "sidebarFollowingFolded",
-  SIDEBAR_TASKS_FOLDED: "sidebarTasksFolded",
-  SIDEBAR_MANAGERS_FOLDED: "sidebarManagersFolded",
-  SIDEBAR_FOLDED_SECTIONS: "sidebarFoldedSections",
-  SIDEBAR_OPENED_TASKS: "sidebarOpenedTasks",
-  SIDEBAR_OPENED_MANAGERS: "sidebarOpenedManagers",
-  INBOX_SHOW: "inboxShow",
-  INBOX_WHOSE: "inboxWhose",
-  INBOX_PINNED_FIRST: "inboxPinnedFirst",
-  INBOX_FOLDED_RUNS: "inboxFoldedRuns",
-  AUTOMATIONS_FOLDED: "automationsFolded",
-  TASKS_FILTER: "tasksFilter",
-  TASKS_PAGE_VIEW: "tasksPageView",
-  TASKS_LIST_DISPLAY: "tasksListDisplay",
-  TASKS_BOARD_DISPLAY: "tasksBoardDisplay",
-  TASKS_LIST_FOLDS: "tasksListFolds",
-  AUTOMATIONS_ORDER: "automationsOrder",
-  ARCHIVED_AGENTS_OPEN: "archivedAgentsOpen",
-  CONVERSATION_FILTERS: "conversationFilters",
-  FIND_DETAILS: "findDetails",
-  MERGE_METHODS: "mergeMethods",
-  FOLLOW_OFFERS_DECLINED: "followOffersDeclined",
-  FAILED_RUNS_SEEN: "failedRunsSeen",
-  RECENT_SECTION_ICONS: "recentSectionIcons",
-  RECENT_MANAGER_FACES: "recentManagerFaces",
-} as const;
-
-export type ViewChoiceKey = (typeof VIEW_CHOICE_KEY)[keyof typeof VIEW_CHOICE_KEY];
 
 type ViewChoiceSchema = Schema.Codec<unknown, unknown>;
 
@@ -326,25 +295,6 @@ export const VIEW_CHOICE = {
 
 export type ViewChoiceValue<Key extends ViewChoiceKey> =
   (typeof VIEW_CHOICE)[Key]["schema"]["Type"];
-
-export const VIEW_CHOICE_BOUNDS = {
-  MAX_VALUE_CHARS: 16_384,
-} as const;
-
-export const viewChoiceWriteSchema = Schema.Struct({
-  id: wireUuidSchema,
-  key: Schema.Literals(Object.values(VIEW_CHOICE_KEY)),
-  workspaceId: Schema.NullOr(workspaceIdSchema),
-  value: WireValueSchema,
-});
-
-export type ViewChoiceWrite = typeof viewChoiceWriteSchema.Type;
-
-export const viewChoiceWrittenSchema = Schema.Struct({
-  txid: Schema.optionalKey(Schema.String),
-});
-
-export type ViewChoiceWritten = typeof viewChoiceWrittenSchema.Type;
 
 export function viewChoicePlaced(key: ViewChoiceKey, workspaceId: string | null): boolean {
   return (VIEW_CHOICE[key].scope === VIEW_CHOICE_SCOPE.WORKSPACE) === (workspaceId !== null);

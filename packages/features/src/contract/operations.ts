@@ -1,11 +1,18 @@
+import { accountOperations } from "@repo/wire/account";
 import { automationOperations } from "@repo/wire/automations";
+import { billingOperations } from "@repo/wire/billing";
+import { eventOperations } from "@repo/wire/events";
 import { laterOperations } from "@repo/wire/later";
+import { liveActivityOperations } from "@repo/wire/live-activities";
 import { managerMemberOperations } from "@repo/wire/manager-members";
+import { modelOperations } from "@repo/wire/models";
 import { defineOperations, type OperationContract, toContract } from "@repo/wire/operation";
+import { pushDeviceOperations } from "@repo/wire/push-devices";
 import { repositoryPinOperations } from "@repo/wire/repository-pins";
 import { slackConfigTokenOperations } from "@repo/wire/slack-config-token";
 import { slackManagerAppOperations } from "@repo/wire/slack-manager-app";
 import { slackMemberTokenOperations } from "@repo/wire/slack-member-token";
+import { supportAccessOperations } from "@repo/wire/support-access";
 import { taskFileOperations } from "@repo/wire/task-files";
 import { taskFollowerOperations } from "@repo/wire/task-followers";
 import { taskSectionOperations } from "@repo/wire/task-sections";
@@ -37,6 +44,13 @@ export const hostedOperations = defineOperations([
   ...slackManagerAppOperations,
   ...slackMemberTokenOperations,
   ...workspaceSlackBotOperations,
+  ...accountOperations,
+  ...billingOperations,
+  ...modelOperations,
+  ...supportAccessOperations,
+  ...pushDeviceOperations,
+  ...liveActivityOperations,
+  ...eventOperations,
 ]);
 
 type DeclaredRefusals = (typeof declaredProcedure)["~orpc"]["errorMap"];

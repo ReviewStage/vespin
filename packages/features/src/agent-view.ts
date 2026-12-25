@@ -30,18 +30,14 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
-import { accountContract } from "./contract/account.js";
 import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
 import { agentsContract } from "./contract/agents.js";
 import { dictationContract } from "./contract/dictation.js";
 import { githubTokenContract } from "./contract/github-token.js";
 import { hostsContract } from "./contract/hosts.js";
 import { inboxContract } from "./contract/inbox.js";
-import { liveActivitiesContract } from "./contract/live-activities.js";
 import { messagesContract } from "./contract/messages.js";
-import { modelsContract } from "./contract/models.js";
 import { operationsContract } from "./contract/operations.js";
-import { pushDevicesContract } from "./contract/push-devices.js";
 import { sentContract } from "./contract/sent.js";
 import { voiceContract } from "./contract/voice.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
@@ -129,6 +125,13 @@ import { workspaceIdSchema } from "./task-wire.js";
 import { playableVideoTypeSchema } from "./video-signature.js";
 import { viewChoiceWriteSchema } from "./view-choice-wire.js";
 import { voiceSessionRequestSchema } from "./voice-wire.js";
+
+const {
+  account: accountContract,
+  liveActivities: liveActivitiesContract,
+  models: modelsContract,
+  pushDevices: pushDevicesContract,
+} = operationsContract;
 
 export const AGENT_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid-choice",
