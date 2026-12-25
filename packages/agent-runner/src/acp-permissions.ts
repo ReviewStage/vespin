@@ -38,10 +38,6 @@ function kindOf(call: AcpToolCall): string {
   return call.kind ?? TOOL_KIND.OTHER;
 }
 
-function subjectOf(call: AcpToolCall, { commandOf, nameOf }: AcpCallReader): string {
-  return commandOf(call) ?? call.title ?? nameOf(call) ?? call.toolCallId;
-}
-
 function commandAllowed(line: string, allowed: readonly (readonly string[])[]): boolean {
   if (SHELL_SYNTAX.test(line)) return false;
   const words = line.trim().split(/\s+/u);
@@ -80,6 +76,21 @@ function insideCheckout(path: string, cwd: string): boolean {
   return within === "" || (!within.startsWith("..") && !isAbsolute(within));
 }
 
+function approvalKeyOf(call: AcpToolCall, reader: AcpCallReader, cwd: string): string {
+  const command = reader.commandOf(call);
+
+  const subject =
+    command === undefined
+      ? {
+          title: call.title ?? call.toolCallId,
+          name: reader.nameOf(call),
+          paths: reader.pathsOf(call).map((path) => followed(resolve(cwd, path)) ?? path),
+        }
+      : { command };
+
+  return JSON.stringify({ kind: kindOf(call), ...subject });
+}
+
 export function permissionsOf(
   config: Pick<
     GeminiConfig | GrokConfig,
@@ -94,7 +105,7 @@ export function permissionsOf(
 ): Pick<AcpPermissions, "allowed" | "allowForAgent"> {
   const mode = config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS;
   const servers = mcpServersOf(config).map((server) => server.name);
-  const allowedForAgent = new Map<string, Set<string>>();
+  const allowedForAgent = new Set<string>();
 
   const unasked = (call: AcpToolCall): boolean => {
     const kind = kindOf(call);
@@ -103,7 +114,7 @@ export function permissionsOf(
 
     if (reader.callsServer(call, servers)) return true;
 
-    if (allowedForAgent.get(kind)?.has(subjectOf(call, reader)) === true) return true;
+    if (allowedForAgent.has(approvalKeyOf(call, reader, config.cwd))) return true;
     const line = reader.commandOf(call);
 
     if (kind === TOOL_KIND.EXECUTE && line !== undefined) {
@@ -118,11 +129,6 @@ export function permissionsOf(
 
   return {
     allowed: (call) => mode === PERMISSION_MODE.FULL_ACCESS || unasked(call),
-    allowForAgent: (call) => {
-      const kind = kindOf(call);
-      const kept = allowedForAgent.get(kind) ?? new Set<string>();
-      kept.add(subjectOf(call, reader));
-      allowedForAgent.set(kind, kept);
-    },
+    allowForAgent: (call) => void allowedForAgent.add(approvalKeyOf(call, reader, config.cwd)),
   };
 }

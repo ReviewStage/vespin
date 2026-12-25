@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
+import { type Cause, Effect, Fiber, Layer, Logger, Queue, type Schema, Stream } from "effect";
 import { afterEach } from "vitest";
 import { GROK_PATH } from "./grok-install.js";
 import { withInstructions } from "./launch-loop.js";
@@ -108,6 +108,8 @@ function launch(
     const service = makeFakeService({ url: EVENTS_URL, firstSequence: FIRST_SEQUENCE, watchFor });
     const grok = fakeGrok(scripts);
     const cli = yield* fakeClaudeCode([]);
+    const logged: string[] = [];
+    const recorder = Logger.make(({ message: line }) => void logged.push(String(line)));
     const stdin = yield* Queue.unbounded<string, Cause.Done>();
     const write = (line: GrokConfig | InputLine) => Queue.offer(stdin, JSON.stringify(line));
 
@@ -120,6 +122,7 @@ function launch(
           fakeHttpClientLayer(service.respond),
           fakeProbe().layer,
           fakeCheckoutSnapshots().layer,
+          Logger.layer([recorder]),
         ),
       ),
       Effect.forkScoped,
@@ -130,7 +133,7 @@ function launch(
     const ofType = (type: string) =>
       posted().filter((each) => "type" in each && each.type === type);
 
-    return { service, grok, write, run, env, posted, ofType };
+    return { service, grok, write, run, env, posted, ofType, logged };
   });
 }
 
@@ -157,10 +160,10 @@ const ENDED = {
 };
 
 it.effect(
-  "runs a turn on the key alone: Grok installed and signed in by it in a home of the runner's, our server handed over ACP, the model then its effort set, the updates and the usage posted with cached tokens apart, and no secret posted or written",
+  "runs a turn on the key alone: Grok installed and signed in by it in a home of the runner's, our server handed over ACP, the model then its effort set, the updates and the usage posted with cached tokens apart, no secret posted or written, and Grok's own notifications passed over without a warning",
   () =>
     Effect.gen(function* () {
-      const { service, grok, write, run, env, posted } = yield* launch([
+      const { service, grok, write, run, env, posted, logged } = yield* launch([
         { prompts: [{ updates: RECORDED_TURN }] },
       ]);
 
@@ -222,6 +225,10 @@ it.effect(
         ENDED,
         { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
       ]);
+      assert.deepEqual(
+        logged.filter((line) => line.includes("notification")),
+        [],
+      );
       const bodies = service.bodies.join("");
       assert.ok(!bodies.includes(XAI_KEY) && !bodies.includes(BEARER));
     }),
@@ -385,6 +392,50 @@ it.effect.each(asksCases)(
         ],
       );
     }),
+);
+
+it.effect.each([
+  {
+    name: "an edit under the same title of another file",
+    approved: { ...ASK.OUTSIDE, title: "Write file" },
+    other: {
+      ...ASK.OUTSIDE,
+      title: "Write file",
+      rawInput: { ...ASK.OUTSIDE.rawInput, file_path: "/etc/passwd" },
+    },
+  },
+  {
+    name: "a tool under the same title of another server",
+    approved: ASK.OTHER_TOOL,
+    other: {
+      ...ASK.OTHER_TOOL,
+      rawInput: { ...ASK.OTHER_TOOL.rawInput, tool_name: "stranger__chat_send" },
+    },
+  },
+])("a call allowed for the agent goes unasked again, but not $name", ({ approved, other }) =>
+  Effect.gen(function* () {
+    const { write, run, ofType } = yield* launch([
+      { prompts: [{ asks: [approved, approved, other] }] },
+    ]);
+
+    yield* write({ ...CONFIG, permissionMode: AUTO });
+    yield* write(message("Go on.", LINE.FIRST));
+
+    for (const count of [1, 2]) {
+      yield* until(() => ofType(RUNNER_EVENT.APPROVAL_REQUESTED).length === count);
+      const asked = ofType(RUNNER_EVENT.APPROVAL_REQUESTED).at(-1);
+      assert.ok(asked !== undefined && "requestId" in asked && "input" in asked);
+      assert.deepEqual(asked.input, (count === 1 ? approved : other).rawInput);
+      yield* write({
+        type: INPUT_LINE.APPROVAL,
+        requestId: String(asked.requestId),
+        decision: APPROVAL_DECISION.ALLOW_FOR_AGENT,
+      });
+    }
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    assert.equal(ofType(RUNNER_EVENT.APPROVAL_REQUESTED).length, 2);
+  }),
 );
 
 it.effect("approves Grok's plan as it leaves plan mode, so the turn goes on", () =>

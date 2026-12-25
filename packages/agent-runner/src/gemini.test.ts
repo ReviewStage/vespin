@@ -884,6 +884,19 @@ it.effect.each([
     end: undefined,
   },
   {
+    name: "keeps a turn under way past Gemini's silence limit while a command whose call came without a status still runs",
+    updates: [
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: RUN_COMMAND.toolCallId,
+        kind: RUN_COMMAND.kind,
+        title: "sleep 1500",
+      },
+      WAITING,
+    ],
+    end: undefined,
+  },
+  {
     name: "fails a turn agy holds open silently past Gemini's silence limit once its last command has answered",
     updates: [
       { sessionUpdate: "tool_call", ...BACKGROUNDED },
