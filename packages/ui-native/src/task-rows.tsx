@@ -578,6 +578,7 @@ type ThreadLinkRowProps = RowActs & {
   readonly title: string;
   readonly holder: string;
   readonly line: InboxLineKind;
+  readonly needsYou: boolean;
   readonly unread: boolean;
   readonly done: boolean;
   readonly at: number;
@@ -585,7 +586,7 @@ type ThreadLinkRowProps = RowActs & {
 };
 
 export function ThreadLinkRow(props: ThreadLinkRowProps) {
-  const { id, title, holder, line, unread, done, at, due } = props;
+  const { id, title, holder, line, needsYou, unread, done, at, due } = props;
   const colors = useColors();
   const stacked = useAccessibilitySize();
   const home = useOnHomeColumn();
@@ -606,7 +607,7 @@ export function ThreadLinkRow(props: ThreadLinkRowProps) {
         label: title,
         value: [
           unread && AGENT_UNREAD,
-          look?.tone === STATUS_TONE.ATTENTION && NEEDS_YOU.LABEL,
+          needsYou && NEEDS_YOU.LABEL,
           holder,
           due === undefined ? sinceHeard(at, now) : `${REMIND_WORDS.DUE} ${dueText(due, now)}`,
         ],

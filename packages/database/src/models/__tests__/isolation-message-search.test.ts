@@ -445,7 +445,7 @@ it.layer(getTestDB())("message search", (it) => {
 
       const loose = yield* said(
         manager.id,
-        `${lead}See [@Rig review](https://vespin.dev/acme/agent/1/page/2): **the vexillum problem** stands.`,
+        `${lead}See [@Rig review](https://vespin.dev/acme/agent/1/page/2_(rig)): **the vexillum problem** stands.`,
       );
 
       const [hit] = yield* searched(owner, "vexillums problem taylor");

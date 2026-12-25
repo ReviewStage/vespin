@@ -463,6 +463,7 @@ function InboxRowView({
         title={title}
         holder={taskName}
         line={inboxLineKind(item)}
+        needsYou={activity.needsYou}
         unread={unread}
         done={shown.done}
         at={item.updatedAt}

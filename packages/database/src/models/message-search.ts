@@ -78,7 +78,7 @@ const RANK_NORMALIZATION = TS_RANK_NORMALIZATION.LOG_LENGTH | TS_RANK_NORMALIZAT
 
 const MARK = { START: "", STOP: "" } as const;
 
-const MARKDOWN_LINK = String.raw`!?\[@?((?:\\.|[^\]\\\n])*)\]\([^)\s]*(?:\s"[^"]*")?\)`;
+const MARKDOWN_LINK = String.raw`!?\[@?((?:\\.|[^\]\\\n])*)\]\((?:[^()\s]|\([^()\s]*\))*(?:\s"[^"]*")?\)`;
 
 const MARKDOWN_STRONG = "**";
 
