@@ -288,9 +288,9 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.accountDrawn
       ? {
           id: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
-          label: "Cursor",
+          label: "Grok Build",
           page: SETTINGS_VIEW.AGENTS,
-          haystack: ["Cursor", "cursor api key byok own key billing provider credential"],
+          haystack: ["Grok Build", "cursor api key byok own key billing provider credential"],
         }
       : undefined,
     input.accountDrawn

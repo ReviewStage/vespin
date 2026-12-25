@@ -775,7 +775,7 @@ function KeysScene(): React.JSX.Element {
     <div
       className="ui-landing-scene ui-landing-keys"
       role="img"
-      aria-label={`Claude's and OpenAI's marks lit left of ${PRODUCT_NAME}'s, and Gemini's and Cursor's right of it`}
+      aria-label={`Claude's and OpenAI's marks lit left of ${PRODUCT_NAME}'s, and Gemini's and Grok Build's right of it`}
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-key-grid" inert>

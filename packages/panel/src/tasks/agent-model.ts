@@ -410,7 +410,7 @@ export interface ConnectFailure {
 const CONNECT_CREDENTIALS = {
   [MODEL_PROVIDER.ANTHROPIC]: "a Claude plan or an Anthropic API key",
   [MODEL_PROVIDER.OPENAI]: "a Codex plan or an OpenAI API key",
-  [MODEL_PROVIDER.CURSOR]: "a Cursor API key",
+  [MODEL_PROVIDER.CURSOR]: "a Grok Build API key",
   [MODEL_PROVIDER.GOOGLE]: "a Gemini API key",
 } as const satisfies Record<ModelProvider, string>;
 

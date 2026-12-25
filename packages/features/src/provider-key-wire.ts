@@ -919,7 +919,7 @@ export type GeminiPlanLoginPollAnswer = typeof geminiPlanLoginPollAnswerSchema.T
 export const PLAN_NAME = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "Claude plan",
   [PROVIDER_KEY_PROVIDER.OPENAI]: "Codex plan",
-  [PROVIDER_KEY_PROVIDER.CURSOR]: "Cursor plan",
+  [PROVIDER_KEY_PROVIDER.CURSOR]: "Grok Build plan",
   [PROVIDER_KEY_PROVIDER.GOOGLE]: "Google AI plan",
 } as const satisfies Record<ProviderKeyProvider, string>;
 

@@ -23,7 +23,7 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.PROVIDER_KEY]:
     "your API key was refused or cannot be read; check its permissions and billing, or replace it in Settings",
   [AGENT_FAILURE.MACHINE_SIGN_IN]:
-    "the machine isn't signed in to the agent's harness; sign in to Claude Code or Codex on that machine, or to Cursor with vespin-host cursor-login there, then send a message",
+    "the machine isn't signed in to the agent's harness; sign in to Claude Code or Codex on that machine, or to Grok Build with vespin-host cursor-login there, then send a message",
   [AGENT_FAILURE.NOT_STARTED]: "the agent never started",
   [AGENT_FAILURE.FAST_ON_OWN_KEY]:
     "Fast isn't available on your own API key; choose the model with Fast off",
