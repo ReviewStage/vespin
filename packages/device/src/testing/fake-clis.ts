@@ -1,0 +1,14 @@
+import type { LocalAgentClis } from "@repo/host/seams";
+import { Effect } from "effect";
+
+export function fakeClis(ready: LocalAgentClis["ready"] = () => Effect.void): LocalAgentClis {
+  return {
+    paths: {
+      claude: "/opt/agent/agent-tools/claude",
+      codex: "/opt/agent/agent-tools/codex",
+      gh: "/opt/agent/agent-tools/gh",
+      cursor: "/opt/agent/agent-tools/cursor-sdk/dist/esm/index.js",
+    },
+    ready,
+  };
+}

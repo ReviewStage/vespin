@@ -1,4 +1,5 @@
 import type { oauthProviderResourceClient } from "@better-auth/oauth-provider/resource-client";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
 import { EXCESS_KEYS, type Viewer } from "@repo/wire";
@@ -15,6 +16,7 @@ export interface AdmittedClaims {
 export interface AdmittedMemberValues extends AdmittedClaims {
   readonly baseURL: string;
   readonly viewer: typeof Viewer.cases.Member.Type;
+  readonly db: MemberDatabase;
 }
 
 export class AdmittedMember extends Context.Service<AdmittedMember, AdmittedMemberValues>()(

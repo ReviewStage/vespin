@@ -111,4 +111,3 @@ export const PHOTO_REFUSAL = {
   UNREADABLE: (name: string) => `${name} could not be read.`,
   TOO_LARGE: (name: string) => `${name} is too large for a workspace photo.`,
 } as const;
-

@@ -1,4 +1,5 @@
 import { RUNNER_ENV, SECRET_NAMES_SEPARATOR } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   agentVariableStamps,
   type OpenedAgentEnvironment,
@@ -70,7 +71,7 @@ function previewEnvironmentOf(agent: Agent) {
     const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(PageLinks))?.sandbox;
 
     if (sandbox === undefined) return NO_ENVIRONMENT;
-    const task = yield* taskKeyOfAgent(agent.userId, agent.id);
+    const task = yield* taskKeyOfAgent(yield* memberDb(agent.userId), agent.id);
 
     return {
       [PREVIEW_ORIGIN_VARIABLE]: previewOrigin(sandbox, previewNameOfAgent(agent.id, task)),

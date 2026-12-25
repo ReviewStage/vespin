@@ -2,7 +2,7 @@ import { runningAgentsOnDevices } from "@repo/database/models/agent-store";
 import { workspaceMachinesOf } from "@repo/database/models/device-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
-import { ensurePersonalWorkspace, listWorkspaces } from "@repo/database/models/workspace-store";
+import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { WORKSPACE_MACHINES_BOUNDS, WORKSPACE_MEMBERS_QUERY } from "@repo/features/workspace-wire";
 import { isExperiment, isWorkspaceExperiment } from "@repo/settings";
 import { Clock, Duration, Effect } from "effect";
@@ -12,6 +12,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { answeredWorkspace, managedWorkspace } from "./workspace-access.js";
 import { createdWorkspace, pluginWriteOrUnavailable } from "./workspace-create.js";

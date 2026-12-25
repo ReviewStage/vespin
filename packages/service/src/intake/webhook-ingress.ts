@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import type { Database } from "@repo/database/core/query";
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import { HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
 import { Clock, Effect, type Redacted } from "effect";
 import { HttpServerRequest, type HttpServerResponse } from "effect/http";
@@ -44,9 +46,13 @@ export interface WebhookSource<Credential extends WebhookCredential, Services> {
   ) => Effect.Effect<Answer, HostedRefusal, Services>;
 }
 
+export function webhookJob(source: string): string {
+  return `${source}-webhook`;
+}
+
 export function webhookIngress<Credential extends WebhookCredential, Services>(
   source: WebhookSource<Credential, Services>,
-): Effect.Effect<Answer, HostedRefusal, Services | HttpServerRequest.HttpServerRequest> {
+): Effect.Effect<Answer, HostedRefusal, Services | Database | HttpServerRequest.HttpServerRequest> {
   const signedViewer = hmacVerifier(source.signature);
 
   return Effect.gen(function* () {
@@ -80,5 +86,5 @@ export function webhookIngress<Credential extends WebhookCredential, Services>(
       source.deliveryId({ headers }, payload) ?? createHash("sha256").update(body).digest("hex");
 
     return yield* source.handle({ viewer, id, headers, payload }, credential);
-  });
+  }).pipe(runAsSystem(webhookJob(source.signature.source)));
 }

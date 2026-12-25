@@ -1,38 +1,56 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { DEVICE_AGENT_REQUEST_KIND } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Viewer } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
-import { DateTime, Effect } from "effect";
-import { createTask } from "../models/task-store.js";
-import {
-  agentReachableBy,
-  itemVisibleTo,
-  taskReachableBy,
-  workspaceReachableBy,
-} from "../models/workspace-store.js";
+import { DateTime, Effect, Option } from "effect";
+import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
+import { writePage } from "../models/task-pages.js";
+import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
+import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
+import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { conversations } from "../schemas/storage.js";
+import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
+import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import {
+  createTask,
   getTestDB,
+  joinWorkspace,
   openAccount,
+  openHost,
   openInboxItem,
   openManagerAgent,
+  openPrivateManager,
+  openPrivateTask,
+  openRunningTurn,
   openTaskAgent,
+  openTwoTenants,
   openWorkspace,
 } from "../testing/index.js";
 import { Database } from "./query.js";
-import { scopedDb } from "./scoped-db.js";
+import { runAsSystem, scopedDb } from "./scoped-db.js";
 
 const { Member, Agent, Runner, Device, Webhook, System } = Viewer.cases;
+
+type AgentSide = (typeof Viewer.cases.Agent.Type)["side"];
+
+const PUBLIC_SIDE: AgentSide = {
+  soleReader: null,
+  seesPrivate: false,
+  onPrivateSide: false,
+  privateManagerId: null,
+};
 
 const openTaskRows = (userId: string, workspace: string) =>
   Effect.gen(function* () {
@@ -142,6 +160,19 @@ const NOTHING = {
   calls: [],
 };
 
+const targetOf = Effect.fnUntraced(function* (userId: string, agentId: string) {
+  const db = yield* Database;
+
+  const [row] = yield* db
+    .select({ conversationId: agentTable.conversationId })
+    .from(agentTable)
+    .where(eq(agentTable.id, agentId));
+
+  if (row === undefined) return yield* Effect.die("the agent just written is gone");
+
+  return { userId, conversationId: row.conversationId };
+});
+
 it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
   it.effect("selects a member's own tenant and none of another's", () =>
     Effect.gen(function* () {
@@ -162,7 +193,69 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
     }),
   );
 
-  it.effect("keeps an agent scoped to one task from its workspace's other tasks", () =>
+  it.effect("keeps a teammate from the agents and pages of a task closed to them", () =>
+    Effect.gen(function* () {
+      const owner = yield* openTenant;
+      const teammate = yield* openAccount;
+      yield* joinWorkspace(owner.workspace, teammate);
+      const db = yield* Database;
+
+      const page = Option.getOrThrow(
+        yield* writePage(
+          owner.userId,
+          taskPageOwner(owner.task),
+          { title: "Findings", html: "<p>Found</p>" },
+          { kind: PAGE_SHOWER.AGENT, agentId: owner.agent },
+        ),
+      );
+
+      const reads = (userId: string) =>
+        Effect.gen(function* () {
+          const scoped = scopedDb(db).for(Member.make({ userId }));
+
+          return {
+            agents: yield* scoped.selectAgents(
+              { id: agentTable.id },
+              eq(agentTable.id, owner.agent),
+            ),
+            pages: yield* scoped.selectPages({ id: taskPageVersion.pageId }),
+          };
+        });
+
+      const reached = { agents: [{ id: owner.agent }], pages: [{ id: page.id }] };
+      expect(yield* reads(teammate)).toEqual(reached);
+      yield* db
+        .update(task)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+        .where(eq(task.id, owner.task));
+      expect(yield* reads(owner.userId)).toEqual(reached);
+      expect(yield* reads(teammate)).toEqual({ agents: [], pages: [] });
+    }),
+  );
+
+  it.effect("selects a member's own sections and their workspaces' automations", () =>
+    Effect.gen(function* () {
+      const { one, two } = yield* openTwoTenants;
+      const db = yield* Database;
+
+      const reads = (userId: string) =>
+        Effect.gen(function* () {
+          const scoped = scopedDb(db).for(Member.make({ userId }));
+          const automations = yield* scoped.selectAutomations({ id: automation.id });
+          const sections = yield* scoped.selectTaskSections({ ownerId: taskSection.userId });
+
+          return { automations, sections };
+        });
+
+      for (const { userId, teammateId, automationId } of [one, two]) {
+        const automations = [{ id: automationId }];
+        expect(yield* reads(userId)).toEqual({ automations, sections: [{ ownerId: userId }] });
+        expect(yield* reads(teammateId)).toEqual({ automations, sections: [] });
+      }
+    }),
+  );
+
+  it.effect("selects an agent its workspace's tasks, and none of another tenant's", () =>
     Effect.gen(function* () {
       const own = yield* openTenant;
       const foreign = yield* openTenant;
@@ -174,22 +267,66 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           agentId: own.agent,
           userId: own.userId,
           scope: { taskId, repository: null },
+          side: PUBLIC_SIDE,
         });
 
-      expect(yield* readAll(viewer(own.task))).toEqual({
+      const read = {
         workspaces: [own.workspace],
-        tasks: [own.task],
-        agents: [own.agent],
-        items: [own.item],
-        conversationAgents: [own.agent],
-        messageHolders: [own.item],
-        revisions: [own.task],
-        calls: [own.agent],
-      });
-      expect(yield* readAll(viewer(foreign.task))).toEqual(NOTHING);
+        tasks: [own.task, other.task].sort(),
+        agents: [own.agent, own.manager, other.agent].sort(),
+        items: [own.item, other.item].sort(),
+        conversationAgents: [own.agent, own.manager, other.agent].sort(),
+        messageHolders: [own.item, own.manager, other.item].sort(),
+        revisions: [own.task, other.task].sort(),
+        calls: [own.agent, other.agent].sort(),
+      };
 
-      const db = scopedDb(yield* Database).for(viewer(own.task));
-      expect(yield* db.selectTasks({ id: task.id }, eq(task.id, other.task))).toEqual([]);
+      expect(yield* readAll(viewer(own.task))).toEqual(read);
+      expect(yield* readAll(viewer(foreign.task))).toEqual({ ...read, workspaces: [] });
+    }),
+  );
+
+  it.effect("keeps an agent to the private tasks and Managers of its own side", () =>
+    Effect.gen(function* () {
+      const { userId, workspace, task: publicTask, agent, manager } = yield* openTenant;
+
+      const openSide = (name: string) =>
+        Effect.gen(function* () {
+          const { id } = yield* openPrivateManager(userId, workspace);
+          const { id: taskId } = yield* openPrivateTask(userId, workspace, id, name);
+
+          return { id, taskId, agent: yield* openTaskAgent(userId, workspace, taskId) };
+        });
+
+      const mine = yield* openSide("Mine");
+      const theirs = yield* openSide("Theirs");
+
+      const reads = (side: Partial<AgentSide>) =>
+        Effect.map(
+          readAll(
+            Agent.make({
+              agentId: agent,
+              userId,
+              scope: { taskId: null, repository: null },
+              side: { ...PUBLIC_SIDE, ...side },
+            }),
+          ),
+          ({ tasks, agents }) => ({ tasks, agents }),
+        );
+
+      const open = { tasks: [publicTask], agents: [agent, manager] };
+
+      const joined = (...sides: readonly (typeof mine)[]) => ({
+        tasks: [...open.tasks, ...sides.map(({ taskId }) => taskId)].sort(),
+        agents: [...open.agents, ...sides.flatMap((side) => [side.id, side.agent])].sort(),
+      });
+
+      expect(yield* reads({})).toEqual(joined());
+      expect(yield* reads({ onPrivateSide: true })).toEqual(joined());
+      expect(yield* reads({ onPrivateSide: true, privateManagerId: mine.id })).toEqual(
+        joined(mine),
+      );
+      expect(yield* reads({ seesPrivate: true })).toEqual(joined(mine, theirs));
     }),
   );
 
@@ -203,13 +340,17 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
         db.update(agentTable).set(token).where(eq(agentTable.id, tenant.agent)),
       );
 
-      const reads = (repository: { ownerId: string; repository: string } | null) =>
+      const reads = (
+        repository: { ownerId: string; repository: string } | null,
+        soleReader: string | null = null,
+      ) =>
         Effect.map(
           readAll(
             Agent.make({
               agentId: tenant.manager,
               userId,
               scope: { taskId: null, repository },
+              side: { ...PUBLIC_SIDE, soleReader },
             }),
           ),
           ({ tasks, agents, items }) => ({ tasks, agents, items }),
@@ -217,11 +358,15 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
 
       const withheld = { tasks: [], agents: [tenant.manager], items: [] };
 
-      expect(yield* reads({ ownerId: userId, repository: "acme/api" })).toEqual({
+      const answered = {
         tasks: [tenant.task],
         agents: [tenant.agent, tenant.manager].sort(),
         items: [tenant.item],
-      });
+      };
+
+      expect(yield* reads({ ownerId: userId, repository: "acme/api" })).toEqual(answered);
+      expect(yield* reads(null, userId)).toEqual(answered);
+      expect(yield* reads(null, "user-else")).toEqual(withheld);
       expect(yield* reads({ ownerId: userId, repository: "acme/web" })).toEqual(withheld);
       expect(yield* reads({ ownerId: "user-else", repository: "acme/api" })).toEqual(withheld);
       expect(yield* reads(null)).toEqual(withheld);
@@ -244,33 +389,150 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
         agentId: tenant.agent,
         userId,
         scope: { taskId: tenant.task, repository: { ownerId: userId, repository: "acme/web" } },
+        side: PUBLIC_SIDE,
       });
 
       expect(yield* readAll(viewer)).toEqual({
         workspaces: [tenant.workspace],
         tasks: [tenant.task],
-        agents: [tenant.agent],
+        agents: [tenant.agent, tenant.manager].sort(),
         items: [tenant.item],
-        conversationAgents: [tenant.agent],
-        messageHolders: [tenant.item],
+        conversationAgents: [tenant.agent, tenant.manager].sort(),
+        messageHolders: [tenant.item, tenant.manager].sort(),
         revisions: [tenant.task],
         calls: [tenant.agent],
       });
     }),
   );
 
-  it.effect("selects nothing for a viewer that is neither a member nor an agent", () =>
+  it.effect("selects nothing for a webhook or a system viewer", () =>
     Effect.gen(function* () {
-      const { userId } = yield* openTenant;
+      yield* openTenant;
 
       for (const viewer of [
-        Runner.make({ conversationId: randomUUID(), userId }),
-        Device.make({ deviceId: randomUUID(), userId }),
         Webhook.make({ source: "github" }),
         System.make({ job: "due-checks" }),
       ]) {
         expect(yield* readAll(viewer)).toEqual(NOTHING);
       }
+    }),
+  );
+
+  it.effect("keeps a runner to its own agent, and from another agent's turn", () =>
+    Effect.gen(function* () {
+      const { userId, workspace, task: taskId, agent } = yield* openTenant;
+      const other = yield* openTaskAgent(userId, workspace, taskId);
+      const db = yield* Database;
+
+      const own = yield* targetOf(userId, agent);
+      const ownTurn = yield* openRunningTurn(own, []);
+      const otherTurn = yield* openRunningTurn(yield* targetOf(userId, other), []);
+      const viewer = Runner.make(own);
+      const runner = scopedDb(db).for(viewer);
+
+      expect(yield* readAll(viewer)).toEqual({
+        ...NOTHING,
+        agents: [agent],
+        conversationAgents: [agent],
+        calls: [agent],
+      });
+      expect(yield* runner.selectTurns({ id: turns.id })).toEqual([{ id: ownTurn }]);
+      expect(yield* runner.selectTurns({ id: turns.id }, eq(turns.id, otherTurn))).toEqual([]);
+
+      const stranger = Runner.make({ ...own, userId: yield* openAccount });
+      expect(yield* scopedDb(db).for(stranger).selectTurns({ id: turns.id })).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps a device to its own account's agents and its own commands", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const { deviceId } = yield* openHost(own.userId);
+      const id = randomUUID();
+      const db = yield* Database;
+      yield* db.insert(deviceAgentRequest).values({
+        id,
+        agentId: own.agent,
+        userId: own.userId,
+        deviceId,
+        kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
+        args: { path: "notes.txt" },
+      });
+
+      const claimedBy = (viewer: Viewer) =>
+        Effect.map(claimDeviceAgentRequest(scopedDb(db).for(viewer), id), Option.isSome);
+
+      const viewer = Device.make({ deviceId, userId: own.userId });
+      const stranger = Device.make({ deviceId, userId: foreign.userId });
+      const turn = yield* openRunningTurn(yield* targetOf(own.userId, own.agent), []);
+      const turnsOf = (reader: Viewer) => scopedDb(db).for(reader).selectTurns({ id: turns.id });
+
+      expect((yield* readAll(viewer)).agents).toEqual([own.agent, own.manager].sort());
+      expect((yield* readAll(stranger)).agents).toEqual([foreign.agent, foreign.manager].sort());
+      expect(yield* turnsOf(viewer)).toEqual([{ id: turn }]);
+      expect(yield* turnsOf(stranger)).toEqual([]);
+      expect(yield* claimedBy(stranger)).toBe(false);
+      expect(yield* claimedBy(Device.make({ deviceId: randomUUID(), userId: own.userId }))).toBe(
+        false,
+      );
+      expect(yield* claimedBy(Member.make({ userId: own.userId }))).toBe(false);
+      expect(yield* claimedBy(viewer)).toBe(true);
+    }),
+  );
+
+  it.effect("runs a system job on an unscoped handle that names it", () =>
+    Effect.gen(function* () {
+      const { task: taskId } = yield* openTenant;
+
+      const read = yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const rows = yield* db.select({ id: task.id }).from(task).where(eq(task.id, taskId));
+
+        return { job: "job" in db ? db.job : undefined, rows };
+      }).pipe(runAsSystem("due-checks"));
+
+      expect(read).toEqual({ job: "due-checks", rows: [{ id: taskId }] });
+      expect(yield* Database).not.toHaveProperty("job");
+    }),
+  );
+
+  it.effect("updates and deletes a member's own tasks and none of another's", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const db = scopedDb(yield* Database).forMember(own.userId);
+      const both = inArray(task.id, [own.task, foreign.task]);
+
+      const named = Database.use((all) =>
+        all.select({ id: task.id, name: task.name }).from(task).where(both),
+      );
+
+      yield* db.updateTasks({ name: "Renamed" }, both);
+      expect(new Map((yield* named).map(({ id, name }) => [id, name]))).toEqual(
+        new Map([
+          [own.task, "Renamed"],
+          [foreign.task, "Flaky tests"],
+        ]),
+      );
+
+      yield* db.deleteTasks(both);
+      expect((yield* named).map(({ id }) => id)).toEqual([foreign.task]);
+    }),
+  );
+
+  it.effect("updates a member's own inbox items and none of another's", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const db = scopedDb(yield* Database).forMember(own.userId);
+      const both = inArray(inboxItem.id, [own.item, foreign.item]);
+
+      const updated = yield* db.updateInboxItems({ title: "Renamed" }, both).returning({
+        id: inboxItem.id,
+      });
+
+      expect(updated).toEqual([{ id: own.item }]);
     }),
   );
 
@@ -289,9 +551,6 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       );
       expect(scoped.selectTasks({ id: task.id }).toSQL()).toEqual(
         db.select({ id: task.id }).from(task).where(taskReachableBy(userId)).toSQL(),
-      );
-      expect(scoped.selectAgents({ id: agentTable.id }).toSQL()).toEqual(
-        db.select({ id: agentTable.id }).from(agentTable).where(agentReachableBy(userId)).toSQL(),
       );
       expect(scoped.selectInboxItems({ id: inboxItem.id }).toSQL()).toEqual(
         db.select({ id: inboxItem.id }).from(inboxItem).where(itemVisibleTo(userId)).toSQL(),

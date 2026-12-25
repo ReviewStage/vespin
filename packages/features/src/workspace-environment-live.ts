@@ -8,7 +8,6 @@ import {
   liveRead,
   liveRows,
   ORDER,
-  orderedLiveRows,
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -50,13 +49,13 @@ function memberOf(userId: string | null, name: string | null) {
   return userId === null || name === null ? undefined : { userId, name };
 }
 
-export function workspaceVariablesOfLive(
+export function workspaceVariablesOf(
   rows: readonly WorkspaceVariableLiveRow[],
   configs: readonly WorkspaceConfigValue[],
 ): readonly WorkspaceVariable[] {
   const values = new Map(configs.map(({ name, value }) => [name, value]));
 
-  return orderedLiveRows(WORKSPACE_ENVIRONMENT_READ.parts.variables, rows).map((row) => {
+  return rows.map((row) => {
     const variable: Types.Mutable<WorkspaceVariable> = {
       name: row.name,
       secret: row.secret,
