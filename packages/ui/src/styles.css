@@ -18,7 +18,6 @@
 @import "./components/breadcrumbs/breadcrumbs.css";
 @import "./components/button/button.css";
 @import "./components/copy-button/copy-button.css";
-@import "./components/swatch/swatch.css";
 @import "./components/calendar/calendar.css";
 @import "./components/date-picker/date-picker.css";
 @import "./components/call/call-controls.css";
@@ -108,7 +107,6 @@
 @import "./components/manager-face/manager-face.css";
 @import "./components/editable-block/editable-block.css";
 @import "./components/editable-heading/editable-heading.css";
-@import "./components/stepped-back/stepped-back.css";
 @import "./components/block-menu/block-menu.css";
 @import "./components/format-toolbar/format-toolbar.css";
 @import "./components/link-field/link-field.css";

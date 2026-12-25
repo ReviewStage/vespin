@@ -49,7 +49,6 @@
     "./styles/index.css": "./src/styles/index.css",
     "./tasks/pull-request-mark": "./src/tasks/pull-request-mark.js",
     "./testing/app-bridge": "./src/testing/app-bridge.js",
-    "./testing/tailwind.css": "./src/testing/tailwind.css",
     "./update-toast": "./src/update-toast.js",
     "./use-app-state": "./src/use-app-state.js"
   },
@@ -117,7 +116,6 @@
     "ai": "catalog:",
     "fake-indexeddb": "6.2.9",
     "jsdom": "catalog:",
-    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
