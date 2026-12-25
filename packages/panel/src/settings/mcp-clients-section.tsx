@@ -23,6 +23,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   Badge,
+  CHOICE_BAR_FOLD,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
@@ -347,6 +348,7 @@ function ConnectRows({
               value={agent}
               look={CHOICE_BAR_LOOK.SEGMENTED}
               size={CHOICE_BAR_SIZE.COMPACT}
+              fold={CHOICE_BAR_FOLD.WRAP}
               onChange={setAgent}
             />
           )}

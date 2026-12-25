@@ -297,6 +297,18 @@ function ChoiceBarExample(): React.JSX.Element {
           <HeldEffort start={EFFORT.HIGH} />
         </div>
       </CatalogSection>
+      <CatalogSection id="choice-bar-wrap" title="Segmented, wrapping where the row is short">
+        <div className="catalog-narrow">
+          <HeldTabs
+            label="Pull request"
+            items={VIEWS}
+            start={VIEW.CHECKS}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            size={CHOICE_BAR_SIZE.COMPACT}
+            fold={CHOICE_BAR_FOLD.WRAP}
+          />
+        </div>
+      </CatalogSection>
       <CatalogSection id="choice-bar-together" title="Underline, folding every option together">
         <div className="catalog-narrow">
           <HeldTabs

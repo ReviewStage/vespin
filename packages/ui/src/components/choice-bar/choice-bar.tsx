@@ -65,6 +65,7 @@ export const CHOICE_BAR_FOLD = {
   TOGETHER: "together",
   CHOSEN_LAST: "chosen-last",
   WORDS: "words",
+  WRAP: "wrap",
 } as const;
 
 export type ChoiceBarFold = (typeof CHOICE_BAR_FOLD)[keyof typeof CHOICE_BAR_FOLD];
@@ -138,6 +139,13 @@ const UNDERLINE_GAP = {
   regular: "gap-0.5 [--ui-choice-pad:calc(var(--spacing)*2)]",
   compact: "gap-0 [--ui-choice-pad:calc(var(--spacing)*1.5)]",
 } as const satisfies Record<ChoiceBarSize, string>;
+
+const WRAP_BAR = {
+  regular: "flex-wrap gap-0 pointer-coarse:gap-y-[calc(2*var(--spacing-choice-reach))]",
+  compact: "flex-wrap gap-0 pointer-coarse:gap-y-[calc(2*var(--spacing-choice-reach-compact))]",
+} as const satisfies Record<ChoiceBarSize, string>;
+
+const WRAP_OPTION = "mx-0.5";
 
 const SEGMENTED_WIDTH = {
   hug: "flex-initial w-fit",
@@ -638,7 +646,8 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
   };
 
   const segmented = look === CHOICE_BAR_LOOK.SEGMENTED;
-  const tight = !segmented && fold !== CHOICE_BAR_FOLD.OWN;
+  const wraps = fold === CHOICE_BAR_FOLD.WRAP;
+  const tight = !segmented && fold !== CHOICE_BAR_FOLD.OWN && !wraps;
 
   const optionClass = cn(
     OPTION,
@@ -646,6 +655,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
     OPTION_LOOK_STATE[look],
     segmented && stretch ? OPTION_FLEX.shared : OPTION_FLEX.own,
     tight && TIGHT_OPTION,
+    wraps && WRAP_OPTION,
   );
 
   const words = fold === CHOICE_BAR_FOLD.WORDS;
@@ -667,6 +677,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
           ? [SEGMENTED_WIDTH[stretch ? "stretch" : "hug"], SEGMENTED_REACH[size]]
           : [UNDERLINE_GAP[size], tight && TIGHT_BAR],
         words && WORDS_BAR,
+        wraps && WRAP_BAR[size],
       )}
       data-look={look}
       data-size={size}
