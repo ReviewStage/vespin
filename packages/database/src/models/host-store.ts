@@ -199,7 +199,7 @@ const stampRemoved = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(device)
-        .set({ removedAt: now, secretHash: null })
+        .set({ removedAt: now, secretHash: null, isDefault: false })
         .where(and(eq(device.id, id), eq(device.userId, userId), listed(now)))
         .returning(TXID_RETURNING),
     ),
@@ -249,7 +249,7 @@ const stampFolded = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(device)
-        .set({ removedAt: now, secretHash: null })
+        .set({ removedAt: now, secretHash: null, isDefault: false })
         .where(
           and(
             eq(device.userId, userId),

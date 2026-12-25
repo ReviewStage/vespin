@@ -382,7 +382,7 @@ const settleReleasing = SqlSchema.void({
     Database.use((db) =>
       db
         .update(agentSandboxTable)
-        .set({ state })
+        .set(state === AGENT_SANDBOX_STATE.RELEASED ? { state, bootingSince: null } : { state })
         .where(
           and(
             eq(agentSandboxTable.sandboxName, sandboxName),
