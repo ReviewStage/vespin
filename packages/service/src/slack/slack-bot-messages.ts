@@ -146,7 +146,7 @@ function threadArgs(place: SlackPlace) {
   return place.threadTs === undefined ? undefined : { thread_ts: place.threadTs };
 }
 
-export function postedMessage(
+function postedMessage(
   api: SlackWebApi,
   place: SlackPlace,
   content: SlackMessageContent,
