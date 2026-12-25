@@ -4,7 +4,14 @@ import {
   literalsReadingUnknown,
   optionalReadingUnknown,
 } from "@repo/wire";
-import { choiceTextSchema, type ModelChoice, modelChoiceSchema } from "@repo/wire/agents";
+import {
+  choiceTextSchema,
+  MODEL_PROVIDER,
+  type ModelChoice,
+  type ModelProvider,
+  modelChoiceSchema,
+  modelProviderSchema,
+} from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import {
   DEVICE_KIND,
@@ -14,16 +21,9 @@ import {
 } from "./device-agent-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 
+export { MODEL_PROVIDER, type ModelProvider, modelProviderSchema } from "@repo/wire/agents";
+
 export { type ModelChoice, modelChoiceSchema };
-
-export const MODEL_PROVIDER = {
-  ANTHROPIC: "anthropic",
-  OPENAI: "openai",
-  CURSOR: "cursor",
-  GOOGLE: "google",
-} as const;
-
-export type ModelProvider = (typeof MODEL_PROVIDER)[keyof typeof MODEL_PROVIDER];
 
 export const NO_EFFORT = "default";
 
@@ -87,8 +87,6 @@ export function standardModelIdOf(catalogId: string): string {
     ? catalogId
     : catalogId.slice(0, -MODEL_SPEED_SUFFIX[speed].length);
 }
-
-export const modelProviderSchema = EffectSchema.Literals(Object.values(MODEL_PROVIDER));
 
 const contextWindowsSchema = EffectSchema.Struct({
   standardTokens: countedNumber,

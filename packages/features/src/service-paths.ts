@@ -1,5 +1,8 @@
 import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
 import { LATER_PATH } from "@repo/wire/later";
+import { REPOSITORY_PINS_PATH } from "@repo/wire/repository-pins";
+import { TASK_SECTIONS_PATH } from "@repo/wire/task-sections";
+import { TASKS_PATH, WORKSPACES_PATH } from "@repo/wire/tasks";
 
 export const HOSTED_SERVICE_PATH = {
   EVENTS: "/api/events",
@@ -156,11 +159,11 @@ export const HOSTED_SERVICE_PATH = {
   AUTOMATION_WORKSPACE_RUNS: AUTOMATION_WORKSPACE_RUNS_PATH,
   INSTALLED_SKILLS: "/api/installed-skills",
   MODELS: "/api/models",
-  TASKS: "/api/tasks",
+  TASKS: TASKS_PATH,
   MEDIA_COMMENT_COUNTS: "/api/media/comments/counts",
   PAGE_COMMENT_COUNTS: "/api/pages/comments/counts",
-  REPOSITORY_PINS: "/api/repository-pins",
-  TASK_SECTIONS: "/api/task-sections",
+  REPOSITORY_PINS: REPOSITORY_PINS_PATH,
+  TASK_SECTIONS: TASK_SECTIONS_PATH,
   GITHUB_REPOSITORIES: "/api/github/repositories",
   GITHUB_REPOSITORY_TREE: "/api/github/repositories/tree",
   GITHUB_REPOSITORY_FILE: "/api/github/repositories/file",
@@ -180,7 +183,7 @@ export const HOSTED_SERVICE_PATH = {
   GITHUB_APP_REPOSITORIES_SET: "/api/github/app-repositories/set",
   GITHUB_CONNECTION: "/api/github/connection",
   GITHUB_DISCONNECT: "/api/github/disconnect",
-  WORKSPACES: "/api/workspaces",
+  WORKSPACES: WORKSPACES_PATH,
   WORKSPACE_GITHUB_CONNECT: "/api/workspaces/github/connect",
   WORKSPACE_GITHUB_DISCONNECT: "/api/workspaces/github/disconnect",
   WORKSPACE_GITHUB_MOVE: "/api/workspaces/github/move",

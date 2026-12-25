@@ -14,6 +14,8 @@ import {
 import { readEither, verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema, SchemaTransformation } from "effect";
 
+export { memberRefSchema } from "@repo/wire";
+
 export {
   chosenIdSchema,
   countedNumber,
@@ -68,8 +70,3 @@ export const hostedErrorSchema = hostedErrorRecord.pipe(
     }),
   ),
 );
-
-export const memberRefSchema = EffectSchema.Struct({
-  userId: EffectSchema.String,
-  name: EffectSchema.String,
-});

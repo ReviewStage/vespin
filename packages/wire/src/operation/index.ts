@@ -13,6 +13,8 @@ export { defineOperations, type OperationTable } from "./define-operations.js";
 
 export { exactBodyInput, exactInput } from "./exact-input.js";
 
+export { isNavigable, type Navigable, navigable } from "./navigable.js";
+
 export {
   type AnsweredOnce,
   call,

@@ -1,4 +1,3 @@
-import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import {
   arrayReadingKnown,
   COMMENT_LINE_BOUNDS,
@@ -17,41 +16,51 @@ import {
   WireValueSchema,
 } from "@repo/wire";
 import {
+  AGENT_BOUNDS,
   AGENT_FAILURE,
   AGENT_MACHINE,
+  AGENT_OWNER,
   AGENT_STATUS,
   type AgentFailure,
   type AgentMachineKind,
+  type AgentOwner,
   type AgentRunsOnRequest,
+  type AgentStartFrom,
   type AgentStatus,
+  agentAttachmentSchema,
   agentFailureSchema,
   agentRunsOnRequestSchema,
+  agentStartRequestFields,
   agentStatusSchema,
+  agentSummarySchema,
+  base64Bytes,
+  CHECK_SUMMARY,
   CONTEXT_WINDOW,
   type ContextWindow,
   contextWindowSchema,
   disabledServersSchema,
-  MODEL_CHOICE_MAX_CHARS,
+  hasWordsOrFiles,
+  messageAttachmentsSchema,
+  messageWordsSchema,
+  PULL_REQUEST_STATE,
+  startBrief,
+  uploadedAttachmentTypeSchema,
+  uploadedByteCountSchema,
+  withinAttachmentBounds,
+  withinUploadedTypeBytes,
 } from "@repo/wire/agents";
 import { readEither, verbatimJsonSchema, wireKeys } from "@repo/wire/effect";
+import { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
 import { Schema as EffectSchema, Result } from "effect";
-import {
-  agentPendingApprovalSchema,
-  agentPermissionModeReadSchema,
-  agentPermissionModeSchema,
-  permissionModeAppliesSchema,
-} from "./agent-approval-wire.js";
+import { permissionModeAppliesSchema } from "./agent-approval-wire.js";
 import { agentBootSchema } from "./agent-boot.js";
 import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
-import { agentSandboxSchema } from "./agent-sandbox-wire.js";
-import { AUDIO_TYPE } from "./audio-signature.js";
 import { composerDraftClearSchema } from "./composer-draft-clear.js";
 import {
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
   deviceVmsUnavailableSchema,
 } from "./device-agent-wire.js";
-import { isStillGif } from "./gif-frames.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { managerFacePickSchema, managerFaceSchema } from "./manager-face.js";
 import { pinPositionSchema } from "./pin-order.js";
@@ -61,13 +70,73 @@ import {
   REACTION,
 } from "./pull-request-write-wire.js";
 import { readMarkSchema } from "./read-mark.js";
-import { MAX_REQUEST_FILES_BYTES } from "./request-body-limit.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { trimmedText } from "./text-schema.js";
 import { TRIGGER_PROVIDER } from "./trigger-catalog.js";
 import { TurnFilesSummarySchema } from "./turn-files-wire.js";
-import { MAX_MEDIA_FILE_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 import { writeViaSchema } from "./write-via.js";
+
+export {
+  AGENT_ARCHIVER,
+  AGENT_BOUNDS,
+  AGENT_BRIEF,
+  AGENT_KIND,
+  AGENT_OWNER,
+  AGENT_RUNTIME,
+  AGENT_SOURCE,
+  type AgentArchivedBy,
+  type AgentArchiver,
+  type AgentAttachment,
+  type AgentBrief,
+  type AgentKind,
+  type AgentOwner,
+  type AgentRuntime,
+  type AgentSource,
+  type AgentStartFrom,
+  type AgentSummary,
+  type AgentTurn,
+  agentArchiverSchema,
+  agentAttachmentSchema,
+  agentSourceSchema,
+  agentStartRequestFields,
+  agentSummarySchema,
+  base64Bytes,
+  base64Chars,
+  CHECK_SUMMARY,
+  type CheckSummary,
+  FROM_MESSAGE_HOW,
+  type FromMessage,
+  type FromMessageSlackAuthor,
+  fromMessageSchema,
+  fromMessageSlackAuthorSchema,
+  hasWordsOrFiles,
+  inlineAttachmentsOf,
+  isUploadedAttachment,
+  isUploadedImageType,
+  LOCAL_AGENT_REFUSAL,
+  type LocalAgentRefusal,
+  localAgentRefusalSchema,
+  MANAGER_ROLE,
+  MAXIMUM_ATTACHMENTS_BODY_BYTES,
+  MAXIMUM_START_BODY_BYTES,
+  type ManagerNotice,
+  type ManagerRole,
+  type MessageAttachment,
+  managerNoticeSchema,
+  messageAttachmentsSchema,
+  NATIVE_AGENT_RUNTIMES,
+  type NativeAgentRuntime,
+  PULL_REQUEST_STATE,
+  type PullRequestState,
+  startBranchSchema,
+  startBrief,
+  UPLOADED_ATTACHMENT_TYPES,
+  type UploadedAttachment,
+  type UploadedAttachmentType,
+  uploadedMaxBytes,
+} from "@repo/wire/agents";
+
+export { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
 
 export {
   AGENT_FAILURE,
@@ -85,35 +154,6 @@ export {
   contextWindowSchema,
   disabledServersSchema,
 };
-
-export const AGENT_BOUNDS = {
-  MAX_KEY_CHARS: 128,
-  MAX_CHOICE_CHARS: MODEL_CHOICE_MAX_CHARS,
-  MAX_BRANCH_CHARS: 255,
-  MAX_MESSAGE_CHARS: 16_000,
-  MAX_START_WORDS_CHARS: 64_000,
-  MAX_CALL_ID_CHARS: 128,
-  MAX_LINE_ID_CHARS: 128,
-  MAX_TITLE_CHARS: 80,
-  MAX_INSTRUCTIONS_CHARS: 20_000,
-  MAX_ARCHIVE_REASON_CHARS: 500,
-  MAX_SEARCH_CHARS: 200,
-  MAX_WORKSPACE_AGENTS: 50,
-  MAX_PULL_REQUEST_NUMBER: 2_147_483_647,
-  MESSAGES_PAGE: 200,
-  NEWEST_PAGE: 50,
-  MAX_PART_CHARS: 4_096,
-  MAX_TODOS: 40,
-  MAX_TODO_CHARS: 300,
-  MAX_ATTACHMENTS: 10,
-  MAX_ATTACHMENT_NAME_CHARS: 255,
-  MAX_IMAGE_BYTES: 1_500_000,
-  MAX_PDF_BYTES: MAX_REQUEST_FILES_BYTES,
-  MAX_TEXT_BYTES: MAX_REQUEST_FILES_BYTES,
-  MAX_INLINED_TEXT_BYTES: 100_000,
-  MAX_FILE_BYTES: MAX_REQUEST_FILES_BYTES,
-  MAX_ATTACHMENTS_BYTES: MAX_REQUEST_FILES_BYTES,
-} as const;
 
 export const AGENT_AUTHOR = {
   DEVELOPER: "developer",
@@ -143,94 +183,6 @@ export const agentPayerSchema = literalsReadingLegacy(
   LEGACY_APP_WORD,
   AGENT_PAYER.APP,
 );
-
-export const AGENT_RUNTIME = {
-  RETIRED: "eve",
-  ...RUNNER_HARNESS,
-} as const;
-
-export type AgentRuntime = (typeof AGENT_RUNTIME)[keyof typeof AGENT_RUNTIME];
-
-export const NATIVE_AGENT_RUNTIMES = [
-  AGENT_RUNTIME.CLAUDE_CODE,
-  AGENT_RUNTIME.CODEX,
-  AGENT_RUNTIME.CURSOR,
-  AGENT_RUNTIME.GEMINI,
-] as const;
-
-export type NativeAgentRuntime = (typeof NATIVE_AGENT_RUNTIMES)[number];
-
-export const AGENT_KIND = {
-  CODER: "coder",
-  MANAGER: "manager",
-  PILOT: "pilot",
-} as const;
-
-export type AgentKind = (typeof AGENT_KIND)[keyof typeof AGENT_KIND];
-
-export const MANAGER_ROLE = {
-  CHIEF_OF_STAFF: "chief_of_staff",
-} as const;
-
-export type ManagerRole = (typeof MANAGER_ROLE)[keyof typeof MANAGER_ROLE];
-
-export const AGENT_SOURCE = {
-  SLACK: "slack",
-} as const;
-
-const AGENT_SOURCE_URL_CHARS = 2_048;
-
-export const agentSourceSchema = EffectSchema.Struct({
-  kind: itemKind(EffectSchema.Literals(Object.values(AGENT_SOURCE))),
-  url: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(AGENT_SOURCE_URL_CHARS)),
-  ),
-});
-
-export type AgentSource = typeof agentSourceSchema.Type;
-
-export const FROM_MESSAGE_HOW = {
-  NAMED: "named",
-  ONLY: "only",
-  INFERRED: "inferred",
-} as const;
-
-export const fromMessageSlackAuthorSchema = EffectSchema.Struct({
-  name: EffectSchema.String,
-  picture: optionalReadingUnknown(EffectSchema.String),
-});
-
-export type FromMessageSlackAuthor = typeof fromMessageSlackAuthorSchema.Type;
-
-export const fromMessageSchema = EffectSchema.Struct({
-  agentId: EffectSchema.String,
-  chatId: EffectSchema.String,
-  how: literalsReadingUnknown(Object.values(FROM_MESSAGE_HOW), FROM_MESSAGE_HOW.INFERRED),
-  threadRoot: EffectSchema.optionalKey(EffectSchema.String),
-  requesterUserId: optionalReadingUnknown(EffectSchema.String),
-  slackAuthor: optionalReadingUnknown(fromMessageSlackAuthorSchema),
-});
-
-export type FromMessage = typeof fromMessageSchema.Type;
-
-export const LOCAL_AGENT_REFUSAL = {
-  MAC_AWAY: "mac-away",
-  CODEX: "codex",
-  NO_HARNESS: "no-harness",
-  CURSOR: "cursor",
-  PREPARING: "preparing",
-  SETUP_FAILED: "setup-failed",
-  NOT_OWNER: "not-owner",
-  GITHUB_SIGN_IN: "github-sign-in",
-  PERMISSION_MODES: "permission-modes",
-  PAUSED: "paused",
-  VMS_UNAVAILABLE: "vms-unavailable",
-  VMS_UNREPORTED: "vms-unreported",
-} as const;
-
-export type LocalAgentRefusal = (typeof LOCAL_AGENT_REFUSAL)[keyof typeof LOCAL_AGENT_REFUSAL];
-
-export const localAgentRefusalSchema = EffectSchema.Literals(Object.values(LOCAL_AGENT_REFUSAL));
 
 export const refusedDeviceSchema = EffectSchema.Struct({
   name: EffectSchema.String,
@@ -267,14 +219,6 @@ export const DEVICE_STANDING = {
 
 export type DeviceStanding = (typeof DEVICE_STANDING)[keyof typeof DEVICE_STANDING];
 
-export const AGENT_BRIEF = {
-  DESCRIPTION: "plan",
-  PROMPT: "task",
-  BLANK: "blank",
-} as const;
-
-export type AgentBrief = (typeof AGENT_BRIEF)[keyof typeof AGENT_BRIEF];
-
 const TURN_STATUS_WORDS: ReadonlySet<string> = new Set(Object.values(TURN_STATUS));
 
 function isTurnStatus(word: string): word is TurnStatus {
@@ -285,42 +229,7 @@ export function turnStatusOfWord(word: string): TurnStatus {
   return isTurnStatus(word) ? word : TURN_STATUS.RUNNING;
 }
 
-const agentTurnSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  queuedAt: countedNumber,
-  status: literalsReadingUnknown(Object.values(TURN_STATUS), TURN_STATUS.RUNNING),
-  stopAsked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  failure: EffectSchema.optionalKey(agentFailureSchema),
-  waitsUntil: EffectSchema.optionalKey(countedNumber),
-  waitsOnCap: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  waitsOnDevice: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-});
-
-export type AgentTurn = typeof agentTurnSchema.Type;
-
-export const AGENT_ATTACHMENT_TYPE = {
-  PNG: "image/png",
-  JPEG: "image/jpeg",
-  WEBP: "image/webp",
-  GIF: "image/gif",
-  PDF: "application/pdf",
-  TEXT: "text/plain",
-  WEBM: WEBM_TYPE,
-  MP4: MP4_TYPE,
-  ...AUDIO_TYPE,
-  OTHER: "application/octet-stream",
-} as const;
-
-export type AgentAttachmentType =
-  (typeof AGENT_ATTACHMENT_TYPE)[keyof typeof AGENT_ATTACHMENT_TYPE];
-
 const AGENT_ATTACHMENT_TYPES: ReadonlySet<string> = new Set(Object.values(AGENT_ATTACHMENT_TYPE));
-
-const PLAYED_ATTACHMENT_TYPES: ReadonlySet<string> = new Set([
-  AGENT_ATTACHMENT_TYPE.WEBM,
-  AGENT_ATTACHMENT_TYPE.MP4,
-  ...Object.values(AUDIO_TYPE),
-]);
 
 function isAgentAttachmentType(type: string): type is AgentAttachmentType {
   return AGENT_ATTACHMENT_TYPES.has(type);
@@ -328,40 +237,6 @@ function isAgentAttachmentType(type: string): type is AgentAttachmentType {
 
 export function agentAttachmentTypeOf(type: string): AgentAttachmentType {
   return isAgentAttachmentType(type) ? type : AGENT_ATTACHMENT_TYPE.OTHER;
-}
-
-const AGENT_ATTACHMENT_BYTES = {
-  [AGENT_ATTACHMENT_TYPE.PNG]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.JPEG]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.WEBP]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.GIF]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.PDF]: AGENT_BOUNDS.MAX_PDF_BYTES,
-  [AGENT_ATTACHMENT_TYPE.TEXT]: AGENT_BOUNDS.MAX_TEXT_BYTES,
-  [AGENT_ATTACHMENT_TYPE.WEBM]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.MP4]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.WAV]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.MP3]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.M4A]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.AAC]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.OGG]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.OTHER]: AGENT_BOUNDS.MAX_FILE_BYTES,
-} as const satisfies Record<AgentAttachmentType, number>;
-
-export function base64Chars(bytes: number): number {
-  return 4 * Math.ceil(bytes / 3);
-}
-
-export const MAXIMUM_ATTACHMENTS_BODY_BYTES =
-  base64Chars(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES) +
-  AGENT_BOUNDS.MAX_ATTACHMENTS * (6 * AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS + 128);
-
-export const MAXIMUM_START_BODY_BYTES =
-  6 * AGENT_BOUNDS.MAX_MESSAGE_CHARS + MAXIMUM_ATTACHMENTS_BODY_BYTES + 4_096;
-
-export function base64Bytes(base64: string): number {
-  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-
-  return Math.floor((base64.length * 3) / 4) - padding;
 }
 
 export function isInlinedText(file: {
@@ -374,14 +249,6 @@ export function isInlinedText(file: {
   );
 }
 
-const ONE_LINE_PATTERN = /^[^\r\n]*$/u;
-
-const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/u;
-
-function bytesOf(base64: string): Uint8Array {
-  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-}
-
 export function spellsText(bytes: Uint8Array): boolean {
   if (bytes.includes(0)) return false;
 
@@ -392,126 +259,6 @@ export function spellsText(bytes: Uint8Array): boolean {
   } catch {
     return false;
   }
-}
-
-function spellsUtf8(base64: string): boolean {
-  try {
-    const bytes = bytesOf(base64);
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function spellsStillGif(base64: string): boolean {
-  try {
-    return isStillGif(bytesOf(base64));
-  } catch {
-    return false;
-  }
-}
-
-function attachmentIsReadable(attachment: {
-  readonly mediaType: AgentAttachmentType;
-  readonly data: string;
-}): boolean {
-  if (attachment.data.length > base64Chars(AGENT_ATTACHMENT_BYTES[attachment.mediaType])) {
-    return false;
-  }
-
-  if (attachment.mediaType === AGENT_ATTACHMENT_TYPE.GIF) return spellsStillGif(attachment.data);
-
-  if (PLAYED_ATTACHMENT_TYPES.has(attachment.mediaType)) return attachment.data.length % 4 === 0;
-
-  return attachment.mediaType !== AGENT_ATTACHMENT_TYPE.TEXT || spellsUtf8(attachment.data);
-}
-
-const attachmentNameSchema = EffectSchema.Trim.check(
-  EffectSchema.isNonEmpty(),
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS),
-  EffectSchema.isPattern(ONE_LINE_PATTERN),
-);
-
-export const agentAttachmentSchema = EffectSchema.Struct({
-  name: attachmentNameSchema,
-  mediaType: EffectSchema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)),
-  data: EffectSchema.String.check(
-    EffectSchema.isNonEmpty(),
-    EffectSchema.isPattern(BASE64_PATTERN),
-  ),
-}).check(EffectSchema.makeFilter(attachmentIsReadable));
-
-export type AgentAttachment = typeof agentAttachmentSchema.Type;
-
-export const UPLOADED_ATTACHMENT_TYPES = [
-  AGENT_ATTACHMENT_TYPE.PNG,
-  AGENT_ATTACHMENT_TYPE.JPEG,
-  AGENT_ATTACHMENT_TYPE.WEBP,
-  AGENT_ATTACHMENT_TYPE.GIF,
-  AGENT_ATTACHMENT_TYPE.WEBM,
-  AGENT_ATTACHMENT_TYPE.MP4,
-  ...Object.values(AUDIO_TYPE),
-] as const;
-
-export type UploadedAttachmentType = (typeof UPLOADED_ATTACHMENT_TYPES)[number];
-
-const UPLOADED_IMAGE_TYPES: ReadonlySet<string> = new Set([
-  AGENT_ATTACHMENT_TYPE.PNG,
-  AGENT_ATTACHMENT_TYPE.JPEG,
-  AGENT_ATTACHMENT_TYPE.WEBP,
-  AGENT_ATTACHMENT_TYPE.GIF,
-]);
-
-export function isUploadedImageType(mediaType: string): mediaType is UploadedAttachmentType {
-  return UPLOADED_IMAGE_TYPES.has(mediaType);
-}
-
-export function uploadedMaxBytes(mediaType: UploadedAttachmentType): number {
-  return isUploadedImageType(mediaType) ? AGENT_BOUNDS.MAX_IMAGE_BYTES : MAX_MEDIA_FILE_BYTES;
-}
-
-const UPLOAD_TOKEN_CHARS = 2_048;
-
-const uploadedAttachmentTypeSchema = EffectSchema.Literals(UPLOADED_ATTACHMENT_TYPES);
-
-const uploadedByteCountSchema = EffectSchema.Int.check(
-  EffectSchema.isBetween({ minimum: 1, maximum: MAX_MEDIA_FILE_BYTES }),
-);
-
-const withinUploadedTypeBytes = EffectSchema.makeFilter(
-  (file: { readonly mediaType: UploadedAttachmentType; readonly byteCount: number }) =>
-    file.byteCount <= uploadedMaxBytes(file.mediaType),
-);
-
-const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectSchema.Struct({
-  name: attachmentNameSchema,
-  mediaType: uploadedAttachmentTypeSchema,
-  upload: EffectSchema.String.check(
-    EffectSchema.isNonEmpty(),
-    EffectSchema.isMaxLength(UPLOAD_TOKEN_CHARS),
-  ),
-  byteCount: uploadedByteCountSchema,
-}).check(withinUploadedTypeBytes);
-
-export type UploadedAttachment = {
-  readonly name: string;
-  readonly mediaType: UploadedAttachmentType;
-  readonly upload: string;
-  readonly byteCount: number;
-};
-
-export type MessageAttachment = AgentAttachment | UploadedAttachment;
-
-export function isUploadedAttachment(file: MessageAttachment): file is UploadedAttachment {
-  return "upload" in file;
-}
-
-export function inlineAttachmentsOf(
-  files: readonly MessageAttachment[],
-): readonly AgentAttachment[] {
-  return files.filter((file): file is AgentAttachment => !isUploadedAttachment(file));
 }
 
 export const attachmentUploadRequestSchema = EffectSchema.Struct({
@@ -529,104 +276,8 @@ export const attachmentUploadAnswerSchema = EffectSchema.Struct({
 
 export type AttachmentUploadAnswer = typeof attachmentUploadAnswerSchema.Type;
 
-function inlineBytesOf(attachments: readonly MessageAttachment[]): number {
-  return inlineAttachmentsOf(attachments).reduce(
-    (sum, attachment) => sum + base64Bytes(attachment.data),
-    0,
-  );
-}
-
-const withinAttachmentBounds = [
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS),
-  EffectSchema.makeFilter(
-    (attachments: readonly MessageAttachment[]) =>
-      inlineBytesOf(attachments) <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
-  ),
-] as const;
-
 export const agentAttachmentsSchema = EffectSchema.Array(agentAttachmentSchema).check(
   ...withinAttachmentBounds,
-);
-
-export const messageAttachmentsSchema: EffectSchema.Codec<readonly MessageAttachment[]> =
-  EffectSchema.Array(EffectSchema.Union([agentAttachmentSchema, uploadedAttachmentSchema])).check(
-    ...withinAttachmentBounds,
-  );
-
-const messageWordsSchema = EffectSchema.Trim.check(
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
-);
-
-export function hasWordsOrFiles(
-  words: string,
-  attachments: readonly MessageAttachment[] | undefined,
-): boolean {
-  return words !== "" || (attachments ?? []).length > 0;
-}
-
-const agentStartFromSchema = EffectSchema.Struct({
-  agentId: wireUuidSchema,
-  messageId: EffectSchema.optionalKey(wireUuidSchema),
-  messageSteps: EffectSchema.optionalKey(EffectSchema.Number),
-  messageStepParts: EffectSchema.optionalKey(EffectSchema.Number),
-});
-
-export type AgentStartFrom = typeof agentStartFromSchema.Type;
-
-export const startBranchSchema = EffectSchema.String.check(
-  EffectSchema.isNonEmpty(),
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_BRANCH_CHARS),
-  EffectSchema.isPattern(/^[^\s~^:?*[\\]+$/u),
-);
-
-export const agentStartRequestFields = {
-  id: EffectSchema.optionalKey(chosenIdSchema),
-  idempotencyKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-  model: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
-  effort: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
-  contextWindow: EffectSchema.optionalKey(contextWindowSchema),
-  prompt: EffectSchema.optionalKey(messageWordsSchema),
-  attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-  disabledServers: EffectSchema.optionalKey(disabledServersSchema),
-  from: EffectSchema.optionalKey(agentStartFromSchema),
-  note: EffectSchema.optionalKey(messageWordsSchema),
-  blank: EffectSchema.optionalKey(EffectSchema.Boolean),
-  call: EffectSchema.optionalKey(EffectSchema.Boolean),
-  runsOn: EffectSchema.optionalKey(agentRunsOnRequestSchema),
-  branch: EffectSchema.optionalKey(startBranchSchema),
-  title: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_TITLE_CHARS)),
-  permissionMode: EffectSchema.optionalKey(agentPermissionModeSchema),
-};
-
-function carriesFiles(
-  words: string | undefined,
-  attachments: readonly MessageAttachment[] | undefined,
-): boolean {
-  return words === undefined ? attachments === undefined : hasWordsOrFiles(words, attachments);
-}
-
-export const startBrief = EffectSchema.makeFilter(
-  ({
-    prompt,
-    attachments,
-    from,
-    note,
-    blank,
-  }: {
-    readonly prompt?: string;
-    readonly attachments?: readonly MessageAttachment[];
-    readonly from?: AgentStartFrom;
-    readonly note?: string;
-    readonly blank?: boolean;
-  }) => {
-    if (blank === true) {
-      return [prompt, attachments, from, note].every((each) => each === undefined);
-    }
-
-    return from === undefined
-      ? note === undefined && carriesFiles(prompt, attachments)
-      : prompt === undefined && carriesFiles(note, attachments);
-  },
 );
 
 const startBranchAfresh = EffectSchema.makeFilter(
@@ -888,48 +539,6 @@ export const AGENT_LIST_ARCHIVED = {
   INCLUDE: "include",
 } as const;
 
-export const AGENT_ARCHIVER = {
-  MEMBER: "member",
-  APP: "app",
-  AGENT: "agent",
-} as const;
-
-export type AgentArchiver = (typeof AGENT_ARCHIVER)[keyof typeof AGENT_ARCHIVER];
-
-export const agentArchiverSchema = literalsReadingLegacy(
-  Object.values(AGENT_ARCHIVER),
-  LEGACY_APP_WORD,
-  AGENT_ARCHIVER.APP,
-);
-
-const agentArchivedBySchema = EffectSchema.Struct({
-  by: itemKind(agentArchiverSchema),
-  member: EffectSchema.optionalKey(memberRefSchema),
-  agent: EffectSchema.optionalKey(
-    EffectSchema.Struct({ id: wireUuidSchema, name: EffectSchema.String }),
-  ),
-  reason: EffectSchema.optionalKey(EffectSchema.String),
-  withTask: EffectSchema.optionalKey(EffectSchema.Boolean),
-});
-
-export type AgentArchivedBy = typeof agentArchivedBySchema.Type;
-
-export const AGENT_OWNER = {
-  TASK: "task",
-  RUN: "run",
-} as const;
-
-const agentOwnerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ kind: EffectSchema.Literal(AGENT_OWNER.TASK), taskId: wireUuidSchema }),
-  EffectSchema.Struct({
-    kind: EffectSchema.Literal(AGENT_OWNER.RUN),
-    automationId: wireUuidSchema,
-    runId: wireUuidSchema,
-  }),
-]);
-
-export type AgentOwner = typeof agentOwnerSchema.Type;
-
 export interface AgentOwnerRead {
   readonly taskId: string | null;
   readonly runId: string | null;
@@ -945,91 +554,6 @@ export function agentOwnerOf(read: AgentOwnerRead): AgentOwner | undefined {
 
   return undefined;
 }
-
-export const managerNoticeSchema = EffectSchema.Struct({
-  messageId: EffectSchema.String,
-  to: EffectSchema.String,
-  text: EffectSchema.String,
-  at: countedNumber,
-  needsYou: EffectSchema.Boolean,
-});
-
-export type ManagerNotice = typeof managerNoticeSchema.Type;
-
-export const agentSummarySchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  taskId: EffectSchema.NullOr(wireUuidSchema),
-  model: EffectSchema.String,
-  effort: EffectSchema.String,
-  contextWindow: optionalReadingUnknown(contextWindowSchema),
-  runtime: optionalReadingUnknown(EffectSchema.Literals(NATIVE_AGENT_RUNTIMES)),
-  title: EffectSchema.NullOr(EffectSchema.String),
-  kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
-  face: EffectSchema.optionalKey(managerFaceSchema),
-  managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
-  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
-  readThrough: EffectSchema.optionalKey(countedNumber),
-  markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  saidAt: EffectSchema.optionalKey(countedNumber),
-  notice: optionalReadingUnknown(managerNoticeSchema),
-  machine: optionalReadingUnknown(EffectSchema.Literal(AGENT_MACHINE.DEVICE)),
-  sandboxVcpus: EffectSchema.optionalKey(countedNumber),
-  mac: EffectSchema.optionalKey(
-    EffectSchema.Struct({
-      name: EffectSchema.String,
-      seenAt: EffectSchema.optionalKey(countedNumber),
-      deviceId: EffectSchema.optionalKey(wireUuidSchema),
-    }),
-  ),
-  portsUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  interactiveUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  takeoverUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  createdAt: countedNumber,
-  status: agentStatusSchema,
-  turnId: EffectSchema.NullOr(wireUuidSchema),
-  turn: EffectSchema.optionalKey(agentTurnSchema),
-  runStartedAt: EffectSchema.optionalKey(countedNumber),
-  stoppable: EffectSchema.optionalKey(EffectSchema.Literal(false)),
-  sandboxOpen: EffectSchema.optionalKey(EffectSchema.Boolean),
-  sandbox: EffectSchema.optionalKey(agentSandboxSchema),
-  brief: EffectSchema.optionalKey(
-    literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.BLANK),
-  ),
-  archivedAt: EffectSchema.optionalKey(countedNumber),
-  archivedBy: optionalReadingUnknown(agentArchivedBySchema),
-  disabledServers: EffectSchema.optionalKey(disabledServersSchema),
-  permissionMode: EffectSchema.optionalKey(agentPermissionModeReadSchema),
-  pendingApprovals: EffectSchema.optionalKey(EffectSchema.Array(agentPendingApprovalSchema)),
-  startedBy: EffectSchema.optionalKey(memberRefSchema),
-  worksFor: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
-  startedByAgentId: EffectSchema.optionalKey(wireUuidSchema),
-  automationId: EffectSchema.optionalKey(wireUuidSchema),
-  automationName: EffectSchema.optionalKey(EffectSchema.String),
-  source: optionalReadingUnknown(agentSourceSchema),
-  fromMessage: optionalReadingUnknown(fromMessageSchema),
-  owner: optionalReadingUnknown(agentOwnerSchema),
-  from: EffectSchema.optionalKey(
-    EffectSchema.Struct({
-      agentId: wireUuidSchema,
-      messageId: EffectSchema.optionalKey(wireUuidSchema),
-      steps: countedNumber,
-      totalSteps: countedNumber,
-      branch: EffectSchema.optionalKey(EffectSchema.String),
-    }),
-  ),
-  continuedBy: EffectSchema.optionalKey(
-    EffectSchema.Array(
-      EffectSchema.Struct({
-        agentId: wireUuidSchema,
-        title: EffectSchema.NullOr(EffectSchema.String),
-        forked: EffectSchema.Boolean,
-        messageId: EffectSchema.optionalKey(wireUuidSchema),
-      }),
-    ),
-  ),
-});
-
-export type AgentSummary = typeof agentSummarySchema.Type;
 
 const agentTxidSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[0-9]+$/u));
 
@@ -1148,28 +672,10 @@ export const agentWorkspaceListAnswerSchema = EffectSchema.Struct({
   nextOffset: EffectSchema.optionalKey(EffectSchema.Int),
 });
 
-export const PULL_REQUEST_STATE = {
-  OPEN: "open",
-  DRAFT: "draft",
-  MERGED: "merged",
-  CLOSED: "closed",
-} as const;
-
-export type PullRequestState = (typeof PULL_REQUEST_STATE)[keyof typeof PULL_REQUEST_STATE];
-
 const pullRequestStateReadSchema = literalsReadingUnknown(
   Object.values(PULL_REQUEST_STATE),
   PULL_REQUEST_STATE.OPEN,
 );
-
-export const CHECK_SUMMARY = {
-  PENDING: "pending",
-  PASSING: "passing",
-  FAILING: "failing",
-  NONE: "none",
-} as const;
-
-export type CheckSummary = (typeof CHECK_SUMMARY)[keyof typeof CHECK_SUMMARY];
 
 const checkSummaryReadSchema = literalsReadingUnknown(
   Object.values(CHECK_SUMMARY),

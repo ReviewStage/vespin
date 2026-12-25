@@ -4,6 +4,7 @@ import {
   literalsReadingUnknown,
   optionalReadingUnknown,
 } from "@repo/wire";
+import { DESCRIPTION_COMMENT_BOUNDS, descriptionCommentSpanSchema } from "@repo/wire/tasks";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS, agentAttachmentsSchema } from "./agent-wire.js";
 import { pageVersionNumberSchema } from "./page-wire.js";
@@ -12,19 +13,11 @@ import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "
 import { TASK_BOUNDS } from "./task-wire.js";
 import { filledText } from "./text-schema.js";
 
-export const DESCRIPTION_COMMENT_BOUNDS = {
-  MAX_WORDS_CHARS: 8_000,
-  MAX_QUOTE_CHARS: 2_000,
-  MAX_THREADS_PER_DESCRIPTION: 500,
-  MAX_ENTRIES_PER_THREAD: 200,
-  MAX_CLIENT_KEY_CHARS: 200,
-  MAX_CURSOR_CHARS: 200,
-  MAX_ELEMENT_PATH_CHARS: 1_000,
-  MAX_SECTION_CHARS: 200,
-  MAX_MEDIA_ID_CHARS: 200,
-  MAX_COUNTED_MEDIA: 200,
-  MAX_COUNTED_PAGES: 200,
-} as const;
+export {
+  DESCRIPTION_COMMENT_BOUNDS,
+  type DescriptionCommentAnchors,
+  descriptionCommentAnchorsSchema,
+} from "@repo/wire/tasks";
 
 export const DESCRIPTION_COMMENT_SCOPE = {
   WORDS: "words",
@@ -75,11 +68,6 @@ export const descriptionCommentWordsSchema = EffectSchema.String.check(
 const descriptionCommentClientKeySchema = filledText(
   DESCRIPTION_COMMENT_BOUNDS.MAX_CLIENT_KEY_CHARS,
 );
-
-const descriptionCommentSpanSchema = EffectSchema.Struct({
-  from: countedNumber,
-  to: countedNumber,
-});
 
 const descriptionCommentWriterSchema = EffectSchema.Struct({
   actor: literalsReadingUnknown(
@@ -387,17 +375,6 @@ export const descriptionCommentThreadAnswerSchema = EffectSchema.Union([
 ]);
 
 export type DescriptionCommentThreadAnswer = typeof descriptionCommentThreadAnswerSchema.Type;
-
-export const descriptionCommentAnchorsSchema = EffectSchema.Struct({
-  anchors: EffectSchema.Array(
-    EffectSchema.Struct({ thread: wireUuidSchema, ...descriptionCommentSpanSchema.fields }),
-  ).check(EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_THREADS_PER_DESCRIPTION)),
-  carried: EffectSchema.Array(wireUuidSchema).check(
-    EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_THREADS_PER_DESCRIPTION),
-  ),
-});
-
-export type DescriptionCommentAnchors = typeof descriptionCommentAnchorsSchema.Type;
 
 export const DESCRIPTION_COMMENT_TOOL = {
   READ: "read_comments",

@@ -1,5 +1,6 @@
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
+import { taskFileQueryFields } from "@repo/wire/task-files";
 import { Schema as EffectSchema, SchemaTransformation } from "effect";
 import {
   githubConnectAnswerSchema,
@@ -33,7 +34,6 @@ import {
   workspaceTokenRepositoryRequestSchema,
 } from "../workspace-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
-import { taskFileQueryFields } from "./task-files.js";
 
 const CLAIM_BODY_BYTES = 1_024;
 

@@ -8,11 +8,7 @@ import { agentBrowserTabsContract } from "./contract/agent-browser-tabs.js";
 import { descriptionCommentsContract } from "./contract/description-comments.js";
 import { githubContract } from "./contract/github.js";
 import { mediaCommentsContract } from "./contract/media-comments.js";
-import { repositoryPinsContract } from "./contract/repository-pins.js";
-import { taskFilesContract } from "./contract/task-files.js";
-import { taskFollowersContract } from "./contract/task-followers.js";
-import { taskSectionsContract } from "./contract/task-sections.js";
-import { tasksContract } from "./contract/tasks.js";
+import { operationsContract } from "./contract/operations.js";
 import {
   descriptionAttachmentTypeSchema,
   descriptionFileDataUrlSchema,
@@ -354,10 +350,10 @@ export const TASK_BLOCK_RENAMES = {
 } as const;
 
 const declaredTaskCalls = {
-  tasks: tasksContract,
-  files: taskFilesContract,
-  sections: taskSectionsContract,
-  pins: repositoryPinsContract,
+  tasks: operationsContract.tasks,
+  files: operationsContract.taskFiles,
+  sections: operationsContract.taskSections,
+  pins: operationsContract.repositoryPins,
   repositories: githubContract.repositories,
   repositoryFile: githubContract.repositoryFile,
   repositoryTree: githubContract.repositoryTree,
@@ -439,7 +435,7 @@ export const TASK_BLOCK_FAILURE = {
 } as const;
 
 const BLOCK_CALL_FAILURES = Object.values(
-  failureSetOf(tasksContract.block, { as: TASK_BLOCK_RENAMES }),
+  failureSetOf(operationsContract.tasks.block, { as: TASK_BLOCK_RENAMES }),
 );
 
 export type BlockCallFailure = (typeof BLOCK_CALL_FAILURES)[number];
@@ -455,7 +451,7 @@ export const tasksBlockAnswerSchema = EffectSchema.Union([
 export type TasksBlockAnswer = typeof tasksBlockAnswerSchema.Type;
 
 const PARENT_CALL_FAILURES = Object.values(
-  failureSetOf(tasksContract.parent, { as: TASK_RENAMES }),
+  failureSetOf(operationsContract.tasks.parent, { as: TASK_RENAMES }),
 );
 
 export type ParentCallFailure = (typeof PARENT_CALL_FAILURES)[number];
@@ -467,7 +463,7 @@ export const tasksSetParentAnswerSchema = EffectSchema.Union([
 
 export type TasksSetParentAnswer = typeof tasksSetParentAnswerSchema.Type;
 
-export const FOLLOWER_CALL_FAILURE = failureSetOf(taskFollowersContract);
+export const FOLLOWER_CALL_FAILURE = failureSetOf(operationsContract.taskFollowers);
 
 const FOLLOWER_CALL_FAILURES = Object.values(FOLLOWER_CALL_FAILURE);
 
@@ -483,12 +479,12 @@ export const tasksFollowersAnswerSchema = EffectSchema.Union([
 
 export type TasksFollowersAnswer = typeof tasksFollowersAnswerSchema.Type;
 
-export const tasksMachinesAnswerSchema = answerView(taskFollowersContract.machines);
+export const tasksMachinesAnswerSchema = answerView(operationsContract.taskFollowers.machines);
 
 export type TasksMachinesAnswer = typeof tasksMachinesAnswerSchema.Type;
 
 const RELATION_CALL_FAILURES = Object.values(
-  failureSetOf(tasksContract.relation, { as: TASK_BLOCK_RENAMES }),
+  failureSetOf(operationsContract.tasks.relation, { as: TASK_BLOCK_RENAMES }),
 );
 
 export type RelationCallFailure = (typeof RELATION_CALL_FAILURES)[number];
@@ -759,7 +755,7 @@ export const tasksPictureKeepParamsSchema = EffectSchema.Struct({
 
 export const PICTURE_KEEP_FAILURE = {
   TOO_MANY: "too-many",
-  ...failureSetOf(taskFilesContract.keepPicture),
+  ...failureSetOf(operationsContract.taskFiles.keepPicture),
 } as const;
 
 export const tasksPictureKeepAnswerSchema = EffectSchema.Union([

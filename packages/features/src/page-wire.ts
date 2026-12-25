@@ -1,27 +1,32 @@
-import { optionalReadingUnknown } from "@repo/wire";
-import { Schema as EffectSchema } from "effect";
-import { countedNumber, wireUuidSchema } from "./service-wire.js";
+import { PAGE_OWNER, type PageOwner, type PagePlace } from "@repo/wire/task-files";
+
+export {
+  agentPagePlaceSchema,
+  PAGE_BOUNDS,
+  PAGE_OWNER,
+  PAGE_SHOWER,
+  type PageLine,
+  type PageOwner,
+  type PagePlace,
+  type PageShower,
+  type PageVersion,
+  type PageWrite,
+  pageLineSchema,
+  pagePlaceSchema,
+  pageShowerSchema,
+  pageTitleSchema,
+  pageVersionNumberSchema,
+  pageWriteSchema,
+  taskPagePlaceSchema,
+  taskPagesAnswerSchema,
+  taskPageVersionAnswerSchema,
+} from "@repo/wire/task-files";
 
 export const SHOW_PAGE_TOOL_NAME = "show_page";
 
 export const READ_PAGE_VERSION = {
   NEWEST: "newest",
 } as const;
-
-export const PAGE_BOUNDS = {
-  MAX_TITLE_CHARS: 80,
-  MAX_HTML_CHARS: 1024 * 1024,
-} as const;
-
-export const pageTitleSchema = EffectSchema.String.check(
-  EffectSchema.isNonEmpty(),
-  EffectSchema.isMaxLength(PAGE_BOUNDS.MAX_TITLE_CHARS),
-);
-
-const pageHtmlSchema = EffectSchema.String.check(
-  EffectSchema.isNonEmpty(),
-  EffectSchema.isMaxLength(PAGE_BOUNDS.MAX_HTML_CHARS),
-);
 
 export const PAGE_FILE_EXTENSION = ".html";
 
@@ -40,61 +45,6 @@ export function pageFileStem(title: string): string {
   );
 }
 
-export const pageVersionNumberSchema = EffectSchema.Int.check(
-  EffectSchema.isGreaterThanOrEqualTo(1),
-);
-
-export const pageWriteSchema = EffectSchema.Struct({
-  pageId: EffectSchema.optionalKey(wireUuidSchema),
-  title: pageTitleSchema,
-  html: pageHtmlSchema,
-});
-
-export type PageWrite = typeof pageWriteSchema.Type;
-
-export const PAGE_SHOWER = {
-  AGENT: "agent",
-} as const;
-
-export const pageShowerSchema = EffectSchema.Struct({
-  kind: EffectSchema.Literal(PAGE_SHOWER.AGENT),
-  agentId: wireUuidSchema,
-});
-
-export type PageShower = typeof pageShowerSchema.Type;
-
-export const pageLineSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  title: pageTitleSchema,
-  version: pageVersionNumberSchema,
-  at: countedNumber,
-  shownBy: optionalReadingUnknown(pageShowerSchema),
-});
-
-export type PageLine = typeof pageLineSchema.Type;
-
-export const taskPagesAnswerSchema = EffectSchema.Struct({
-  pages: EffectSchema.Array(pageLineSchema),
-});
-
-const pageVersionSchema = EffectSchema.Struct({
-  ...pageLineSchema.fields,
-  html: pageHtmlSchema,
-});
-
-export type PageVersion = typeof pageVersionSchema.Type;
-
-export const taskPageVersionAnswerSchema = EffectSchema.Struct({ page: pageVersionSchema });
-
-export const PAGE_OWNER = {
-  TASK: "task",
-  AGENT: "agent",
-} as const;
-
-export type PageOwner =
-  | { readonly kind: typeof PAGE_OWNER.TASK; readonly taskId: string }
-  | { readonly kind: typeof PAGE_OWNER.AGENT; readonly agentId: string };
-
 export function taskPageOwner(taskId: string): PageOwner {
   return { kind: PAGE_OWNER.TASK, taskId };
 }
@@ -102,14 +52,6 @@ export function taskPageOwner(taskId: string): PageOwner {
 export function agentPageOwner(agentId: string): PageOwner {
   return { kind: PAGE_OWNER.AGENT, agentId };
 }
-
-export const taskPagePlaceSchema = EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString });
-
-export const agentPagePlaceSchema = EffectSchema.Struct({ agentId: EffectSchema.NonEmptyString });
-
-export const pagePlaceSchema = EffectSchema.Union([taskPagePlaceSchema, agentPagePlaceSchema]);
-
-export type PagePlace = typeof pagePlaceSchema.Type;
 
 export function pagePlaceId(place: PagePlace): string {
   return "taskId" in place ? place.taskId : place.agentId;

@@ -1,3 +1,5 @@
+import { MAX_TASK_NUMBER } from "@repo/wire/tasks";
+
 const TASK_FALLBACK_PREFIX = "TASK";
 
 const MAX_PREFIX_CHARS = 4;
@@ -21,8 +23,6 @@ export function taskKeyPrefix(workspaceName: string): string {
 export function taskKey(workspaceName: string, number: number): string {
   return `${taskKeyPrefix(workspaceName)}-${number}`;
 }
-
-export const MAX_TASK_NUMBER = 2_147_483_647;
 
 const STRICT_PREFIX = String.raw`[\p{Lu}\p{N}]{1,4}`;
 

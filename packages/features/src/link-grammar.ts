@@ -12,6 +12,8 @@ import { inAppScheme, isLinkHome, LINK_ORIGIN, RESERVED_WORKSPACE_SLUGS } from "
 import { parsedUrl } from "./parsed-url.js";
 import { taskNumberIn, writtenTaskKeyOf } from "./workspace-key.js";
 
+export { commitShaSchema } from "@repo/wire";
+
 export const LINK_DESTINATION = {
   HOME: "home",
   BOARD: "board",
@@ -124,12 +126,6 @@ const ANCHOR = /^[\p{L}\p{M}\p{N}\p{Pc}-]+$/u;
 export const GITHUB_ORIGIN = `https://${GITHUB_HOST}`;
 
 export const GITHUB_DEFAULT_BRANCH = "HEAD";
-
-export const commitShaSchema = EffectSchema.String.check(
-  EffectSchema.isMinLength(40),
-  EffectSchema.isMaxLength(40),
-  EffectSchema.isPattern(/^[0-9a-f]{40}$/u),
-);
 
 export { githubRepositoryFullNameSchema };
 
