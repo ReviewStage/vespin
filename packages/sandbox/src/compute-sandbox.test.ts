@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Predicate } from "effect";
+import { Duration, Effect, Fiber, Predicate, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { computeSandbox } from "./compute-sandbox.js";
@@ -1100,5 +1100,49 @@ it.effect("a hung sandbox get fails as unavailable after its read bound", () =>
     expect(Predicate.isTagged(failure, "SandboxUnavailable")).toBe(true);
     expect(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable).toBe(true);
     expect(detailOf(failure)).toContain("outlasted");
+  }),
+);
+
+it.effect("a command's spans name its provider and leg, and nothing it ran or wrote", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      run: () => ({ exitCode: 0, stdout: SECRET, stderr: SECRET }),
+    });
+
+    const service = computeSandbox(memory.provider, {
+      name: "fixture-provider",
+      vcpus: 2,
+      files: memoryFileBytes,
+      sessionOf: memorySessionOf,
+      commands: memory.commands,
+    });
+
+    const spans: Tracer.NativeSpan[] = [];
+
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+
+        return span;
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    yield* service
+      .run(opened, { command: "echo", args: [SECRET], env: { SECRET } })
+      .pipe(Effect.withTracer(tracer));
+
+    const legOf = (leg: string) => ({ "sandbox.provider": "fixture-provider", "sandbox.leg": leg });
+
+    expect(
+      spans.map(({ name, attributes }) => ({ name, attributes: Object.fromEntries(attributes) })),
+    ).toEqual(
+      ["lookup", "lookup", "call", "wait", "output"].map((leg) => ({
+        name: "web/sandboxCommand",
+        attributes: legOf(leg),
+      })),
+    );
   }),
 );

@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
   createAutomation,
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
-import { readTaskHeader, updateTask } from "@repo/database/models/task-store";
+import { readTaskHeader } from "@repo/database/models/task-store";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, startTask, updateTask } from "@repo/database/testing";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -227,7 +228,7 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
         const taskId = defined(agent.taskId);
 
-        const before = Option.getOrThrow(yield* readTaskHeader(owner, taskId));
+        const before = Option.getOrThrow(yield* readTaskHeader(yield* memberDb(owner), taskId));
         expect(before.name).toBe("Bugfix trigger · Dec 11, 20:34 UTC");
 
         const { model, calls } = scriptedTitleModel("Fix ENG-1492 save crash");
@@ -243,7 +244,7 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         expect(sent.system).toContain("Trigger payload");
 
         const titledAgent = Option.getOrThrow(yield* readAgent(owner, agentId));
-        const titledTask = Option.getOrThrow(yield* readTaskHeader(owner, taskId));
+        const titledTask = Option.getOrThrow(yield* readTaskHeader(yield* memberDb(owner), taskId));
         expect(titledAgent.title).toBe("Fix ENG-1492 save crash");
         expect(titledTask.name).toBe("Fix ENG-1492 save crash");
       }),
@@ -266,7 +267,7 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         );
 
         const fallbackTask = Option.getOrThrow(
-          yield* readTaskHeader(owner, defined(failedAgent.taskId)),
+          yield* readTaskHeader(yield* memberDb(owner), defined(failedAgent.taskId)),
         );
 
         expect(fallbackTask.name).toBe("Bugfix trigger · Dec 11, 20:34 UTC");
@@ -285,9 +286,9 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         expect(Option.getOrThrow(yield* readAgent(owner, editedAgentId)).title).toBe(
           "Fix ENG-1492 save crash",
         );
-        expect(Option.getOrThrow(yield* readTaskHeader(owner, editedTaskId)).name).toBe(
-          "Custom triage title",
-        );
+        expect(
+          Option.getOrThrow(yield* readTaskHeader(yield* memberDb(owner), editedTaskId)).name,
+        ).toBe("Custom triage title");
 
         const manualTask = yield* startTask(owner, {
           name: "Bugfix trigger · Dec 11, 20:34 UTC",
@@ -323,9 +324,9 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         expect(Option.getOrThrow(yield* readAgent(owner, created.id)).title).toBe(
           "Fix ENG-1492 save crash",
         );
-        expect(Option.getOrThrow(yield* readTaskHeader(owner, manualTask.id)).name).toBe(
-          "Bugfix trigger · Dec 11, 20:34 UTC",
-        );
+        expect(
+          Option.getOrThrow(yield* readTaskHeader(yield* memberDb(owner), manualTask.id)).name,
+        ).toBe("Bugfix trigger · Dec 11, 20:34 UTC");
       }),
   );
 
@@ -376,7 +377,9 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
           "Mail unread dots",
         );
         expect(
-          Option.getOrThrow(yield* readTaskHeader(owner, defined(generated.taskId))).name,
+          Option.getOrThrow(
+            yield* readTaskHeader(yield* memberDb(owner), defined(generated.taskId)),
+          ).name,
         ).toBe("Mail unread dots");
 
         for (const kept of ["macOS crash on wake", "Build: notes app"]) {
@@ -464,7 +467,11 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         expect(outcome?.status).toBe(AUTOMATION_RUN_STATUS.STARTED);
         const agentId = outcome?.status === AUTOMATION_RUN_STATUS.STARTED ? outcome.agentId : "";
         const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
-        const runTask = Option.getOrThrow(yield* readTaskHeader(owner, defined(agent.taskId)));
+
+        const runTask = Option.getOrThrow(
+          yield* readTaskHeader(yield* memberDb(owner), defined(agent.taskId)),
+        );
+
         expect(agent.title).toBe("#42 Fix webhook titling");
         expect(runTask.name).toBe("#42 Fix webhook titling");
       }),

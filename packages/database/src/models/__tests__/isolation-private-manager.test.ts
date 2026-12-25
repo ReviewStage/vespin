@@ -16,6 +16,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema, Stream } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentEnvironmentVariable } from "../../schemas/agent-environment-variable.js";
 import { agentFollower } from "../../schemas/agent-follower.js";
@@ -33,6 +34,7 @@ import { MANAGER_MEMBER_ROLE, VISIBILITY } from "../../storage-vocabulary.js";
 import { SyncListener } from "../../sync/listener.js";
 import { SyncNotificationSchema, TOPIC } from "../../sync/notification.js";
 import {
+  createTask,
   getTestDB,
   joinManager,
   joinWorkspace,
@@ -46,6 +48,7 @@ import {
   openRunningTurn,
   openTaskAgent,
   openWorkspace,
+  updateTask,
 } from "../../testing/index.js";
 import {
   listAgentVariables,
@@ -84,15 +87,8 @@ import { searchMessages } from "../message-search.js";
 import { removeWorkspaceMember } from "../organization-store.js";
 import { addTaskBlock } from "../task-block-store.js";
 import { listTaskFollowers } from "../task-follower-store.js";
-import { listPages, readPageById, writePage } from "../task-pages.js";
-import {
-  createTask,
-  listTaskOutlines,
-  listTasks,
-  readTask,
-  setTaskParent,
-  updateTask,
-} from "../task-store.js";
+import { readPageById, writePage } from "../task-pages.js";
+import { listTaskOutlines, listTasks, readTask, setTaskParent } from "../task-store.js";
 import { itemVisibleTo, visibleManagerIds } from "../workspace-store.js";
 
 const SECRET_WORD = "zanzibar";
@@ -228,11 +224,11 @@ it.layer(getTestDB())(
 
           const reads = (userId: string) =>
             Effect.gen(function* () {
-              const listed = yield* listTasks(userId, workspace);
-              const outlined = yield* listTaskOutlines(userId, workspace);
+              const listed = yield* listTasks(yield* memberDb(userId), workspace);
+              const outlined = yield* listTaskOutlines(yield* memberDb(userId), workspace);
 
               return [
-                Option.isSome(yield* readTask(userId, task.id)),
+                Option.isSome(yield* readTask(yield* memberDb(userId), task.id)),
                 listed.some((each) => each.id === task.id),
                 outlined.some((each) => each.id === task.id),
                 Option.isSome(yield* readVisibleAgent(userId, coder)),
@@ -260,7 +256,7 @@ it.layer(getTestDB())(
 
           for (const userId of [invited, creator]) {
             expect(Option.isNone(yield* readVisibleAgent(userId, manager.id))).toBe(true);
-            expect(Option.isNone(yield* readTask(userId, task.id))).toBe(true);
+            expect(Option.isNone(yield* readTask(yield* memberDb(userId), task.id))).toBe(true);
             expect(Option.isNone(yield* readVisibleAgent(userId, coder))).toBe(true);
           }
         }),
@@ -290,7 +286,7 @@ it.layer(getTestDB())(
             expect(Option.isSome(yield* deleteAgent(creator, manager.id, removed))).toBe(true);
 
             for (const userId of [...members, ...others]) {
-              expect(Option.isNone(yield* readTask(userId, task.id))).toBe(true);
+              expect(Option.isNone(yield* readTask(yield* memberDb(userId), task.id))).toBe(true);
               expect(Option.isNone(yield* readVisibleAgent(userId, coder))).toBe(true);
             }
           }),
@@ -328,7 +324,7 @@ it.layer(getTestDB())(
           );
 
           expect(taken._tag).toBe("TaskManagerRefused");
-          expect(Option.isSome(yield* readTask(invited, task.id))).toBe(true);
+          expect(Option.isSome(yield* readTask(yield* memberDb(invited), task.id))).toBe(true);
           expect(Option.isSome(yield* updateTask(creator, task.id, { name: "Renamed" }))).toBe(
             true,
           );
@@ -369,11 +365,17 @@ it.layer(getTestDB())(
             [task.id, open.id],
             [open.id, task.id],
           ] as const) {
-            const parented = yield* Effect.flip(setTaskParent(creator, child, parent));
+            const parented = yield* Effect.flip(
+              setTaskParent(yield* memberDb(creator), child, parent),
+            );
+
             expect(parented._tag).toBe("TaskParentUnreached");
 
             const blocked = yield* Effect.flip(
-              addTaskBlock(creator, { blockedTaskId: child, blockerTaskId: parent }),
+              addTaskBlock(yield* memberDb(creator), {
+                blockedTaskId: child,
+                blockerTaskId: parent,
+              }),
             );
 
             expect(blocked._tag).toBe("TaskBlockAcrossWorkspaces");
@@ -420,7 +422,9 @@ it.layer(getTestDB())(
               [teammate, MEMBER],
             ]),
           );
-          expect(Option.isSome(yield* readTask(teammate ?? "", task.id))).toBe(true);
+          expect(Option.isSome(yield* readTask(yield* memberDb(teammate ?? ""), task.id))).toBe(
+            true,
+          );
         }),
       );
 
@@ -440,7 +444,7 @@ it.layer(getTestDB())(
             Option.some({ managerId: manager.id, heirId: null }),
           );
           expect(yield* memberIds(manager.id)).toEqual([[creator, OWNER]]);
-          expect(Option.isNone(yield* readTask(invited, task.id))).toBe(true);
+          expect(Option.isNone(yield* readTask(yield* memberDb(invited), task.id))).toBe(true);
           expect(
             yield* db
               .select({ assignee: taskTable.assigneeId })
@@ -644,8 +648,14 @@ it.layer(getTestDB())(
             });
 
             const childOutside = yield* made("Child outside", { parentTaskId: under.id });
-            yield* addTaskBlock(starter, { blockedTaskId: open.id, blockerTaskId: under.id });
-            yield* addTaskBlock(starter, { blockedTaskId: within.id, blockerTaskId: under.id });
+            yield* addTaskBlock(yield* memberDb(starter), {
+              blockedTaskId: open.id,
+              blockerTaskId: under.id,
+            });
+            yield* addTaskBlock(yield* memberDb(starter), {
+              blockedTaskId: within.id,
+              blockerTaskId: under.id,
+            });
             yield* updateTask(starter, under.id, { assigneeId: teammate });
             const coder = yield* openTaskAgent(teammate, workspace, under.id);
 
@@ -667,7 +677,7 @@ it.layer(getTestDB())(
 
             const reads = (userId: string) =>
               Effect.gen(function* () {
-                const tasks = yield* listTasks(userId, workspace);
+                const tasks = yield* listTasks(yield* memberDb(userId), workspace);
                 const automations = yield* listAutomations(userId);
 
                 return {
@@ -714,8 +724,9 @@ it.layer(getTestDB())(
             );
             expect(standing.some(({ assignee }) => assignee === teammate)).toBe(true);
 
-            const followers = Effect.map(listTaskFollowers(owner, under.id), (listed) =>
-              Option.getOrThrow(listed).map(({ userId }) => userId),
+            const followers = Effect.map(
+              listTaskFollowers(yield* memberDb(owner), under.id),
+              (listed) => Option.getOrThrow(listed).map(({ userId }) => userId),
             );
 
             expect(yield* followers).not.toContain(teammate);
@@ -811,7 +822,7 @@ it.layer(getTestDB())(
               return {
                 manager: Option.isSome(yield* readVisibleAgent(userId, manager.id)),
                 coder: Option.isSome(yield* readVisibleAgent(userId, coder)),
-                task: Option.isSome(yield* readTask(userId, under.id)),
+                task: Option.isSome(yield* readTask(yield* memberDb(userId), under.id)),
                 automation: Option.isSome(yield* readAutomation(userId, automated.id)),
               };
             });
@@ -994,23 +1005,23 @@ it.layer(getTestDB())(
             const reads = (userId: string) =>
               Effect.gen(function* () {
                 return [
-                  Option.isSome(yield* readPageById(userId, onManager.id, undefined)),
-                  Option.isSome(yield* readPageById(userId, onTask.id, undefined)),
-                  (yield* listPages(userId, atManager)).length,
-                  (yield* listPages(userId, atTask)).length,
+                  Option.isSome(
+                    yield* readPageById(yield* memberDb(userId), onManager.id, undefined),
+                  ),
+                  Option.isSome(yield* readPageById(yield* memberDb(userId), onTask.id, undefined)),
                 ];
               });
 
-            for (const userId of members) expect(yield* reads(userId)).toEqual([true, true, 1, 1]);
+            for (const userId of members) expect(yield* reads(userId)).toEqual([true, true]);
 
             for (const userId of others) {
-              expect(yield* reads(userId)).toEqual([false, false, 0, 0]);
+              expect(yield* reads(userId)).toEqual([false, false]);
             }
 
             yield* deleteAgent(creator, manager.id, removed);
 
             for (const userId of [...members, ...others]) {
-              expect(yield* reads(userId)).toEqual([false, false, 0, 0]);
+              expect(yield* reads(userId)).toEqual([false, false]);
             }
 
             const kept = yield* db

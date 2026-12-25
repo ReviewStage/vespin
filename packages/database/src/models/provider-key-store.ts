@@ -398,6 +398,7 @@ const updatePlanStatus = SqlSchema.void({
     status: PlanStatusSchema,
     limitResetsAt: Schema.NullOr(Schema.Date),
     savedBy: Schema.Date,
+    statusBy: Schema.Date,
     now: Schema.Date,
   }),
   execute: (write) =>
@@ -415,7 +416,7 @@ const updatePlanStatus = SqlSchema.void({
               ? [
                   ne(accountProviderKey.status, PROVIDER_KEY_STATUS.VERIFIED),
                   ne(accountProviderKey.status, PROVIDER_KEY_STATUS.INVALID),
-                  lte(accountProviderKey.statusAt, write.savedBy),
+                  lte(accountProviderKey.statusAt, write.statusBy),
                 ]
               : []),
           ),
@@ -489,6 +490,7 @@ const replacePlanUsage = SqlSchema.void({
     windows: Schema.Array(UsageWindowSchema),
     resetCredits: Schema.NullOr(ResetCreditsSchema),
     askedAt: Schema.Date,
+    savedBy: Schema.optionalKey(Schema.Date),
   }),
   execute: (write) =>
     Database.use((db) =>
@@ -503,6 +505,9 @@ const replacePlanUsage = SqlSchema.void({
           and(
             eq(accountProviderKey.userId, write.userId),
             eq(accountProviderKey.id, write.subscriptionId),
+            ...(write.savedBy === undefined
+              ? []
+              : [lte(accountProviderKey.createdAt, write.savedBy)]),
             or(
               isNull(accountProviderKey.usageHeardAt),
               lte(accountProviderKey.usageHeardAt, write.askedAt),
@@ -859,6 +864,7 @@ interface PlanStatusWrite {
   readonly status: PlanStatus;
   readonly limitResetsAt: Date | undefined;
   readonly savedBy: Date;
+  readonly statusBy?: Date;
   readonly now: Date;
   readonly subscriptionId: string;
 }
@@ -866,6 +872,7 @@ interface PlanStatusWrite {
 export function setPlanStatus(write: PlanStatusWrite): TaskStoreEffect<void> {
   return updatePlanStatus({
     ...write,
+    statusBy: write.statusBy ?? write.savedBy,
     limitResetsAt:
       write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED ? (write.limitResetsAt ?? null) : null,
   });
@@ -900,8 +907,16 @@ export function setPlanUsageWindows(
   windows: readonly StoredUsageWindow[],
   askedAt: Date,
   resetCredits: StoredResetCredits | null = null,
+  savedBy?: Date,
 ): TaskStoreEffect<void> {
-  return replacePlanUsage({ userId, subscriptionId, windows, resetCredits, askedAt });
+  return replacePlanUsage({
+    userId,
+    subscriptionId,
+    windows,
+    resetCredits,
+    askedAt,
+    ...(savedBy === undefined ? undefined : { savedBy }),
+  });
 }
 
 export function listEveryProviderKeyRow(): TaskStoreEffect<readonly OwnedProviderKeyRow[]> {

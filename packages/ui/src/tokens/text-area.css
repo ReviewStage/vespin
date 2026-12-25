@@ -1,0 +1,50 @@
+:root {
+  --ui-ta-title: light-dark(#171717, #ededed);
+  --ui-ta-ink: light-dark(#171717, #ededed);
+  --ui-ta-subtle: light-dark(#8f8f8f, #8b8b92);
+  --ui-ta-faint: light-dark(#b5b5b5, #5c5c63);
+  --ui-ta-icon: light-dark(#8f8f8f, #8b8b92);
+  --ui-ta-text: light-dark(#404040, #c8c8cc);
+  --ui-ta-surface: light-dark(#ffffff, #19191b);
+  --ui-ta-line: light-dark(#e6e6e8, #2a2a2e);
+  --ui-ta-edge: light-dark(#d4d4d8, #3a3a40);
+  --ui-ta-edge-focus: light-dark(#b4b4bb, #4e4e55);
+  --ui-ta-wash: light-dark(#f4f4f5, #26262a);
+  --ui-ta-readonly: light-dark(#fafafa, #151517);
+  --ui-ta-danger: light-dark(#c4320a, #ff8a7a);
+  --ui-ta-danger-edge: light-dark(#ff8a7a, color-mix(in srgb, #ff6b5f 45%, transparent));
+  --ui-ta-danger-edge-focus: light-dark(#f04438, rgba(255, 99, 105, 0.75));
+  --ui-ta-danger-wash: light-dark(
+    color-mix(in srgb, #f04438 4%, transparent),
+    color-mix(in srgb, #ff6b5f 6%, transparent)
+  );
+  --ui-ta-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
+  --ui-ta-drop: 0 1px 2px rgba(0, 0, 0, 0.04);
+
+  --ui-ta-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-ta-nudge-duration: 320ms;
+  --ui-ta-message-duration: 260ms;
+
+  --ui-ta-fs: 13.5px;
+  --ui-ta-lh: 21px;
+  --ui-ta-label-size: 13px;
+  --ui-ta-small-size: 12px;
+  --ui-ta-message-size: 12.5px;
+  --ui-ta-expand-radius: 7px;
+  --ui-ta-pad-block: 8px;
+  --ui-ta-pad-inline: 12px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-ta-fs: 16px;
+    --ui-ta-lh: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-ta-nudge-duration: 1ms;
+    --ui-ta-message-duration: 1ms;
+  }
+}

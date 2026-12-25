@@ -1,8 +1,9 @@
+import { orderedLiveParts } from "@repo/features/live-read";
 import { SIDEBAR_READ, type SidebarRows, sidebarRowsOfLive } from "@repo/features/sidebar-live";
 import {
   WORKSPACES_READ,
   type WorkspacesLiveAnswer,
-  workspacesOfLiveRows,
+  workspacesOf,
 } from "@repo/features/workspace-live";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { type Effect, type Schema, Stream } from "effect";
@@ -35,7 +36,9 @@ export function workspacesMoves(
   dependencies: LiveReadDependencies<WorkspacesLiveAnswer>,
   first: FirstRead<WorkspacesLiveAnswer>,
 ): Stream.Stream<readonly Workspace[], LiveBroken> {
-  return liveMoves(dependencies, first, WORKSPACES_READ.rows, workspacesOfLiveRows);
+  return liveMoves(dependencies, first, WORKSPACES_READ.rows, (rows) =>
+    workspacesOf(orderedLiveParts(WORKSPACES_READ, rows)),
+  );
 }
 
 type SidebarPart = "sections" | "entries" | "agentEntries" | "pins";

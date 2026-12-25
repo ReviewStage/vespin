@@ -125,7 +125,7 @@ export const personPageRead = bindLiveRead(PERSON_PAGE_READ, {
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   statements: (params, reached) => ({
     counts: personCounts(params, reached),
-    ...subjectStatements(params.userId, reached, personSubject(params, reached)),
+    ...subjectStatements(params.userId, personSubject(params, reached)),
   }),
   delta: {
     ...personDelta,

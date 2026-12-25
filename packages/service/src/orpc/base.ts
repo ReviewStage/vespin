@@ -9,7 +9,7 @@ import {
 } from "@orpc/server";
 import type { ResponseHeadersHandlerPluginContext } from "@orpc/server/plugins";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { type ScopedDatabase, scopedDb } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, type ScopedDatabase, scopedDb } from "@repo/database/core/scoped-db";
 import { TxidRowSchema } from "@repo/database/core/txid";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
@@ -74,8 +74,11 @@ export interface MemberCaller extends HostedCaller {
   readonly viewer: Viewer;
 }
 
-type AccountContext<Caller extends MemberCaller> = Caller & {
-  readonly db: ScopedDatabase;
+type AccountContext<
+  Caller extends MemberCaller,
+  Db extends ScopedDatabase = MemberDatabase,
+> = Caller & {
+  readonly db: Db;
 } & WithEffectContext<WebServices>;
 
 export interface HostedSessionCaller extends MemberCaller {
@@ -158,11 +161,16 @@ const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServic
   });
 });
 
-function forViewer<Caller extends MemberCaller>(
+function scopedDbOf(context: HostedContext) {
+  return scopedDb(Context.get(context["effect/context"], Database));
+}
+
+function forViewer<Caller extends MemberCaller, Db extends ScopedDatabase>(
   context: HostedContext,
   caller: Caller,
-): AccountContext<Caller> {
-  const { userId, viewer } = caller;
+  db: Db,
+): AccountContext<Caller, Db> {
+  const { userId } = caller;
   const services = context["effect/context"];
 
   for (const lane of Option.toArray(Context.getOption(services, LaneCaller)))
@@ -170,7 +178,7 @@ function forViewer<Caller extends MemberCaller>(
 
   return {
     ...caller,
-    db: scopedDb(Context.get(services, Database)).for(viewer),
+    db,
     "effect/context": Context.add(services, References.CurrentLogAnnotations, {
       ...Context.get(services, References.CurrentLogAnnotations),
       userId,
@@ -179,7 +187,11 @@ function forViewer<Caller extends MemberCaller>(
 }
 
 function forMember(context: HostedContext, userId: string): AccountContext<MemberCaller> {
-  return forViewer(context, { userId, viewer: Viewer.cases.Member.make({ userId }) });
+  return forViewer(
+    context,
+    { userId, viewer: Viewer.cases.Member.make({ userId }) },
+    scopedDbOf(context).forMember(userId),
+  );
 }
 
 export type HostedProcedureContext = MergedContext<HostedContext, WithEffectContext<WebServices>>;
@@ -244,12 +256,17 @@ export function actsForDevice(caller: DeviceCaller, deviceId: string): boolean {
 }
 
 export function deviceMiddleware() {
-  return middlewareGen<HostedContext, AccountContext<DeviceCaller>>(function* ({ context, next }) {
+  return middlewareGen<HostedContext, AccountContext<DeviceCaller, ScopedDatabase>>(function* ({
+    context,
+    next,
+  }) {
     if (!hostedCarriesBearer(context.request))
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     const caller = yield* deviceCallerOf(context.request);
 
-    return yield* next({ context: forViewer(context, caller) });
+    return yield* next({
+      context: forViewer(context, caller, scopedDbOf(context).for(caller.viewer)),
+    });
   });
 }
 

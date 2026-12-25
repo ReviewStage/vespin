@@ -23,7 +23,7 @@ function LengthCounters(): React.JSX.Element {
           <LengthCounter length={64} limit={64} />
         </Stack>
       </CatalogSection>
-      <CatalogSection id="length-counter-field" title="Beside the field it counts">
+      <CatalogSection id="length-counter-field" title="Under the field it counts">
         <LimitedField />
       </CatalogSection>
     </>

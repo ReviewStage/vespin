@@ -5,10 +5,15 @@ import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { createAgent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, openedPullRequest, startTask } from "@repo/database/testing";
+import {
+  createTask,
+  DEVICE_LAYOUT,
+  getTestDB,
+  openedPullRequest,
+  startTask,
+} from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {

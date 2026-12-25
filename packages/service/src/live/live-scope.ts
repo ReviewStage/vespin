@@ -1,14 +1,39 @@
 import { type LiveStatement, liveStatementOf } from "@repo/database/core/live-statement";
-import { Database, queryBuilder } from "@repo/database/core/query";
-import { agentScope, itemScope, taskScope, workspaceScope } from "@repo/database/core/scope";
+import {
+  Database,
+  type DatabaseServices,
+  queryBuilder,
+  type StoreFailure,
+} from "@repo/database/core/query";
+import {
+  agentScope,
+  attachmentScope,
+  automationScope,
+  itemScope,
+  pageScope,
+  taskScope,
+  workspaceScope,
+} from "@repo/database/core/scope";
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { task } from "@repo/database/schemas/task";
+import { taskPageVersion } from "@repo/database/schemas/task-page";
 import type { SyncTable } from "@repo/database/sync/sync-table";
-import { agentSync, inboxItemSync, memberSync, taskSync } from "@repo/database/sync/tables";
+import {
+  agentSync,
+  attachmentSync,
+  automationSync,
+  inboxItemSync,
+  managerMemberSync,
+  memberSync,
+  taskPageVersionSync,
+  taskSync,
+} from "@repo/database/sync/tables";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { Viewer } from "@repo/wire";
-import { and, eq, exists, not, type SQL, sql } from "drizzle-orm";
-import { Effect, type Option } from "effect";
+import { and, eq, exists, isNull, not, notExists, or, type SQL, sql } from "drizzle-orm";
+import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { lostReach, TASK_ADMISSION_TABLES } from "./reads/task-reach.js";
@@ -18,19 +43,108 @@ interface ScopeTables {
   readonly admission: readonly SyncTable[];
 }
 
-export interface LiveRowScope extends ScopeTables {
-  reached(viewer: Viewer, id: string): SQL;
+export interface LiveRowScope<Reached = SQL> extends ScopeTables {
+  reached(viewer: Viewer, id: string): Reached & SQL;
   mayLose(id: string, moved: SyncMoved): boolean;
 }
 
-export interface LiveListScope extends ScopeTables {
-  reached(viewer: Viewer): SQL;
+export interface LiveHome {
+  readonly workspaceId: string;
+  readonly agentId: string;
+  readonly taskId: string | null;
+}
+
+type LiveHomeRead = Effect.Effect<Option.Option<LiveHome>, StoreFailure, DatabaseServices>;
+
+export interface LiveHomeScope extends LiveRowScope {
+  home(id: string, reached: SQL): LiveHomeRead;
+}
+
+export interface LiveListScope<Reached = SQL> extends ScopeTables {
+  reached(viewer: Viewer): Reached;
   lost(userId: string, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
+}
+
+function lostItems(_userId: string, moved: SyncMoved) {
+  const keys = moved.keys(inboxItemSync, inboxItem.id);
+
+  if (keys.length === 0) return undefined;
+
+  return liveStatementOf(
+    queryBuilder
+      .select({ id: sql<string>`moved.id`.as("id") })
+      .from(sql`jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(id)`)
+      .where(
+        notExists(
+          queryBuilder
+            .select({ one: inboxItem.id })
+            .from(inboxItem)
+            .where(sql`${inboxItem.id} = moved.id::uuid`),
+        ),
+      ),
+  );
 }
 
 const ONE = { one: sql`1` };
 
 const ONE_ROW = sql`(select 1) as "one"`;
+
+function throughItsTask(viewer: Viewer): SQL | undefined {
+  const taskReached = exists(
+    queryBuilder
+      .select(ONE)
+      .from(task)
+      .where(and(eq(task.id, agentTable.taskId), taskScope(viewer))),
+  );
+
+  return or(isNull(agentTable.taskId), taskReached);
+}
+
+function managersReached(viewer: Viewer): SQL {
+  return (
+    and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentScope(viewer), throughItsTask(viewer)) ??
+    sql`false`
+  );
+}
+
+function agentReached(viewer: Viewer, id: string, also?: SQL): SQL {
+  return exists(
+    queryBuilder
+      .select(ONE)
+      .from(agentTable)
+      .where(and(eq(agentTable.id, id), also, agentScope(viewer), throughItsTask(viewer))),
+  );
+}
+
+function managerHome(id: string, reached: SQL): LiveHomeRead {
+  const home = Database.use((db) =>
+    db
+      .select({
+        workspaceId: agentTable.organizationId,
+        agentId: agentTable.id,
+        taskId: agentTable.taskId,
+      })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, id), reached)),
+  );
+
+  return Effect.map(home, ([row]) => Option.fromUndefinedOr(row));
+}
+
+function itemHome(id: string, reached: SQL): LiveHomeRead {
+  const home = Database.use((db) =>
+    db
+      .select({
+        workspaceId: inboxItem.organizationId,
+        agentId: inboxItem.agentId,
+        taskId: inboxItem.taskId,
+      })
+      .from(inboxItem)
+      .where(and(eq(inboxItem.id, id), reached)),
+  );
+
+  return Effect.map(home, ([row]) => Option.fromUndefinedOr(row));
+}
 
 export const LIVE_SCOPE = {
   WORKSPACE: {
@@ -54,15 +168,21 @@ export const LIVE_SCOPE = {
   AGENT: {
     rows: [agentSync, taskSync],
     admission: TASK_ADMISSION_TABLES,
-    reached: (viewer, id) =>
-      exists(
-        queryBuilder
-          .select(ONE)
-          .from(agentTable)
-          .where(and(eq(agentTable.id, id), agentScope(viewer))),
-      ),
-    mayLose: (id, moved) =>
-      moved.keys(agentSync, agentTable.id).includes(id) || moved.keys(taskSync, task.id).length > 0,
+    reached: (viewer, id) => agentReached(viewer, id),
+    mayLose: () => true,
+  },
+  UNTASKED_AGENT: {
+    rows: [agentSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: (viewer, id) => agentReached(viewer, id, isNull(agentTable.taskId)),
+    mayLose: () => true,
+  },
+  MANAGER: {
+    rows: [agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: (viewer, id) => agentReached(viewer, id, eq(agentTable.kind, AGENT_KIND.MANAGER)),
+    mayLose: (id, moved) => moved.keys(agentSync, agentTable.id).includes(id),
+    home: managerHome,
   },
   ITEM: {
     rows: [inboxItemSync, agentSync, taskSync],
@@ -78,6 +198,31 @@ export const LIVE_SCOPE = {
       moved.keys(inboxItemSync, inboxItem.id).includes(id) ||
       moved.keys(agentSync, agentTable.id).length > 0 ||
       moved.keys(taskSync, task.id).length > 0,
+    home: itemHome,
+  },
+  PAGE: {
+    rows: [taskPageVersionSync, agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: (viewer, id) =>
+      exists(
+        queryBuilder
+          .select(ONE)
+          .from(taskPageVersion)
+          .where(and(eq(taskPageVersion.pageId, id), pageScope(viewer))),
+      ),
+    mayLose: () => true,
+  },
+  ATTACHMENT: {
+    rows: [attachmentSync, inboxItemSync, agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: (viewer, id) =>
+      exists(
+        queryBuilder
+          .select(ONE)
+          .from(attachment)
+          .where(and(eq(attachment.id, id), attachmentScope(viewer))),
+      ),
+    mayLose: () => true,
   },
   TASKS: {
     rows: [taskSync, agentSync],
@@ -85,7 +230,39 @@ export const LIVE_SCOPE = {
     reached: taskScope,
     lost: lostReach,
   },
-} as const satisfies Readonly<Record<string, LiveRowScope | LiveListScope>>;
+  MANAGERS: {
+    rows: [agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: managersReached,
+    lost: lostReach,
+  },
+  ITEMS: {
+    rows: [inboxItemSync, agentSync, taskSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: itemScope,
+    lost: lostItems,
+  },
+  TASK_ITEMS: {
+    rows: [inboxItemSync, agentSync, taskSync],
+    admission: [managerMemberSync],
+    reached: itemScope,
+    lost: lostItems,
+  },
+  AUTOMATIONS: {
+    rows: [automationSync],
+    admission: TASK_ADMISSION_TABLES,
+    reached: automationScope,
+    lost: () => undefined,
+  },
+  SELF: {
+    rows: [],
+    admission: [],
+    reached: (viewer: Viewer) => viewer,
+    lost: () => undefined,
+  },
+} as const satisfies Readonly<
+  Record<string, LiveRowScope | LiveHomeScope | LiveListScope | LiveListScope<Viewer>>
+>;
 
 export function admitted(reached: SQL) {
   return Effect.flatMap(
@@ -94,11 +271,11 @@ export function admitted(reached: SQL) {
   );
 }
 
-export function lostStatement(id: string, reached: SQL) {
+export function lostStatement(id: string, reached: SQL | undefined, also?: SQL) {
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`${id}::text` })
       .from(ONE_ROW)
-      .where(not(reached)),
+      .where(or(reached === undefined ? undefined : not(reached), also)),
   );
 }

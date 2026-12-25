@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { deleteTaskSectionIn, writeTaskSections } from "@repo/database/models/task-section-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { emojiSchema } from "@repo/features/emoji-wire";
@@ -110,7 +111,7 @@ export function runCreateSection(
       const userId = callerUserId(call.caller);
       const id = calledId(userId, call.clientKey);
 
-      const written = yield* writeTaskSections(userId, {
+      const written = yield* writeTaskSections(yield* memberDb(userId), {
         kind: TASK_SECTION_WRITE.CREATE,
         id,
         workspaceId: workspace.value,
@@ -159,7 +160,12 @@ export function runDeleteSection(
       }
 
       const userId = callerUserId(call.caller);
-      const deleted = yield* deleteTaskSectionIn(userId, workspace.value, sectionId);
+
+      const deleted = yield* deleteTaskSectionIn(
+        yield* memberDb(userId),
+        workspace.value,
+        sectionId,
+      );
 
       if (Option.isNone(deleted)) return { ...NO_SECTION_DELETED };
 
