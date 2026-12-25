@@ -386,6 +386,10 @@ export * from "./components/port-table/port-table.js";
 
 export * from "./components/portal-fence/portal-fence.js";
 
+export * from "./components/profile-menu/profile-menu.js";
+
+export * from "./components/profile-menu/profile-menu-popover.js";
+
 export * from "./components/progress/progress.js";
 
 export * from "./components/progress-ring/progress-ring.js";

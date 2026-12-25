@@ -4,18 +4,16 @@ import {
   AVATAR_SIZE,
   ErrorState,
   IconButton,
-  Menu,
   NAV_CURRENT,
   NAV_ITEM_VARIANT,
   NavItem,
   NavItemLink,
+  ProfileMenuPopover,
   riseAbove,
   SidebarAccountRow,
   SidebarFoot,
   SidebarIcon,
   SidebarPlaces,
-  TEXT_TONE,
-  Text,
   useMenu,
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
@@ -66,16 +64,14 @@ function AccountFoot({
         <ReplayPrivate>{accountLabel(account)}</ReplayPrivate>
       </NavItem>
       {menu.drawn === undefined ? null : (
-        <Menu
-          label="Account"
+        <ProfileMenuPopover
           menu={menu.drawn}
-          heading={
-            <>
-              <Text>{account.name}</Text>
-              <Text tone={TEXT_TONE.MUTED}>{account.email}</Text>
-            </>
-          }
-          groups={[[{ label: VERB.SIGN_OUT, icon: <LogOutIcon />, onSelect: onSignOut }]]}
+          name={accountLabel(account)}
+          email={account.email}
+          avatar={<AccountAvatar account={account} size={AVATAR_SIZE.CARD} />}
+          items={[
+            { id: "sign-out", label: VERB.SIGN_OUT, icon: <LogOutIcon />, onSelect: onSignOut },
+          ]}
           onClose={menu.close}
         />
       )}

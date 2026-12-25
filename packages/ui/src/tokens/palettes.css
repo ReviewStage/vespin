@@ -217,3 +217,16 @@
   --ui-row-current-fill: var(--ui-color-surface);
   --ui-row-current-edge: 0 0 0 1px var(--ui-color-border), var(--ui-shadow-card);
 }
+
+[data-ui-profile] {
+  --ui-profile-menu-width: 260px;
+  --ui-profile-menu-list-max: 320px;
+  --ui-profile-menu-hairline: 0.5px;
+  --ui-profile-menu-icon-stroke: 1.1px;
+  --ui-profile-menu-label-size: 13px;
+  --ui-profile-menu-email-size: 12px;
+  --ui-shadow-profile-menu:
+    0 0 0 var(--ui-profile-menu-hairline) light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1)),
+    0 12px 28px -10px light-dark(rgba(0, 0, 0, 0.16), transparent),
+    0 1px 2px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+}

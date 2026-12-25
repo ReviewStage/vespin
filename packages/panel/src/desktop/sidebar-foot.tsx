@@ -8,7 +8,7 @@ import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import { UPDATE_STATUS } from "@repo/settings/update";
 import { updateInSidebar } from "@repo/settings/update-row";
 import {
@@ -25,13 +25,13 @@ import {
   KeyboardIcon,
   NAV_ITEM_VARIANT,
   NavItem,
+  type ProfileMenuItem,
+  ProfileMenuPopover,
   ProviderMark,
   riseAbove,
+  Shortcut,
   SidebarAccountRow,
   SidebarFoot as SidebarFootBox,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
   Tooltip,
   UpdateIcon,
   useMenu,
@@ -64,11 +64,13 @@ import {
   selectUpdateNeeded,
   useAppStateSlice,
 } from "../use-app-state.js";
-import { ActionMenu, type MenuEntry } from "./action-menu.js";
+import type { MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
 
 const ISSUES_URL = "https://github.com/ReviewStage/vespin/issues";
+
+const NOT_SIGNED_IN = "Not signed in";
 
 const NOBODY_SIGNED_IN: Actor = { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED };
 
@@ -170,33 +172,17 @@ function useSidebarUpdatePill(updates: UpdateControl): UpdatePillLook | undefine
   };
 }
 
-function AccountHeading({
-  account,
-}: {
-  account: Extract<AccountSnapshot, { status: typeof ACCOUNT_STATUS.SIGNED_IN }>;
-}): React.JSX.Element {
-  return (
-    <>
-      {account.name === undefined ? null : (
-        <Text
-          as={TEXT_ELEMENT.SPAN}
-          variant={TEXT_VARIANT.INHERIT}
-          truncate
-          className="account-menu-name font-ui-semibold text-foreground"
-        >
-          <ReplayPrivate>{account.name}</ReplayPrivate>
-        </Text>
-      )}
-      <Text
-        as={TEXT_ELEMENT.SPAN}
-        variant={TEXT_VARIANT.INHERIT}
-        truncate
-        className="account-menu-email text-muted-foreground"
-      >
-        <ReplayPrivate>{account.email}</ReplayPrivate>
-      </Text>
-    </>
-  );
+function profileMenuItems(groups: readonly (readonly MenuEntry[])[]): ProfileMenuItem[] {
+  return groups
+    .flat()
+    .flatMap((entry) => ("items" in entry ? entry.items : "onSelect" in entry ? [entry] : []))
+    .map(({ label, icon, command, onSelect }) => ({
+      id: label,
+      label,
+      icon,
+      hint: command === undefined ? undefined : <Shortcut chord={APP_SHORTCUTS[command].chord} />,
+      onSelect,
+    }));
 }
 
 function accountMenuGroups(
@@ -290,18 +276,15 @@ function AccountMenu({
         icon={<AccountAvatar account={account} size={ACTOR_SIZE.ROW} />}
         menu={trigger(riseAbove)}
       >
-        {signedIn ? (
-          <ReplayPrivate>{account.name ?? account.email}</ReplayPrivate>
-        ) : (
-          "Not signed in"
-        )}
+        {signedIn ? <ReplayPrivate>{account.name ?? account.email}</ReplayPrivate> : NOT_SIGNED_IN}
       </NavItem>
       {drawn === undefined ? null : (
-        <ActionMenu
-          label="Account"
+        <ProfileMenuPopover
           menu={drawn}
-          heading={signedIn ? <AccountHeading account={account} /> : undefined}
-          groups={groups}
+          name={signedIn ? (account.name ?? account.email) : NOT_SIGNED_IN}
+          email={signedIn && account.name !== undefined ? account.email : undefined}
+          avatar={<AccountAvatar account={account} size={ACTOR_SIZE.CARD} />}
+          items={profileMenuItems(groups)}
           onClose={close}
         />
       )}
