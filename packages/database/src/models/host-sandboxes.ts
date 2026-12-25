@@ -229,19 +229,6 @@ const findNamed = SqlSchema.findOneOption({
     ),
 });
 
-const findOnDevice = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
-  Result: HostSandboxSchema,
-  execute: ({ userId, deviceId }) =>
-    Database.use((db) =>
-      db
-        .select(HOST_SANDBOX_COLUMNS)
-        .from(hostSandboxTable)
-        .where(and(eq(hostSandboxTable.userId, userId), eq(hostSandboxTable.deviceId, deviceId)))
-        .orderBy(hostSandboxTable.name),
-    ),
-});
-
 const HostSandboxWantedSchema = Schema.Struct({
   name: Schema.String,
   desiredState: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
@@ -551,13 +538,6 @@ export function idleHostSandboxes(
   limit: number,
 ): HostSandboxEffect<readonly HostSandbox[]> {
   return findIdle({ before, limit });
-}
-
-export function hostSandboxesOnDevice(
-  userId: string,
-  deviceId: string,
-): HostSandboxEffect<readonly HostSandbox[]> {
-  return findOnDevice({ userId, deviceId });
 }
 
 export function hostSandboxesWantedOn(

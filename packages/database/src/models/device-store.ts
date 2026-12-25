@@ -340,19 +340,6 @@ const findOverdueAway = SqlSchema.findAll({
     ),
 });
 
-const markAway = SqlSchema.findAll({
-  Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String, lastSeenAt: Schema.Date }),
-  execute: ({ now, staleBefore }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ awayAt: now })
-        .where(and(hostStandsOnline, lt(device.lastSeenAt, staleBefore)))
-        .returning({ id: device.id, lastSeenAt: device.lastSeenAt }),
-    ),
-});
-
 const findSeen = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
   Result: DeviceSchema,
@@ -926,13 +913,6 @@ export function hostsOverdueAway(
 ): DeviceEffect<readonly { readonly id: string; readonly seenAt: Date }[]> {
   return Effect.map(findOverdueAway({ staleBefore: new Date(staleBefore), limit }), (rows) =>
     rows.map((row) => ({ id: row.id, seenAt: row.lastSeenAt })),
-  );
-}
-
-export function markAwayDevices(now: number, freshMs: number): DeviceEffect<readonly Date[]> {
-  return Effect.map(
-    markAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.map((row) => row.lastSeenAt),
   );
 }
 

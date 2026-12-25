@@ -18,11 +18,7 @@ import {
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { readManagerChatPins, readMessagePins } from "@repo/database/models/manager-chat-pins";
-import {
-  readManagerChatReactions,
-  readMessageReactions,
-} from "@repo/database/models/manager-chat-reactions";
+import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import {
   linkSlackInstallation,
@@ -35,6 +31,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { messages } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -43,6 +40,7 @@ import {
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  messagePinsOf,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -2077,9 +2075,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const pinnedTwice = [yield* changed(true), yield* changed(true)];
 
-        const standing = (yield* readManagerChatPins(owner, agent.id)).map(
-          (given) => given.messageId,
-        );
+        const standing = (yield* messagePinsOf(agent.id)).map((given) => given.chatId);
 
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
@@ -2088,7 +2084,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* pin(other, "m1", false), notFound);
         assert.deepEqual(yield* pin(owner, "nope", true), notFound);
         assert.deepEqual(yield* changed(false), true);
-        assert.deepEqual(yield* readManagerChatPins(owner, agent.id), []);
+        assert.deepEqual(yield* messagePinsOf(agent.id), []);
         assert.equal(agentSessions.sent.length, sends);
       }),
   );
@@ -2156,15 +2152,19 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
-        const reactions = yield* readMessageReactions(owner, [messageId]);
+
+        const reactions = yield* db
+          .select({ kind: managerChatReaction.kind })
+          .from(managerChatReaction)
+          .where(eq(managerChatReaction.inboxMessageId, messageId));
 
         assert.deepEqual([reacted.changed, pinned.changed], [true, true]);
         assert.deepEqual(
-          reactions.get(messageId)?.map((given) => given.kind),
+          reactions.map((given) => given.kind),
           ["thumbsup"],
         );
         assert.deepEqual(
-          (yield* readMessagePins(owner, [messageId])).map((given) => given.messageId),
+          (yield* messagePinsOf(agent.id)).map((given) => given.messageId),
           [messageId],
         );
         assert.deepEqual(yield* react(other), notFound);
@@ -2244,7 +2244,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           ["thumbsup"],
         );
         assert.deepEqual(
-          (yield* readManagerChatPins(owner, agent.id)).map((given) => given.messageId),
+          (yield* messagePinsOf(agent.id)).map((given) => given.chatId),
           [chosen],
         );
         assert.deepEqual(

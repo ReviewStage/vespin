@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { PERMISSION_MODE, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
-import { listPendingApprovals, recordApprovalAsked } from "@repo/database/models/agent-approvals";
+import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { readAgent } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, pendingApprovalsOf } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_PERMISSION_MODE,
@@ -59,7 +59,7 @@ const asked = (
       ...(connection === undefined ? undefined : { connection }),
       at: new Date(yield* Clock.currentTimeMillis),
     });
-    const pending = yield* listPendingApprovals(started.owner, started.agent.id);
+    const pending = yield* pendingApprovalsOf(started.agent.id);
     const ask = pending.find((each) => each.requestId === requestId);
     assert.ok(ask !== undefined);
 
@@ -159,7 +159,7 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
     Effect.gen(function* () {
       const agentSessions = fakeAgentSessions();
       const started = yield* messagedAgent(agentSessions, { running: true });
-      const { agent, ask, other, owner } = started;
+      const { agent, ask, other } = started;
       const approvalId = yield* asked(started, "request-1");
 
       const answer = () =>
@@ -175,7 +175,7 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
 
       assert.deepEqual(outside, refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND));
       assert.deepEqual(agentSessions.answered, []);
-      assert.equal((yield* listPendingApprovals(owner, agent.id)).length, 1);
+      assert.equal((yield* pendingApprovalsOf(agent.id)).length, 1);
     }),
   );
 

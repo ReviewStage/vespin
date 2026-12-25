@@ -9,9 +9,11 @@ import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { user } from "../../schemas/auth.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
+import { managerChatReaction } from "../../schemas/manager-chat-reaction.js";
 import {
   getTestDB,
   joinWorkspace,
+  messagePinsOf,
   openAccount,
   openAgentOnOwnTask,
   openInboxItem,
@@ -19,14 +21,13 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import { MANAGER_CHAT_OUTCOME, writeManagerChatMessage } from "../manager-chat-messages.js";
-import { pinMessage, readManagerChatPins } from "../manager-chat-pins.js";
+import { pinMessage } from "../manager-chat-pins.js";
 import {
   MANAGER_CHAT_REACTION_OUTCOME,
   type MessageReactionWrite,
   reactManagerChat,
   reactMessage,
   readManagerChatReactions,
-  readMessageReactions,
 } from "../manager-chat-reactions.js";
 
 const SAID_AT = new Date("2026-12-07T12:00:00Z");
@@ -62,41 +63,46 @@ const thumbsUp = (
   ...rest,
 });
 
-const reactorsOf = (userId: string, messageId: string) =>
-  Effect.map(readMessageReactions(userId, [messageId]), (read) =>
-    (read.get(messageId) ?? []).map((given) => given.reactorName),
+const reactorsOf = (messageId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ name: user.name })
+        .from(managerChatReaction)
+        .innerJoin(user, eq(user.id, managerChatReaction.reactorUserId))
+        .where(eq(managerChatReaction.inboxMessageId, messageId))
+        .orderBy(user.name),
+    ),
+    (rows) => rows.map((row) => row.name),
   );
 
 it.layer(getTestDB())("reactions on a message by its own id", (it) => {
-  it.effect(
-    "are given and read on a coding agent's Inbox message by the workspace, never an outsider",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const teammate = yield* openAccount;
-        const outsider = yield* openAccount;
-        yield* named(owner, "Ada");
-        yield* named(teammate, "Grace");
-        const workspaceId = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspaceId, teammate);
-        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+  it.effect("are given on a coding agent's Inbox message by the workspace, never an outsider", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const teammate = yield* openAccount;
+      const outsider = yield* openAccount;
+      yield* named(owner, "Ada");
+      yield* named(teammate, "Grace");
+      const workspaceId = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspaceId, teammate);
+      const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
 
-        const messageId = yield* messageOf(
-          yield* openInboxItem(owner, workspaceId, null, agentId, true),
-        );
+      const messageId = yield* messageOf(
+        yield* openInboxItem(owner, workspaceId, null, agentId, true),
+      );
 
-        const manager = yield* openManagerAgent(owner, workspaceId);
-        const given = yield* reactMessage(owner, thumbsUp(agentId, messageId));
-        yield* reactMessage(teammate, thumbsUp(agentId, messageId));
-        const refused = yield* reactMessage(outsider, thumbsUp(agentId, messageId));
-        const misrouted = yield* reactMessage(owner, thumbsUp(manager.id, messageId));
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const given = yield* reactMessage(owner, thumbsUp(agentId, messageId));
+      yield* reactMessage(teammate, thumbsUp(agentId, messageId));
+      const refused = yield* reactMessage(outsider, thumbsUp(agentId, messageId));
+      const misrouted = yield* reactMessage(owner, thumbsUp(manager.id, messageId));
 
-        assert.deepEqual(given, { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true });
-        assert.deepEqual(refused, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
-        assert.deepEqual(misrouted, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
-        assert.deepEqual(yield* reactorsOf(teammate, messageId), ["Ada", "Grace"]);
-        assert.deepEqual(yield* reactorsOf(outsider, messageId), []);
-      }),
+      assert.deepEqual(given, { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true });
+      assert.deepEqual(refused, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
+      assert.deepEqual(misrouted, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
+      assert.deepEqual(yield* reactorsOf(messageId), ["Ada", "Grace"]);
+    }),
   );
 
   it.effect(
@@ -158,7 +164,7 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
           ["Ada"],
         );
         assert.deepEqual(
-          (yield* readManagerChatPins(owner, manager.id)).map((given) => given.messageId),
+          (yield* messagePinsOf(manager.id)).map((given) => given.chatId),
           ["c3c3c3c3"],
         );
 
@@ -168,7 +174,7 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
         });
 
         assert.deepEqual(taken, { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true });
-        assert.deepEqual(yield* reactorsOf(owner, messageId), []);
+        assert.deepEqual(yield* reactorsOf(messageId), []);
       }),
   );
 });

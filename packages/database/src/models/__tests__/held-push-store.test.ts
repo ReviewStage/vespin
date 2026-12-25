@@ -4,12 +4,7 @@ import { it } from "@effect/vitest";
 import { Clock, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
-import {
-  holdTurnPush,
-  readOverdueHolders,
-  takeAbsentHolds,
-  takeAbsentHoldsOf,
-} from "../held-push-store.js";
+import { holdTurnPush, readOverdueHolders, takeAbsentHoldsOf } from "../held-push-store.js";
 import { stampPresence } from "../presence-store.js";
 
 const WINDOW_MS = Duration.toMillis(Duration.minutes(2));
@@ -33,16 +28,14 @@ it.layer(getTestDB())("the held-push sweep's take", (it) => {
       const second = yield* heldFor(true);
       const unseen = yield* heldFor(false);
 
-      const taken = yield* takeAbsentHolds(new Date(10 * 60_000), 10);
+      const lastActivityTaken = (userId: string) =>
+        Effect.map(takeAbsentHoldsOf(userId, new Date(10 * 60_000), 10), (taken) =>
+          taken.map((hold) => [hold.userId, hold.lastActiveAt?.getTime() ?? null]),
+        );
 
-      assert.deepEqual(
-        new Map(taken.map((hold) => [hold.userId, hold.lastActiveAt?.getTime() ?? null])),
-        new Map([
-          [first, 0],
-          [second, 60_000],
-          [unseen, null],
-        ]),
-      );
+      assert.deepEqual(yield* lastActivityTaken(first), [[first, 0]]);
+      assert.deepEqual(yield* lastActivityTaken(second), [[second, 60_000]]);
+      assert.deepEqual(yield* lastActivityTaken(unseen), [[unseen, null]]);
     }),
   );
 

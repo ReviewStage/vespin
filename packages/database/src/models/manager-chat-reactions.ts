@@ -33,7 +33,7 @@ export function messageReachableBy(userId: string): SQL {
   return sql`((${isNotNull(inboxMessage.chatId)} and ${eq(agentTable.kind, AGENT_KIND.MANAGER)} and ${agentReachableBy(userId)}) or (${isNotNull(inboxItem.id)} and ${itemVisibleTo(userId)}))`;
 }
 
-export function reachedManager(userId: string, agentId: string, ...rest: (SQL | undefined)[]) {
+function reachedManager(userId: string, agentId: string, ...rest: (SQL | undefined)[]) {
   return and(
     eq(agentTable.id, agentId),
     eq(agentTable.kind, AGENT_KIND.MANAGER),
@@ -59,7 +59,7 @@ function heldMessageQuery(userId: string, where: SQL | undefined) {
   );
 }
 
-export function messageIdsOf(ids: readonly string[]): readonly string[] {
+function messageIdsOf(ids: readonly string[]): readonly string[] {
   return ids.filter((id) => UUID.test(id));
 }
 
@@ -206,17 +206,6 @@ const findReactions = SqlSchema.findAll({
     ),
 });
 
-const findMessageReactions = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, messageIds: Schema.Array(Schema.String) }),
-  Result: ManagerChatReactionGivenSchema,
-  execute: ({ userId, messageIds }) =>
-    givenQuery(
-      userId,
-      sql<string>`${inboxMessage.id}::text`,
-      inArray(inboxMessage.id, [...messageIds]),
-    ),
-});
-
 function givenQuery(userId: string, messageId: SQL<string>, where: SQL | undefined) {
   return Database.use((db) =>
     db
@@ -307,15 +296,4 @@ export function readManagerChatReactions(
   if (messageIds.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(findReactions({ userId, agentId, messageIds }), byMessageOf);
-}
-
-export function readMessageReactions(
-  userId: string,
-  messageIds: readonly string[],
-): AgentStoreEffect<ReadonlyMap<string, readonly ManagerChatReactionGiven[]>> {
-  const ids = messageIdsOf(messageIds);
-
-  if (ids.length === 0) return Effect.succeed(new Map());
-
-  return Effect.map(findMessageReactions({ userId, messageIds: ids }), byMessageOf);
 }

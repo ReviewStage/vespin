@@ -238,15 +238,6 @@ const findStandings = SqlSchema.findAll({
     ),
 });
 
-const findByAppId = findRowOption({
-  Request: Schema.String,
-  decode: SLACK_MANAGER_APP_ROW_DECODERS,
-  execute: (appId) =>
-    Database.use((db) =>
-      db.select(ROW_COLUMNS).from(slackManagerApp).where(eq(slackManagerApp.appId, appId)),
-    ),
-});
-
 const findByAgentId = findRowOption({
   Request: Schema.String,
   decode: SLACK_MANAGER_APP_ROW_DECODERS,
@@ -501,13 +492,6 @@ export function slackManagerAppStandings(
   organizationId: string,
 ): TaskStoreEffect<readonly SlackManagerAppStanding[]> {
   return findStandings({ userId, organizationId });
-}
-
-export function slackManagerAppByAppId(
-  ring: KeyRing,
-  appId: string,
-): TaskStoreEffect<Option.Option<SlackManagerApp>> {
-  return Effect.flatMap(findByAppId(appId), (found) => openRow(ring, found));
 }
 
 export function slackManagerAppByAgentId(
