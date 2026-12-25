@@ -1164,24 +1164,24 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
     }),
   );
 
-  it.effect("mark a private Manager as private, and no other Manager", () =>
-    Effect.gen(function* () {
-      const owner = yield* openUser;
-      const { workspaceId } = yield* startTask(owner, { name: "Release notes" });
-      const open = yield* openManagerAgent(owner, workspaceId);
-      const closed = yield* openPrivateManager(owner, workspaceId);
-      const chief = yield* openChiefOfStaff(owner, workspaceId);
+  it.effect(
+    "mark a private Manager and a Chief of Staff as private, and no Manager open to everyone",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const { workspaceId } = yield* startTask(owner, { name: "Release notes" });
+        const open = yield* openManagerAgent(owner, workspaceId);
+        const closed = yield* openPrivateManager(owner, workspaceId);
+        const chief = yield* openChiefOfStaff(owner, workspaceId);
 
-      const listed = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW);
-      const live = new Map(listed.map(({ id, isPrivate }) => [id, isPrivate]));
+        const listed = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW);
+        const live = new Map(listed.map(({ id, isPrivate }) => [id, isPrivate]));
 
-      expect(live.get(closed.id)).toBe(true);
-
-      for (const { id } of [open, chief]) {
-        expect(live.has(id)).toBe(true);
-        expect(live.get(id)).toBeUndefined();
-      }
-    }),
+        expect(live.get(closed.id)).toBe(true);
+        expect(live.get(chief.id)).toBe(true);
+        expect(live.has(open.id)).toBe(true);
+        expect(live.get(open.id)).toBeUndefined();
+      }),
   );
 
   it.effect(
