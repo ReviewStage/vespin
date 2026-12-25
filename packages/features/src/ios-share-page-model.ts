@@ -14,6 +14,7 @@ export const SHARE_PAGE_WORDS = {
   RECENT: "Recent",
   NO_MATCH: "No matches",
   CANCEL: "Cancel",
+  BACK: "Back",
   NOT_SENT: "It didn't go. Send again to try it.",
 } as const;
 
@@ -22,6 +23,27 @@ const KIND_ORDER: readonly ShareDestinationKind[] = [
   SHARE_DESTINATION_KIND.THREAD,
   SHARE_DESTINATION_KIND.AGENT,
 ];
+
+export interface SharePicked extends Pick<ShareDestination, "id" | "kind"> {
+  readonly thread?: string | undefined;
+}
+
+export interface ShareOpenThread {
+  readonly to: string;
+  readonly root: string;
+}
+
+export function sharePickedOf(
+  picked: Pick<ShareDestination, "id" | "kind"> | undefined,
+  open: ShareOpenThread | undefined,
+): SharePicked | undefined {
+  if (picked === undefined) return undefined;
+  const { id, kind } = picked;
+
+  return kind === SHARE_DESTINATION_KIND.MANAGER && open?.to === id
+    ? { id, kind, thread: open.root }
+    : { id, kind };
+}
 
 interface ShareKindSection {
   readonly kind: ShareDestinationKind;

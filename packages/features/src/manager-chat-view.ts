@@ -29,7 +29,10 @@ export const CHAT_THREAD_WORDS = {
   BOX: "Reply",
   TITLE: "Thread",
   GONE: "This thread is no longer in the chat.",
+  READING: "Loading the thread",
+  FAILED: "Couldn't load the thread.",
   SLACK: "Slack",
+  SLACK_TITLE: "Slack thread",
   DRAFT: "1 draft",
   UNREAD: "Unread",
 } as const;
