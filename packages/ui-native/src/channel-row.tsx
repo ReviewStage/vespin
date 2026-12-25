@@ -20,6 +20,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
+import { Lifted, useReplyLift } from "./transcript-arrivals.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
 const REPLIER_FACES = 3;
@@ -76,6 +77,7 @@ export function ThreadReplies({
   const dotSize = useScaledSize(MARK_SIZE.UNREAD);
   const large = useAccessibilitySize();
   const reason = shownReason(thread, said);
+  const lift = useReplyLift(thread);
   const showDraft = drafted && !open;
   const showUnread = thread.unread && !open;
 
@@ -98,45 +100,47 @@ export function ThreadReplies({
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
-      <View style={styles.summaryLine}>
-        {thread.repliers.length === 0 ? null : (
-          <View style={styles.faces}>
-            {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
-              <SenderFace
-                key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
-                sender={sender}
-                faces={faces}
-                size={faceSize}
-              />
-            ))}
-          </View>
-        )}
-        {pencil ? (
-          <SymbolView
-            name={glyphSymbol(CALL_GLYPH.EDIT)}
-            size={glyphSize}
-            tintColor={colors.ACCENT_TEXT}
-            accessibilityElementsHidden
-          />
-        ) : null}
-        <Text
-          numberOfLines={large ? undefined : 1}
-          style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}
-        >
-          <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{words}</Text>
-          {reason === undefined ? null : <MetaReason reason={reason} />}
-        </Text>
-        {showUnread ? (
-          <View
-            style={{
-              width: dotSize,
-              height: dotSize,
-              borderRadius: dotSize / 2,
-              backgroundColor: colors.WORKING,
-            }}
-          />
-        ) : null}
-      </View>
+      <Lifted lift={lift}>
+        <View style={styles.summaryLine}>
+          {thread.repliers.length === 0 ? null : (
+            <View style={styles.faces}>
+              {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
+                <SenderFace
+                  key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
+                  sender={sender}
+                  faces={faces}
+                  size={faceSize}
+                />
+              ))}
+            </View>
+          )}
+          {pencil ? (
+            <SymbolView
+              name={glyphSymbol(CALL_GLYPH.EDIT)}
+              size={glyphSize}
+              tintColor={colors.ACCENT_TEXT}
+              accessibilityElementsHidden
+            />
+          ) : null}
+          <Text
+            numberOfLines={large ? undefined : 1}
+            style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}
+          >
+            <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{words}</Text>
+            {reason === undefined ? null : <MetaReason reason={reason} />}
+          </Text>
+          {showUnread ? (
+            <View
+              style={{
+                width: dotSize,
+                height: dotSize,
+                borderRadius: dotSize / 2,
+                backgroundColor: colors.WORKING,
+              }}
+            />
+          ) : null}
+        </View>
+      </Lifted>
     </Press>
   );
 }
