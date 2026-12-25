@@ -10,30 +10,48 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Duration, Effect, Option, Schema, Stream } from "effect";
+import {
+  type Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { AcpFailed, type AcpHarness, type AcpSession, CONFIG_OPTION, runAcp } from "./acp.js";
-import { withFiledAnswers } from "./agy-answers.js";
-import { writeAgyContext } from "./agy-context.js";
-import { agyInstallScript } from "./agy-install.js";
+import {
+  type AcpContext,
+  AcpFailed,
+  type AcpHarness,
+  type AcpSession,
+  CONFIG_OPTION,
+  runAcp,
+} from "../acp.js";
+import { withFiledAnswers } from "../agy-answers.js";
+import { writeAgyContext } from "../agy-context.js";
+import { agyInstallScript } from "../agy-install.js";
 import {
   type AgyToolPlan,
   agyServersUnlisted,
   agyToolPlanFor,
   clearAgyRelayAccess,
   writeAgyMcpConfig,
-} from "./agy-mcp.js";
-import { readAgyUsage } from "./agy-usage.js";
+} from "../agy-mcp.js";
+import { readAgyUsage } from "../agy-usage.js";
+import type { CheckoutSnapshots } from "../checkout-snapshot.js";
 import {
   approvalKeyOf,
   PERMISSION_ANSWER,
   type PermissionRules,
   permissionAnswer,
-} from "./gemini-permissions.js";
-import { type LaunchContext, runsOnHost, toolEnvOf, withheldExcept } from "./launch.js";
-import { detailOf, ended } from "./launch-loop.js";
-import { mcpServersOf } from "./mcp-servers.js";
-import { AGY_FOLDER, AGY_PIN } from "./pins.js";
+} from "../gemini-permissions.js";
+import { runsOnHost, toolEnvOf, withheldExcept } from "../launch.js";
+import { detailOf, ended } from "../launch-loop.js";
+import { mcpServersOf } from "../mcp-servers.js";
+import { AGY_FOLDER, AGY_PIN } from "../pins.js";
 import {
   GEMINI_EFFORT,
   GEMINI_EVENT,
@@ -47,7 +65,18 @@ import {
   PERMISSION_MODE,
   RUNNER_END,
   RUNNER_ENV,
-} from "./protocol.js";
+  type RunnerMessage,
+} from "../protocol.js";
+import {
+  HARNESS_OPENING,
+  type HarnessAdapter,
+  type HarnessLaunch,
+  type HarnessSession,
+} from "./harness-adapter.js";
+
+type AdaptedConfig = Omit<GeminiConfig, "session">;
+
+type SessionContext = AcpContext<GeminiConfig>;
 
 const ASKING_MODE = "default";
 
@@ -317,7 +346,7 @@ function permissionsOf(config: GeminiConfig): AcpHarness["permissions"] {
 }
 
 const sayQuota = Effect.fn("agent-runner/gemini/sayQuota")(function* (
-  { sink }: LaunchContext<GeminiConfig>,
+  { sink }: SessionContext,
   executable: string,
   env: ReturnType<typeof usageEnvironment>,
   failed: boolean,
@@ -352,7 +381,7 @@ const awaitServers = Effect.fn("agent-runner/gemini/awaitServers")(function* (
 });
 
 const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
-  context: LaunchContext<GeminiConfig>,
+  context: SessionContext,
   login: Login,
   home: string,
   machineHome: string,
@@ -473,9 +502,7 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   } satisfies AcpHarness;
 });
 
-export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
-  context: LaunchContext<GeminiConfig>,
-) {
+const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: SessionContext) {
   const { env, config } = context;
 
   const apiKey = env[RUNNER_ENV.GEMINI_API_KEY];
@@ -508,3 +535,61 @@ export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
     ? { ...outcome, failure: GEMINI_PLAN_SIGNED_OUT_DETAIL }
     : outcome;
 });
+
+interface Emitted {
+  readonly message: RunnerMessage;
+  readonly observed: Deferred.Deferred<void>;
+}
+
+const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
+  launch: HarnessLaunch<AdaptedConfig>,
+) {
+  const { opening } = launch;
+  const lines = yield* Queue.unbounded<string, Cause.Done>();
+  const events = yield* Queue.unbounded<Emitted, Cause.Done>();
+  const stopped = yield* Deferred.make<string>();
+
+  const emitObserved = Effect.fnUntraced(function* (message: RunnerMessage) {
+    const observed = yield* Deferred.make<void>();
+    yield* Queue.offer(events, { message, observed });
+    yield* Deferred.await(observed);
+  });
+
+  const context: SessionContext = {
+    ...launch,
+    config:
+      opening.kind === HARNESS_OPENING.FRESH
+        ? launch.config
+        : { ...launch.config, session: opening.session },
+    lines,
+    sink: { emit: emitObserved },
+    cutOff: Deferred.await(stopped),
+  };
+
+  const running = yield* runGemini(context).pipe(
+    Effect.tap(() => Queue.end(events)),
+    Effect.forkScoped,
+  );
+
+  return {
+    send: (line) => Effect.asVoid(Queue.offer(lines, line)),
+    closeInput: Effect.asVoid(Queue.end(lines)),
+    events: Stream.fromQueue(events).pipe(
+      Stream.flatMap(({ message, observed }) =>
+        Stream.concat(
+          Stream.succeed(message),
+          Stream.fromEffectDrain(Deferred.succeed(observed, undefined)),
+        ),
+      ),
+    ),
+    stop: (why) => Effect.asVoid(Deferred.succeed(stopped, why)),
+    outcome: Fiber.join(running),
+  } satisfies HarnessSession;
+});
+
+export const geminiAdapter: HarnessAdapter<
+  AdaptedConfig,
+  ChildProcessSpawner.ChildProcessSpawner | CheckoutSnapshots
+> = {
+  launch: launchGemini,
+};

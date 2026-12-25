@@ -1099,17 +1099,24 @@ it.effect(
     }),
 );
 
-it.effect(
-  "ends the launch's first request and startup once the prompt is handed to agy, leaving a prompt agy refuses before streaming unanswered on its first chunk alone",
-  () =>
+it.effect.each([
+  {
+    name: "answered on its first chunk where agy streams and ends the prompt at once",
+    prompt: { updates: RECORDED_TURN },
+    chunked: "ok",
+  },
+  {
+    name: "unanswered on its first chunk alone where agy refuses it before streaming",
+    prompt: { error: { code: -32603, message: "the model is unavailable" } },
+    chunked: "error",
+  },
+])(
+  "ends the launch's first request and startup once the prompt is handed to agy, leaving the prompt $name",
+  ({ prompt, chunked }) =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
       const service = fakeService();
-
-      const { write, run } = yield* launch(
-        [{ prompts: [{ error: { code: -32603, message: "the model is unavailable" } }] }],
-        service,
-      );
+      const { write, run } = yield* launch([{ prompts: [prompt] }], service);
 
       yield* write(tracedConfig(sentry.dsn));
       yield* write(message("Still there?", LINE.FIRST));
@@ -1121,7 +1128,7 @@ it.effect(
           sentSpan(sentry.spans, RUNNER_SPAN.STARTUP)?.status,
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
         ],
-        ["ok", "ok", "error"],
+        ["ok", "ok", chunked],
       );
     }),
 );

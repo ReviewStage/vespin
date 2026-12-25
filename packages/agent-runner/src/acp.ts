@@ -22,6 +22,7 @@ import {
   settleAsk,
 } from "./approvals.js";
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
+import type { EventSink } from "./events.js";
 import {
   type JsonRpcChild,
   type JsonRpcCommand,
@@ -259,6 +260,11 @@ interface AcpConfig {
   readonly warmForMs?: number | undefined;
 }
 
+export interface AcpContext<Config extends AcpConfig = AcpConfig>
+  extends Omit<LaunchContext<Config>, "sink"> {
+  readonly sink: Pick<EventSink, "emit">;
+}
+
 export interface AcpHarness {
   readonly name: string;
   readonly command: JsonRpcCommand;
@@ -378,7 +384,7 @@ type LaunchState =
 const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
 
 interface Hearing {
-  readonly context: LaunchContext<AcpConfig>;
+  readonly context: AcpContext;
   readonly rewriteUpdate: AcpHarness["rewriteUpdate"];
   posting: boolean;
   replayedMember: boolean;
@@ -389,7 +395,7 @@ interface Hearing {
 interface AcpLaunch {
   readonly harness: AcpHarness;
   readonly hearing: Hearing;
-  readonly context: LaunchContext<AcpConfig>;
+  readonly context: AcpContext;
   readonly signals: Queue.Queue<Signal>;
   readonly session: AcpSession;
   readonly approvals: Approvals;
@@ -1270,7 +1276,7 @@ function takeSignal(
 }
 
 const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
-  context: LaunchContext<AcpConfig>,
+  context: AcpContext,
   approvals: Approvals,
   prepare: Effect.Effect<AcpHarness, AcpFailed, R>,
 ) {
@@ -1424,7 +1430,7 @@ const closeLaunch = Effect.fn("agent-runner/acp/closeLaunch")(function* (
 });
 
 export const runAcp = Effect.fn("agent-runner/runAcp")(function* <R>(
-  context: LaunchContext<AcpConfig>,
+  context: AcpContext,
   prepare: Effect.Effect<AcpHarness, AcpFailed, R>,
 ) {
   const approvals = yield* openApprovals(context.sink);
