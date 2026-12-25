@@ -1,5 +1,5 @@
 import type { LiveVoice } from "@repo/features/voices";
-import { Data, Duration, Effect, Redacted } from "effect";
+import { Data, Duration, Effect, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import OpenAI from "openai";
 import type { InitialItem, LiveCreateParams } from "openai/resources/live/live";
@@ -9,7 +9,7 @@ const LIVE_SESSION = {
   MODEL: "gpt-live-1.2",
   TRANSPORT: "webrtc",
   DELEGATION: "client",
-  ACKNOWLEDGEMENT_DELAY_MS: 800,
+  ACKNOWLEDGMENT_DELAY_MS: 800,
   WAKE_POLICY: "speech",
   IDLE_TIMEOUT_S: 10,
 } as const;
@@ -51,6 +51,16 @@ const PANEL_DATA_CHANNEL = {
   ],
 } as const;
 
+const LiveSessionAnswerSchema = Schema.Struct({
+  session: Schema.Struct({ id: Schema.String.check(Schema.isNonEmpty()) }),
+  transport: Schema.Struct({
+    type: Schema.Literal(LIVE_SESSION.TRANSPORT),
+    sdp: Schema.String.check(Schema.isNonEmpty()),
+  }),
+});
+
+const readLiveSessionAnswer = Schema.decodeUnknownOption(LiveSessionAnswerSchema);
+
 export class LiveSessionFailed extends Data.TaggedError("LiveSessionFailed")<{
   readonly status: number | undefined;
 }> {}
@@ -87,7 +97,7 @@ function sessionParams(input: LiveSessionInput): LiveCreateParams {
       input: input.history.map(inputItem),
       delegation: {
         type: LIVE_SESSION.DELEGATION,
-        acknowledgement_delay_ms: LIVE_SESSION.ACKNOWLEDGEMENT_DELAY_MS,
+        acknowledgement_delay_ms: LIVE_SESSION.ACKNOWLEDGMENT_DELAY_MS,
       },
       store: false,
       audio: { output: { voice: input.voice } },
@@ -127,5 +137,9 @@ export const createLiveSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     }),
   );
 
-  return { sessionId: created.session.id, sdp: created.transport.sdp };
+  const read = readLiveSessionAnswer(created);
+
+  if (Option.isNone(read)) return yield* new LiveSessionFailed({ status: undefined });
+
+  return { sessionId: read.value.session.id, sdp: read.value.transport.sdp };
 });

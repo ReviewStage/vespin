@@ -51,12 +51,17 @@ const ANSWER = "v=0\r\no=- 3 4 IN IP4 127.0.0.1\r\ns=answer\r\n";
 
 const CREATED = 201;
 
-type LiveAnswer = { readonly created: true } | { readonly status: number };
+type LiveAnswer =
+  | { readonly created: true }
+  | { readonly reply: Parameters<typeof jsonResponse>[0] }
+  | { readonly status: number };
 
 function liveResponse(answer: LiveAnswer): Response {
   if ("status" in answer) {
     return jsonResponse({ error: { message: VOICE_CALLER_KEY } }, answer.status);
   }
+
+  if ("reply" in answer) return jsonResponse(answer.reply, CREATED);
 
   return jsonResponse(
     { session: { id: LIVE_SESSION_ID }, transport: { type: "webrtc", sdp: ANSWER } },
@@ -330,6 +335,26 @@ it.layer(getTestDB())("the voice routes", (it) => {
 
         for (const secret of [VESPIN_VOICE_KEY, VOICE_CALLER_KEY, OFFER]) {
           expect(router.logged.filter((line) => line.includes(secret))).toEqual([]);
+        }
+      }),
+  );
+
+  it.effect(
+    "a session OpenAI answers with no SDP, or with no transport, is refused as unavailable before any lease is published",
+    () =>
+      Effect.gen(function* () {
+        const ownerId = yield* openVoiceCaller();
+        const workspaceId = yield* openWorkspace(ownerId);
+        const agentId = yield* openAgent(ownerId, workspaceId);
+        const session = { id: LIVE_SESSION_ID };
+
+        for (const reply of [{ session, transport: { type: "webrtc" } }, { session }]) {
+          const router = openRouter({ reply });
+
+          expect(yield* router.open(ownerId, agentId)).toEqual(
+            refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
+          );
+          expect(router.published).toHaveLength(0);
         }
       }),
   );
