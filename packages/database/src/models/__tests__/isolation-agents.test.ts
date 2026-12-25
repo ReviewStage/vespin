@@ -24,6 +24,7 @@ import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
+import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -1417,6 +1418,26 @@ it.layer(getTestDB())(
           ]);
 
           assert.deepEqual(yield* readAgentRepositories(other, agentId), []);
+        }),
+      );
+
+      it.effect("name its first repository once when a row holds that one too", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+
+          const agentId = yield* startedIn(owner, workspace, "acme/api", [
+            { repository: "acme/web" },
+          ]);
+
+          yield* Database.use((db) =>
+            db.insert(agentRepository).values({ agentId, position: 0, repository: "acme/api" }),
+          );
+
+          assert.deepEqual(
+            (yield* readAgentRepositories(owner, agentId)).map((each) => each.repository),
+            ["acme/api", "acme/web"],
+          );
         }),
       );
     });

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
@@ -44,7 +44,10 @@ const findAgentRepositories = findRows({
           ),
         })
         .from(agentTable)
-        .leftJoin(agentRepository, eq(agentRepository.agentId, agentTable.id))
+        .leftJoin(
+          agentRepository,
+          and(eq(agentRepository.agentId, agentTable.id), gt(agentRepository.position, 0)),
+        )
         .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
         .orderBy(asc(agentRepository.position)),
     ),
