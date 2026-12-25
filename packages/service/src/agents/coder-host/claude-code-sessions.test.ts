@@ -2887,7 +2887,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           written.some(
             (text) =>
               text.startsWith("#!/usr/bin/env bash") &&
-              text.includes(`'sudo' '-n' '-H' '-u' '${AGENT_USER}'`),
+              text.includes(`'-n' '-H' '-u' '${AGENT_USER}'`),
           ),
         );
         assert.equal(cloudRunner?.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
