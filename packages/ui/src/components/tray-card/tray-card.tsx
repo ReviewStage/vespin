@@ -1,10 +1,4 @@
-import {
-  Children,
-  type ComponentPropsWithRef,
-  type ElementType,
-  isValidElement,
-  type ReactNode,
-} from "react";
+import type { ComponentPropsWithRef, ElementType, ReactNode } from "react";
 
 type TrayCardElement = "div" | "section" | "article" | "li";
 
@@ -24,10 +18,6 @@ export function TrayCard({
 }: TrayCardProps) {
   // SAFETY: `as` is one of four intrinsic elements, and each takes a div's attributes.
   const Tag = as as ElementType;
-  const items = Children.toArray(children);
-  const isFoot = (c: ReactNode) => isValidElement(c) && c.type === TrayCardFooter;
-  const main = items.filter((c) => !isFoot(c));
-  const foot = items.filter(isFoot);
 
   return (
     <Tag
@@ -36,8 +26,7 @@ export function TrayCard({
       data-selected={selected ? "" : undefined}
       {...rest}
     >
-      {main.length > 0 && <div className="ui-crd__card">{main}</div>}
-      {foot}
+      {children}
     </Tag>
   );
 }

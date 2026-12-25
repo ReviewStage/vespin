@@ -1,27 +1,35 @@
 :root {
-  --ui-crd-tray: light-dark(#f0f0f0, #111113);
-  --ui-crd-tray-selected: light-dark(#e6e6e6, #26262a);
-  --ui-crd-surface: light-dark(#ffffff, #19191b);
-  --ui-crd-strong: light-dark(#171717, #ededed);
-  --ui-crd-ink: light-dark(#404040, #c8c8cc);
-  --ui-crd-muted: light-dark(#6b6b6b, #a1a1a6);
-  --ui-crd-faint: light-dark(#8f8f8f, #8b8b92);
-  --ui-crd-line: light-dark(#ececec, #2a2a2e);
-  --ui-crd-line-strong: light-dark(#d9d9d9, #3a3a40);
+  --ui-crd-surface: var(--ui-color-surface);
+  --ui-crd-strong: var(--ui-color-ink);
+  --ui-crd-ink: var(--ui-color-text);
+  --ui-crd-muted: var(--ui-color-text-muted);
+  --ui-crd-line: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1));
+  --ui-crd-line-hover: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.16));
+  --ui-crd-line-selected: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.2));
   --ui-crd-shadow:
-    0 0 0 1px var(--ui-crd-line), 0 1px 2px light-dark(rgba(0, 0, 0, 0.04), transparent);
+    0 0 0 0.5px var(--ui-crd-line), 0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.1), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
   --ui-crd-shadow-hover:
-    0 0 0 1px var(--ui-crd-line-strong),
+    0 0 0 0.5px var(--ui-crd-line-hover),
     0 2px 6px -1px light-dark(rgba(0, 0, 0, 0.08), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), transparent),
     0 2px 6px light-dark(transparent, rgba(0, 0, 0, 0.4));
-  --ui-crd-shadow-selected: 0 0 0 1px var(--ui-crd-line-strong), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --ui-crd-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
-  --ui-crd-radius: 20px;
-  --ui-crd-surface-radius: 16px;
-  --ui-crd-pad: 16px;
-  --ui-crd-title-size: 14px;
+  --ui-crd-selected: light-dark(
+    color-mix(in srgb, var(--ui-crd-ink) 3.5%, var(--ui-crd-surface)),
+    color-mix(in srgb, var(--ui-crd-ink) 6%, var(--ui-crd-surface))
+  );
+  --ui-crd-shadow-selected:
+    0 0 0 0.5px var(--ui-crd-line-selected),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-crd-focus: var(--ui-color-focus-ring);
+  --ui-crd-radius: var(--ui-radius-10);
+  --ui-crd-pad: var(--ui-space-16);
+  --ui-crd-title-size: 13px;
   --ui-crd-text-size: 13px;
-  --ui-crd-foot-size: 12.5px;
+  --ui-crd-leading: 20px;
+  --ui-crd-foot-size: 12px;
+  --ui-crd-foot-leading: 16px;
+  --ui-crd-foot-min-height: 28px;
   --ui-crd-duration: 160ms;
   --ui-crd-ease: ease;
 }

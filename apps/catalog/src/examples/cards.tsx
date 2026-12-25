@@ -75,7 +75,7 @@ function Cards(): React.JSX.Element {
           </Card>
         </div>
       </CatalogSection>
-      <CatalogSection id="card-tray" title="On a tray">
+      <CatalogSection id="card-tray" title="Clean">
         <div className="catalog-column">
           <TrayCard>
             <TrayCardHeader
@@ -92,7 +92,7 @@ function Cards(): React.JSX.Element {
           </TrayCard>
         </div>
       </CatalogSection>
-      <CatalogSection id="card-selected" title="On a tray, one selected">
+      <CatalogSection id="card-selected" title="Clean, one selected">
         <div className="catalog-column">
           <SelectedCards />
         </div>

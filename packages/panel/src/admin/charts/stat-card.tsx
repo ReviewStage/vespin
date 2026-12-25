@@ -161,7 +161,7 @@ const STAT_CELL = "flex-1";
 
 const STAT_PAIR = `flex flex-1 basis-88 flex-wrap ${CARD_GAP}`;
 
-const STAT_STRIP = "overflow-clip rounded-(--ui-crd-surface-radius)";
+const STAT_STRIP = "overflow-clip rounded-(--ui-crd-radius)";
 
 function StatStrip({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
