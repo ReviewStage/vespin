@@ -62,7 +62,6 @@ function replayClient(): PostHog | undefined {
     defaultOptIn: false,
     captureAppLifecycleEvents: false,
     disableSurveys: true,
-    preloadFeatureFlags: false,
     personProfiles: "always",
     enableSessionReplay: true,
     sessionReplayConfig: {

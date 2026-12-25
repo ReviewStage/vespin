@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { NO_ROLLOUTS, ROLLOUT, rolloutsFrom } from "@repo/features/rollouts";
 import { runModeFor } from "@repo/host";
 import { appStateQuery } from "@repo/panel/use-app-state";
 import { QueryClient } from "@tanstack/react-query";
@@ -20,36 +19,34 @@ import {
 
 const SERVICE = "https://service.example.test";
 
-const ON = rolloutsFrom({ [ROLLOUT.DESKTOP_RENDERER_CLIENT]: true });
-
-const preferencesFor = (rollouts: typeof NO_ROLLOUTS) =>
+const preferencesFor = (enabled: boolean) =>
   hardenedWebPreferences({
     preloadPath: "/preload.js",
     runMode: runModeFor({ capture: false, fixture: false }),
     additionalArguments: rendererClientArguments(
-      rendererClientAtLaunch({ rollouts, hostedServiceBaseUrl: SERVICE }),
+      rendererClientAtLaunch({ enabled, hostedServiceBaseUrl: SERVICE }),
     ),
   });
 
 describe("the window's own client", () => {
   it("is off by default, and its window is made exactly as before", () => {
     assert.equal(
-      rendererClientAtLaunch({ rollouts: NO_ROLLOUTS, hostedServiceBaseUrl: SERVICE }),
+      rendererClientAtLaunch({ enabled: false, hostedServiceBaseUrl: SERVICE }),
       undefined,
     );
     assert.deepEqual(
-      preferencesFor(NO_ROLLOUTS),
+      preferencesFor(false),
       hardenedWebPreferences({
         preloadPath: "/preload.js",
         runMode: runModeFor({ capture: false, fixture: false }),
       }),
     );
-    assert.equal("additionalArguments" in preferencesFor(NO_ROLLOUTS), false);
+    assert.equal("additionalArguments" in preferencesFor(false), false);
     assert.equal(rendererClientNamed(["electron", "--type=renderer"]), undefined);
   });
 
-  it("is named to a sandboxed window's preload where the rollout is on", () => {
-    const { additionalArguments = [], sandbox, contextIsolation } = preferencesFor(ON);
+  it("is named to a sandboxed window's preload where the flag is on", () => {
+    const { additionalArguments = [], sandbox, contextIsolation } = preferencesFor(true);
 
     assert.equal(sandbox, true);
     assert.equal(contextIsolation, true);

@@ -298,7 +298,6 @@ import {
 } from "./push-device-wire.js";
 import type { ReadMark } from "./read-mark.js";
 import type { RepositoryUnreached } from "./repository-reach-wire.js";
-import { type Rollouts, rolloutsFrom } from "./rollouts.js";
 import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
 import { agentGitHubImagePath, agentPicturePath, inboxAttachmentPath } from "./service-paths.js";
@@ -914,14 +913,6 @@ export class HostedAgentClient {
 
   markActive(): Effect.Effect<void, never, HttpClient.HttpClient> {
     return Effect.asVoid(hostedCall(this.#hosted.account.active, undefined));
-  }
-
-  readRollouts(): Effect.Effect<Rollouts | undefined, never, HttpClient.HttpClient> {
-    return Effect.map(hostedCall(this.#hosted.account.rollouts, undefined), (answer) =>
-      "failure" in answer || answer.rollouts === undefined
-        ? undefined
-        : rolloutsFrom(answer.rollouts),
-    );
   }
 
   writeTimeZone(timeZone: string): Effect.Effect<boolean, never, HttpClient.HttpClient> {

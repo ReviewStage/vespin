@@ -53,7 +53,6 @@ import {
   subscriptionOrderRequestSchema,
   subscriptionStopAtRequestSchema,
 } from "../provider-key-wire.js";
-import { rolloutsAnswerSchema } from "../rollouts.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import {
@@ -113,9 +112,6 @@ export const accountContract = {
   access: declaredProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.ACCOUNT_ACCESS }))
     .output(EffectSchema.flip(accountAccessAnswerSchema)),
-  rollouts: declaredProcedure
-    .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.ACCOUNT_ROLLOUTS }))
-    .output(EffectSchema.flip(rolloutsAnswerSchema)),
   active: declaredProcedure
     .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.ACCOUNT_PRESENCE }))
     .output(EffectSchema.flip(presenceDoneAnswerSchema)),

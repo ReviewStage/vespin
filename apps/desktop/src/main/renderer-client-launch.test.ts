@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { NO_ROLLOUTS, ROLLOUT, rolloutsFrom } from "@repo/features/rollouts";
 import { Effect } from "effect";
 import { rendererClientLaunch } from "./renderer-client-launch";
 
@@ -17,8 +16,8 @@ function fakeStore(...waiting: string[]) {
     return waiting.length;
   });
 
-  const launch = (rollouts = rolloutsFrom({ [ROLLOUT.DESKTOP_RENDERER_CLIENT]: true })) =>
-    rendererClientLaunch({ rollouts, hostedServiceBaseUrl: SERVICE }, queuedWrites);
+  const launch = (enabled = true) =>
+    rendererClientLaunch({ enabled, hostedServiceBaseUrl: SERVICE }, queuedWrites);
 
   return { launch, drain: () => waiting.splice(0), reads: () => reads };
 }
@@ -48,11 +47,9 @@ it.effect("a queue that drains mid-launch switches on the next launch", () =>
 
 it.effect("a queue that could not be read holds the switch and counts no writes", () =>
   Effect.gen(function* () {
-    const rollouts = rolloutsFrom({ [ROLLOUT.DESKTOP_RENDERER_CLIENT]: true });
-
     assert.deepEqual(
       yield* rendererClientLaunch(
-        { rollouts, hostedServiceBaseUrl: SERVICE },
+        { enabled: true, hostedServiceBaseUrl: SERVICE },
         Effect.succeed(undefined),
       ),
       { client: undefined, heldBy: 0 },
@@ -60,10 +57,10 @@ it.effect("a queue that could not be read holds the switch and counts no writes"
   }),
 );
 
-it.effect("a launch with the rollout off never reads the queue", () =>
+it.effect("a launch with the flag off never reads the queue", () =>
   Effect.gen(function* () {
     const store = fakeStore("rename");
-    assert.deepEqual(yield* store.launch(NO_ROLLOUTS), { client: undefined, heldBy: 0 });
+    assert.deepEqual(yield* store.launch(false), { client: undefined, heldBy: 0 });
     assert.equal(store.reads(), 0);
   }),
 );

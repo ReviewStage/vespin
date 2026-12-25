@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
+import type { JsonType } from "@posthog/electron/main";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
+import { runModeFor } from "@repo/host";
+import { Effect, Stream } from "effect";
+import { afterEach, vi } from "vitest";
+import { flagEnabledAtLaunch, followAccountInPostHog, openPostHog } from "./feature-flags";
+
+const FLAG = FEATURE_FLAG.DESKTOP_RENDERER_CLIENT;
+
+const config = {
+  appVersion: "1.2.3",
+  environment: {},
+  packaged: true,
+  report: () => undefined,
+  runMode: runModeFor({ capture: false, fixture: false }),
+};
+
+const FLAG_PROPERTIES = '{"platform":"desktop","app_version":"1.2.3"}';
+
+afterEach(() => vi.unstubAllGlobals());
+
+function clientLeftAs(distinctId: string) {
+  const calls: string[] = [];
+  let identity = distinctId;
+
+  return {
+    calls,
+    getDistinctId: () => identity,
+    identify: async (accountId: string) => {
+      identity = accountId;
+      calls.push(`identify ${accountId}`);
+    },
+    reset: async () => {
+      identity = "anonymous";
+      calls.push("reset");
+    },
+    optIn: async () => void calls.push("optIn"),
+    optOut: async () => void calls.push("optOut"),
+    setPersonPropertiesForFlags: async (properties: Record<string, JsonType>) =>
+      void calls.push(`flags for ${JSON.stringify(properties)}`),
+  };
+}
+
+it.effect("PostHog follows the signed-in account and whether it shares usage data", () =>
+  Effect.gen(function* () {
+    const client = clientLeftAs("user-1");
+
+    yield* followAccountInPostHog(
+      client,
+      config,
+      Stream.make(
+        { accountId: undefined, sharing: undefined },
+        { accountId: "user-1", sharing: true },
+        { accountId: "user-1", sharing: false },
+        { accountId: "user-2", sharing: false },
+        { accountId: undefined, sharing: false },
+      ),
+    );
+
+    assert.deepEqual(client.calls, [
+      "optIn",
+      "identify user-1",
+      `flags for ${FLAG_PROPERTIES}`,
+      "optOut",
+      "reset",
+      "identify user-2",
+      `flags for ${FLAG_PROPERTIES}`,
+      "reset",
+    ]);
+  }),
+);
+
+it.effect("an account that is not the one the last run left starts from a reset", () =>
+  Effect.gen(function* () {
+    const client = clientLeftAs("user-1");
+    const member = { accountId: "user-2", sharing: undefined };
+    yield* followAccountInPostHog(client, config, Stream.make(member));
+    assert.deepEqual(client.calls.slice(0, 2), ["reset", "identify user-2"]);
+  }),
+);
+
+it.effect("PostHog stays unopened in a fixture run and in a build with no project key", () =>
+  Effect.gen(function* () {
+    const open = () => assert.fail("PostHog was opened");
+    assert.equal(yield* openPostHog(config, open), undefined);
+
+    vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+    const fixture = { ...config, runMode: runModeFor({ capture: false, fixture: true }) };
+    assert.equal(yield* openPostHog(fixture, open), undefined);
+  }),
+);
+
+it("a packaged launch reads its flag from PostHog, a development one from APP_ROLLOUTS", () => {
+  const on = { isFeatureEnabled: () => true };
+  const named = { ...config, environment: { APP_ROLLOUTS: FLAG } };
+
+  assert.equal(flagEnabledAtLaunch(on, FLAG, config), true);
+  assert.equal(flagEnabledAtLaunch(undefined, FLAG, named), false);
+  assert.equal(flagEnabledAtLaunch(undefined, FLAG, { ...named, packaged: false }), true);
+  assert.equal(flagEnabledAtLaunch(on, FLAG, { ...config, packaged: false }), false);
+});
