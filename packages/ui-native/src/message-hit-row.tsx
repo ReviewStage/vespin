@@ -26,7 +26,6 @@ import { TYPE_ROLE } from "./tokens/type.js";
 
 const LINES = {
   TITLE: { STANDARD: 1, ACCESSIBILITY: 3 },
-  PLACE: { STANDARD: 1, ACCESSIBILITY: 3 },
   SNIPPET: { STANDARD: 2, WRAPPED: 4, ACCESSIBILITY: 6 },
 } as const;
 
@@ -48,7 +47,7 @@ export type MessageHitLead =
 type MessageHitRowProps = RowActs & {
   readonly id: string;
   readonly who: string;
-  readonly place: string;
+  readonly place: string | undefined;
   readonly snippet: string;
   readonly marks: readonly MatchRange[];
   readonly wraps: boolean;
@@ -143,7 +142,17 @@ export function MessageHitRow(props: MessageHitRowProps) {
         lineLimit(large ? LINES.TITLE.ACCESSIBILITY : LINES.TITLE.STANDARD),
       ]}
     >
-      {who}
+      <Text>{who}</Text>
+      {place === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.WRITER, weight: "regular" }),
+            foregroundStyle(colors.TEXT_MUTED),
+          ]}
+        >
+          {` · ${place}`}
+        </Text>
+      )}
     </Text>
   );
 
@@ -169,15 +178,6 @@ export function MessageHitRow(props: MessageHitRowProps) {
               {time}
             </HStack>
           )}
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(colors.TEXT_MUTED),
-              lineLimit(large ? LINES.PLACE.ACCESSIBILITY : LINES.PLACE.STANDARD),
-            ]}
-          >
-            {place}
-          </Text>
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_TITLE }),

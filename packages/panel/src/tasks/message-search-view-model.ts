@@ -1,5 +1,4 @@
 import { type DayRange, shiftedDay } from "@repo/features/day-range";
-import type { MessageHitPlace, OpenedMessageHit } from "@repo/features/message-search-model";
 import {
   MESSAGE_SEARCH_FROM,
   MESSAGE_SEARCH_IN,
@@ -174,36 +173,4 @@ export function withMessageSearchWhen(
     after: range?.from,
     before: range === undefined || range.to >= today ? undefined : shiftedDay(range.to, 1),
   }));
-}
-
-export const MESSAGE_SEARCH_ROW = {
-  PLACE: "place",
-  HIT: "hit",
-} as const;
-
-export type MessageSearchRow =
-  | {
-      readonly kind: typeof MESSAGE_SEARCH_ROW.PLACE;
-      readonly key: string;
-      readonly place: MessageHitPlace;
-    }
-  | {
-      readonly kind: typeof MESSAGE_SEARCH_ROW.HIT;
-      readonly key: string;
-      readonly opened: OpenedMessageHit;
-    };
-
-export function messageSearchRows(places: readonly MessageHitPlace[]): readonly MessageSearchRow[] {
-  return places.flatMap((place) => [
-    {
-      kind: MESSAGE_SEARCH_ROW.PLACE,
-      key: JSON.stringify([MESSAGE_SEARCH_ROW.PLACE, place.placeId]),
-      place,
-    },
-    ...place.hits.map((opened) => ({
-      kind: MESSAGE_SEARCH_ROW.HIT,
-      key: JSON.stringify([MESSAGE_SEARCH_ROW.HIT, opened.hit.id]),
-      opened,
-    })),
-  ]);
 }

@@ -7,6 +7,8 @@ import {
   MESSAGE_HIT_ICON,
   messageHitAuthor,
   messageHitIcon,
+  messageHitWhere,
+  messageHitWho,
 } from "@repo/features/message-search-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { GLYPH } from "@repo/ui/icons";
@@ -93,4 +95,23 @@ export function MessageHitAuthorIcon({ hit }: { hit: MessageSearchHit }): React.
         <MessageSearchAgentGlyph agentId={author.agentId} model={author.model} face={author.face} />
       );
   }
+}
+
+export function MessageHitTitle({
+  hit,
+  workspaceName,
+}: {
+  hit: MessageSearchHit;
+  workspaceName: string | undefined;
+}): React.JSX.Element {
+  const where = messageHitWhere(hit, workspaceName);
+
+  return (
+    <>
+      {messageHitWho(hit)}
+      {where === undefined ? null : (
+        <span className="font-normal text-muted-foreground"> · {where}</span>
+      )}
+    </>
+  );
 }
