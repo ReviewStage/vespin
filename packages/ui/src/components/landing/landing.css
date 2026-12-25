@@ -1107,13 +1107,17 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .ui-lc .ui-lc-mid,
+    .ui-lc .ui-lc-bubble,
+    .ui-lc .ui-lc-face {
+      opacity: 1;
+      scale: 1;
+    }
     .ui-lc[data-shown] .ui-lc-mid,
     .ui-lc[data-shown] .ui-lc-bubble,
     .ui-lc[data-shown] .ui-lc-face,
     .ui-lc[data-shown] .ui-lc-orbit {
       animation: none;
-      opacity: 1;
-      scale: 1;
     }
     .ui-lc .ui-lc-face {
       transition: none;
