@@ -1,9 +1,11 @@
 import { Schema as EffectSchema } from "effect";
-import { managerMembersContract } from "./contract/manager-members.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { type ManagerMembersAnswer, managerServersSchema } from "./manager-members-wire.js";
 import { taskAssigneeIdSchema } from "./task-wire.js";
 import { andList } from "./words.js";
+
+const managerMembersContract = operationsContract.managerMembers;
 
 export const managerMembersParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

@@ -128,6 +128,16 @@ export {
 } from "./local-agent-refusal.js";
 
 export {
+  MACHINE_COMMAND_MODE,
+  MACHINE_COMMAND_MODE_LIST,
+  MACHINE_USAGE_BOUNDS,
+  type MachineCommandMode,
+  type MachineUsage,
+  machineCommandModeSchema,
+  machineUsageSchema,
+} from "./machine-standing.js";
+
+export {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
   type ManagerFaceCharacter,
@@ -145,6 +155,8 @@ export {
 } from "./model-choice.js";
 
 export { MODEL_PROVIDER, type ModelProvider, modelProviderSchema } from "./model-provider.js";
+
+export { AGENTS_PATH } from "./paths.js";
 
 export {
   CHECK_SUMMARY,

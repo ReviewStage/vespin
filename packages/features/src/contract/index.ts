@@ -26,7 +26,6 @@ import { linkPreviewsContract } from "./link-previews.js";
 import { liveContract } from "./live.js";
 import { liveActivitiesContract } from "./live-activities.js";
 import { machineCommandsContract } from "./machine-commands.js";
-import { managerMembersContract } from "./manager-members.js";
 import { mcpClientsContract } from "./mcp-clients.js";
 import { mediaCommentsContract } from "./media-comments.js";
 import { messagesContract } from "./messages.js";
@@ -42,15 +41,10 @@ import { slackManagerAppContract } from "./slack-manager-app.js";
 import { slackMemberTokenContract } from "./slack-member-token.js";
 import { supportAccessContract } from "./support-access.js";
 import { voiceContract } from "./voice.js";
-import { workspaceEnvironmentContract } from "./workspace-environment.js";
 import { workspaceGithubContract } from "./workspace-github.js";
-import { workspaceInvitationsContract } from "./workspace-invitations.js";
 import { workspaceLinearContract } from "./workspace-linear.js";
-import { workspaceSandboxSetupContract } from "./workspace-sandbox-setup.js";
-import { workspaceSandboxSizeContract } from "./workspace-sandbox-size.js";
 import { workspaceSentryContract } from "./workspace-sentry.js";
 import { workspaceSlackBotContract } from "./workspace-slack-bot.js";
-import { workspacesContract } from "./workspaces.js";
 
 export { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "./agent-ports.js";
 
@@ -74,7 +68,6 @@ export type HostedContract = typeof operationsContract & {
   agentBrowserTabs: typeof agentBrowserTabsContract;
   agentEnvironment: typeof agentEnvironmentContract;
   agentFollowers: typeof agentFollowersContract;
-  managerMembers: typeof managerMembersContract;
   agentPages: typeof agentPagesContract;
   agentPorts: typeof agentPortsContract;
   agentPullRequests: typeof agentPullRequestsContract;
@@ -110,15 +103,10 @@ export type HostedContract = typeof operationsContract & {
   supportAccess: typeof supportAccessContract;
   sent: typeof sentContract;
   voice: typeof voiceContract;
-  workspaceEnvironment: typeof workspaceEnvironmentContract;
-  workspaceSandboxSetup: typeof workspaceSandboxSetupContract;
-  workspaceSandboxSize: typeof workspaceSandboxSizeContract;
   workspaceGithub: typeof workspaceGithubContract;
-  workspaceInvitations: typeof workspaceInvitationsContract;
   workspaceLinear: typeof workspaceLinearContract;
   workspaceSentry: typeof workspaceSentryContract;
   workspaceSlackBot: typeof workspaceSlackBotContract;
-  workspaces: typeof workspacesContract;
 };
 
 export const hostedContract: HostedContract = {
@@ -127,7 +115,6 @@ export const hostedContract: HostedContract = {
   agentBrowserTabs: agentBrowserTabsContract,
   agentEnvironment: agentEnvironmentContract,
   agentFollowers: agentFollowersContract,
-  managerMembers: managerMembersContract,
   agentPages: agentPagesContract,
   agentPorts: agentPortsContract,
   agentPullRequests: agentPullRequestsContract,
@@ -163,14 +150,9 @@ export const hostedContract: HostedContract = {
   supportAccess: supportAccessContract,
   sent: sentContract,
   voice: voiceContract,
-  workspaceEnvironment: workspaceEnvironmentContract,
-  workspaceSandboxSetup: workspaceSandboxSetupContract,
-  workspaceSandboxSize: workspaceSandboxSizeContract,
   workspaceGithub: workspaceGithubContract,
-  workspaceInvitations: workspaceInvitationsContract,
   workspaceLinear: workspaceLinearContract,
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,
-  workspaces: workspacesContract,
   ...operationsContract,
 };
