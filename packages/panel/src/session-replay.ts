@@ -140,6 +140,7 @@ export interface SessionReplayShell {
   readonly importRecorder: BundleImporter<unknown>;
   readonly importClient?: BundleImporter<ReplayClient>;
   readonly consentName?: string;
+  readonly loaded?: (posthog: Pick<PostHog, "get_property" | "register">) => void;
 }
 
 type SignedInBootstrap = SessionReplayWord & { accountId: string };
@@ -349,6 +350,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
       save_referrer: false,
       ...SESSION_REPLAY_PRIVACY,
       person_profiles: "always",
+      ...(shell.loaded === undefined ? undefined : { loaded: shell.loaded }),
       ...(shell.consentName === undefined
         ? undefined
         : { consent_persistence_name: shell.consentName }),

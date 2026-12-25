@@ -8,6 +8,7 @@ import {
   type SessionReplay,
   sessionReplay,
 } from "@repo/panel/session-replay";
+import { scrubStoredFirstVisit } from "../analytics";
 import { webDeployment } from "./web-sentry";
 
 type SessionReplayBootstrap = Parameters<AppPlatform["applySessionReplay"]>[0];
@@ -65,6 +66,7 @@ const recording = sessionReplay({
   namesOwnAddress: namesAddress,
   importRecorder: importSessionRecorder,
   consentName: APP_CONSENT,
+  loaded: scrubStoredFirstVisit,
 });
 
 let latest: SessionReplayBootstrap | undefined;
