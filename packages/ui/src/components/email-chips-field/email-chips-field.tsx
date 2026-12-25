@@ -110,6 +110,7 @@ export function EmailChipsField({
   const [said, setSaid] = useState("");
   const input = useRef<HTMLInputElement | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
+  const skipBlurCommit = useRef(false);
 
   const message = tags.find((t) => isWrong(t) && t.reason !== undefined)?.reason;
   const invalid = field?.["aria-invalid"] === true || tags.some(isWrong);
@@ -145,11 +146,18 @@ export function EmailChipsField({
     if (isComposingKey(e)) return;
     const blank = draft.trim() === "";
 
-    if (e.key === "Enter" || (e.key === "Tab" && !blank)) {
+    if (e.key === "Enter") {
       e.preventDefault();
       commit(draft);
 
-      if (e.key === "Enter" && (blank || e.metaKey || e.ctrlKey)) onSubmit?.();
+      if (blank || e.metaKey || e.ctrlKey) onSubmit?.();
+
+      return;
+    }
+
+    if (e.key === "Tab" && !blank) {
+      skipBlurCommit.current = true;
+      commit(draft);
 
       return;
     }
@@ -299,6 +307,7 @@ export function EmailChipsField({
               .join(" ")}
             onChange={(e) => {
               const v = e.target.value;
+              skipBlurCommit.current = false;
               setArmed(false);
 
               if (endsAddress(v)) commit(v);
@@ -308,6 +317,13 @@ export function EmailChipsField({
             onPaste={onPaste}
             onBlur={() => {
               setArmed(false);
+
+              if (skipBlurCommit.current) {
+                skipBlurCommit.current = false;
+
+                return;
+              }
+
               commit(draft);
             }}
           />

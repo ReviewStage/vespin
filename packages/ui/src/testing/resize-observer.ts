@@ -41,4 +41,4 @@ export function relayout(changed?: readonly Element[]): void {
   for (const observer of [...watching]) observer.report(changed);
 }
 
-globalThis.ResizeObserver ??= StandInResizeObserver;
+globalThis.ResizeObserver = StandInResizeObserver;
