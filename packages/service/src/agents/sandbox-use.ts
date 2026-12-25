@@ -52,10 +52,9 @@ const loggedIfFailed = (
 export const recordedSandboxOpen = (
   agentId: string,
   sandboxName: string,
-  fresh = false,
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
-    Effect.flatMap(usedNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use, fresh)),
+    Effect.flatMap(usedNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use)),
   );
 
 export const recordedSandboxUse = (

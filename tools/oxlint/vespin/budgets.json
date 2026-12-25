@@ -93,7 +93,7 @@
   },
   "models-with-positional-scope": {
     "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
-    "count": 634,
+    "count": 633,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"

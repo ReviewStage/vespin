@@ -35,7 +35,6 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
-import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
@@ -1381,55 +1380,6 @@ export function dropAwaitingNothing(
         : quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, target.conversationId),
     ),
   );
-}
-
-const NO_SNAPSHOT = { snapshotCommit: null, snapshotHead: null, snapshotBranch: null } as const;
-
-const forgetSnapshotsOfSandbox = SqlSchema.void({
-  Request: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ sandboxName }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set(NO_SNAPSHOT)
-        .where(
-          inArray(
-            turns.conversationId,
-            db
-              .select({ conversationId: agentTable.conversationId })
-              .from(agentSandboxTable)
-              .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
-              .where(eq(agentSandboxTable.sandboxName, sandboxName)),
-          ),
-        ),
-    ),
-});
-
-const forgetSnapshotsOfAgent = SqlSchema.void({
-  Request: Schema.Struct({ agentId: Schema.String }),
-  execute: ({ agentId }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set(NO_SNAPSHOT)
-        .where(
-          inArray(
-            turns.conversationId,
-            db
-              .select({ conversationId: agentTable.conversationId })
-              .from(agentTable)
-              .where(eq(agentTable.id, agentId)),
-          ),
-        ),
-    ),
-});
-
-export function forgetTurnSnapshotsOfSandbox(sandboxName: string): TurnStateEffect<void> {
-  return forgetSnapshotsOfSandbox({ sandboxName });
-}
-
-export function forgetTurnSnapshotsOfAgent(agentId: string): TurnStateEffect<void> {
-  return forgetSnapshotsOfAgent({ agentId });
 }
 
 export function stopTurn(
