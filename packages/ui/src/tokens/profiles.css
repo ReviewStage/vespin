@@ -439,13 +439,13 @@
 }
 
 [data-ui-profile] {
-  --ui-kbd-height: 18px;
-  --ui-kbd-inset: 5px;
-  --ui-kbd-radius: 5px;
-  --ui-kbd-text: 11px;
-  --ui-kbd-md-height: 22px;
-  --ui-kbd-md-inset: 6px;
-  --ui-kbd-md-radius: 6px;
+  --ui-kbd-height: 16px;
+  --ui-kbd-inset: 4px;
+  --ui-kbd-radius: 4px;
+  --ui-kbd-text: 10.5px;
+  --ui-kbd-md-height: 20px;
+  --ui-kbd-md-inset: 5px;
+  --ui-kbd-md-radius: 5px;
   --ui-kbd-md-text: 12px;
   --ui-kbd-words-gap: 3px;
   --ui-kbd-glyph: 1.1em;

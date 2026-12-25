@@ -15,10 +15,8 @@
     padding: 0 var(--pad);
     border-radius: var(--ui-kbd-radius);
     background: var(--ui-kbd-bg, var(--ui-color-kbd));
-    box-shadow:
-      inset 0 0 0 1px var(--ui-kbd-line, var(--ui-color-kbd-line)),
-      inset 0 -1px 0 var(--ui-kbd-depth, var(--ui-color-kbd-depth));
-    color: var(--ui-kbd-ink, var(--ui-color-kbd-ink));
+    box-shadow: inset 0 0 0 0.5px var(--ui-kbd-edge, var(--ui-color-kbd-edge));
+    color: var(--ui-kbd-ink, var(--ui-color-text-muted));
     font-family: var(--ui-font-sans);
     font-size: var(--ui-kbd-text);
     font-weight: var(--ui-weight-medium);
@@ -46,7 +44,6 @@
     gap: 1px;
     direction: ltr;
     unicode-bidi: isolate;
-    translate: 0 -0.5px;
   }
 
   .ui-kbd[data-os="other"] .ui-kbd__keys {

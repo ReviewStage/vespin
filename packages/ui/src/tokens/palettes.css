@@ -219,8 +219,12 @@
 }
 
 [data-ui-profile] {
-  --ui-color-kbd: light-dark(#ffffff, #232326);
-  --ui-color-kbd-ink: light-dark(#616161, #a1a1a6);
-  --ui-color-kbd-line: light-dark(#e3e3e3, #34343a);
-  --ui-color-kbd-depth: light-dark(#d9d9d9, #1a1a1d);
+  --ui-color-kbd: light-dark(
+    color-mix(in srgb, currentColor 7%, transparent),
+    color-mix(in srgb, currentColor 10%, transparent)
+  );
+  --ui-color-kbd-edge: light-dark(
+    color-mix(in srgb, currentColor 6%, transparent),
+    color-mix(in srgb, currentColor 8%, transparent)
+  );
 }
