@@ -50,7 +50,6 @@ import {
   rotationEffect,
   scrollContentBackground,
   scrollDismissesKeyboard,
-  scrollEdgeEffectStyle,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { searchTokens } from "@repo/features/search-tokens";
@@ -89,6 +88,7 @@ import {
   holdsPlace,
   rowHeard,
   rowMinHeight,
+  softTopEdge,
   stackScrollEdge,
 } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
@@ -215,6 +215,7 @@ type RowListProps = {
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   readonly holdsRows?: boolean | undefined;
   readonly barStands?: boolean | undefined;
+  readonly headersPin?: boolean | undefined;
   readonly newAbove?:
     | {
         readonly keys: readonly string[];
@@ -459,6 +460,7 @@ export function RowList({
   onChooseStart,
   holdsRows = false,
   barStands = false,
+  headersPin = false,
   newAbove,
   children,
 }: RowListProps) {
@@ -566,7 +568,7 @@ export function RowList({
         scrollDismissesKeyboard("interactively"),
         floatingFieldRoom(),
         stackScrollEdge({ inline: barStands }),
-        ...(barStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
+        ...(headersPin ? [] : [softTopEdge()]),
         ...(holds ? [holdsPlace()] : []),
         ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),

@@ -56,7 +56,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { keepsPlace, replayPrivate } from "./interactions.js";
+import { keepsPlace, replayPrivate, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
@@ -261,6 +261,7 @@ export function SettingsForm({
         ...(clear ? [] : [background(colors.GROUPED)]),
         tint(colors.TEXT),
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+        softTopEdge(),
         keepsPlace(),
       ]}
     >

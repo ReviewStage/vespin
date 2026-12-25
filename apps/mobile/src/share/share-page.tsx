@@ -215,6 +215,7 @@ export function SharePage(props: SharePageProps) {
     <Screen>
       <RowList
         look={LIST_LOOK.PLAIN}
+        headersPin
         picking={{ picked: [], onPick: pick }}
         searched={typed}
         empty={
