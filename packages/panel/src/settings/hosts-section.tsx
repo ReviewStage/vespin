@@ -849,11 +849,12 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
           <Text tone={TEXT_TONE.MUTED}>{KEPT_DEVICE_VMS_WORDS}</Text>
         ) : (
           <Checkbox
-            label={foldersWords.label}
-            description={foldersWords.detail}
             checked={deleteFolders}
-            onChange={(event) => setDeleteFolders(event.target.checked)}
-          />
+            onChange={setDeleteFolders}
+            detail={foldersWords.detail}
+          >
+            {foldersWords.label}
+          </Checkbox>
         )}
       </ConfirmDialog>
       {connecting === undefined || !signedIn ? null : (

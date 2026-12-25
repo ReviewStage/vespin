@@ -1113,7 +1113,9 @@ function ViewedBox({
       fixedCopy
     >
       <span className="diff-list-viewed ml-auto flex flex-none items-center text-caption-inline text-muted-foreground">
-        <Checkbox label={LIST_WORDS.VIEWED} checked={viewed} onChange={onToggle} />
+        <Checkbox checked={viewed} onChange={onToggle}>
+          {LIST_WORDS.VIEWED}
+        </Checkbox>
       </span>
     </Tooltip>
   );

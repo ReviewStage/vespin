@@ -213,12 +213,13 @@ function SkillPicks({
     <Stack gap={GAP.CONTROL}>
       {skills.length > 1 ? (
         <Checkbox
-          label={SKILLS_LINE.SELECT_ALL}
           checked={all}
-          indeterminate={!all && ticked.length > 0}
+          mixed={!all && ticked.length > 0}
           disabled={disabled}
-          onChange={(event) => onTick(event.target.checked ? every : NONE_TICKED)}
-        />
+          onChange={(on) => onTick(on ? every : NONE_TICKED)}
+        >
+          {SKILLS_LINE.SELECT_ALL}
+        </Checkbox>
       ) : null}
       <ChoiceList
         legend={SKILLS_LINE.PICK_SKILLS}
