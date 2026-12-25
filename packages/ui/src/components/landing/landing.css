@@ -1,3 +1,5 @@
+@import "./logo-marquee.css";
+
 @layer components {
   .ui-landing-page {
     position: relative;

@@ -1,18 +1,24 @@
 import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
+import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { MODEL_PROVIDERS } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { EntityGlyph } from "@repo/panel/entities/entity-glyph";
 import {
   BUTTON_VARIANT,
   ButtonLink,
   ComputerUseIcon,
+  HarnessMark,
   LANDING_SCENE,
   LandingBackedBy,
   LandingMore,
   type LandingMoreItem,
   LandingPage,
   LandingSection,
+  LogoMarquee,
   MARK_PROVIDER,
+  type MarqueeLogo,
   ProviderMark,
   TerminalIcon,
   WaveformIcon,
@@ -83,6 +89,31 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
   },
 ];
 
+const ONE_COLOR_INTEGRATIONS = [
+  INTEGRATION_PROVIDER.GITHUB,
+  INTEGRATION_PROVIDER.LINEAR,
+  INTEGRATION_PROVIDER.SLACK,
+  INTEGRATION_PROVIDER.NOTION,
+  INTEGRATION_PROVIDER.SENTRY,
+  INTEGRATION_PROVIDER.VERCEL,
+  INTEGRATION_PROVIDER.NEON,
+  INTEGRATION_PROVIDER.SUPABASE,
+  INTEGRATION_PROVIDER.GRANOLA,
+  INTEGRATION_PROVIDER.RESEND,
+  INTEGRATION_PROVIDER.MERCURY,
+] as const;
+
+const WORKS_WITH: MarqueeLogo[] = [
+  ...MODEL_PROVIDERS.map((provider) => ({
+    svg: <HarnessMark provider={provider} />,
+    name: HARNESS_SPEC[harnessOfProvider(provider)].shortName,
+  })),
+  ...ONE_COLOR_INTEGRATIONS.map((provider) => ({
+    svg: <ProviderMark provider={provider} />,
+    name: INTEGRATION_NAME[provider],
+  })),
+];
+
 const Y_COMBINATOR_PAGE = "https://www.ycombinator.com/companies/vespin";
 
 export function App(): React.JSX.Element {
@@ -119,6 +150,10 @@ export function App(): React.JSX.Element {
       footer={<SiteFooterLinks current={{ page: SITE_PAGE.HOME }} />}
       cast={LANDING_CAST}
     >
+      <div className="py-16">
+        <p className="mb-6 text-center text-label text-soft-foreground">Works with</p>
+        <LogoMarquee logos={WORKS_WITH} labels="beside" label="Works with" />
+      </div>
       <LandingSection
         title="Your personal Chief of Staff."
         lead="Your point person for all your work. Ask for a feature or a fix, and it hands the work to the right agents and monitors it until it's finished."

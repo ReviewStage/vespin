@@ -248,6 +248,8 @@ export * from "./components/labeled-rule/labeled-rule.js";
 
 export * from "./components/landing/landing-page.js";
 
+export * from "./components/landing/logo-marquee.js";
+
 export * from "./components/landing/lost-page.js";
 
 export * from "./components/landing/site-foot.js";
