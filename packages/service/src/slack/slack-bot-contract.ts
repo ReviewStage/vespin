@@ -74,6 +74,16 @@ export type SlackUpload = { readonly name: string; readonly title?: string } & (
   | { readonly stored: SlackStoredFile }
 );
 
+export interface SlackSentFile {
+  readonly id: string;
+  readonly title: string;
+}
+
+export interface SlackUploadedFiles {
+  readonly sent: readonly SlackSentFile[];
+  readonly unsent: readonly SlackUpload[];
+}
+
 export interface SlackFileBody {
   readonly stream: ReadableStream<Uint8Array>;
   readonly byteCount: number;
@@ -229,10 +239,12 @@ export interface SlackTeammate {
 export interface SlackMemberVoice {
   readonly grant: string | undefined;
   readonly slackUserId: string;
+  readonly upload: (files: readonly SlackUpload[]) => Effect.Effect<SlackUploadedFiles>;
   readonly reply: (
     channel: string,
     threadTs: string,
     content: SlackMessageContent,
+    uploaded: SlackUploadedFiles,
   ) => Effect.Effect<SlackMessage, SlackMemberRefusal>;
   readonly update: (
     channel: string,

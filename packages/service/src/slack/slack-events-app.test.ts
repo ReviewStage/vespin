@@ -3230,7 +3230,19 @@ it.layer(SUITE)("our Slack route", (it) => {
         });
       };
 
-      const slack = slackBotOver(sharedApi, FILE_TRANSFER, {
+      const uploadsInTransaction: boolean[] = [];
+
+      const transfer = slackFileTransferFake({}, () =>
+        Effect.gen(function* () {
+          const context = yield* Effect.context<never>();
+          const client = Option.getOrThrow(Context.getOption(context, SqlClient.SqlClient));
+          uploadsInTransaction.push(
+            Option.isSome(yield* Effect.serviceOption(client.transactionService)),
+          );
+        }),
+      );
+
+      const slack = slackBotOver(sharedApi, transfer, {
         ring: RING,
         api: () => memberApi,
       });
@@ -3377,6 +3389,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           ],
           "a file in the reply goes to Slack as the member",
         );
+        assert.deepEqual(uploadsInTransaction, [false], "no transaction waits on the upload");
         assert.match(memberCalls[filedBefore + 1]?.args.blocks ?? "", /"as drawn"/u);
 
         memberRefusals.push("missing_scope");

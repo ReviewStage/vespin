@@ -424,11 +424,23 @@ function postedAsMember(
     const slack = yield* SlackBot;
     const sql = yield* SqlClient.SqlClient;
 
+    const files = post.content.files ?? [];
+
+    const uploader =
+      files.length === 0 ? Option.none() : yield* slack.memberVoice(organizationId, userId);
+
+    const uploaded = Option.isNone(uploader)
+      ? { sent: [], unsent: files }
+      : yield* uploader.value.upload(files);
+
     const posted = Effect.gen(function* () {
       const voice = yield* slack.memberVoice(organizationId, userId);
 
       if (Option.isNone(voice)) return false;
-      const sent = yield* Effect.result(voice.value.reply(channelId, threadTs, post.content));
+
+      const sent = yield* Effect.result(
+        voice.value.reply(channelId, threadTs, post.content, uploaded),
+      );
 
       if (Result.isFailure(sent)) {
         yield* memberVoiceRefused(organizationId, userId, voice.value.grant, sent.failure);

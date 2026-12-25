@@ -22,7 +22,7 @@ import {
   type SlackWebApi,
 } from "./slack-bot-contract.js";
 import { connectedSlackIdOrSkip } from "./slack-bot-members.js";
-import { contentArgs, sentMessage } from "./slack-bot-messages.js";
+import { contentArgs, messageWithUploaded, uploadedFiles } from "./slack-bot-messages.js";
 import { SLACK_METHOD } from "./slack-web-api.js";
 
 const SLACK_REVOKED_CODES: ReadonlySet<string> = new Set([
@@ -70,8 +70,9 @@ function slackMemberVoiceOver(
   return {
     grant,
     slackUserId,
-    reply: (channel, threadTs, content) =>
-      sentMessage(api, transfer, { channel, threadTs }, content, undefined).pipe(
+    upload: (files) => uploadedFiles(api, transfer, files),
+    reply: (channel, threadTs, content, uploaded) =>
+      messageWithUploaded(api, { channel, threadTs }, content, uploaded, undefined).pipe(
         Effect.mapError(memberRefusalOf),
       ),
     update: (channel, ts, content) =>
