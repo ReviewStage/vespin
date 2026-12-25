@@ -1,22 +1,20 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { recordScriptRun } from "@repo/database/models/workspace-sandbox-script-run-store";
-import {
-  CLOUD_SETUP_SCRIPT,
-  type CloudSetupScript,
-} from "@repo/features/workspace-sandbox-setup-wire";
+import type { CloudSetupScript } from "@repo/features/workspace-sandbox-setup-wire";
 import { Effect } from "effect";
 
 export const scriptRanIn = (
-  agent: Pick<Agent, "id" | "organizationId" | "repository">,
+  agent: Pick<Agent, "id" | "organizationId">,
   script: CloudSetupScript,
+  repository: string | null,
   exitCode: number,
   ranAt: Date,
 ): Effect.Effect<void, never, DatabaseServices> =>
   recordScriptRun({
     organizationId: agent.organizationId,
     script,
-    repository: script === CLOUD_SETUP_SCRIPT.INSTALL ? null : agent.repository,
+    repository,
     agentId: agent.id,
     exitCode,
     ranAt,
