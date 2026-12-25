@@ -117,7 +117,7 @@ function useGlide(turn: number): Glide {
   return { root, box, tail };
 }
 
-export function ThinkingLoaderIcon({ done = false }: { done?: boolean }): React.JSX.Element {
+function ThinkingLoaderIcon({ done = false }: { done?: boolean }): React.JSX.Element {
   return (
     <span className="ui-thinking-loader__icon" data-done={done || undefined} aria-hidden="true">
       <svg className="ui-thinking-loader__spinner" viewBox="0 0 16 16" aria-hidden="true">
