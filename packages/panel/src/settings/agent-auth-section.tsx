@@ -36,6 +36,7 @@ import {
   CREDENTIAL_SAVE_KIND,
   type CredentialSaveKind,
   GATEWAY_BASE_URL_MAX_CHARS,
+  hasConnectedProvider,
   KEY_REJECTION_STAGE,
   type KeyRejectionStage,
   type PastedKeyKind,
@@ -1624,7 +1625,8 @@ function HarnessCredentials({
   const adding = open === undefined || open.steps === STEPS.REPLACE ? undefined : open.steps;
   const folded = folds && credentials.length > 0;
 
-  const action = offering && (folds || credentials.length === 0) ? "Add new" : WORDS.ADD;
+  const action =
+    offering && (folds || !hasConnectedProvider(answer, provider)) ? "Add new" : WORDS.ADD;
 
   const planNames = planNamesOf(
     provider,
@@ -2007,7 +2009,7 @@ function CredentialLists({
   const offers = HARNESSES_DRAWN.map((provider) => ({
     provider,
     available:
-      folds || (plansOf(answer, provider).length === 0 && keysOf(answer, provider).length === 0)
+      folds || !hasConnectedProvider(answer, provider)
         ? (answer.availableConnections ?? []).filter((item) => item.provider === provider)
         : [],
   }));

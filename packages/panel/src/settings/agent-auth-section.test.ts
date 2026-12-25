@@ -761,7 +761,7 @@ test("choosing Disconnect again after canceling removes the credential chosen la
   );
 });
 
-test("a connected provider in Settings shows its usage and offers no other workspace's connections", async () => {
+test("Settings offers another workspace's connections under a provider whose only key was rejected, not under a connected one", async () => {
   const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
   const now = Date.now();
 
@@ -772,7 +772,16 @@ test("a connected provider in Settings shows its usage and offers no other works
       [LIVE_READ.PROVIDER_KEYS]: {
         [ACCOUNT.id]: inShown({
           rows: {
-            keys: [],
+            keys: [
+              {
+                provider: PROVIDER_KEY_PROVIDER.OPENAI,
+                id: "rejected-key",
+                hint: "…9b3e",
+                addedAt: 1,
+                status: PROVIDER_KEY_STATUS.INVALID,
+                statusAt: 1,
+              },
+            ],
             subscriptions: [
               {
                 provider: ANTHROPIC,
