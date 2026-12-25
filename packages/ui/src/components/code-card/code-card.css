@@ -1,24 +1,23 @@
 @layer components {
   .ui-code {
-    --ui-code-tray: var(--ui-color-fill-hover);
-    --ui-code-bg: var(--ui-color-ground);
+    --ui-code-bg: light-dark(var(--ui-color-code-ground), var(--ui-color-surface));
     --ui-code-line: var(--ui-color-border);
     --ui-code-ink: var(--ui-color-text);
     --ui-code-muted: var(--ui-color-text-soft);
     --ui-code-faint: color-mix(in srgb, var(--ui-color-text-soft) 60%, transparent);
     --ui-code-wash: var(--ui-color-fill-hover);
     --ui-code-mark: light-dark(
-      color-mix(in srgb, var(--ui-color-working) 6%, transparent),
-      color-mix(in srgb, var(--ui-color-working) 10%, transparent)
+      color-mix(in srgb, var(--ui-color-accent) 6%, transparent),
+      color-mix(in srgb, var(--ui-color-accent) 10%, transparent)
     );
     --ui-code-mark-edge: light-dark(
-      color-mix(in srgb, var(--ui-color-working) 50%, transparent),
-      color-mix(in srgb, var(--ui-color-working) 60%, transparent)
+      color-mix(in srgb, var(--ui-color-accent) 50%, transparent),
+      color-mix(in srgb, var(--ui-color-accent) 60%, transparent)
     );
     --ui-code-added: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
     --ui-code-removed: color-mix(in srgb, var(--ui-color-danger) 14%, transparent);
-    --ui-code-r: var(--ui-radius-12);
-    --ui-code-pad: calc(var(--ui-space-6) / 2);
+    --ui-code-r: var(--ui-radius-10);
+    --ui-code-inset: calc(var(--ui-space-16) - var(--ui-space-2));
 
     box-sizing: border-box;
     position: relative;
@@ -26,9 +25,9 @@
     flex-direction: column;
     min-width: 0;
     margin: 0;
-    padding: var(--ui-code-pad);
     border-radius: var(--ui-code-r);
-    background: var(--ui-code-tray);
+    background: var(--ui-code-bg);
+    box-shadow: 0 0 0 0.5px var(--ui-code-line);
     color: var(--ui-code-ink);
   }
 
@@ -37,8 +36,9 @@
     flex: none;
     align-items: center;
     gap: var(--ui-space-8);
-    height: var(--ui-space-32);
-    padding: 0 var(--ui-code-pad) 0 calc(var(--ui-space-16) - var(--ui-code-pad));
+    height: calc(var(--ui-space-32) + var(--ui-space-4));
+    padding: 0 var(--ui-space-6) 0 var(--ui-code-inset);
+    box-shadow: inset 0 -0.5px 0 var(--ui-code-line);
   }
 
   .ui-code__glyph {
@@ -81,9 +81,9 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    width: calc(var(--ui-space-32) - 2 * var(--ui-code-pad));
-    height: calc(var(--ui-space-32) - 2 * var(--ui-code-pad));
-    border-radius: calc(var(--ui-code-r) - var(--ui-code-pad) - var(--ui-space-2));
+    width: var(--ui-space-24);
+    height: var(--ui-space-24);
+    border-radius: var(--ui-radius-6);
     color: var(--ui-code-muted);
     cursor: var(--ui-cursor-press);
     -webkit-tap-highlight-color: transparent;
@@ -105,6 +105,11 @@
       opacity var(--ui-duration-quick),
       transform var(--ui-duration-fast) var(--ui-motion-pane),
       filter var(--ui-duration-quick);
+  }
+
+  .ui-code__copy-icon rect {
+    fill: currentColor;
+    stroke: none;
   }
 
   .ui-code__copy .ui-code__copy-done {
@@ -158,19 +163,17 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior-x: contain;
-    border-radius: calc(var(--ui-code-r) - var(--ui-code-pad));
-    background: var(--ui-code-bg);
-    box-shadow:
-      0 0 0 1px var(--ui-code-line),
-      0 1px 2px
-      light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent), transparent);
     scrollbar-width: thin;
     scrollbar-color: var(--ui-color-scrollbar) transparent;
   }
 
+  .ui-code__scroll:last-child {
+    border-radius: 0 0 var(--ui-code-r) var(--ui-code-r);
+  }
+
   .ui-code__pre {
     margin: 0;
-    padding: var(--ui-space-12) 0;
+    padding: var(--ui-space-10) 0;
     font-family: var(--ui-font-mono);
     font-size: var(--ui-type-caption-size);
     line-height: var(--ui-space-20);
@@ -187,7 +190,7 @@
   }
 
   .ui-code__code[data-flat] {
-    padding: 0 var(--ui-space-16);
+    padding: 0 var(--ui-code-inset);
     white-space: pre;
   }
 
@@ -198,7 +201,7 @@
   .ui-code__line {
     display: flex;
     min-height: var(--ui-space-20);
-    padding: 0 var(--ui-space-16);
+    padding: 0 var(--ui-code-inset);
   }
 
   .ui-code__text {
@@ -235,8 +238,8 @@
     left: 0;
     z-index: 1;
     flex: none;
-    min-width: calc(var(--ui-code-digits, 2) * 1ch + var(--ui-space-32));
-    padding: 0 var(--ui-space-16);
+    min-width: calc(var(--ui-code-digits, 2) * 1ch + var(--ui-space-16) + var(--ui-code-inset));
+    padding: 0 var(--ui-code-inset) 0 var(--ui-space-16);
     background: var(--ui-code-bg);
     color: var(--ui-code-faint);
     text-align: right;
@@ -278,8 +281,9 @@
     justify-content: space-between;
     gap: var(--ui-space-8);
     min-width: 0;
-    min-height: var(--ui-space-32);
-    padding: 0 0 0 calc(var(--ui-space-16) - var(--ui-code-pad));
+    min-height: calc(var(--ui-space-32) + var(--ui-space-4));
+    padding: 0 var(--ui-space-6) 0 var(--ui-code-inset);
+    box-shadow: inset 0 0.5px 0 var(--ui-code-line);
     font-size: var(--ui-type-caption-size);
     line-height: var(--ui-type-caption-leading);
     color: var(--ui-code-muted);

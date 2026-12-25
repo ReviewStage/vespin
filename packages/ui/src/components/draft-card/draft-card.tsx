@@ -89,7 +89,7 @@ export function DraftCard({
       />
       <div className={CODE_SCROLL_CLASS}>
         {draft.subject === undefined ? null : (
-          <div className="ui-draft-card-subject flex min-h-control min-w-0 items-center gap-control-gap border-b border-border pr-ui-4 pl-ui-16">
+          <div className="ui-draft-card-subject flex min-h-control min-w-0 items-center gap-control-gap border-b border-border pr-ui-6 pl-(--ui-code-inset)">
             <span className="ui-draft-card-subject-label flex-none text-muted-foreground">
               {SUBJECT_LABEL}
             </span>
@@ -107,7 +107,7 @@ export function DraftCard({
           </div>
         )}
         <div
-          className={`ui-draft-card-body ${PROSE_CLASS} px-ui-16 py-ui-12 text-foreground whitespace-pre-wrap wrap-break-word`}
+          className={`ui-draft-card-body ${PROSE_CLASS} px-(--ui-code-inset) py-ui-10 text-foreground whitespace-pre-wrap wrap-break-word`}
         >
           <Runs runs={draft.runs} link={link} />
         </div>

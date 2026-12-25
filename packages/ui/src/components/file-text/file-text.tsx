@@ -22,7 +22,7 @@ export const FILE_TEXT_FRAME = {
 
 export type FileTextFrame = (typeof FILE_TEXT_FRAME)[keyof typeof FILE_TEXT_FRAME];
 
-const CARD_BODY_CLASS = "ui-file-text py-ui-12 px-ui-16";
+const CARD_BODY_CLASS = "ui-file-text py-ui-10 px-(--ui-code-inset)";
 
 const FILE_TEXT_CLASS = "ui-file-text py-row-inset px-list-inset";
 
