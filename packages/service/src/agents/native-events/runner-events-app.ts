@@ -240,6 +240,17 @@ interface Posting {
 interface Applying extends Posting {
   readonly payer: AgentPayer | undefined;
   readonly subscriptionId: string | undefined;
+  readonly launchedAt: number | undefined;
+}
+
+function credentialSavedBy(
+  launchedAt: number | undefined,
+  turnOpenedAt: number | undefined,
+  now: number,
+): Date {
+  const at = turnOpenedAt ?? now;
+
+  return new Date(launchedAt === undefined ? at : Math.min(launchedAt, at));
 }
 
 const PLAN_ROW: Partial<
@@ -601,7 +612,8 @@ function landWrite(
             ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
             : write.status,
         limitResetsAt: resetsAt === undefined ? undefined : new Date(resetsAt),
-        savedBy: new Date(write.turnOpenedAt ?? now),
+        savedBy: credentialSavedBy(applying.launchedAt, write.turnOpenedAt, now),
+        statusBy: new Date(write.turnOpenedAt ?? now),
         now: new Date(now),
         subscriptionId,
       });
@@ -624,7 +636,7 @@ function landWrite(
           ...(write.resetsAt !== undefined && { resetsAt: write.resetsAt }),
         },
         heardAt: new Date(now),
-        savedBy: new Date(write.turnOpenedAt ?? now),
+        savedBy: credentialSavedBy(applying.launchedAt, write.turnOpenedAt, now),
         subscriptionId,
       });
     }
@@ -635,7 +647,14 @@ function landWrite(
 
       if (row === undefined || subscriptionId === undefined) return Effect.void;
 
-      return setPlanUsageWindows(target.userId, subscriptionId, write.windows, new Date(now));
+      return setPlanUsageWindows(
+        target.userId,
+        subscriptionId,
+        write.windows,
+        new Date(now),
+        null,
+        credentialSavedBy(applying.launchedAt, undefined, now),
+      );
     }
   }
 }
@@ -1007,11 +1026,15 @@ function landInOne<R>(
       (held) => {
         const payer = held.payer ?? undefined;
         const subscriptionId = held.subscriptionId ?? undefined;
+        const launchedAt = held.launchedAt?.getTime();
 
-        return Effect.map(apply({ ...posting, payer, subscriptionId }, held), (landed) => ({
-          ...landed,
-          result: { result: landed.result, payer },
-        }));
+        return Effect.map(
+          apply({ ...posting, payer, subscriptionId, launchedAt }, held),
+          (landed) => ({
+            ...landed,
+            result: { result: landed.result, payer },
+          }),
+        );
       },
       launch,
     ).pipe(Effect.provide(hearing));
