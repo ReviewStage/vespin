@@ -56,6 +56,31 @@ it.effect("a delegation is acknowledged silently before its words go to the agen
   }),
 );
 
+it.effect("a refused handoff is told to the caller, and the next request goes to the agent", () =>
+  Effect.gen(function* () {
+    const outputs = yield* outputsOf([
+      spoken("input", "Run the tests.", 0),
+      delegated("item_1"),
+      { from: VOICE_INPUT.AGENT, event: { kind: AGENT_TURN.REFUSED, delegationId: "item_1" } },
+      spoken("input", "Run the tests again.", 2_000),
+      delegated("item_2"),
+    ]);
+
+    expect(outputs.slice(2)).toEqual([
+      {
+        kind: VOICE_OUTPUT.TELL,
+        event: {
+          type: "session.commentary.append",
+          delegation_id: "item_1",
+          content: expect.stringContaining("could not be handed to the agent"),
+        },
+      },
+      thinking("item_2", ""),
+      expect.objectContaining({ kind: VOICE_OUTPUT.SEND, text: "Run the tests again." }),
+    ]);
+  }),
+);
+
 it.effect("a delegation made while the agent works is acknowledged before it is queued", () =>
   Effect.gen(function* () {
     expect(yield* outputsOf([spoken("input", "Then push.", 0), delegated("item_1")], true)).toEqual(
