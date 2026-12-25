@@ -3,9 +3,9 @@
     --ui-badge-bg: var(--ui-color-badge-neutral-bg);
     --ui-badge-fg: var(--ui-color-badge-neutral-fg);
     --ui-badge-dot: currentColor;
-    --ui-badge-height: var(--ui-space-20);
-    --ui-badge-pad: var(--ui-space-8);
-    --ui-badge-lead: var(--ui-space-6);
+    --ui-badge-height: var(--ui-badge-sm-height);
+    --ui-badge-pad: var(--ui-space-6);
+    --ui-badge-lead: var(--ui-space-4);
     --ui-badge-mark: var(--ui-icon-12);
 
     display: inline-flex;
@@ -16,7 +16,7 @@
     max-width: 100%;
     height: var(--ui-badge-height);
     padding: 0 var(--ui-badge-pad);
-    border-radius: var(--ui-radius-full);
+    border-radius: var(--ui-badge-sm-radius);
     background: var(--ui-badge-bg);
     color: var(--ui-badge-fg);
     font-family: var(--ui-font-sans);
@@ -30,12 +30,13 @@
   }
 
   .ui-badge[data-size="md"] {
-    --ui-badge-height: var(--ui-badge-md-height);
+    --ui-badge-height: var(--ui-space-20);
     --ui-badge-pad: var(--ui-badge-md-pad);
     --ui-badge-lead: var(--ui-badge-md-lead);
     --ui-badge-mark: var(--ui-badge-md-mark);
 
     gap: var(--ui-badge-md-gap);
+    border-radius: var(--ui-badge-md-radius);
     font-size: var(--ui-badge-md-text);
   }
 
@@ -125,6 +126,7 @@
   .ui-badge[data-count] {
     justify-content: center;
     min-width: var(--ui-badge-height);
-    padding: 0 var(--ui-space-6);
+    padding: 0 var(--ui-badge-count-pad);
+    border-radius: var(--ui-radius-full);
   }
 }
