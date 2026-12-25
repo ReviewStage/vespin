@@ -171,7 +171,7 @@ const rebuiltContent = (
     const message = yield* lostLineMessage(target, agent, line);
 
     const timeZone = Option.getOrUndefined(
-      yield* readAccountTimeZone(userId).pipe(
+      yield* readAccountTimeZone(yield* memberDb(userId)).pipe(
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => Option.none<string>()),
       ),

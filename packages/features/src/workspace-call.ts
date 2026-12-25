@@ -1,7 +1,4 @@
-import { billingContract } from "./contract/billing.js";
-import { githubContract } from "./contract/github.js";
 import { operationsContract } from "./contract/operations.js";
-import { workspaceGithubContract } from "./contract/workspace-github.js";
 import { workspaceLinearContract } from "./contract/workspace-linear.js";
 import { workspaceSentryContract } from "./contract/workspace-sentry.js";
 import { failureSetOf } from "./hosted-failure.js";
@@ -21,14 +18,14 @@ const WORKSPACE_CALLS = {
   workspaceEnvironment: operationsContract.workspaceEnvironment,
   workspaceSandboxSetup: operationsContract.workspaceSandboxSetup,
   workspaceSandboxSize: operationsContract.workspaceSandboxSize,
-  billing: billingContract,
-  workspaceGithub: workspaceGithubContract,
+  billing: operationsContract.billing,
+  workspaceGithub: operationsContract.workspaceGithub,
   workspaceLinear: workspaceLinearContract,
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: operationsContract.workspaceSlackBot,
-  tokenRepositories: githubContract.tokenRepositories,
-  setTokenRepositories: githubContract.setTokenRepositories,
-  setAppRepositories: githubContract.setAppRepositories,
+  tokenRepositories: operationsContract.github.tokenRepositories,
+  setTokenRepositories: operationsContract.github.setTokenRepositories,
+  setAppRepositories: operationsContract.github.setAppRepositories,
 };
 
 export const WORKSPACE_CALL_FAILURE = failureSetOf(WORKSPACE_CALLS, { as: WORKSPACE_RENAMES });

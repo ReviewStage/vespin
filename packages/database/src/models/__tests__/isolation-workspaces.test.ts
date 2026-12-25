@@ -24,7 +24,11 @@ import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
-import { type MemberDatabase, memberDb } from "../../core/scoped-db.js";
+import {
+  type MemberDatabase,
+  memberDb,
+  type OwnedWorkspaceDatabase,
+} from "../../core/scoped-db.js";
 import {
   INTEGRATION_INSTALLATION_STATUS,
   INTEGRATION_ROW_STATUS,
@@ -59,6 +63,7 @@ import {
   openWorkspace,
   startTask,
   WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
 import {
   type AutomationChanges,
@@ -353,32 +358,20 @@ it.layer(getTestDB())(
           return userId;
         });
 
-      const OWNER = new Map<string, string>();
-
       const openOwnedWorkspace = Effect.gen(function* () {
         const userId = yield* newMember("Test User");
-        const workspace = yield* openWorkspace(userId);
-        OWNER.set(workspace, userId);
 
-        return workspace;
+        return yield* workspaceDb(userId, yield* openWorkspace(userId), WORKSPACE_ROLE.OWNER);
       });
 
       const sealed = (organizationId: string, name: string, value: string) =>
         sealWorkspaceVariable(ring, { organizationId, name }, Redacted.make(value));
 
-      const set = (
-        organizationId: string,
-        name: string,
-        value: string,
-        now: Date,
-        secret?: boolean,
-        by = OWNER.get(organizationId) ?? "",
-      ) =>
+      const set = (db: OwnedWorkspaceDatabase, name: string, value: string, now: Date) =>
         setWorkspaceVariables(
-          organizationId,
-          [{ name, sealed: sealed(organizationId, name, value) }],
-          secret,
-          by,
+          db,
+          [{ name, sealed: sealed(db.workspace.id, name, value) }],
+          undefined,
           now,
         );
 
@@ -388,10 +381,12 @@ it.layer(getTestDB())(
           const theirs = yield* openOwnedWorkspace;
           yield* set(theirs, "SECRET", "theirs", AT);
 
-          assert.deepEqual(yield* listWorkspaceVariables(mine), []);
-          assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine), {});
+          assert.deepEqual(yield* listWorkspaceVariables(mine.workspace.id), []);
+          assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine.workspace.id), {});
           assert.equal(yield* removeWorkspaceVariable(mine, "SECRET"), false);
-          assert.deepEqual(yield* openWorkspaceEnvironment(ring, theirs), { SECRET: "theirs" });
+          assert.deepEqual(yield* openWorkspaceEnvironment(ring, theirs.workspace.id), {
+            SECRET: "theirs",
+          });
         }),
       );
 
@@ -405,20 +400,20 @@ it.layer(getTestDB())(
             const sealedFor = (organizationId: string, name: string) =>
               sealWorkspaceVariable(ring, { organizationId, name }, Redacted.make("moved"));
 
-            const by = OWNER.get(mine) ?? "";
             yield* setWorkspaceVariables(
               mine,
               [
-                { name: "FROM_THEIRS", sealed: sealedFor(theirs, "FROM_THEIRS") },
-                { name: "RENAMED", sealed: sealedFor(mine, "ORIGINAL") },
+                { name: "FROM_THEIRS", sealed: sealedFor(theirs.workspace.id, "FROM_THEIRS") },
+                { name: "RENAMED", sealed: sealedFor(mine.workspace.id, "ORIGINAL") },
               ],
               undefined,
-              by,
               AT,
             );
             yield* set(mine, "KEPT", "kept", AT);
 
-            assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine), { KEPT: "kept" });
+            assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine.workspace.id), {
+              KEPT: "kept",
+            });
           }),
       );
     });
@@ -435,7 +430,7 @@ it.layer(getTestDB())(
           .insert(user)
           .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
 
-        return yield* openWorkspace(userId);
+        return yield* workspaceDb(userId, yield* openWorkspace(userId), WORKSPACE_ROLE.OWNER);
       });
 
       it.effect("one workspace neither reads nor removes another's scripts", () =>
@@ -446,17 +441,20 @@ it.layer(getTestDB())(
           yield* setRepositorySetup(theirs, "acme/relay", SETUP, "theirs", AT);
           yield* setRunActions(theirs, "acme/relay", [{ label: "Dev", command: "theirs" }], AT);
 
-          assert.equal(Option.isNone(yield* readInstallScript(mine)), true);
+          assert.equal(Option.isNone(yield* readInstallScript(mine.workspace.id)), true);
           assert.deepEqual(yield* listRepositorySetups(mine), []);
-          assert.equal(Option.isNone(yield* readRepositorySetup(mine, "acme/relay", SETUP)), true);
+          assert.equal(
+            Option.isNone(yield* readRepositorySetup(mine.workspace.id, "acme/relay", SETUP)),
+            true,
+          );
           assert.equal(yield* removeInstallScript(mine), false);
           assert.equal(yield* removeRepositorySetup(mine, "acme/relay", SETUP), false);
           assert.deepEqual(yield* listRunActions(mine), []);
-          assert.deepEqual(yield* readRunActions(mine, "acme/relay"), []);
+          assert.deepEqual(yield* readRunActions(mine.workspace.id, "acme/relay"), []);
           yield* setRunActions(mine, "acme/relay", [], AT);
-          assert.equal(Option.isSome(yield* readInstallScript(theirs)), true);
+          assert.equal(Option.isSome(yield* readInstallScript(theirs.workspace.id)), true);
           assert.equal((yield* listRepositorySetups(theirs)).length, 1);
-          assert.equal((yield* readRunActions(theirs, "acme/relay")).length, 1);
+          assert.equal((yield* readRunActions(theirs.workspace.id, "acme/relay")).length, 1);
         }),
       );
     });
@@ -487,7 +485,12 @@ it.layer(getTestDB())(
             ranAt: AT,
           });
 
-          assert.deepEqual(yield* listScriptRuns(mine.workspace, mine.userId), []);
+          assert.deepEqual(
+            yield* listScriptRuns(
+              yield* workspaceDb(mine.userId, mine.workspace, WORKSPACE_ROLE.OWNER),
+            ),
+            [],
+          );
         }),
       );
 
@@ -517,8 +520,10 @@ it.layer(getTestDB())(
 
           assert.deepEqual(
             [
-              (yield* listScriptRuns(workspace, starter)).map((row) => row.agent.id),
-              yield* listScriptRuns(workspace, teammate),
+              (yield* listScriptRuns(
+                yield* workspaceDb(starter, workspace, WORKSPACE_ROLE.OWNER),
+              )).map((row) => row.agent.id),
+              yield* listScriptRuns(yield* workspaceDb(teammate, workspace, WORKSPACE_ROLE.MEMBER)),
             ],
             [[agentId], []],
           );
@@ -534,7 +539,7 @@ it.layer(getTestDB())(
         const id = `user-${randomUUID()}`;
         yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
 
-        return yield* openWorkspace(id);
+        return yield* workspaceDb(id, yield* openWorkspace(id), WORKSPACE_ROLE.OWNER);
       });
 
       it.effect(
@@ -544,15 +549,19 @@ it.layer(getTestDB())(
             const acme = yield* openAccountWorkspace;
             const beta = yield* openAccountWorkspace;
 
-            assert.equal(yield* readWorkspaceSandboxVcpus(acme, 2), 2);
+            assert.equal(yield* readWorkspaceSandboxVcpus(acme.workspace.id, 2), 2);
 
             yield* setWorkspaceSandboxVcpus(acme, 8, AT);
             yield* setWorkspaceSandboxVcpus(acme, 4, AT);
-            assert.equal(yield* readWorkspaceSandboxVcpus(acme, 2), 4);
-            assert.equal(yield* readWorkspaceSandboxVcpus(beta, 8), 8);
+            assert.equal(yield* readWorkspaceSandboxVcpus(acme.workspace.id, 2), 4);
+            assert.equal(yield* readWorkspaceSandboxVcpus(beta.workspace.id, 8), 8);
 
-            const vcpusOf = yield* workspaceSandboxVcpusOf([acme, beta], 2);
-            assert.deepEqual([vcpusOf(acme), vcpusOf(beta)], [4, 2]);
+            const vcpusOf = yield* workspaceSandboxVcpusOf(
+              [acme.workspace.id, beta.workspace.id],
+              2,
+            );
+
+            assert.deepEqual([vcpusOf(acme.workspace.id), vcpusOf(beta.workspace.id)], [4, 2]);
           }),
       );
     });
@@ -576,11 +585,13 @@ it.layer(getTestDB())(
             const [ada, bob] = [yield* openAccount, yield* openAccount];
             const acme = yield* openWorkspace(ada);
             const beta = yield* openWorkspace(bob);
+            const acmeDb = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
+            const betaDb = yield* workspaceDb(bob, beta, WORKSPACE_ROLE.OWNER);
             const first = yield* slugOf(acme);
             assert.ok(first !== undefined);
 
-            yield* setWorkspaceSlug(acme, "acme");
-            yield* setWorkspaceSlug(acme, "acme-labs");
+            yield* setWorkspaceSlug(acmeDb, "acme");
+            yield* setWorkspaceSlug(acmeDb, "acme-labs");
             const listed = Option.getOrThrow(yield* workspaceOf(ada, acme));
             const outsiders = yield* workspaceOf(bob, acme);
 
@@ -590,9 +601,9 @@ it.layer(getTestDB())(
               toOutsider: yield* workspaceIdOfSlug(bob, "acme"),
             };
 
-            const takeOld = yield* Effect.flip(setWorkspaceSlug(beta, "ACME"));
-            const takeCurrent = yield* Effect.flip(setWorkspaceSlug(beta, "acme-labs"));
-            yield* setWorkspaceSlug(acme, "acme");
+            const takeOld = yield* Effect.flip(setWorkspaceSlug(betaDb, "ACME"));
+            const takeCurrent = yield* Effect.flip(setWorkspaceSlug(betaDb, "acme-labs"));
+            yield* setWorkspaceSlug(acmeDb, "acme");
 
             assert.deepEqual(
               { slug: listed.slug, formerSlugs: listed.formerSlugs },
@@ -681,26 +692,26 @@ it.layer(getTestDB())(
             const ada = yield* openAccount;
             const acme = yield* openWorkspace(ada);
             const beta = yield* openWorkspace(ada);
+            const acmeDb = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
+            const betaDb = yield* workspaceDb(ada, beta, WORKSPACE_ROLE.OWNER);
 
-            const made = (organizationId: string, email: string) =>
-              createWorkspaceInvitation({
-                organizationId,
+            const made = (db: OwnedWorkspaceDatabase, email: string) =>
+              createWorkspaceInvitation(db, {
                 email,
                 role: WORKSPACE_ROLE.MEMBER,
-                inviterId: ada,
                 createdAt: NOW,
                 expiresAt: LATER,
               });
 
-            const grace = yield* made(acme, "grace@app.test");
-            const alan = yield* made(acme, "alan@app.test");
-            yield* made(beta, "linus@app.test");
-            const pendingBefore = yield* pendingWorkspaceInvitations(acme, NOW);
+            const grace = yield* made(acmeDb, "grace@app.test");
+            const alan = yield* made(acmeDb, "alan@app.test");
+            yield* made(betaDb, "linus@app.test");
+            const pendingBefore = yield* pendingWorkspaceInvitations(acmeDb, NOW);
 
             const canceled = {
-              fromAnother: yield* cancelWorkspaceInvitation(beta, grace.id),
-              own: yield* cancelWorkspaceInvitation(acme, grace.id),
-              again: yield* cancelWorkspaceInvitation(acme, grace.id),
+              fromAnother: yield* cancelWorkspaceInvitation(betaDb, grace.id),
+              own: yield* cancelWorkspaceInvitation(acmeDb, grace.id),
+              again: yield* cancelWorkspaceInvitation(acmeDb, grace.id),
             };
 
             assert.deepEqual(grace, {
@@ -716,10 +727,10 @@ it.layer(getTestDB())(
             );
             assert.deepEqual(canceled, { fromAnother: false, own: true, again: false });
             assert.deepEqual(
-              (yield* pendingWorkspaceInvitations(acme, NOW)).map((one) => one.id),
+              (yield* pendingWorkspaceInvitations(acmeDb, NOW)).map((one) => one.id),
               [alan.id],
             );
-            assert.deepEqual(yield* pendingWorkspaceInvitations(acme, LATER), []);
+            assert.deepEqual(yield* pendingWorkspaceInvitations(acmeDb, LATER), []);
           }),
       );
 
@@ -728,11 +739,13 @@ it.layer(getTestDB())(
           const [ada, grace] = [yield* openAccount, yield* openAccount];
           const acme = yield* openWorkspace(ada);
           const beta = yield* openWorkspace(ada);
+          const acmeDb = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
+          const betaDb = yield* workspaceDb(ada, beta, WORKSPACE_ROLE.OWNER);
           yield* joinWorkspace(acme, grace);
 
-          assert.equal(yield* isWorkspaceMemberAddress(acme, `${grace}@app.test`), true);
-          assert.equal(yield* isWorkspaceMemberAddress(beta, `${grace}@app.test`), false);
-          assert.equal(yield* isWorkspaceMemberAddress(acme, "nobody@app.test"), false);
+          assert.equal(yield* isWorkspaceMemberAddress(acmeDb, `${grace}@app.test`), true);
+          assert.equal(yield* isWorkspaceMemberAddress(betaDb, `${grace}@app.test`), false);
+          assert.equal(yield* isWorkspaceMemberAddress(acmeDb, "nobody@app.test"), false);
         }),
       );
     });
@@ -786,12 +799,16 @@ it.layer(getTestDB())(
             const [ada, grace] = [yield* openAccount, yield* openAccount];
             const acme = yield* openWorkspace(ada);
             const beta = yield* openWorkspace(ada);
+            const acmeDb = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
             yield* joinWorkspace(acme, grace);
             yield* joinWorkspace(beta, grace);
 
-            yield* setWorkspaceMemberRole(acme, grace, WORKSPACE_ROLE.ADMIN);
-            yield* handOverWorkspace(acme, ada, grace);
-            yield* removeWorkspaceMember(beta, grace);
+            yield* setWorkspaceMemberRole(acmeDb, grace, WORKSPACE_ROLE.ADMIN);
+            yield* handOverWorkspace(acmeDb, grace);
+            yield* removeWorkspaceMember(
+              yield* workspaceDb(ada, beta, WORKSPACE_ROLE.OWNER),
+              grace,
+            );
 
             const byId = <A extends { userId: string }>(rows: readonly A[]) =>
               rows.toSorted((a, b) => a.userId.localeCompare(b.userId));
@@ -818,7 +835,7 @@ it.layer(getTestDB())(
             const kept = yield* openWorkspace(ada);
             yield* invite(kept, ada);
 
-            yield* deleteWorkspaceRows(acme);
+            yield* deleteWorkspaceRows(yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER));
 
             const organizations = yield* Database.use((db) =>
               db

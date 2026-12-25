@@ -342,7 +342,7 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
       conversation,
       agent.value,
       GIT_CREDENTIAL_ACCESS.WRITE,
-      target.owner,
+      `${target.owner}/${target.repo}`,
     ).pipe(Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused))),
   );
 

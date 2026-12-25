@@ -1,4 +1,5 @@
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { SLACK_UNSENT, type SlackUnsent } from "@repo/features/manager-chat-live";
 import { and, asc, desc, eq, isNotNull, isNull, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
@@ -8,6 +9,7 @@ import { findRowOption, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentRepository } from "../schemas/agent-repository.js";
 import { member, user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { integrationConnection } from "../schemas/integration.js";
@@ -20,6 +22,7 @@ import {
   slackMember,
 } from "../schemas/slack-installation.js";
 import { SLACK_THREAD_ORIGIN, type SlackThreadOrigin } from "../storage-vocabulary.js";
+import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
 import {
   type KeyRing,
   openSlackBotToken as openSealedBotToken,
@@ -356,15 +359,10 @@ const findLatestRepository = SqlSchema.findOneOption({
   execute: ({ organizationId, userId }) =>
     Database.use((db) =>
       db
-        .select({ repository: sql<string>`${agentTable.repository}` })
+        .select({ repository: agentRepository.repository })
         .from(agentTable)
-        .where(
-          and(
-            eq(agentTable.organizationId, organizationId),
-            eq(agentTable.userId, userId),
-            isNotNull(agentTable.repository),
-          ),
-        )
+        .innerJoin(agentRepository, JOINS_PRIMARY_REPOSITORY)
+        .where(and(eq(agentTable.organizationId, organizationId), eq(agentTable.userId, userId)))
         .orderBy(desc(agentTable.createdAt))
         .limit(1),
     ),
@@ -630,6 +628,33 @@ const insertChatMessage = SqlSchema.void({
         .insert(slackChatMessage)
         .values({ ...row, createdAt: now })
         .onConflictDoNothing(),
+    ),
+});
+
+const setChatMessageUnsent = SqlSchema.void({
+  Request: Schema.Struct({
+    ...ChatMessageKeySchema.fields,
+    slackUnsent: Schema.Literals(Object.values(SLACK_UNSENT)),
+  }),
+  execute: ({ agentId, chatId, slackUnsent }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ slackUnsent })
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            eq(inboxMessage.chatId, chatId),
+            notExists(
+              db
+                .select({ chatId: slackChatMessage.chatId })
+                .from(slackChatMessage)
+                .where(
+                  and(eq(slackChatMessage.agentId, agentId), eq(slackChatMessage.chatId, chatId)),
+                ),
+            ),
+          ),
+        ),
     ),
 });
 
@@ -1365,6 +1390,12 @@ export function recordSlackChatMessage(
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     insertChatMessage({ ...message, asMember: message.asMember ?? false, now }),
   );
+}
+
+export function markSlackUnsent(
+  message: typeof ChatMessageKeySchema.Type & { readonly slackUnsent: SlackUnsent },
+): TaskStoreEffect<void> {
+  return setChatMessageUnsent(message);
 }
 
 export function slackPostOfChatMessage(

@@ -1213,10 +1213,10 @@ function membersPlace(
   return Effect.gen(function* () {
     const viewer = yield* selfViewer(agent);
 
-    if (Option.isNone(viewer) || !viewer.value.side.onPrivateSide) return place;
+    if (Option.isNone(viewer)) return place;
     const { privateManagerId } = viewer.value.side;
 
-    return privateManagerId !== null && (yield* isManagerMember(addresseeId, privateManagerId))
+    return privateManagerId === null || (yield* isManagerMember(addresseeId, privateManagerId))
       ? place
       : Result.fail(INBOX_REFUSAL.NOT_MANAGER_MEMBER);
   });

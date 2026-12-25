@@ -48,6 +48,7 @@ import {
   agentAuthorship,
   agentCheckoutPlan,
   agentGitHubCredential,
+  agentGitHubCredentials,
   agentRepositoryRead,
   cloneAgentRepository,
   finishCheckoutWith,
@@ -304,7 +305,9 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
         const declining = yield* openGithubUser();
 
-        yield* writeAccountPreferences(declining, { commitAuthor: COMMIT_AUTHOR.APP });
+        yield* writeAccountPreferences(yield* memberDb(declining), {
+          commitAuthor: COMMIT_AUTHOR.APP,
+        });
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "2.000");
         yield* askedBy(agent, workspaceId, declining, "3.000");
@@ -461,6 +464,13 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         expect(
           multiGithub.sent.some((sent) => sent.url.endsWith("/installations/52/access_tokens")),
         ).toBe(true);
+
+        const everyOwner = yield* agentGitHubCredentials(
+          betaAgent,
+          agentGitHubCredential(betaTarget, betaAgent),
+        ).pipe(Effect.provide(multiGithub.layer));
+
+        expect(everyOwner.map((each) => each.fullName)).toEqual(["Beta", "Acme"]);
 
         const patOwner = yield* openTokenMember();
         const patWorkspace = yield* openWorkspace(patOwner);

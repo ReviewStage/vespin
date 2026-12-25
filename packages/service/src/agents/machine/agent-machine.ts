@@ -157,9 +157,15 @@ export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly runtimeRefusal?: RuntimeRefusal | undefined;
 }> {}
 
+export interface RepositorySetup {
+  readonly repository: string;
+  readonly folder: string;
+  readonly script: string;
+}
+
 export interface SandboxSetup {
   readonly install?: string | undefined;
-  readonly repository?: string | undefined;
+  readonly repositories: readonly RepositorySetup[];
   readonly environment: Readonly<Record<string, string>>;
 }
 
@@ -172,7 +178,7 @@ export interface MachineOpen<B, EB, RB> {
   readonly repositoryToken: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>;
   readonly setup?: Effect.Effect<SandboxSetup | undefined> | undefined;
   readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure>;
-  readonly credential?: Effect.Effect<RepositoryCredential | undefined, CheckoutRefused>;
+  readonly credentials?: Effect.Effect<readonly RepositoryCredential[], CheckoutRefused>;
 }
 
 export interface OpenedPlace {
@@ -272,9 +278,9 @@ export interface AgentMachineService {
     },
     record: RunnerRecord,
   ) => Effect.Effect<void, SandboxError | StoreFailure, DatabaseServices>;
-  readonly writeGitHubCredential: <E, R>(
+  readonly writeGitHubCredentials: <E, R>(
     place: MachinePlace,
-    credential: Effect.Effect<RepositoryCredential | undefined, E, R>,
+    credentials: Effect.Effect<readonly RepositoryCredential[], E, R>,
   ) => Effect.Effect<void, E | SandboxError, R>;
   readonly resume: (
     found: FoundPlace,

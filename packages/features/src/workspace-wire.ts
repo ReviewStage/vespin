@@ -4,11 +4,23 @@ import {
   type Workspace,
   type WorkspaceRole,
 } from "@repo/wire/workspaces";
-import { Schema as EffectSchema } from "effect";
-import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { RESERVED_WORKSPACE_SLUGS } from "./link-home.js";
 import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "./picture-wire.js";
-import { workspaceIdSchema } from "./task-wire.js";
+
+export {
+  TOKEN_REPOSITORIES_MAX,
+  type WorkspaceAppRepositoriesRequest,
+  type WorkspaceTokenRepositoriesRequest,
+  workspaceAppRepositoriesRequestSchema,
+  workspaceTokenRepositoriesRequestSchema,
+} from "@repo/wire/github";
+
+export {
+  workspaceGithubConnectAnswerSchema,
+  workspaceGithubMoveAnswerSchema,
+  workspaceGithubMoveRequestSchema,
+  workspaceGithubRequestSchema,
+} from "@repo/wire/workspace-github";
 
 export {
   ASSIGNABLE_ROLE,
@@ -113,64 +125,4 @@ export function formerSlugsOf(spelled: string): Pick<Workspace, "formerSlugs"> {
   return formerSlugs.length === 0 ? {} : { formerSlugs };
 }
 
-export const workspaceGithubRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-});
-
-export const workspaceGithubMoveRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  sourceWorkspaceId: workspaceIdSchema,
-});
-
-export const workspaceGithubMoveAnswerSchema = workspaceGithubRequestSchema;
-
-export const workspaceGithubConnectAnswerSchema = EffectSchema.Struct({
-  url: EffectSchema.String.check(EffectSchema.isNonEmpty()),
-});
-
 export const WORKSPACE_MACHINES_BOUNDS = { MAX_RUNNING_PER_MACHINE: 25 } as const;
-
-export const workspaceTokenRepositoryRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  repository: githubRepositoryFullNameSchema,
-  added: EffectSchema.Boolean,
-});
-
-export const TOKEN_REPOSITORIES_MAX = 500;
-
-const APP_REPOSITORIES_MAX = 5_000;
-
-function repositoryNamesSchema(max: number) {
-  return EffectSchema.Array(githubRepositoryFullNameSchema).check(
-    EffectSchema.isMinLength(1),
-    EffectSchema.isMaxLength(max),
-  );
-}
-
-const tokenRepositoryNamesSchema = repositoryNamesSchema(TOKEN_REPOSITORIES_MAX);
-
-const appRepositoryNamesSchema = repositoryNamesSchema(APP_REPOSITORIES_MAX);
-
-export const workspaceTokenRepositoriesRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  repositories: tokenRepositoryNamesSchema,
-  added: EffectSchema.Boolean,
-  alsoRemoved: EffectSchema.optionalKey(tokenRepositoryNamesSchema),
-});
-
-export type WorkspaceTokenRepositoriesRequest = typeof workspaceTokenRepositoriesRequestSchema.Type;
-
-export const workspaceAppRepositoryRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  repository: githubRepositoryFullNameSchema,
-  checked: EffectSchema.Boolean,
-});
-
-export const workspaceAppRepositoriesRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  repositories: appRepositoryNamesSchema,
-  checked: EffectSchema.Boolean,
-  alsoUnchecked: EffectSchema.optionalKey(appRepositoryNamesSchema),
-});
-
-export type WorkspaceAppRepositoriesRequest = typeof workspaceAppRepositoriesRequestSchema.Type;

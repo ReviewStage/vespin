@@ -8,9 +8,10 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { hostedOperations } from "@repo/features/contract";
 import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { answeredWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -34,8 +35,9 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
   const resource = hosted.slackMemberToken.use(accountMiddleware(seams.resolveUserId));
 
   return resource.router({
-    read: handle(hostedOperations["slackMemberToken.read"], function* ({ input, userId }) {
-      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
+    read: handle(hostedOperations["slackMemberToken.read"], function* ({ input, db, userId }) {
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
+      const { id: organizationId } = workspace;
 
       const saved = yield* hostedStoreOrUnavailable(slackMemberTokenSaved(organizationId, userId));
 
@@ -55,8 +57,8 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
 
     connect: handle(
       hostedOperations["slackMemberToken.connect"],
-      function* ({ input, userId, request }) {
-        const workspace = yield* answeredWorkspace(userId, input.workspaceId);
+      function* ({ input, db, userId, request }) {
+        const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
 
         const installation = yield* hostedStoreOrUnavailable(
           workspaceSlackInstallation(workspace.id),
@@ -88,9 +90,10 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
 
     disconnect: handle(
       hostedOperations["slackMemberToken.disconnect"],
-      function* ({ input, userId }) {
+      function* ({ input, db, userId }) {
         const ring = yield* hostedKeyRing;
-        const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
+        const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
+        const { id: organizationId } = workspace;
 
         const sql = yield* SqlClient.SqlClient;
 

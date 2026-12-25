@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -63,7 +64,7 @@ import {
   boxGitCredentialKey,
   boxGitProxyClaims,
 } from "../sandbox-git-credential-token.js";
-import type { MachineName, MachinePlace, MachineRunning } from "./agent-machine.js";
+import type { MachineName, MachinePlace, MachineRunning, SandboxSetup } from "./agent-machine.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 const run = promisify(execFile);
@@ -582,7 +583,7 @@ it.effect(
 
       const before = [sandboxes.state.commands.length, sandboxes.state.files.length];
 
-      yield* sandboxLifecycle(context).writeGitHubCredential(
+      yield* sandboxLifecycle(context).writeGitHubCredentials(
         place,
         Effect.die(new Error("a ComputeSDK launch never waits on a GitHub token")),
       );
@@ -1180,9 +1181,25 @@ it.effect(
 
 const BOOT_SECRET = "runner-secret-fixture";
 
-const SETUP_SCRIPTS = { install: "echo installed", repository: "echo set up", environment: {} };
+const setupOf = (folder: string, repository: string, script: string) => ({
+  repository,
+  folder,
+  script,
+});
 
-const freshBoot = (bootstrap: CommandRun) =>
+const SETUP_SCRIPTS: SandboxSetup = {
+  install: "echo installed",
+  repositories: [setupOf("/workspace/repository", "Acme/Api", "echo set up")],
+  environment: {},
+};
+
+const BOOTED: CommandRun = {
+  exitCode: 0,
+  stdout: "\nVESPIN_BOOT_MS handover=40 checkout=2100 ready=90\n",
+  stderr: "",
+};
+
+const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS) =>
   Effect.gen(function* () {
     const id = randomInt(100_000, 1_000_000_000);
 
@@ -1242,7 +1259,7 @@ const freshBoot = (bootstrap: CommandRun) =>
             harness: "Claude Code",
             beside: Effect.void,
             repositoryToken: Effect.succeed(read),
-            setup: Effect.succeed(SETUP_SCRIPTS),
+            setup: Effect.succeed(setup),
             skills: Effect.succeed([SKILL_FILE]),
           },
           (place) =>
@@ -1277,11 +1294,7 @@ it.effect(
   "a new repository box boots in one write and one command, then starts its setup and its runner with the runner's secrets in no file and no other command",
   () =>
     Effect.gen(function* () {
-      const { opened, sandboxes, calls, logged } = yield* freshBoot({
-        exitCode: 0,
-        stdout: "\nVESPIN_BOOT_MS handover=40 checkout=2100 ready=90\n",
-        stderr: "",
-      });
+      const { opened, sandboxes, calls, logged } = yield* freshBoot(BOOTED);
 
       const { commands, files } = sandboxes.state;
       const paths = files.map((each) => each.file.path);
@@ -1308,7 +1321,7 @@ it.effect(
           RUNNER_UPLOAD_PATH,
           SKILL_FILE.path,
           "/tmp/vespin-setup/install.sh",
-          "/tmp/vespin-setup/setup.sh",
+          "/tmp/vespin-setup/setup-0.sh",
         ]),
       );
       expect(runner?.ask.env?.SECRET).toBe(BOOT_SECRET);
@@ -1320,6 +1333,59 @@ it.effect(
           "launch step ready script: 90 ms, done",
         ]),
       );
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
+);
+
+it.effect(
+  "each repository's setup runs in its own folder, and only the one that failed runs again",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "setup-"));
+
+      const { sandboxes } = yield* freshBoot(BOOTED, {
+        repositories: [
+          setupOf("/workspace/repository", "Acme/Api", "pwd; exit 7"),
+          setupOf("/workspace/acme/web", "Acme/Web", "pwd"),
+        ],
+        environment: {},
+      });
+
+      const here = (text: string) =>
+        text
+          .replaceAll("/workspace", `${root}/workspace`)
+          .replaceAll("/tmp/vespin", `${root}/vespin`);
+
+      for (const { file } of sandboxes.state.files) {
+        if (!file.path.startsWith("/tmp/vespin-setup/")) continue;
+        mkdirSync(dirname(here(file.path)), { recursive: true });
+        writeFileSync(here(file.path), file.contents);
+      }
+
+      for (const folder of ["/workspace/repository", "/workspace/acme/web"]) {
+        mkdirSync(`${here(folder)}/.git`, { recursive: true });
+      }
+
+      const started = sandboxes.state.commands.find(
+        (each) => each.detached && each.ask.command === "bash",
+      );
+
+      const setUp = () => {
+        const ran = spawnSync("bash", (started?.ask.args ?? []).map(here), { encoding: "utf8" });
+
+        return {
+          exits: ran.stderr,
+          log: readFileSync(here("/tmp/vespin-setup.log"), "utf8").replaceAll(root, ""),
+        };
+      };
+
+      expect(setUp()).toEqual({
+        exits: "vespin-setup-exit 0 7\nvespin-setup-exit 1 0\n",
+        log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Web\n/workspace/acme/web\n--- exit 7\n",
+      });
+      expect(setUp()).toEqual({
+        exits: "vespin-setup-exit 0 7\n",
+        log: "--- setup script Acme/Api\n/workspace/repository\n--- exit 7\n",
+      });
     }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
 );
 

@@ -7,6 +7,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
 import { readServersOverAgent } from "@repo/database/models/manager-member-store";
+import { isManagerMember } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   callAccountNames,
@@ -32,7 +33,6 @@ import {
   type IntegrationConnectionRow,
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
-import { onPrivateSide } from "../answer-reach.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
@@ -202,6 +202,8 @@ export function turnServers(
 
     if (Option.isNone(agent)) return SERVERS_OFF;
 
+    const { privateManagerId } = agent.value;
+
     const { offered, handed } = yield* connectionsOf(agent.value.organizationId, caller);
 
     const unconnected = offered.filter(
@@ -218,9 +220,11 @@ export function turnServers(
       } as const;
     }
 
-    const allowance = yield* readServersOverAgent(caller, agent.value);
+    if (privateManagerId !== null && !(yield* isManagerMember(caller, privateManagerId))) {
+      return SERVERS_OFF;
+    }
 
-    if (onPrivateSide(agent.value) && agent.value.privateManagerId === null) return SERVERS_OFF;
+    const allowance = yield* readServersOverAgent(caller, agent.value);
 
     const allowed = (connectionName: string) =>
       Option.isNone(allowance) || allowance.value.includes(connectionName);

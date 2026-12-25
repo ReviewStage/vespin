@@ -136,7 +136,9 @@ export const coderInstructionsWith = <R>(
         agentTaskNumber(userId, agent),
         agentDeveloperName(agent),
         standingOfAgent(Option.some(agent)),
-        readMemberPreferences(agent.userId, agent.organizationId).pipe(
+        Effect.flatMap(memberDb(agent.userId), (db) =>
+          readMemberPreferences(db, agent.organizationId),
+        ).pipe(
           Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => undefined),
         ),

@@ -55,7 +55,7 @@ interface OperationDeclaration {
   readonly since: number;
   readonly method: HttpMethod;
   readonly path: `/${string}`;
-  readonly input: OperationSchema;
+  readonly input: OperationSchema | undefined;
   readonly output: OperationSchema;
   readonly inputStructure?: OperationStructure;
   readonly outputStructure?: OperationStructure;

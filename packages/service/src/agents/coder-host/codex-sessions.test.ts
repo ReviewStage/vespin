@@ -12,6 +12,7 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   createAgent,
@@ -586,7 +587,12 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         );
         assert.equal(openai.state.renewals, 0);
 
-        yield* removeProviderKey(userId, agent.organizationId, owner.provider, owner.kind);
+        yield* removeProviderKey(
+          yield* memberDb(userId),
+          agent.organizationId,
+          owner.provider,
+          owner.kind,
+        );
         const gone = runnerSandboxApi();
         const without = yield* sessionsFor(userId).pipe(Effect.provide(services(gone)));
         assert.equal(
@@ -608,7 +614,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         );
         const task = yield* startTask(userId, { name: "Teammate invitations" });
 
-        yield* saveWorkspaceVariables(ring(), userId, {
+        yield* saveWorkspaceVariables(ring(), yield* memberDb(userId), {
           workspaceId: task.workspaceId,
           secret: false,
           variables: [
@@ -676,7 +682,13 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(command.env[GATEWAY_ENV.ANTHROPIC_BASE_URL], undefined);
         assert.equal(JSON.stringify([command, api.sandboxes]).includes("host-only-token"), false);
 
-        yield* removeProviderKey(userId, task.workspaceId, owner.provider, owner.kind, publicKey);
+        yield* removeProviderKey(
+          yield* memberDb(userId),
+          task.workspaceId,
+          owner.provider,
+          owner.kind,
+          publicKey,
+        );
         const unreached = runnerSandboxApi();
         const without = yield* sessionsFor(userId).pipe(Effect.provide(services(unreached)));
         const refused = yield* deliveredOpen(without, yield* writtenLine(agent, "Go."));

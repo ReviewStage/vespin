@@ -10,6 +10,7 @@ import {
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { answerApproval } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
@@ -654,12 +655,12 @@ it.layer(SUITE)("the integrations' door", (it) => {
         yield* madePrivate(managerId, owner);
         expect(yield* handed).toContain(LINEAR);
 
-        yield* allowManagerServers(owner, managerId, []);
+        yield* allowManagerServers(yield* memberDb(owner), managerId, []);
         expect(yield* handed).toEqual([]);
         expect(Result.isFailure(yield* called)).toBe(true);
         expect(heard.calls).toEqual([]);
 
-        yield* allowManagerServers(owner, managerId, [LINEAR]);
+        yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR]);
         expect(yield* handed).toEqual([LINEAR]);
         expect(Result.isSuccess(yield* called)).toBe(true);
       }),
@@ -674,7 +675,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
         yield* trackerOf(owner);
         yield* madePrivate(managerId, owner);
-        yield* allowManagerServers(owner, managerId, [LINEAR, "tracker"]);
+        yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR, "tracker"]);
         expect(yield* handed).toEqual([LINEAR, "tracker"]);
 
         yield* joinManager(managerId, dean);

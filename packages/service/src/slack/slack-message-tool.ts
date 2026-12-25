@@ -9,6 +9,7 @@ import {
 import { managerChatIdsOf } from "@repo/database/models/manager-chat-messages";
 import {
   claimSlackThreadChatRoot,
+  markSlackUnsent,
   recordSlackAgentThread,
   recordSlackChatMessage,
   type SlackThread,
@@ -24,7 +25,7 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import { type ManagerChatAttachment, SLACK_UNSENT } from "@repo/features/manager-chat-live";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
@@ -72,7 +73,13 @@ import {
   slackOpenInBlock,
 } from "./slack-markdown.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
-import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
+import {
+  reachChannel,
+  reachSlack,
+  SLACK_REACH_REFUSAL,
+  SLACK_USE,
+  type SlackReach,
+} from "./slack-reach.js";
 import { namedMember, withSlackMentions } from "./slack-written-mentions.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
@@ -87,6 +94,8 @@ const SLACK_MESSAGE_REFUSAL = {
     "Not sent: no Slack thread speaks for you, so name a channel or a member, or answer in your final message as you would anywhere else.",
   NOT_MEMBER: "Not sent: that member is no member of your workspace.",
   NOT_POSTED: "Not sent: Slack did not take the message; send it again.",
+  NO_APP:
+    "Not sent: you speak in Slack only through your own Slack app, and it is not connected. Your message stands in your chat instead, with a Connect button under it, so do not send it again.",
   NOT_AGENT: "Not sent: only a coding agent sends a Slack message.",
 } as const;
 
@@ -534,6 +543,36 @@ const chatOfSlackPost = (
     Effect.orElseSucceed(() => undefined),
   );
 
+const unsentInChat = Effect.fn("web/slackAgentUnsent")(function* (
+  manager: Agent,
+  clientKey: string,
+  input: SendSlackMessageInput,
+  sandbox: InboxSandboxDoor,
+) {
+  const files = yield* storedFiles(sandbox, manager, input.files ?? [], input.comparisons ?? []);
+
+  if (Result.isFailure(files)) return agentToolRejected(files.failure);
+  const pictures = yield* keptFiles(manager, files.success);
+
+  const written = yield* writeManagerSaid(manager, {
+    clientKey,
+    text: input.text,
+    attachments: pictures.map((each) => chatAttachmentOf(each, undefined)),
+  });
+
+  if (written.kind !== MANAGER_SAID.KEPT) {
+    return agentToolRejected(SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED);
+  }
+
+  yield* markSlackUnsent({
+    agentId: manager.id,
+    chatId: written.id,
+    slackUnsent: SLACK_UNSENT.MANAGER,
+  });
+
+  return agentToolRejected(SLACK_MESSAGE_REFUSAL.NO_APP);
+});
+
 export function runSendSlackMessage(
   call: Pick<AgentCall, "caller" | "clientKey">,
   input: UnparsedWireValue,
@@ -559,7 +598,12 @@ export function runSendSlackMessage(
     Effect.gen(function* () {
       const reached = yield* reachSlack(agent, SLACK_USE.POST);
 
-      if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
+      if (Result.isFailure(reached)) {
+        return reached.failure === SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED
+          ? yield* unsentInChat(agent, call.clientKey, read.success, sandbox)
+          : agentToolRejected(reached.failure);
+      }
+
       const reach = reached.success;
 
       const files = yield* storedFiles(

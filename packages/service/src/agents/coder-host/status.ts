@@ -45,10 +45,10 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxVcpus } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
-import { onPrivateSide } from "../answer-reach.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
@@ -438,7 +438,7 @@ function summaryFields(
     ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
       ? { managerRole: agent.managerRole }
       : undefined),
-    ...(agent.kind === AGENT_KIND.MANAGER && onPrivateSide(agent)
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.isPrivate && !isChiefOfStaff(agent)
       ? { isPrivate: true }
       : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE

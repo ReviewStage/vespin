@@ -44,6 +44,7 @@ import {
   openRunningTurn,
   openTaskAgent,
   openWorkspace,
+  workspaceDb,
 } from "@repo/database/testing";
 import { QUEUE_DELIVERY, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
@@ -987,8 +988,10 @@ it.effect(
       const unzoned = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
 
       yield* Effect.all([
-        writeAccountTimeZone(member.userId, "America/Los_Angeles"),
-        writeAccountTimeZone(stranger.userId, "Asia/Tokyo"),
+        Effect.flatMap(memberDb(member.userId), (db) =>
+          writeAccountTimeZone(db, "America/Los_Angeles"),
+        ),
+        Effect.flatMap(memberDb(stranger.userId), (db) => writeAccountTimeZone(db, "Asia/Tokyo")),
       ]).pipe(Effect.provide(services));
 
       const listed = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
@@ -1813,7 +1816,7 @@ it.effect(
 
         assert.ok("memory" in kept);
         yield* setRunActions(
-          elsewhere,
+          yield* workspaceDb(stranger.userId, elsewhere, WORKSPACE_ROLE.OWNER),
           "acme/relay",
           [{ label: "A stranger's action", command: "pnpm dev" }],
           yield* DateTime.nowAsDate,

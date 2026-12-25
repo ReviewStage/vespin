@@ -1,6 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { FROM_MESSAGE_HOW } from "./agent-wire.js";
-import { MADE_KIND, madeCountsWords, madeLines, messagesMade } from "./message-made-model.js";
+import {
+  MADE_KIND,
+  madeCountsWords,
+  madeLines,
+  madeThreadsAmong,
+  madeThreadsIn,
+  messagesMade,
+} from "./message-made-model.js";
 
 const MANAGER = "manager";
 const OTHER_MANAGER = "other-manager";
@@ -432,5 +439,38 @@ describe("madeCountsWords", () => {
         },
       ]),
     ).toBe("2 tasks, 1 agent, 1 PR, 2 asks");
+  });
+});
+
+describe("the threads a Manager's messages made", () => {
+  const theirs = {
+    id: "ask",
+    title: "Which color?",
+    postedAt: 1,
+    agentId: "agent-1",
+    fromMessage: from(MANAGER, "chat"),
+  };
+
+  const others = { ...theirs, id: "other", fromMessage: from(OTHER_MANAGER, "chat") };
+  const unasked = { ...theirs, id: "unasked", fromMessage: undefined };
+
+  test("are read off the feed with the task each stands on", () => {
+    const posted = {
+      task: { "task-1": [theirs, others] },
+      agents: { "agent-1": [unasked, { ...theirs, id: "loose" }] },
+    };
+
+    expect(madeThreadsIn(posted, MANAGER)).toEqual([
+      { ...theirs, taskId: "task-1" },
+      { ...theirs, id: "loose", taskId: null },
+    ]);
+    expect(madeThreadsIn(posted, undefined)).toEqual([]);
+    expect(madeThreadsIn(undefined, MANAGER)).toEqual([]);
+  });
+
+  test("are picked from rows that already name their task", () => {
+    const row = { ...theirs, taskId: "task-1" };
+
+    expect(madeThreadsAmong([row, { ...others, taskId: null }], MANAGER)).toEqual([row]);
   });
 });

@@ -784,7 +784,7 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
     open: (ask, use) => openPlace(ctx, ask, use),
     findPlace: (_userId, session) => findPlace(ctx, session),
     recordRunner: (place, record) => recordRunner(ctx, place, record),
-    writeGitHubCredential: () => Effect.void,
+    writeGitHubCredentials: () => Effect.void,
     resume: (found) =>
       found.running === undefined
         ? Effect.fail(unavailable())

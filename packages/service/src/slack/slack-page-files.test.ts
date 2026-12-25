@@ -358,7 +358,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           `\`\`\`\n${fenced}\n\`\`\``;
 
         const viewer = agentViewer(manager);
-        const side = { ...viewer.side, onPrivateSide: true, privateManagerId: manager.id };
+        const side = { ...viewer.side, privateManagerId: manager.id };
 
         for (const reader of [viewer, { ...viewer, side }]) {
           const uploads = yield* slackPageFilesOf(owner, workspaceId, text, reader);

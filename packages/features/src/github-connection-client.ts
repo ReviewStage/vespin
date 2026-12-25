@@ -1,14 +1,14 @@
 import type { CallCredential } from "./account-call.js";
-import { githubContract } from "./contract/github.js";
+import { operationsContract } from "./contract/operations.js";
 import { hostedCall } from "./hosted-call.js";
 import { failureSetOf, type HostedFailed } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import type { HOSTED_API_ERROR } from "./service-wire.js";
 
 const githubConnectionContract = {
-  connect: githubContract.connect,
-  connection: githubContract.connection,
-  disconnect: githubContract.disconnect,
+  connect: operationsContract.github.connect,
+  connection: operationsContract.github.connection,
+  disconnect: operationsContract.github.disconnect,
 };
 
 export const GITHUB_CONNECTION_CALL_FAILURE = failureSetOf(githubConnectionContract);

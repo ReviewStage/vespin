@@ -22,6 +22,7 @@ import {
   getTestDB,
   joinWorkspace,
   WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
 import { orderedLiveParts } from "@repo/features/live-read";
 import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
@@ -156,7 +157,8 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         assert.ok(Option.isSome(yield* ensurePersonalWorkspace(outsider, seams)));
         yield* keepImage(owner, "https://avatars.githubusercontent.com/u/1");
         yield* joinWorkspace(ownersFirst.value, teammate, WORKSPACE_ROLE.MEMBER);
-        const acme = yield* openSharedWorkspace(seams, "Acme", owner, [teammate]);
+        const acme = yield* openSharedWorkspace(seams, "Acme", owner, []);
+        yield* joinWorkspace(acme.id, teammate, WORKSPACE_ROLE.ADMIN);
         const beta = yield* openSharedWorkspace(seams, "Beta", teammate, [owner]);
         yield* keepLogo(acme.id, photoUrl(WORKSPACE_PHOTO_TYPE.PNG, PNG_BYTES));
         yield* keepLogo(beta.id, "https://example.test/beta.png");
@@ -164,17 +166,13 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         const later = new Date(now.getTime() + 1000);
         yield* connectInstallation(acme.id, 902, GITHUB_INSTALLATION_STATUS.ACTIVE, later);
         yield* connectInstallation(acme.id, 901, GITHUB_INSTALLATION_STATUS.SUSPENDED, now);
-        yield* setWorkspaceExperiment({
-          organizationId: acme.id,
+        yield* setWorkspaceExperiment(yield* workspaceDb(owner, acme.id, WORKSPACE_ROLE.OWNER), {
           experiment: EXPERIMENT.QUIET_TASK_NUDGES,
           on: true,
-          by: owner,
         });
-        yield* setWorkspaceExperiment({
-          organizationId: acme.id,
+        yield* setWorkspaceExperiment(yield* workspaceDb(teammate, acme.id, WORKSPACE_ROLE.ADMIN), {
           experiment: EXPERIMENT.QUIET_TASK_NUDGES,
           on: false,
-          by: teammate,
         });
 
         for (const reader of [owner, teammate, outsider]) {

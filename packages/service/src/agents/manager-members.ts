@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
@@ -47,7 +48,6 @@ import {
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import { archivedAgent } from "./agent-change.js";
 import { everyServerNameOf } from "./agent-runtime/servers.js";
-import { onPrivateSide } from "./answer-reach.js";
 import { MANAGER_SAID, writeManagerSaid } from "./coder-host/manager-chat-row.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
 import { everyTurnStoppedByStarter } from "./coder-host/stop.js";
@@ -107,21 +107,21 @@ function permitted<A>(
 }
 
 export const listManagerMembersAsked = Effect.fn("web/listManagerMembers")(function* (
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
 ) {
-  yield* visibleManager(userId, managerId);
+  yield* visibleManager(db.userId, managerId);
 
   return answerOf(managerId, yield* hostedStoreOrUnavailable(listManagerPeople(managerId)));
 });
 
 export const addManagerMemberAsked = Effect.fn("web/addManagerMember")(function* (
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
   addedId: string,
 ) {
-  yield* visibleManager(userId, managerId);
-  const members = yield* hostedStoreOrUnavailable(addManagerMember(userId, managerId, addedId));
+  yield* visibleManager(db.userId, managerId);
+  const members = yield* hostedStoreOrUnavailable(addManagerMember(db, managerId, addedId));
 
   if (Option.isNone(members)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -234,18 +234,18 @@ const newOwnerTold = (
   );
 
 export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(function* (
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
   removedId: string,
 ) {
-  const manager = yield* visibleManager(userId, managerId);
-  const isPrivate = onPrivateSide(manager);
+  const manager = yield* visibleManager(db.userId, managerId);
+  const isPrivate = manager.privateManagerId !== null;
   const members = yield* hostedStoreOrUnavailable(listManagerPeople(managerId));
   const removed = members.find((member) => member.userId === removedId);
 
   if (removed === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (removed.role === MANAGER_MEMBER_ROLE.OWNER && !(isPrivate && removedId === userId)) {
+  if (removed.role === MANAGER_MEMBER_ROLE.OWNER && !(isPrivate && removedId === db.userId)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
@@ -264,65 +264,63 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
     yield* ownerLeaving(manager);
   }
 
-  const departure = yield* hostedStoreOrUnavailable(
-    removeManagerMember(userId, managerId, removedId),
-  );
+  const departure = yield* hostedStoreOrUnavailable(removeManagerMember(db, managerId, removedId));
 
   if (Option.isNone(departure)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* heirTold(removedId, departure.value);
 
   return answerOf(
     managerId,
-    isPrivate && removedId === userId
+    isPrivate && removedId === db.userId
       ? []
       : yield* hostedStoreOrUnavailable(listManagerPeople(managerId)),
   );
 });
 
 export const managerMadePrivateAsked = Effect.fn("web/makeManagerPrivate")(function* (
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
 ) {
-  const manager = yield* visibleManager(userId, managerId);
+  const manager = yield* visibleManager(db.userId, managerId);
 
-  if (onPrivateSide(manager)) return yield* listManagerMembersAsked(userId, managerId);
+  if (manager.privateManagerId !== null) return yield* listManagerMembersAsked(db, managerId);
   yield* permitted(managerToMakePrivate(managerId));
 
-  return answerOf(managerId, yield* permitted(makeManagerPrivate(userId, managerId)));
+  return answerOf(managerId, yield* permitted(makeManagerPrivate(db, managerId)));
 });
 
 export const managerMadePublicAsked = Effect.fn("web/makeManagerPublic")(function* (
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
 ) {
-  const manager = yield* visibleManager(userId, managerId);
+  const manager = yield* visibleManager(db.userId, managerId);
 
-  if (!onPrivateSide(manager)) return yield* listManagerMembersAsked(userId, managerId);
+  if (manager.privateManagerId === null) return yield* listManagerMembersAsked(db, managerId);
 
-  return answerOf(managerId, yield* permitted(makeManagerPublic(userId, managerId)));
+  return answerOf(managerId, yield* permitted(makeManagerPublic(db, managerId)));
 });
 
 export const managerHandedOverAsked = Effect.fn("web/handOverManager")(function* (
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
   heirId: string,
 ) {
-  const manager = yield* visibleManager(userId, managerId);
+  const manager = yield* visibleManager(db.userId, managerId);
 
-  if (manager.userId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (manager.userId !== db.userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   yield* visibleManager(heirId, managerId);
   const people = yield* hostedStoreOrUnavailable(listManagerPeople(managerId));
 
-  if (heirId === userId || !people.some((person) => person.userId === heirId)) {
+  if (heirId === db.userId || !people.some((person) => person.userId === heirId)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
   yield* sessionEnded(manager);
-  const handed = yield* hostedStoreOrUnavailable(handOverManager(userId, managerId, heirId));
+  const handed = yield* hostedStoreOrUnavailable(handOverManager(db, managerId, heirId));
 
   if (Option.isNone(handed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* newOwnerTold(
-    userId,
+    db.userId,
     managerId,
     heirId,
     (former, heir) =>
@@ -335,10 +333,10 @@ export const managerHandedOverAsked = Effect.fn("web/handOverManager")(function*
 type ServersServices = DatabaseServices | IntegrationConnect | GitHubApp;
 
 export const managerServersAsked = Effect.fn("web/managerServers")(function* (
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
 ): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, ServersServices> {
-  const manager = yield* visibleManager(userId, managerId);
+  const manager = yield* visibleManager(db.userId, managerId);
   const chosen = yield* hostedStoreOrUnavailable(readManagerServers(managerId));
 
   const allowedServers = Option.isSome(chosen)
@@ -349,15 +347,15 @@ export const managerServersAsked = Effect.fn("web/managerServers")(function* (
 });
 
 export const managerServersAllowed = Effect.fn("web/allowManagerServers")(function* (
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
   servers: readonly string[],
 ): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, ServersServices> {
-  yield* visibleManager(userId, managerId);
+  yield* visibleManager(db.userId, managerId);
 
-  if (!(yield* hostedStoreOrUnavailable(allowManagerServers(userId, managerId, servers)))) {
+  if (!(yield* hostedStoreOrUnavailable(allowManagerServers(db, managerId, servers)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
-  return yield* managerServersAsked(userId, managerId);
+  return yield* managerServersAsked(db, managerId);
 });
