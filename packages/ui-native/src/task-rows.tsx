@@ -35,6 +35,8 @@ import {
 import { VERSION_CHANGE } from "@repo/features/description-version-change";
 import type { VersionUnit } from "@repo/features/description-version-diff";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
+import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -46,7 +48,7 @@ import {
 } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
-import { sinceHeard } from "@repo/features/time-format";
+import { dueText, sinceHeard } from "@repo/features/time-format";
 import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import { type ReactElement, type ReactNode, useContext, useRef, useState } from "react";
 import {
@@ -62,7 +64,7 @@ import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } fr
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
-import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import type { RowDrop } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts } from "./line-counts.js";
@@ -78,6 +80,7 @@ import {
   ROW_HEAD_LOOK,
   ROW_TEST_ID,
   type RowAction,
+  type RowActs,
   type RowFold,
   RowFrame,
   RowHead,
@@ -98,6 +101,7 @@ import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
+import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
 import { RowGroupedContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
@@ -565,6 +569,80 @@ export function AgentRow(props: AgentRowProps) {
       question={props.question}
       onDrop={props.onDrop}
       heard={agentHeard(props)}
+    />
+  );
+}
+
+type ThreadLinkRowProps = RowActs & {
+  readonly id: string;
+  readonly title: string;
+  readonly holder: string;
+  readonly line: InboxLineKind;
+  readonly unread: boolean;
+  readonly done: boolean;
+  readonly at: number;
+  readonly due?: number | undefined;
+};
+
+export function ThreadLinkRow(props: ThreadLinkRowProps) {
+  const { id, title, holder, line, unread, done, at, due } = props;
+  const colors = useColors();
+  const stacked = useAccessibilitySize();
+  const home = useOnHomeColumn();
+  const headLook = home ? ROW_HEAD_LOOK.AGENTS : ROW_HEAD_LOOK.LIST;
+  const now = useAgeWhile(at, useVoiceOver());
+  const look = INBOX_LINE_LOOK[line];
+
+  return (
+    <RowFrame
+      {...props}
+      id={id}
+      testId={ROW_TEST_ID.THREAD}
+      vertical={headLook.vertical}
+      dot={!home}
+      column={headLook.column}
+      rule={headLook.rule}
+      heard={{
+        label: title,
+        value: [
+          unread && AGENT_UNREAD,
+          look?.tone === STATUS_TONE.ATTENTION && NEEDS_YOU.LABEL,
+          holder,
+          due === undefined ? sinceHeard(at, now) : `${REMIND_WORDS.DUE} ${dueText(due, now)}`,
+        ],
+      }}
+      row={
+        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
+          <RowHead
+            look={headLook}
+            dot={!home}
+            unread={unread}
+            faded={done}
+            lead={
+              <ToneGlyph
+                glyph={look?.symbol ?? GLYPH.THREAD}
+                tone={look?.tone ?? STATUS_TONE.NEUTRAL}
+                textStyle={TYPE_ROLE.ROW_TITLE}
+                hidden
+              />
+            }
+            title={title}
+            ink={unread ? colors.TEXT : colors.TEXT_BODY}
+            end={due === undefined ? <RowTime at={at} /> : <ReminderDue at={due} />}
+          />
+          <RowLine>
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+                lineLimit(stacked ? 2 : 1),
+              ]}
+            >
+              {holder}
+            </Text>
+          </RowLine>
+        </VStack>
+      }
     />
   );
 }

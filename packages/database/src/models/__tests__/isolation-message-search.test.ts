@@ -39,6 +39,7 @@ import {
   openChiefOfStaff,
   openInboxItem,
   openManagerAgent,
+  openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
 import { searchMessages } from "../message-search.js";
@@ -363,6 +364,17 @@ it.layer(getTestDB())("message search", (it) => {
           "The quillotine export shipped.",
         );
 
+        const coder = yield* openTaskAgent(owner, workspaceId, done.id);
+
+        const coded = yield* itemSaying(
+          owner,
+          workspaceId,
+          done.id,
+          coder,
+          "Chart axes",
+          "The quillotine axes are drawn.",
+        );
+
         yield* sql`insert into inbox_message (item_id, author, user_id, text, created_at)
           values (${turned.itemId}, ${INBOX_MESSAGE_AUTHOR.MEMBER}, ${owner}, 'Teal, please.', now())`;
 
@@ -392,7 +404,7 @@ it.layer(getTestDB())("message search", (it) => {
         const manageds = { agentModel: manager.model, agentFace: face, taskStatus: null };
         const placeless = { agentModel: null, agentFace: null, taskStatus: null };
         const chatLook = { kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT, ...manageds, itemKind: null };
-        const itemLook = { kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, ...placeless };
+        const itemLook = { kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, ...manageds };
         const taskLook = { kind: MESSAGE_SEARCH_KIND.TASK, ...placeless, itemKind: null };
 
         const both = [
@@ -401,6 +413,13 @@ it.layer(getTestDB())("message search", (it) => {
           { id: turned.messageId, ...itemLook, itemKind: INBOX_LINE.SAID },
           { id: settled.messageId, ...itemLook, itemKind: INBOX_LINE.SETTLED },
           { id: resolved.messageId, ...itemLook, itemKind: INBOX_LINE.RESOLVED },
+          {
+            id: coded.messageId,
+            ...itemLook,
+            agentModel: "anthropic/claude-opus-5.5",
+            agentFace: null,
+            itemKind: INBOX_LINE.SAID,
+          },
         ];
 
         expect(looksOf(yield* searched(owner, "quillotine"))).toEqual(
@@ -415,6 +434,29 @@ it.layer(getTestDB())("message search", (it) => {
           byId([...both, { id: linked?.id ?? "", ...chatLook }]),
         );
       }),
+  );
+
+  it.effect("marks the words a loose match does hold, and shows a link by its label", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const lead = "The rig was never registered so none of its jobs have run. ".repeat(4);
+
+      const loose = yield* said(
+        manager.id,
+        `${lead}See [@Rig review](https://vespin.dev/acme/agent/1/page/2): **the vexillum problem** stands.`,
+      );
+
+      const [hit] = yield* searched(owner, "vexillums problem taylor");
+
+      expect(hit?.id).toBe(loose.id);
+      expect(hit?.snippet).toContain("See Rig review: the vexillum problem stands");
+      expect(hit?.marks.map(([start, end]) => hit.snippet.slice(start, end))).toEqual([
+        "vexillum",
+        "problem",
+      ]);
+    }),
   );
 
   it.effect("credits a Slack teammate's message to them, not to the member it ran as", () =>
@@ -646,7 +688,11 @@ it.layer(getTestDB())("message search", (it) => {
       const mistyped = yield* searched(owner, "vintrelpoe elsewhere");
 
       expect(mistyped.map((hit) => hit.id)).toContain(elsewhere.id);
-      expect(mistyped.every((hit) => hit.marks.length === 0)).toBe(true);
+      const found = mistyped.find((hit) => hit.id === elsewhere.id);
+
+      expect(found?.marks.map(([start, end]) => found.snippet.slice(start, end))).toEqual([
+        "elsewhere",
+      ]);
     }),
   );
 
