@@ -933,7 +933,7 @@ const BASE = "sn_agrkrvof57r3s5g4aaqaewngkq";
 const T0 = Date.now();
 const SCENARIO = process.env.LIVE_SCENARIO ?? "";
 const say = (key: string, value: unknown) =>
-  writeSync(1, `LIVE|${SCENARIO}|${((Date.now() - T0) / 1000).toFixed(1)}|${key}|${typeof value === "string" ? value : JSON.stringify(value)}\n`);
+  writeSync(1, `LIVE|${SCENARIO}|${((Date.now() - T0) / 1000).toFixed(1)}|${key}|${(typeof value === "string" ? value : JSON.stringify(value))?.replaceAll("\n", " // ")}\n`);
 const script = (name: string) => readFileSync(new URL(`./${name}.sh`, import.meta.url), "utf8");
 const mine = { machines: new Set<string>(), snapshots: new Set<string>() };
 
@@ -1127,8 +1127,8 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         const at = yield* agentMade();
         const box = yield* at.name;
         yield* exec(box, "agent", script("fixtures"), ["x"]);
-        yield* exec(box, "agent", "head -c 1000000000 /dev/urandom > /tmp/live-misc/gig");
-        say("filled", yield* exec(box, "root", "a=$(df --output=avail -B1 / | tail -1); fallocate -l $((a-300000000)) /filler; df -h / | tail -1"));
+        yield* exec(box, "agent", "head -c 1800000000 /dev/urandom > /tmp/live-misc/gig");
+        say("filled", yield* exec(box, "root", "a=$(df --output=avail -B1 / | tail -1); fallocate -l $((a-100000000)) /filler; df -h / /tmp | tail -2"));
         const before = yield* manifest(box, "before");
         yield* at.idled;
         yield* timed("save sweep that cannot pack", swept(DAY));
