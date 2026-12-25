@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { memorySandbox, memoryVercelSnapshots } from "@repo/sandbox/testing";
-import { Viewer } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
@@ -77,21 +77,23 @@ it.effect.each(SCHEDULED_CALLS)("the $name, called by other than the cron, runs 
   }),
 );
 
-it.effect("a cron call hands its job the System viewer that names it, once its secret holds", () =>
-  Effect.gen(function* () {
-    const viewers: Viewer[] = [];
+it.effect(
+  "a cron call runs its job on the system handle that names it, once its secret holds",
+  () =>
+    Effect.gen(function* () {
+      const jobs: unknown[] = [];
 
-    const call = {
-      path: "/api/test/scheduled",
-      app: () =>
-        scheduledCallApp("/api/test/scheduled", "test-job", (_request, viewer) =>
-          Effect.sync(() => ({ heard: viewers.push(viewer) })),
-        ),
-    };
+      const call = {
+        path: "/api/test/scheduled",
+        app: () =>
+          scheduledCallApp("/api/test/scheduled", "test-job", () =>
+            Effect.map(Database, (db) => ({ heard: jobs.push("job" in db && db.job) })),
+          ),
+      };
 
-    assert.equal(yield* called(call, CRON_SECRET, "not-the-secret"), 401);
-    assert.deepEqual(viewers, []);
-    assert.equal(yield* called(call, CRON_SECRET, CRON_SECRET), 200);
-    assert.deepEqual(viewers, [Viewer.cases.System.make({ job: "test-job" })]);
-  }),
+      assert.equal(yield* called(call, CRON_SECRET, "not-the-secret"), 401);
+      assert.deepEqual(jobs, []);
+      assert.equal(yield* called(call, CRON_SECRET, CRON_SECRET), 200);
+      assert.deepEqual(jobs, ["test-job"]);
+    }),
 );

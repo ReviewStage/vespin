@@ -38,7 +38,7 @@ import {
   orStoreRefusal,
 } from "../agent-tools.js";
 import {
-  agentAnswerReach,
+  agentViewer,
   onPrivateSide,
   PUBLIC_READ_ONLY,
   privateToAnother,
@@ -306,7 +306,7 @@ const steerAgentMessage = (
   });
 
 function hiddenFrom(sender: Agent, target: Agent): boolean {
-  return !isChiefOfStaff(target) && privateToAnother(agentAnswerReach(sender), target);
+  return !isChiefOfStaff(target) && privateToAnother(agentViewer(sender), target);
 }
 
 const sideRefusal = Effect.fnUntraced(function* (sender: Agent, target: Agent) {
@@ -315,7 +315,7 @@ const sideRefusal = Effect.fnUntraced(function* (sender: Agent, target: Agent) {
   if (!onPrivateSide(sender)) return undefined;
 
   if (!isChiefOfStaff(target)) {
-    return writesAgent(agentAnswerReach(sender), target) ? undefined : PUBLIC_READ_ONLY;
+    return writesAgent(agentViewer(sender), target) ? undefined : PUBLIC_READ_ONLY;
   }
 
   const { privateManagerId } = sender;

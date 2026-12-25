@@ -4,8 +4,12 @@ import type { BrowserWindow } from "electron";
 export function hardenedWebPreferences(input: {
   preloadPath: string;
   runMode: RunMode;
+  additionalArguments?: string[] | undefined;
 }): Electron.WebPreferences {
+  const { additionalArguments = [] } = input;
+
   return {
+    ...(additionalArguments.length === 0 ? undefined : { additionalArguments }),
     preload: input.preloadPath,
     contextIsolation: true,
     nodeIntegration: false,

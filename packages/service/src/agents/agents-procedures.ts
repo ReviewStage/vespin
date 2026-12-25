@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ContractedRouter } from "@orpc/server";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   markAgentRead,
   markAgentSeen,
@@ -250,7 +251,7 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (request.unreadFrom === undefined) return undefined;
 
   const message = yield* hostedStoreOrUnavailable(
-    readManagerChatMessage(userId, agentId, request.unreadFrom),
+    readManagerChatMessage(yield* memberDb(userId), agentId, request.unreadFrom),
   );
 
   if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -272,7 +273,9 @@ const reachedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentId: string,
   root: string,
 ): Effect.fn.Return<readonly ManagerChatMessage[], HostedRefusal, DatabaseServices> {
-  const messages = yield* hostedStoreOrUnavailable(readManagerChatThread(userId, agentId, root));
+  const messages = yield* hostedStoreOrUnavailable(
+    readManagerChatThread(yield* memberDb(userId), agentId, root),
+  );
 
   if (messages.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -288,7 +291,9 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   const thread = managerThread(agentId, root);
 
   if (request.readMark !== READ_MARK.UNREAD) {
-    const opened = yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, root));
+    const opened = yield* hostedStoreOrUnavailable(
+      readManagerChatMessage(yield* memberDb(userId), agentId, root),
+    );
 
     if (Option.isNone(opened) || opened.value.threadRoot !== null) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -508,7 +513,7 @@ const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
 const listOfTaskProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.listOfTask.effect(function* ({ input, context }) {
     const taskId = yield* pathUuid(input.id);
-    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.userId, taskId));
+    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.db, taskId));
 
     if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

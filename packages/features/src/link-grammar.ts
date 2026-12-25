@@ -1,7 +1,6 @@
 import {
   GITHUB_HOST,
-  GITHUB_REPOSITORY_GRAMMAR,
-  GITHUB_REPOSITORY_MAX_CHARS,
+  githubRepositoryFullNameSchema,
   isGithubHost,
   isGithubRepositoryName,
   isLowercaseUuid,
@@ -132,11 +131,7 @@ export const commitShaSchema = EffectSchema.String.check(
   EffectSchema.isPattern(/^[0-9a-f]{40}$/u),
 );
 
-export const githubRepositoryFullNameSchema = EffectSchema.Trim.check(
-  EffectSchema.isMaxLength(GITHUB_REPOSITORY_MAX_CHARS),
-  EffectSchema.isPattern(GITHUB_REPOSITORY_GRAMMAR),
-  EffectSchema.makeFilter(isGithubRepositoryName),
-);
+export { githubRepositoryFullNameSchema };
 
 export const GITHUB_PAGE = {
   PULL_REQUEST: "pull-request",

@@ -30,7 +30,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { readAccountPicture } from "../accounts/account-person.js";
-import { agentAnswerReach, sharedAbroad } from "../agents/answer-reach.js";
+import { agentViewer, sharedAbroad } from "../agents/answer-reach.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -569,7 +569,7 @@ export function postChatReplyToSlack(
               manager.userId,
               organizationId,
               text,
-              sharedAbroad(agentAnswerReach(manager)),
+              sharedAbroad(agentViewer(manager)),
             )),
           ]
         : [],

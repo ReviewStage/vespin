@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
+import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -16,6 +17,7 @@ import {
   type PoolRead,
   type PoolStore,
   QUEUE_BOUND,
+  QUEUED_ON_RESET,
   type QueuedEntry,
   type RowKind,
   type WriteDeclaration,
@@ -1191,7 +1193,7 @@ it.effect(
       yield* settled;
       const second = yield* Effect.forkChild(pool.write(rename, "second"));
       yield* settled;
-      yield* pool.letGoQueued;
+      yield* pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
 
       assert.deepEqual(
         [yield* Fiber.join(first), yield* Fiber.join(second)],
@@ -1204,7 +1206,7 @@ const OUTBOX_CASES = [
   { stands: "settles as the service takes it at once", answers: ["took"], after: "nothing" },
   { stands: "settles once sent again", answers: ["silent", "took"], after: "resend" },
   { stands: "is refused once sent again", answers: ["silent", "refused"], after: "resend" },
-  { stands: "is let go", answers: ["silent"], after: "letGoQueued" },
+  { stands: "is discarded", answers: ["silent"], after: "reset" },
 ] as const;
 
 it.effect.each(OUTBOX_CASES)(
@@ -1256,7 +1258,7 @@ it.effect.each(OUTBOX_CASES)(
 
       if (after === "resend") yield* pool.resend;
 
-      if (after === "letGoQueued") yield* pool.letGoQueued;
+      if (after === "reset") yield* pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
 
       yield* settled;
 
@@ -1653,4 +1655,208 @@ it.effect("an index a kind builds later still builds when the first draw dies", 
     yield* settled;
     assert.equal(collection.indexes.size, 1);
   }).pipe(Effect.scoped),
+);
+
+const renameOver = (
+  send: WriteDeclaration<Row, FieldChange<Row>, string, string>["send"],
+): WriteDeclaration<Row, FieldChange<Row>, string, string> => ({
+  kind: ROW,
+  keys: () => ["1"],
+  change: (name) => () => ({ name }),
+  send,
+  queue: { name: "rename", input: Schema.String, queued: () => "waits" },
+});
+
+const TRIAGE: Row = { id: "1", name: "Triage", runs: 0 };
+
+function resettable(forget: Effect.Effect<void> = Effect.void) {
+  return entityPool({
+    mintKey: () => "key-1",
+    replayedForMs: Number.POSITIVE_INFINITY,
+    replayRefused: Effect.void,
+    store: { forget },
+  });
+}
+
+it.effect(
+  "a reset leaves no row in any collection and no subscription open, and a read still standing takes the next account's rows",
+  () =>
+    Effect.gen(function* () {
+      const forgotten = { times: 0 };
+
+      const pool = yield* resettable(
+        Effect.sync(() => {
+          forgotten.times += 1;
+        }),
+      );
+
+      const OTHER = fieldKind((row: Row) => row.id);
+      const list = yield* standing(pool);
+      yield* list.rows.answer([TRIAGE]);
+      const before = [yield* pool.collection(ROW), yield* pool.collection(OTHER)];
+
+      const queries = before.map((collection) =>
+        createLiveQueryCollection({
+          query: (q) => q.from({ row: collection }),
+          startSync: true,
+          gcTime: 0,
+        }),
+      );
+
+      for (const query of queries)
+        query.subscribeChanges(() => undefined, { includeInitialState: false });
+
+      assert.deepEqual(
+        before.map((collection) => collection.subscriberCount),
+        [1, 1],
+      );
+
+      yield* pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
+      const after = [yield* pool.collection(ROW), yield* pool.collection(OTHER)];
+
+      assert.deepEqual(
+        [...before, ...after].map(({ size, subscriberCount }) => ({ size, subscriberCount })),
+        Array.from({ length: 4 }, () => ({ size: 0, subscriberCount: 0 })),
+      );
+      assert.deepEqual(list.rows.rows(), []);
+      assert.equal(pool.row(ROW, "1"), undefined);
+      assert.equal(forgotten.times, 1);
+
+      const next = { id: "2", name: "Billing", runs: 0 };
+      yield* list.rows.answer([next]);
+      assert.deepEqual(list.rows.rows(), [next]);
+      assert.equal(after[0]?.size, 1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a queued write refuses a reset that sends first, until it is sent", () =>
+  Effect.gen(function* () {
+    const reachable = { now: false };
+    const forgotten = { times: 0 };
+
+    const pool = yield* resettable(
+      Effect.sync(() => {
+        forgotten.times += 1;
+      }),
+    );
+
+    const rename = renameOver(() =>
+      Effect.sync(() =>
+        reachable.now
+          ? { answer: "renamed", txid: undefined }
+          : { refused: "not renamed", unanswered: true as const },
+      ),
+    );
+
+    const list = yield* standing(pool);
+    yield* list.rows.answer([TRIAGE]);
+    yield* pool.write(rename, "Triage issues");
+
+    const refused = yield* Effect.flip(pool.resetReplica(QUEUED_ON_RESET.SENT_FIRST));
+    assert.equal(refused._tag, "ReplicaWritesWaiting");
+    assert.equal(pool.queued().length, 1);
+    assert.deepEqual(list.rows.rows(), [{ ...TRIAGE, name: "Triage issues" }]);
+    assert.equal(forgotten.times, 0);
+
+    reachable.now = true;
+    yield* pool.resetReplica(QUEUED_ON_RESET.SENT_FIRST);
+    assert.deepEqual(pool.queued(), []);
+    assert.deepEqual(list.rows.rows(), []);
+    assert.equal(forgotten.times, 1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a write on its way when the replica is reset never waits in the next account's queue",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* resettable();
+      const leaving = yield* Deferred.make<void>();
+      const sent: string[] = [];
+
+      const rename = (name: string) =>
+        pool.write(
+          renameOver(() =>
+            Effect.gen(function* () {
+              sent.push(name);
+              yield* Deferred.await(leaving);
+
+              return { refused: "not renamed", unanswered: true as const };
+            }),
+          ),
+          name,
+        );
+
+      const list = yield* standing(pool);
+      yield* list.rows.answer([TRIAGE]);
+      const first = yield* Effect.forkChild(rename("first"));
+      yield* settled;
+      const second = yield* Effect.forkChild(rename("second"));
+      yield* settled;
+
+      const refused = yield* Effect.flip(pool.resetReplica(QUEUED_ON_RESET.SENT_FIRST));
+      assert.equal(refused._tag, "ReplicaWritesWaiting");
+
+      yield* pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
+      yield* pool.write(
+        renameOver(() => Effect.succeed({ refused: "not renamed", unanswered: true as const })),
+        "next account's",
+      );
+      yield* Deferred.succeed(leaving, undefined);
+      yield* Fiber.await(first);
+      yield* Fiber.await(second);
+      yield* settled;
+
+      assert.deepEqual(sent, ["first"]);
+      assert.deepEqual(
+        pool.queued().map(({ input }) => input),
+        ["next account's"],
+      );
+    }).pipe(Effect.scoped),
+);
+
+const WRITES_OUT = [
+  { write: "a write that never queues", queues: false },
+  { write: "a write that may queue", queues: true },
+] as const;
+
+it.effect.each(WRITES_OUT)(
+  "$write answered after a reset leaves the next account's row alone, and one behind it is never sent",
+  ({ queues }) =>
+    Effect.gen(function* () {
+      const pool = yield* resettable();
+      const leaving = yield* Deferred.make<void>();
+      const sent: string[] = [];
+
+      const rename = (name: string) => {
+        const { queue, ...declared } = renameOver(() =>
+          Effect.gen(function* () {
+            sent.push(name);
+            yield* Deferred.await(leaving);
+
+            return { answer: "renamed", txid: undefined };
+          }),
+        );
+
+        return pool.write(queues && queue !== undefined ? { ...declared, queue } : declared, name);
+      };
+
+      const list = yield* standing(pool);
+      yield* list.rows.answer([TRIAGE]);
+      const first = yield* Effect.forkChild(rename("first"));
+      yield* settled;
+      const second = yield* Effect.forkChild(rename("second"));
+      yield* settled;
+
+      yield* pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
+      yield* list.rows.answer([TRIAGE]);
+      yield* Deferred.succeed(leaving, undefined);
+      yield* Fiber.await(first);
+      yield* Fiber.await(second);
+      yield* settled;
+
+      assert.deepEqual(sent, ["first"]);
+      assert.deepEqual(list.rows.rows(), [TRIAGE]);
+      assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.scoped),
 );

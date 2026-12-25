@@ -12,7 +12,6 @@ import {
   type PastedKeyKind,
   type PastedKeyRejection,
   PLAN_NAME,
-  PLAN_STOP_AT,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -148,7 +147,6 @@ export const CREDENTIAL_WORDS = {
   CAPPED_WORDS: "Agents move on to your next plan once its 5-hour or weekly usage reaches this.",
   NO_CAP_WORDS:
     "No cap. Agents use this plan up to its usage limit, including any usage credits you've turned on.",
-  STOP_AT_INVALID: "Enter a whole number from 1 to 100.",
   SAVE: "Save",
   SAVING: "Saving",
   STOPS_AT: "Stops at",
@@ -334,17 +332,6 @@ export function signInFix(plan: SubscriptionKeySummary): string {
 
 function stopAtLabel(percent: number): string {
   return `${String(percent)}%`;
-}
-
-export function stopAtTyped(typed: string): number | undefined {
-  const trimmed = typed.trim().replace(/%$/u, "").trim();
-
-  if (!/^\d+$/u.test(trimmed)) return undefined;
-  const percent = Number(trimmed);
-
-  return percent >= PLAN_STOP_AT.MIN_PERCENT && percent <= PLAN_STOP_AT.MAX_PERCENT
-    ? percent
-    : undefined;
 }
 
 export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {

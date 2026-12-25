@@ -14,9 +14,9 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
+import { workspaceMembersServed } from "../live/reads/workspace-members.js";
 import { answeredWorkspace, managedWorkspace, ownedWorkspace } from "./workspace-access.js";
 import { memberChanged } from "./workspace-member-operations.js";
-import { listFormerMembers, listMembers } from "./workspace-members.js";
 
 const SLUG_REFUSAL = {
   [WORKSPACE_SLUG_PROBLEM.MALFORMED]: HOSTED_REFUSAL.WORKSPACE_SLUG_MALFORMED,
@@ -29,10 +29,10 @@ export const workspaceMembersRead = Effect.fn("web/workspaceMembersRead")(functi
   workspaceId: string,
 ) {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
-  const members = yield* hostedStoreOrUnavailable(listMembers(workspace.id));
-  const former = yield* hostedStoreOrUnavailable(listFormerMembers(workspace.id));
 
-  return former.length === 0 ? { members } : { members, former };
+  return yield* hostedStoreOrUnavailable(
+    workspaceMembersServed.read({ userId, input: { workspaceId: workspace.id } }),
+  );
 });
 
 export const workspaceSlugSet = Effect.fn("web/workspaceSlugSet")(function* (
