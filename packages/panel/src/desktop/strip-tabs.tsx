@@ -81,6 +81,7 @@ export interface TabDoors
     | "onOpenBrowser"
     | "run"
     | "onOpenInTask"
+    | "resetSandbox"
     | "archive"
     | "deletion"
     | "links"
@@ -175,6 +176,7 @@ function contentActionGroups(doors: Omit<TabDoors, "handed">): MenuEntry[][] {
     onOpenBrowser: doors.onOpenBrowser,
     run: doors.run,
     onOpenInTask,
+    resetSandbox: doors.resetSandbox,
     archive,
     deletion,
   });

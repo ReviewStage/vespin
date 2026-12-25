@@ -12,12 +12,15 @@ import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test } from "vitest";
+import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import type { MenuEntry } from "./action-menu.js";
 import { type AgentActions, agentMenuGroups, useAgentActions } from "./agent-actions.js";
+import { AgentMenuTab } from "./main-tabs.js";
 import { prefetchManagerSettings } from "./pages-on-demand.js";
+import type { ShownTab } from "./strip-tabs.js";
 
 const CHIEF: AgentSummary & { readonly workspaceId: string } = {
   id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
@@ -71,6 +74,44 @@ function drawnActions(agent: typeof CHIEF): () => AgentActions {
   };
 }
 
+function tabMenuLabels(agent: typeof CHIEF): string[] {
+  let tab: ShownTab | undefined;
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(AgentMenuTab, {
+          agent,
+          agents: agentsControl(),
+          look: {
+            icon: createElement("span"),
+            label: agent.title ?? "",
+            selected: true,
+            onSelect: () => undefined,
+          },
+          doors: {
+            chosen: true,
+            subject: shortcutSubject(SHORTCUT_SUBJECT.AGENT, agent.id),
+            onClose: undefined,
+            onCloseOthers: undefined,
+            pin: undefined,
+          },
+          surfaceOpen: true,
+          keys: false,
+          terminals: {},
+          onShown: (shown) => {
+            tab = shown ?? tab;
+          },
+        }),
+      ),
+    ),
+  );
+  assert.ok(tab, "the tab was drawn");
+
+  return labelsOf(tab.groups(document.body));
+}
+
 test("a Chief of Staff is offered no rename, archive or delete, but may change its face", () => {
   const actions = drawnActions(CHIEF);
   const labels = labelsOf(agentMenuGroups(actions().doors));
@@ -120,6 +161,8 @@ test("a cloud agent's sandbox is reset once confirmed, and a device or archived 
   assert.ok(confirm);
   await act(async () => confirm.click());
   assert.deepEqual(reset, [CHIEF.id]);
+
+  assert.ok(tabMenuLabels(CHIEF).includes("Reset sandbox"));
 
   const onDevice = drawnActions({ ...CHIEF, machine: AGENT_MACHINE.DEVICE });
   assert.equal(onDevice().doors.resetSandbox, undefined);
