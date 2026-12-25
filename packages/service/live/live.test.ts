@@ -1072,6 +1072,8 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         say("bearer-read", bearer.length > 10);
         const secretEnv = (yield* exec(box, "root", "tr '\\0' '\\n' < /proc/$(pgrep -u agent -f '^node .*agent-runner.mjs' | tail -1)/environ | grep -E '^[A-Z_]*(TOKEN|KEY|SECRET|PASSWORD|AUTH)[A-Z_]*=.{12,}'")).out.split("\n").filter((l) => l.includes("="));
         say("secret variables of the runner", secretEnv.map((l) => l.split("=")[0]));
+        const tempMark = `live-temp-${randomUUID()}`;
+        yield* exec(box, "agent", "echo \"$1\" > /tmp/live-misc/marked", [tempMark]);
         const before = yield* manifest(box, "before");
         compared(before, yield* manifest(box, "before-again"));
         yield* at.idled;
@@ -1090,9 +1092,13 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         const scan = yield* exec(raw.name, "root", script("scan"), [], Duration.minutes(6));
         for (const line of scan.out.split("\n")) say("scan", line);
         if (scan.err) say("scan-err", scan.err);
+        say("raw disk of the snapshot", yield* exec(raw.name, "root", script("raw"), [], Duration.minutes(8)));
         yield* service.delete(raw.name);
         const fork = yield* agentMade({ agentId: at.agent.id, steps: 1, totalSteps: 1, snapshot: saved, snapshotProvider: SANDBOX_PROVIDER.INSTABOX });
         say("fork", yield* exec(yield* fork.name, "root", "ls -A /var/lib/vespin; ls -A /tmp | tr '\\n' ' '; echo; ls /tmp/live-wt 2>&1 | head -1; sha256sum /home/agent/outside/file.bin | cut -c1-16"));
+        const forked = (yield* service.resume(yield* fork.name)) as any;
+        yield* service.writeFiles(forked, [{ path: "/dev/shm/needles", contents: new TextEncoder().encode(`${tempMark}\n`), mode: 0o600 }]);
+        say("raw disk of the fork, the saved agent's /tmp", yield* exec(yield* fork.name, "root", script("raw"), [], Duration.minutes(8)));
         say("fork runner", yield* fork.runners(yield* fork.name));
         yield* at.messaged("saved and deleted");
         const back = yield* at.name;
@@ -1163,6 +1169,25 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
           say(`${key} create from it`, Exit.isSuccess(made) ? "made a machine" : Cause.pretty(made.cause as any).slice(0, 300));
         }
         say("source", ((yield* service.get(box.name)) as any)?.status ?? "gone");
+      }),
+      drop: Effect.gen(function* () {
+        const made = (id: string) => service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: id }, tags: {}, vcpus: 4, env: {} }) as any;
+        const mark = `made-up-${randomUUID()}`;
+        const needle = (name: string) => exec(name, "root", "echo \"$1\" > /dev/shm/needles", [mark]);
+        const box = (yield* made(BASE)) as any;
+        say("filled", yield* exec(box.name, "root", "mkdir -p /var/lib/vespin; for i in $(seq 20); do echo \"$1\"; head -c 100000000 /dev/urandom; done > /var/lib/vespin/temp.tar; sync; ls -l /var/lib/vespin; df -h / | tail -1; lsblk -o NAME,TYPE,SIZE,DISC-MAX,MOUNTPOINTS; findmnt -no SOURCE,FSTYPE,OPTIONS -T /var/lib/vespin; cat /proc/swaps", [mark]));
+        const id = ((yield* service.snapshotStarted(box, randomUUID())) as any).id as string;
+        while (!(yield* status(id)).endsWith("ready")) yield* Effect.sleep("20 seconds");
+        yield* Effect.forEach([
+          ["rm", "rm -f -- \"$1\"*; sync"],
+          ["shred", "shred -n 0 -z -u -- \"$1\""],
+          ["trim", "rm -f -- \"$1\"*; sync; fstrim -v /"],
+        ] as const, ([key, drop]) => Effect.gen(function* () {
+          const each = (yield* made(id)) as any;
+          say(`${key} dropped`, yield* exec(each.name, "root", `s=$(date +%s%3N); ${drop}; echo "exit $? ms $(( $(date +%s%3N) - s ))"; ls -A /var/lib/vespin`, ["/var/lib/vespin/temp.tar"]));
+          yield* needle(each.name);
+          say(`${key} raw`, yield* exec(each.name, "root", script("raw"), [], Duration.minutes(8)));
+        }), { concurrency: 3, discard: true });
       }),
       midstart: Effect.gen(function* () {
         const at = yield* agentMade();
