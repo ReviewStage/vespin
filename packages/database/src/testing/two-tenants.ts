@@ -67,6 +67,7 @@ import {
   setRunActions,
 } from "../models/workspace-sandbox-script-store.js";
 import { setWorkspaceSandboxVcpus } from "../models/workspace-sandbox-size-store.js";
+import { addWorkspaceTokenRepositories } from "../models/workspace-token-repository-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment } from "../schemas/attachment.js";
 import { invitation, organization, user } from "../schemas/auth.js";
@@ -267,15 +268,20 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
       createdBy: userId,
       updatedBy: userId,
     });
-    yield* claimChapterGeneration({
+    yield* claimChapterGeneration(yield* memberDb(userId), {
       organizationId: workspaceId,
       repository,
       pullRequestNumber: TENANT_PULL_REQUEST,
       baseSha: `${mark}-base`,
       headSha: `${mark}-head`,
-      requestedBy: userId,
       now,
     });
+    yield* addWorkspaceTokenRepositories(
+      yield* memberDb(userId),
+      workspaceId,
+      [`${mark}/side`],
+      now,
+    );
   });
 
 const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =>

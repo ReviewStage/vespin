@@ -188,7 +188,6 @@
     "./schemas/auth": "./src/schemas/auth.js",
     "./schemas/workspace-environment-variable": "./src/schemas/workspace-environment-variable.js",
     "./schemas/automation": "./src/schemas/automation.js",
-    "./schemas/composer-draft": "./src/schemas/composer-draft.js",
     "./schemas/agent": "./src/schemas/agent.js",
     "./schemas/agent-approval": "./src/schemas/agent-approval.js",
     "./schemas/agent-browser-tab": "./src/schemas/agent-browser-tab.js",

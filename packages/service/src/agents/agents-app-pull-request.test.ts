@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   readAgentPullRequests,
   recordAgentPullRequests,
@@ -570,9 +571,9 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
 
         expect(yield* stateRead).toBe(PULL_REQUEST_STATE.OPEN);
 
-        const rows = yield* readAgentPullRequests(owner, agent.id);
+        const rows = yield* readAgentPullRequests(yield* memberDb(owner), agent.id);
         yield* recordAgentPullRequests(
-          owner,
+          yield* memberDb(owner),
           agent.id,
           rows.map(({ repository, headBranch, pullRequest }) => ({
             repository,

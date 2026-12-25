@@ -15,6 +15,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { findRows } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
@@ -123,9 +124,11 @@ const deleteReads = SqlSchema.void({
 });
 
 export function unaskedTokenRepositories(
-  userId: string,
+  db: MemberDatabase,
   since: Date,
 ): TaskStoreEffect<readonly string[]> {
+  const { userId } = db;
+
   return Effect.gen(function* () {
     const tasks = yield* findUnaskedTaskRepositories({ userId, since });
     const agents = yield* findUnaskedAgentRepositories({ userId, since });
@@ -135,11 +138,13 @@ export function unaskedTokenRepositories(
 }
 
 export function recordRepositoryReads(
-  userId: string,
+  db: MemberDatabase,
   sealedToken: string,
   reads: readonly RepositoryRead[],
   now: Date,
 ): TaskStoreEffect<boolean> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -158,6 +163,6 @@ export function recordRepositoryReads(
   );
 }
 
-export function forgetRepositoryReads(userId: string): TaskStoreEffect<void> {
-  return deleteReads(userId);
+export function forgetRepositoryReads(db: MemberDatabase): TaskStoreEffect<void> {
+  return deleteReads(db.userId);
 }
