@@ -9,7 +9,7 @@ const panelRedirects = {
 } as const;
 
 const PANEL_STYLESHEETS =
-  /\/panel\/src\/styles\/[a-z-]+\.css(?:\?raw)?$|\/ui\/src\/(?:styles|tokens\/tokens)\.css\?inline$|\/panel\/src\/testing\/tailwind\.css\?inline$/;
+  /\/panel\/src\/styles\/[a-z-]+\.css(?:\?raw)?$|\/ui\/src\/(?:styles|tokens\/tokens)\.css\?inline$/;
 
 export default defineConfig({
   plugins: [panelRedirects, tailwindcss()],

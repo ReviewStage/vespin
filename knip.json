@@ -74,8 +74,7 @@
         "vite.config.ts"
       ],
       "vite": false,
-      "project": ["src/**", "server/**", "scripts/**", "tests/**", "e2e/**"],
-      "ignoreDependencies": ["@repo/brand"]
+      "project": ["src/**", "server/**", "scripts/**", "tests/**", "e2e/**"]
     },
     "packages/*": {
       "entry": [
