@@ -1,55 +1,67 @@
 :root {
-  --ui-recommendation-tray: light-dark(#f0f0f0, #161618);
-  --ui-recommendation-card: light-dark(#ffffff, #232326);
-  --ui-recommendation-ink: light-dark(#171717, #ededed);
-  --ui-recommendation-text: light-dark(#404040, #c4c4c4);
-  --ui-recommendation-muted: #8f8f8f;
-  --ui-recommendation-accent: #4fb0fe;
-  --ui-recommendation-accent-text: #4fb0fe;
-  --ui-recommendation-ok: light-dark(#1e8a4f, #3fb971);
-  --ui-recommendation-weak: #e8b000;
-  --ui-recommendation-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
-  --ui-recommendation-border: light-dark(#e5e5e5, rgba(255, 255, 255, 0.08));
-  --ui-recommendation-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
-  --ui-recommendation-head-hover: light-dark(#f8f8f8, rgba(255, 255, 255, 0.06));
-  --ui-recommendation-pill: light-dark(#f4f0ff, color-mix(in srgb, #b98af0 18%, transparent));
-  --ui-recommendation-pill-text: light-dark(#a651f0, #b98af0);
-  --ui-recommendation-bar: light-dark(#d4d4d4, rgba(255, 255, 255, 0.14));
-  --ui-recommendation-btn: light-dark(#ffffff, #2a2a2d);
-  --ui-recommendation-btn-hover: light-dark(#f7f7f7, #313135);
-  --ui-recommendation-btn-shadow:
-    0 0 0 1px var(--ui-recommendation-border), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --ui-recommendation-primary: linear-gradient(
-    light-dark(#323137, #f4f4f5),
-    light-dark(#201e25, #e4e4e7)
+  --ui-recommendation-card: var(--ui-color-surface);
+  --ui-recommendation-strong: var(--ui-color-ink);
+  --ui-recommendation-ink: var(--ui-color-text);
+  --ui-recommendation-text: var(--ui-color-text-muted);
+  --ui-recommendation-icon: var(--ui-color-text-soft);
+  --ui-recommendation-line: var(--ui-color-border);
+  --ui-recommendation-wash: var(--ui-color-fill-hover);
+  --ui-recommendation-bar: var(--ui-color-fill-strong);
+  --ui-recommendation-mark: var(--ui-color-accent);
+  --ui-recommendation-weak: var(--ui-color-attention);
+  --ui-recommendation-good: var(--ui-color-working);
+  --ui-recommendation-ok: var(--ui-color-complete);
+  --ui-recommendation-ok-wash: var(--ui-color-complete-tint);
+  --ui-recommendation-pill: var(--ui-color-merged-tint);
+  --ui-recommendation-pill-text: var(--ui-color-merged);
+  --ui-recommendation-tag: var(--ui-color-fill-current);
+  --ui-recommendation-tag-text: var(--ui-color-accent-text);
+  --ui-recommendation-option-on: var(--ui-color-fill-current);
+  --ui-recommendation-option-edge: inset 0 0 0 0.5px
+    color-mix(in srgb, var(--ui-color-accent) 40%, transparent);
+  --ui-recommendation-primary: var(--ui-color-accent);
+  --ui-recommendation-primary-hover: color-mix(
+    in srgb,
+    var(--ui-color-accent) 88%,
+    var(--ui-color-ink)
   );
-  --ui-recommendation-primary-hover: linear-gradient(
-    light-dark(#3b3a41, #ffffff),
-    light-dark(#26242b, #ececef)
-  );
-  --ui-recommendation-primary-ink: light-dark(#ffffff, #121213);
-  --ui-recommendation-primary-shadow:
-    0 0 0 1px light-dark(#0d0d0d, rgba(0, 0, 0, 0.6)),
-    0 2px 4px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.35)),
-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.12), #ffffff);
-  --ui-recommendation-menu: light-dark(#ffffff, #2a2a2d);
+  --ui-recommendation-primary-ink: var(--ui-color-on-accent);
+  --ui-recommendation-focus: var(--ui-color-focus-ring);
+  --ui-recommendation-menu: var(--ui-color-overlay);
+  --ui-recommendation-shadow:
+    0 0 0 0.5px var(--ui-color-border-strong), 0 1px 2px 0 var(--ui-color-shadow-soft);
+  --ui-recommendation-shadow-hover:
+    0 0 0 0.5px var(--ui-color-border-selected), 0 1px 3px 0 var(--ui-color-shadow-soft);
   --ui-recommendation-menu-shadow:
-    0 0 0 1px light-dark(#e5e5e5, rgba(255, 255, 255, 0.1)),
-    0 12px 30px -8px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.5));
-  --ui-recommendation-option-hover: light-dark(#f5f5f5, #313135);
-  --ui-recommendation-option-on: light-dark(#f5f8ff, color-mix(in srgb, #4fb0fe 16%, transparent));
-  --ui-recommendation-tag: light-dark(#eef7ff, color-mix(in srgb, #4fb0fe 16%, transparent));
-  --ui-recommendation-card-radius: 16px;
-  --ui-recommendation-tray-radius: 22px;
-  --ui-recommendation-head-radius: 12px;
+    0 0 0 0.5px var(--ui-color-border-strong), 0 12px 28px -10px var(--ui-color-shadow-deep),
+    0 1px 2px 0 var(--ui-color-shadow-soft);
+
+  --ui-recommendation-width: 440px;
+  --ui-recommendation-menu-width: 248px;
+  --ui-recommendation-menu-height: 320px;
+  --ui-recommendation-head-height: 44px;
+  --ui-recommendation-foot-height: 48px;
+  --ui-recommendation-control-height: 28px;
+  --ui-recommendation-option-height: 32px;
+  --ui-recommendation-body-inset: 14px;
+  --ui-recommendation-radius: var(--ui-radius-10);
+  --ui-recommendation-control-radius: var(--ui-radius-6);
+  --ui-recommendation-pill-radius: 5px;
+  --ui-recommendation-bar-width: 3px;
   --ui-recommendation-bar-radius: 1px;
-  --ui-recommendation-title-size: 15px;
-  --ui-recommendation-reason-size: 14px;
-  --ui-recommendation-control-size: 13px;
-  --ui-recommendation-pill-size: 11.5px;
-  --ui-recommendation-tag-size: 10.5px;
-  --ui-recommendation-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ui-recommendation-head-duration: 140ms;
+  --ui-recommendation-bar-low: 5px;
+  --ui-recommendation-bar-middle: 8px;
+  --ui-recommendation-bar-high: 11px;
+  --ui-recommendation-text-size: 13px;
+  --ui-recommendation-text-leading: 20px;
+  --ui-recommendation-signal-size: 12px;
+  --ui-recommendation-signal-leading: 16px;
+  --ui-recommendation-tag-size: 11px;
+  --ui-recommendation-tag-leading: 18px;
+
+  --ui-recommendation-ease: var(--ui-motion-roll);
+  --ui-recommendation-hover-duration: 140ms;
+  --ui-recommendation-option-duration: 90ms;
   --ui-recommendation-press-duration: 160ms;
   --ui-recommendation-bar-duration: 260ms;
   --ui-recommendation-swap-duration: 360ms;
@@ -57,8 +69,17 @@
   --ui-recommendation-drop-duration: 180ms;
 }
 
+@media (pointer: coarse) {
+  :root {
+    --ui-recommendation-head-height: 48px;
+    --ui-recommendation-control-height: 36px;
+    --ui-recommendation-option-height: var(--ui-touch-target);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --ui-recommendation-press-duration: 1ms;
     --ui-recommendation-swap-duration: 1ms;
     --ui-recommendation-done-duration: 1ms;
     --ui-recommendation-drop-duration: 1ms;

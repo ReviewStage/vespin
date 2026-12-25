@@ -1,15 +1,17 @@
 @layer components {
   .ui-sr {
     box-sizing: border-box;
-    width: 100%;
-    max-width: 440px;
     container-type: inline-size;
-
-    background: var(--ui-recommendation-tray);
-
-    padding: 6px;
-    border-radius: var(--ui-recommendation-tray-radius);
+    width: 100%;
+    max-width: var(--ui-recommendation-width);
+    border-radius: var(--ui-recommendation-radius);
+    background: var(--ui-recommendation-card);
+    box-shadow: var(--ui-recommendation-shadow);
+    font-size: var(--ui-recommendation-text-size);
+    font-weight: var(--ui-weight-regular);
+    line-height: var(--ui-recommendation-text-leading);
     color: var(--ui-recommendation-ink);
+    text-align: left;
     -webkit-font-smoothing: antialiased;
   }
   .ui-sr *,
@@ -19,67 +21,78 @@
   }
   :where(.ui-sr) button {
     margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
     font: inherit;
     color: inherit;
     cursor: var(--ui-cursor-press);
   }
+  :where(.ui-sr) svg {
+    display: block;
+    flex: none;
+  }
   .ui-sr button:focus-visible {
-    outline: 2px solid var(--ui-recommendation-focus);
-    outline-offset: 2px;
+    outline: var(--ui-focus-ring-width) solid var(--ui-recommendation-focus);
+    outline-offset: var(--ui-space-2);
   }
 
-  .ui-sr__card {
-    padding: 6px 8px 8px;
-    background: var(--ui-recommendation-card);
-    border: 1px solid var(--ui-recommendation-border);
-    border-radius: var(--ui-recommendation-card-radius);
-    box-shadow: var(--ui-recommendation-shadow);
-  }
   .ui-sr__head {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--ui-space-8);
     width: 100%;
-    height: 40px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--ui-recommendation-head-radius);
-    background: transparent;
+    height: var(--ui-recommendation-head-height);
+    padding: 0 var(--ui-space-12) 0 var(--ui-space-16);
+    border-radius: var(--ui-recommendation-radius) var(--ui-recommendation-radius) 0 0;
     text-align: left;
-    transition: background-color var(--ui-recommendation-head-duration);
+    transition: background-color var(--ui-recommendation-hover-duration);
   }
   .ui-sr__head:hover {
-    background: var(--ui-recommendation-head-hover);
+    background: var(--ui-recommendation-wash);
   }
-  .ui-sr button.ui-sr__head:focus-visible {
-    outline-offset: -2px;
+  .ui-sr button.ui-sr__head:focus-visible,
+  .ui-sr button.ui-sr__option:focus-visible {
+    outline-offset: var(--ui-focus-ring-inset);
   }
-  .ui-sr__spark {
-    flex: none;
-    color: var(--ui-recommendation-accent-text);
+  .ui-sr__mark {
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
+    fill: var(--ui-recommendation-mark);
   }
   .ui-sr__title {
     min-width: 0;
-    font-size: var(--ui-recommendation-title-size);
     font-weight: var(--ui-weight-medium);
+    color: var(--ui-recommendation-strong);
   }
   .ui-sr__pill {
     flex: none;
-    padding: 1px 8px;
-    border-radius: var(--ui-radius-full);
+    padding: 0 var(--ui-space-6);
+    border-radius: var(--ui-recommendation-pill-radius);
     background: var(--ui-recommendation-pill);
-    font-size: var(--ui-recommendation-pill-size);
+    font-size: var(--ui-recommendation-signal-size);
     font-weight: var(--ui-weight-medium);
     color: var(--ui-recommendation-pill-text);
+    animation: ui-sr-swap var(--ui-recommendation-done-duration) var(--ui-recommendation-ease);
   }
   .ui-sr__chevron {
-    display: grid;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: var(--ui-icon-20);
+    height: var(--ui-icon-20);
     margin-left: auto;
-    color: var(--ui-recommendation-muted);
+    color: var(--ui-recommendation-icon);
+    transition: color var(--ui-recommendation-hover-duration);
+  }
+  .ui-sr__head:hover .ui-sr__chevron {
+    color: var(--ui-recommendation-ink);
   }
   .ui-sr__head[aria-expanded="false"] .ui-sr__chevron {
     transform: rotate(-90deg);
   }
+
   .ui-sr__body {
     display: grid;
     grid-template-rows: 0fr;
@@ -91,9 +104,7 @@
     min-height: 0;
     overflow: hidden;
     margin: 0;
-    padding: 0 10px;
-    font-size: var(--ui-recommendation-reason-size);
-    line-height: 21px;
+    padding: 0 var(--ui-space-16);
     color: var(--ui-recommendation-text);
     text-align: start;
     white-space: pre-line;
@@ -101,7 +112,7 @@
     animation: ui-sr-swap var(--ui-recommendation-swap-duration) var(--ui-recommendation-ease);
   }
   .ui-sr__body[data-open] .ui-sr__reason {
-    padding-bottom: 8px;
+    padding-bottom: var(--ui-recommendation-body-inset);
   }
   .ui-sr__reason strong {
     font-weight: var(--ui-weight-medium);
@@ -110,53 +121,51 @@
 
   .ui-sr__foot {
     display: flex;
-    align-items: center;
-
     flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: 8px 10px;
-    min-height: 50px;
-    padding: 8px 8px 8px 16px;
+    gap: var(--ui-space-8) var(--ui-space-10);
+    min-height: var(--ui-recommendation-foot-height);
+    padding: var(--ui-space-10) var(--ui-space-10) var(--ui-space-10) var(--ui-space-16);
+    border-top: 0.5px solid var(--ui-recommendation-line);
   }
   .ui-sr__signal {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    font-size: var(--ui-recommendation-control-size);
+    gap: var(--ui-space-8);
+    font-size: var(--ui-recommendation-signal-size);
+    line-height: var(--ui-recommendation-signal-leading);
     white-space: nowrap;
-    color: var(--ui-recommendation-muted);
+    color: var(--ui-recommendation-text);
   }
   .ui-sr__bars,
   .ui-sr__mini {
     display: inline-flex;
+    flex: none;
     align-items: flex-end;
-    gap: 2px;
+    gap: var(--ui-space-2);
   }
   .ui-sr__bars span,
   .ui-sr__mini span {
-    width: 3px;
+    width: var(--ui-recommendation-bar-width);
+    height: var(--ui-recommendation-bar-low);
     border-radius: var(--ui-recommendation-bar-radius);
     background: var(--ui-recommendation-bar);
     transition: background-color var(--ui-recommendation-bar-duration);
   }
-  .ui-sr__bars span:nth-child(1),
-  .ui-sr__mini span:nth-child(1) {
-    height: 6px;
-  }
   .ui-sr__bars span:nth-child(2),
   .ui-sr__mini span:nth-child(2) {
-    height: 9px;
+    height: var(--ui-recommendation-bar-middle);
   }
   .ui-sr__bars span:nth-child(3),
   .ui-sr__mini span:nth-child(3) {
-    height: 12px;
+    height: var(--ui-recommendation-bar-high);
   }
-
   .ui-sr [data-level="1"] > span[data-on] {
     background: var(--ui-recommendation-weak);
   }
   .ui-sr [data-level="2"] > span[data-on] {
-    background: var(--ui-recommendation-accent);
+    background: var(--ui-recommendation-good);
   }
   .ui-sr [data-level="3"] > span[data-on] {
     background: var(--ui-recommendation-ok);
@@ -165,61 +174,61 @@
   .ui-sr__actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--ui-space-8);
     min-width: 0;
     max-width: 100%;
     margin-left: auto;
   }
-  .ui-sr__alt,
-  .ui-sr__actions > .ui-sr__btn:not(.ui-sr__btn--primary) {
+  .ui-sr__alt {
+    position: relative;
     flex: none;
   }
   .ui-sr__btn {
-    height: 32px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--ui-radius-10);
-    background: var(--ui-recommendation-btn);
-    box-shadow: var(--ui-recommendation-btn-shadow);
-    font-size: var(--ui-recommendation-control-size);
-    font-weight: var(--ui-weight-medium);
-    min-width: 0;
-    max-width: 100%;
-    white-space: nowrap;
-    transition:
-      background-color var(--ui-recommendation-press-duration),
-      transform var(--ui-recommendation-press-duration);
-  }
-  .ui-sr__btn--primary {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-6);
+    min-width: 0;
+    max-width: 100%;
+    height: var(--ui-recommendation-control-height);
+    padding: 0 var(--ui-space-10);
+    border-radius: var(--ui-recommendation-control-radius);
+    background: var(--ui-recommendation-card);
+    box-shadow: var(--ui-recommendation-shadow);
+    font-weight: var(--ui-weight-medium);
+    white-space: nowrap;
+    color: var(--ui-recommendation-strong);
+    transition:
+      background-color var(--ui-recommendation-hover-duration),
+      box-shadow var(--ui-recommendation-hover-duration),
+      transform var(--ui-recommendation-press-duration) var(--ui-recommendation-ease);
+  }
+  .ui-sr__btn--icon {
+    flex: none;
+    padding-left: var(--ui-space-8);
+  }
+  .ui-sr__btn--icon svg {
+    color: var(--ui-recommendation-icon);
   }
   .ui-sr__btn:hover:enabled {
-    background: var(--ui-recommendation-btn-hover);
+    box-shadow: var(--ui-recommendation-shadow-hover);
+  }
+  .ui-sr__btn[aria-expanded="true"] {
+    background: linear-gradient(var(--ui-recommendation-wash), var(--ui-recommendation-wash))
+      var(--ui-recommendation-card);
   }
   .ui-sr__btn:active:enabled:not([aria-disabled="true"]) {
-    transform: scale(0.98);
+    transform: scale(0.97);
   }
-  .ui-sr__btn--primary {
+  .ui-sr__btn--primary,
+  .ui-sr__btn--primary:hover:enabled {
     background: var(--ui-recommendation-primary);
-    box-shadow: var(--ui-recommendation-primary-shadow);
+    box-shadow: none;
     color: var(--ui-recommendation-primary-ink);
   }
   .ui-sr__btn--primary:hover:enabled {
     background: var(--ui-recommendation-primary-hover);
   }
-  .ui-sr__done {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    padding-right: 4px;
-    font-size: var(--ui-recommendation-control-size);
-    font-weight: var(--ui-weight-medium);
-    color: var(--ui-recommendation-ok);
-    animation: ui-sr-swap var(--ui-recommendation-done-duration) var(--ui-recommendation-ease);
-  }
-
   .ui-sr__btn:disabled {
     opacity: var(--ui-disabled-opacity);
     cursor: default;
@@ -227,45 +236,76 @@
   .ui-sr__btn[aria-busy="true"] {
     cursor: progress;
   }
-  @media (pointer: coarse) {
-    .ui-sr__btn {
-      position: relative;
-    }
-    .ui-sr__btn::after {
-      position: absolute;
-      top: 50%;
-      left: 0;
-      width: 100%;
-      height: var(--ui-touch-target);
-      transform: translateY(-50%);
-      content: "";
-    }
-    .ui-sr__option {
-      min-height: var(--ui-touch-target);
-    }
+  .ui-sr__done {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-6);
+    min-width: 0;
+    height: var(--ui-recommendation-control-height);
+    padding: 0 var(--ui-space-10) 0 var(--ui-space-8);
+    border-radius: var(--ui-recommendation-control-radius);
+    background: var(--ui-recommendation-ok-wash);
+    font-weight: var(--ui-weight-medium);
+    color: var(--ui-recommendation-ok);
+    animation: ui-sr-swap var(--ui-recommendation-done-duration) var(--ui-recommendation-ease);
   }
 
-  .ui-sr__alt {
-    position: relative;
-  }
   .ui-sr__menu {
     position: absolute;
-    bottom: calc(100% + 8px);
     right: 0;
+    bottom: calc(100% + var(--ui-space-6));
     z-index: 5;
     display: grid;
-    gap: 2px;
-
+    gap: var(--ui-space-2);
     grid-template-columns: minmax(0, 1fr);
-    width: 260px;
-    max-height: min(320px, 60vh);
+    width: var(--ui-recommendation-menu-width);
+    max-height: min(var(--ui-recommendation-menu-height), 60vh);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 4px;
-    border-radius: var(--ui-recommendation-head-radius);
+    padding: var(--ui-space-4);
+    border-radius: var(--ui-recommendation-radius);
     background: var(--ui-recommendation-menu);
     box-shadow: var(--ui-recommendation-menu-shadow);
     animation: ui-sr-drop var(--ui-recommendation-drop-duration) var(--ui-recommendation-ease);
+  }
+  .ui-sr__option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-10);
+    height: var(--ui-recommendation-option-height);
+    padding: 0 var(--ui-space-10) 0 var(--ui-space-8);
+    border-radius: var(--ui-recommendation-control-radius);
+    text-align: left;
+    transition: background-color var(--ui-recommendation-option-duration);
+  }
+  .ui-sr__option:hover {
+    background: var(--ui-recommendation-wash);
+  }
+  .ui-sr__option[aria-checked="true"] {
+    background: var(--ui-recommendation-option-on);
+    box-shadow: var(--ui-recommendation-option-edge);
+  }
+  .ui-sr__option-label {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--ui-space-6);
+    min-width: 0;
+  }
+  .ui-sr__option-name,
+  .ui-sr__done-text {
+    min-width: 0;
+  }
+  .ui-sr__tag {
+    flex: none;
+    padding: 0 var(--ui-space-6);
+    border-radius: var(--ui-recommendation-pill-radius);
+    background: var(--ui-recommendation-tag);
+    font-size: var(--ui-recommendation-tag-size);
+    font-weight: var(--ui-weight-medium);
+    line-height: var(--ui-recommendation-tag-leading);
+    color: var(--ui-recommendation-tag-text);
   }
 
   @container (max-width: 420px) {
@@ -276,54 +316,38 @@
       position: static;
     }
     .ui-sr__menu {
-      width: min(260px, 100cqw - 24px);
+      width: min(var(--ui-recommendation-menu-width), 100cqw - var(--ui-space-20));
     }
   }
-  .ui-sr__option {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-height: 34px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--ui-radius-8);
-    background: transparent;
-    font-size: var(--ui-recommendation-control-size);
-    text-align: left;
+  @container (max-width: 340px) {
+    .ui-sr__head {
+      padding: 0 var(--ui-space-10) 0 var(--ui-recommendation-body-inset);
+    }
+    .ui-sr__reason {
+      padding: 0 var(--ui-recommendation-body-inset);
+    }
+    .ui-sr__foot {
+      padding-left: var(--ui-recommendation-body-inset);
+    }
   }
-  .ui-sr__option:hover {
-    background: var(--ui-recommendation-option-hover);
-  }
-  .ui-sr__option[aria-checked="true"] {
-    background: var(--ui-recommendation-option-on);
-  }
-  .ui-sr button.ui-sr__option:focus-visible {
-    outline-offset: -2px;
-  }
-  .ui-sr__option-label {
-    display: inline-flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-  .ui-sr__option-name,
-  .ui-sr__done-text {
-    min-width: 0;
-  }
-  .ui-sr__tag,
-  .ui-sr__mini {
-    flex: none;
-  }
-  .ui-sr__tag {
-    padding: 0 6px;
-    border-radius: var(--ui-radius-full);
-    background: var(--ui-recommendation-tag);
-    font-size: var(--ui-recommendation-tag-size);
-    font-weight: var(--ui-weight-medium);
-    line-height: 16px;
-    color: var(--ui-recommendation-accent-text);
+  @media (pointer: coarse) {
+    .ui-sr__btn {
+      position: relative;
+      padding: 0 var(--ui-recommendation-body-inset);
+    }
+    .ui-sr__btn--icon,
+    .ui-sr__done {
+      padding: 0 var(--ui-recommendation-body-inset) 0 var(--ui-space-12);
+    }
+    .ui-sr__btn::after {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      width: 100%;
+      height: var(--ui-touch-target);
+      transform: translateY(-50%);
+      content: "";
+    }
   }
 
   @keyframes ui-sr-swap {

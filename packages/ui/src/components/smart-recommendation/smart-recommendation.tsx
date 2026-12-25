@@ -78,27 +78,25 @@ export function SmartRecommendation({
 
   return (
     <section className="ui-sr" aria-label={title} data-accepted={done || undefined}>
-      <div className="ui-sr__card">
-        <button
-          type="button"
-          className="ui-sr__head"
-          aria-expanded={open}
-          onClick={() => setOpen((was) => !was)}
-        >
-          <SparkIcon />
-          <OneLine end={ONE_LINE_END.ELLIPSIS} className="ui-sr__title">
-            {title}
-          </OneLine>
-          {at === 0 ? null : <span className="ui-sr__pill">Alternative</span>}
-          <span className="ui-sr__chevron">
-            <Icon d="m4.5 6.25 3.5 3.5 3.5-3.5" />
-          </span>
-        </button>
-        <div className="ui-sr__body" data-open={open || undefined} inert={!open}>
-          <p className="ui-sr__reason" key={current.id} dir="auto">
-            {current.reason}
-          </p>
-        </div>
+      <button
+        type="button"
+        className="ui-sr__head"
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <SparkMark />
+        <OneLine end={ONE_LINE_END.ELLIPSIS} className="ui-sr__title">
+          {title}
+        </OneLine>
+        {at === 0 ? null : <span className="ui-sr__pill">Alternative</span>}
+        <span className="ui-sr__chevron">
+          <Icon d="m4.5 6.25 3.5 3.5 3.5-3.5" />
+        </span>
+      </button>
+      <div className="ui-sr__body" data-open={open || undefined} inert={!open}>
+        <p className="ui-sr__reason" key={current.id} dir="auto">
+          {current.reason}
+        </p>
       </div>
 
       <footer className="ui-sr__foot">
@@ -115,12 +113,13 @@ export function SmartRecommendation({
               <button
                 ref={triggerRef}
                 type="button"
-                className="ui-sr__btn"
+                className="ui-sr__btn ui-sr__btn--icon"
                 aria-haspopup="menu"
                 aria-expanded={menu}
                 disabled={busy}
                 onClick={() => setMenu((was) => !was)}
               >
+                <Icon d="M5 12.5v-9M2.75 5.75 5 3.5l2.25 2.25M11 3.5v9M8.75 10.25 11 12.5l2.25-2.25" />
                 Alternatives
               </button>
               {menu ? (
@@ -140,7 +139,7 @@ export function SmartRecommendation({
           ) : null}
           {done ? (
             <span className="ui-sr__done">
-              <Icon d="m3.5 8.5 3 3 6-7" size={14} />
+              <Icon d="m3.5 8.5 3 3 6-7" />
               <OneLine end={ONE_LINE_END.ELLIPSIS} className="ui-sr__done-text">
                 {`${current.label} added`}
               </OneLine>
@@ -149,7 +148,7 @@ export function SmartRecommendation({
           <button
             key="act"
             type="button"
-            className={done ? "ui-sr__btn" : "ui-sr__btn ui-sr__btn--primary"}
+            className={done ? "ui-sr__btn ui-sr__btn--icon" : "ui-sr__btn ui-sr__btn--primary"}
             aria-description={current.label}
             aria-busy={busy || undefined}
             aria-disabled={busy || undefined}
@@ -168,7 +167,14 @@ export function SmartRecommendation({
               onAccept(current);
             }}
           >
-            {done ? "Undo" : current.acceptText}
+            {done ? (
+              <>
+                <Icon d="M3.5 6.5h6.25a2.75 2.75 0 0 1 0 5.5H8M5.75 4.25 3.5 6.5l2.25 2.25" />
+                Undo
+              </>
+            ) : (
+              current.acceptText
+            )}
           </button>
         </div>
       </footer>
@@ -268,35 +274,24 @@ function SignalBars({ signal }: { signal: RecommendationSignal }): React.JSX.Ele
   );
 }
 
-function SparkIcon(): React.JSX.Element {
+function SparkMark(): React.JSX.Element {
+  return (
+    <svg className="ui-sr__mark" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M6.5 2.2c.2 0 .36.14.4.33.53 2.6 1.4 3.48 4 4.02a.4.4 0 0 1 0 .79c-2.6.53-3.47 1.4-4 4a.4.4 0 0 1-.8 0c-.53-2.6-1.4-3.47-4-4a.4.4 0 0 1 0-.79c2.6-.54 3.47-1.42 4-4.02a.4.4 0 0 1 .4-.33Z" />
+      <path d="M12 9.6c.12 0 .22.08.25.2.28 1.3.72 1.75 2.03 2.03a.25.25 0 0 1 0 .49c-1.31.28-1.75.72-2.03 2.03a.25.25 0 0 1-.5 0c-.28-1.31-.72-1.75-2.03-2.03a.25.25 0 0 1 0-.49c1.31-.28 1.75-.73 2.03-2.03a.25.25 0 0 1 .25-.2Z" />
+    </svg>
+  );
+}
+
+function Icon({ d }: { d: string }): React.JSX.Element {
   return (
     <svg
-      className="ui-sr__spark"
       viewBox="0 0 16 16"
       width="16"
       height="16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9 3.5H4A1.5 1.5 0 0 0 2.5 5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V8" />
-      <path d="M12.5 1.5v4M10.5 3.5h4" />
-    </svg>
-  );
-}
-
-function Icon({ d, size = 16 }: { d: string; size?: number }): React.JSX.Element {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.1"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
