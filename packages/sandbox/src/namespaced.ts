@@ -238,7 +238,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
           sandbox.snapshotProgress(name, taking),
           SANDBOX_RECORD_KIND.SNAPSHOT,
           (progress) =>
-            progress.status === SNAPSHOT_PROGRESS.TAKEN ? progress.snapshotId : undefined,
+            progress.status === SNAPSHOT_PROGRESS.NONE ? undefined : progress.snapshotId,
           () => Effect.void,
         ),
       ),

@@ -1330,7 +1330,8 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         const stillTaking: SandboxService = {
           ...sandboxes.service,
-          snapshotProgress: () => Effect.succeed({ status: SNAPSHOT_PROGRESS.TAKING }),
+          snapshotProgress: () =>
+            Effect.succeed({ status: SNAPSHOT_PROGRESS.TAKING, snapshotId: undefined }),
         };
 
         const forking = yield* Effect.forkChild(forkedOn(stillTaking));
@@ -1352,7 +1353,8 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         const stillTaking: SandboxService = {
           ...sandboxes.service,
-          snapshotProgress: () => Effect.succeed({ status: SNAPSHOT_PROGRESS.TAKING }),
+          snapshotProgress: () =>
+            Effect.succeed({ status: SNAPSHOT_PROGRESS.TAKING, snapshotId: undefined }),
         };
 
         const forking = yield* Effect.forkChild(

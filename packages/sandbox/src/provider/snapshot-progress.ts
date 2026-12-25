@@ -16,7 +16,7 @@ const INSTABOX_SNAPSHOT = { READY: "ready", PENDING: "pending" } as const;
 
 const NO_SNAPSHOT: SnapshotProgress = { status: SNAPSHOT_PROGRESS.NONE };
 
-const TAKING: SnapshotProgress = { status: SNAPSHOT_PROGRESS.TAKING };
+const TAKING: SnapshotProgress = { status: SNAPSHOT_PROGRESS.TAKING, snapshotId: undefined };
 
 const ListedSnapshotSchema = Schema.Struct({
   id: Schema.String,
@@ -55,7 +55,7 @@ function instaboxProgressOf(snapshot: ListedSnapshot): SnapshotProgress {
     case INSTABOX_SNAPSHOT.READY:
       return { status: SNAPSHOT_PROGRESS.TAKEN, snapshotId: snapshot.id };
     case INSTABOX_SNAPSHOT.PENDING:
-      return TAKING;
+      return { status: SNAPSHOT_PROGRESS.TAKING, snapshotId: snapshot.id };
     default:
       return { status: SNAPSHOT_PROGRESS.FAILED, snapshotId: snapshot.id };
   }
