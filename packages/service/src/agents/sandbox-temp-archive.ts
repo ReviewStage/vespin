@@ -50,7 +50,7 @@ const PACK_SCRIPT = [
   'mkdir -p -- "$(dirname -- "$archive")"',
   'rm -f -- "$archive"*',
   `pkill -STOP -u ${AGENT_USER} || [ "$?" -eq 1 ]`,
-  `tar --create --verbose --index-file="$archive.packed" --format=posix ${TAR_KEEPS} --anchored "$@" --file "$archive" -C "$temp" .`,
+  `tar --create --verbose --index-file="$archive.packed" --format=posix --sparse ${TAR_KEEPS} --anchored "$@" --file "$archive" -C "$temp" .`,
   `tar --compare --verbose --index-file="$archive.read" ${TAR_KEEPS} --file "$archive" -C "$temp"`,
   'cmp -- "$archive.packed" "$archive.read"',
   'rm -f -- "$archive.packed" "$archive.read"',
