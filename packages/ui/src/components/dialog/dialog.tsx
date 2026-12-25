@@ -602,6 +602,8 @@ export function Dialog({
     ...dropTarget,
   };
 
+  const bareRoom = BARE_ROOM[size];
+
   const panel = {
     ref: (node: HTMLDivElement | null) => {
       card.current = node;
@@ -611,7 +613,8 @@ export function Dialog({
     role,
     "aria-modal": "true",
     "aria-labelledby": labelledBy ?? titleId,
-    "aria-describedby": describedBy ?? (shows(subtitle) ? subtitleId : undefined),
+    "aria-describedby":
+      describedBy ?? (bareRoom === undefined && shows(subtitle) ? subtitleId : undefined),
     "aria-busy": busy,
     tabIndex: -1,
     initialFocus: () => (busy ? card.current : (initialFocus?.current ?? card.current)),
@@ -643,8 +646,6 @@ export function Dialog({
       <div ref={setSlot} className="ui-dlg__foot" hidden={!asking} />
     </>
   );
-
-  const bareRoom = BARE_ROOM[size];
 
   return (
     <ShadcnDialog

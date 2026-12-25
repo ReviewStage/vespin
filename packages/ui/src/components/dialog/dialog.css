@@ -25,7 +25,7 @@
     color: var(--ui-dlg-ink);
     overflow: hidden;
     overscroll-behavior: contain;
-    container: ui-dlg ui-dialog-room / size;
+    container: ui-dialog-room / size;
     font-family: var(--ui-font-sans);
     font-size: var(--ui-dlg-type-size);
     line-height: var(--ui-dlg-type-leading);
@@ -341,7 +341,7 @@
     animation: ui-dlg-out var(--ui-dlg-panel-leave) var(--ui-dlg-ease-in) both;
   }
 
-  @container ui-dlg (max-width: 520px) {
+  @media (max-width: 520px) {
     .ui-dlg__panel {
       --ui-dlg-enter: ui-dlg-sheet-in var(--ui-dlg-sheet-rise) var(--ui-dlg-ease) backwards;
       align-self: flex-end;
@@ -399,7 +399,7 @@
     opacity var(--ui-dlg-press);
 }
 
-@container ui-dlg (max-width: 520px) {
+@media (max-width: 520px) {
   .ui-dlg__panel[data-alert="true"] .ui-dlg__foot > .ui-button {
     flex: 1 1 0;
   }

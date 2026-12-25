@@ -299,6 +299,7 @@ test("a card the window's size is put away by a press on its veil, and not by on
       open: true,
       size: DIALOG_SIZE.WINDOW,
       title: "shot.png",
+      subtitle: "Taken today",
       onDismiss: () => {
         dismissed += 1;
       },
@@ -309,6 +310,7 @@ test("a card the window's size is put away by a press on its veil, and not by on
       ),
     }),
   );
+  expect(card()?.hasAttribute("aria-describedby")).toBe(false);
   const veil = document.querySelector("[data-testid=veil]") ?? expect.fail("the veil stands");
   const picture = veil.querySelector("img") ?? expect.fail("the picture stands");
   press(picture, picture);
