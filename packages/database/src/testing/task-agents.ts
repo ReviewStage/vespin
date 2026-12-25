@@ -17,7 +17,6 @@ import {
   type SessionSandboxInstance,
 } from "../models/agent-session-sandboxes.js";
 import { createAgent } from "../models/agent-store.js";
-import { createTask } from "../models/task-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
@@ -29,6 +28,7 @@ import {
   type ManagerMemberRole,
   VISIBILITY,
 } from "../storage-vocabulary.js";
+import { createTask } from "./tasks.js";
 import { openWorkspace } from "./workspaces.js";
 
 export const openTaskAgent = (userId: string, organizationId: string, taskId: string) =>

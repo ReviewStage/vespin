@@ -22,7 +22,6 @@ import { findTurnCause, TURN_CAUSE } from "@repo/database/models/from-message";
 import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
 import { readAgentOriginsUngated } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { createTask } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -33,6 +32,7 @@ import { origin as originTable } from "@repo/database/schemas/origin";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,

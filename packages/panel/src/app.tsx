@@ -115,6 +115,7 @@ import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
+import { useSwitchHeldToast } from "./switch-held-toast.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
 import { AgentHoverCard } from "./tasks/agent-ref.js";
@@ -249,6 +250,12 @@ function OfflineRefusedToast(): null {
   return null;
 }
 
+function SwitchHeldToast(): null {
+  useSwitchHeldToast();
+
+  return null;
+}
+
 function ExpiredServerToasts(): null {
   useExpiredServerToasts();
 
@@ -266,6 +273,7 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
       <UpdatedToast />
       <ReadyToast />
       <OfflineRefusedToast />
+      <SwitchHeldToast />
       <ExpiredServerToasts />
     </>
   );

@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import {
   pageCommentStamps,
@@ -30,21 +31,21 @@ export interface PageCommentsProcedureSeams {
 }
 
 function pageCommentsPast(
-  userId: string,
+  db: MemberDatabase,
   pageId: string,
   after: string,
 ): Effect.Effect<Option.Option<DescriptionCommentsAnswer>, StoreFailure, DatabaseServices> {
   return heldUntilMoved(
-    pageCommentStamps(userId, pageId),
+    pageCommentStamps(db, pageId),
     after,
     [
       [TOPIC.PAGE, pageId],
-      [TOPIC.ACCOUNT, userId],
+      [TOPIC.ACCOUNT, db.userId],
     ],
     CODER.MESSAGES_POLL,
     CODER.MESSAGES_HOLD,
   ).pipe(
-    Effect.andThen(readPageCommentThreads(userId, pageId)),
+    Effect.andThen(readPageCommentThreads(db, pageId)),
     Effect.map(Option.map((threads) => ({ threads: [...threads], cursor: cursorOf(threads) }))),
   );
 }
@@ -57,7 +58,7 @@ export function pageCommentsProcedures(seams: PageCommentsProcedureSeams) {
       const pageId = yield* pathUuid(input.id);
 
       const read = yield* hostedStoreOrUnavailable(
-        pageCommentsPast(context.userId, pageId, input.after ?? DESCRIPTION_COMMENTS_CURSOR_START),
+        pageCommentsPast(context.db, pageId, input.after ?? DESCRIPTION_COMMENTS_CURSOR_START),
       );
 
       if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -65,9 +66,7 @@ export function pageCommentsProcedures(seams: PageCommentsProcedureSeams) {
       return read.value;
     }),
     counts: member.counts.effect(function* ({ input, context }) {
-      const counts = yield* hostedStoreOrUnavailable(
-        readPageCommentCounts(context.userId, input.ids),
-      );
+      const counts = yield* hostedStoreOrUnavailable(readPageCommentCounts(context.db, input.ids));
 
       return { counts };
     }),

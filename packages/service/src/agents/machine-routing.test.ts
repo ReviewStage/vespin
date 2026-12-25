@@ -2,24 +2,26 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { followAgent, setAgentFollowerMachines } from "@repo/database/models/agent-follower-store";
 import { createAgent } from "@repo/database/models/agent-store";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
 import { makeManagerPrivate, makeManagerPublic } from "@repo/database/models/manager-member-store";
 import { followTask, setFollowerMachines } from "@repo/database/models/task-follower-store";
-import { createTask, updateTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentFollower } from "@repo/database/schemas/agent-follower";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   openTaskAgent,
   openWorkspace,
+  updateTask,
 } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
@@ -231,7 +233,9 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
       open: ({ owner, teammate, taskId }: { owner: string; teammate: string; taskId: string }) =>
         Effect.andThen(
           openMachine(teammate, "Studio", true),
-          followTask(owner, { taskId, followerId: teammate, machines: true }),
+          Effect.flatMap(memberDb(owner), (db) =>
+            followTask(db, { taskId, followerId: teammate, machines: true }),
+          ),
         ),
       why: MACHINE_UNREACHED.NO_MAC,
       needs: true,
@@ -308,12 +312,12 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
       Effect.gen(function* () {
         const { owner, teammate, taskId, agentId, target } = yield* openPeople;
         const bens = yield* openMachine(teammate, "Studio", true, MACHINE_COMMAND_MODE.NEVER);
-        yield* followTask(owner, { taskId, followerId: teammate, machines: true });
+        yield* followTask(yield* memberDb(owner), { taskId, followerId: teammate, machines: true });
         yield* setAgent(agentId, { targetDeviceId: bens });
         const computer = { kind: MACHINE_COMMAND_KIND.COMPUTER };
         const on = yield* route(target, computer);
         const shell = yield* route(target, {});
-        yield* setFollowerMachines(teammate, taskId, false);
+        yield* setFollowerMachines(yield* memberDb(teammate), taskId, false);
         const switchedOff = yield* route(target, computer);
         const namedOff = yield* route(target, { machine: "Studio" });
 
@@ -400,7 +404,7 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const theirs = { userId: teammate, conversationId: started?.conversationId ?? "" };
 
         yield* updateTask(owner, taskId, { managerAgentId: managerId, assigneeId: teammate });
-        yield* followTask(owner, { taskId, followerId: teammate, machines: true });
+        yield* followTask(yield* memberDb(owner), { taskId, followerId: teammate, machines: true });
 
         const reached = Effect.forEach([target, theirs], (from) =>
           Effect.map(defaultMachinesOf(from), (machines) => machines.map(({ id }) => id).sort()),
@@ -429,7 +433,7 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         yield* Database.use((db) =>
           db.update(device).set({ platform: DEVICE_PLATFORM.LINUX }).where(eq(device.id, studio)),
         );
-        yield* followTask(owner, { taskId, followerId: teammate, machines: true });
+        yield* followTask(yield* memberDb(owner), { taskId, followerId: teammate, machines: true });
 
         const listed = (yield* defaultMachinesOf(target)).map(({ id, platform, online }) => ({
           id,
@@ -437,7 +441,7 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
           online,
         }));
 
-        yield* setFollowerMachines(teammate, taskId, false);
+        yield* setFollowerMachines(yield* memberDb(teammate), taskId, false);
         const switchedOff = (yield* defaultMachinesOf(target)).map(({ id }) => id);
 
         assert.deepEqual(

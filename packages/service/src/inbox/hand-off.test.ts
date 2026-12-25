@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { readManagerChatMessageByKey } from "@repo/database/models/manager-chat-messages";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -111,7 +112,11 @@ it.layer(getTestDB())("handing an Inbox item to the member's Chief of Staff", (i
           INBOX_ASK_STATUS.WITHDRAWN,
         ]);
 
-        const handed = yield* readManagerChatMessageByKey(owner, chiefId, clientKey);
+        const handed = yield* readManagerChatMessageByKey(
+          yield* memberDb(owner),
+          chiefId,
+          clientKey,
+        );
 
         expect(Option.map(handed, (message) => message.text)).toEqual(
           Option.some(expect.stringContaining(`"${QUESTION.title}"`)),
@@ -192,7 +197,7 @@ it.layer(getTestDB())("handing an Inbox item to the member's Chief of Staff", (i
       });
       expect((yield* standing())?.status).toBe(INBOX_STATUS.CLOSED);
 
-      const handed = yield* readManagerChatMessageByKey(owner, chiefId, clientKey);
+      const handed = yield* readManagerChatMessageByKey(yield* memberDb(owner), chiefId, clientKey);
 
       expect(Option.map(handed, (message) => message.text)).toEqual(
         Option.some(expect.stringContaining(`"${NOTICE.title}"`)),

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   type AgentBriefText,
@@ -19,9 +20,10 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { startMediaCommentThread } from "@repo/database/models/media-comments";
-import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openManagerAgent,
@@ -115,7 +117,7 @@ const openAgent = (brief?: AgentBriefText) =>
 
 const openThread = (userId: string, taskId: string) =>
   Effect.gen(function* () {
-    yield* saveDescriptionText(userId, taskId, DESCRIPTION_TEXT);
+    yield* saveDescriptionText(yield* memberDb(userId), taskId, DESCRIPTION_TEXT);
     const quote = "Invite a teammate";
     const from = DESCRIPTION_TEXT.indexOf(quote);
 
@@ -152,7 +154,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           organizationId: elsewhere,
         });
 
-        const before = Option.getOrThrow(yield* readTask(userId, other.id));
+        const before = Option.getOrThrow(yield* readTask(yield* memberDb(userId), other.id));
         const notes = [{ kind: "add", section: "Approach", text: "- Ship it." }];
 
         const unnamed = yield* runAgentEditDescription(
@@ -177,7 +179,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           status: ACTION_RESULT_STATUS.REJECTED,
           reason: DESCRIPTION_EDIT_REFUSAL.NO_TASK,
         });
-        const after = Option.getOrThrow(yield* readTask(userId, other.id));
+        const after = Option.getOrThrow(yield* readTask(yield* memberDb(userId), other.id));
         assert.equal(after.text, before.text);
       }),
   );
@@ -201,7 +203,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
 
         const look = (taskId: string) =>
           Effect.gen(function* () {
-            const kept = yield* keepDescriptionFileBytes(userId, taskId, picture);
+            const kept = yield* keepDescriptionFileBytes(yield* memberDb(userId), taskId, picture);
             assert.equal(kept.status, DESCRIPTION_ATTACHMENT_KEEP.KEPT);
 
             if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT) return assert.fail("no picture");
@@ -252,9 +254,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
               }),
               noSandbox,
             );
-            const [item] = yield* taskInboxItems(userId, poster.taskId);
+            const [item] = yield* taskInboxItems(yield* memberDb(userId), poster.taskId);
             assert.ok(item);
-            yield* postInboxMessage(userId, item.id, {
+            yield* postInboxMessage(yield* memberDb(userId), item.id, {
               text: "This one.",
               clientKey: randomUUID(),
               files: [
@@ -265,7 +267,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
                 },
               ],
             });
-            const read = Option.getOrThrow(yield* readInboxItem(userId, item.id)).item;
+
+            const read = Option.getOrThrow(
+              yield* readInboxItem(yield* memberDb(userId), item.id),
+            ).item;
 
             const attachmentId = read.thread?.flatMap((message) => message.files ?? [])[0]
               ?.attachmentId;
@@ -334,7 +339,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           [teammate, theirs.id],
           [userId, elsewhere.id],
         ] as const) {
-          const [stored] = Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId));
+          const [stored] = Option.getOrThrow(
+            yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId),
+          );
+
           assert.equal(stored?.entries.length, 1, taskId);
         }
       }),
@@ -369,24 +377,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
         ).id;
 
         const say = (id: string, inReplyTo: string | null, pictureId?: string) =>
-          writeManagerChatMessage(userId, {
-            agentId: manager.id,
-            id,
-            clientKey: randomUUID(),
-            authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-            authorUserId: null,
-            authorName: "Release manager",
-            text: "The mockup",
-            attachments:
-              pictureId === undefined
-                ? []
-                : [{ id: pictureId, mediaType: CONVERSATION_MEDIA_TYPE.PNG }],
-            inReplyTo,
-            broadcast: false,
-            turnId: null,
-            lineId: null,
-            now: new Date(0),
-          });
+          Effect.flatMap(memberDb(userId), (db) =>
+            writeManagerChatMessage(db, {
+              agentId: manager.id,
+              id,
+              clientKey: randomUUID(),
+              authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+              authorUserId: null,
+              authorName: "Release manager",
+              text: "The mockup",
+              attachments:
+                pictureId === undefined
+                  ? []
+                  : [{ id: pictureId, mediaType: CONVERSATION_MEDIA_TYPE.PNG }],
+              inReplyTo,
+              broadcast: false,
+              turnId: null,
+              lineId: null,
+              now: new Date(0),
+            }),
+          );
 
         yield* say("a1b2c3d4", null);
         yield* say("0f0f0f0f", "a1b2c3d4", mediaId);
@@ -420,7 +430,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
 
         assert.equal(answered.status, ACTION_RESULT_STATUS.ACCEPTED);
 
-        const messages = yield* queryManagerChat(userId, manager.id, { limit: 10 });
+        const messages = yield* queryManagerChat(yield* memberDb(userId), manager.id, {
+          limit: 10,
+        });
 
         const mirrored = messages.find(
           (message) => mediaCommentReplyOf(message.text) !== undefined,

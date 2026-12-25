@@ -6,7 +6,11 @@ import { workspaceSandboxProvider } from "../agents/sandbox-placement.js";
 import { WorkspaceDriveBuilds } from "../agents/workspace-drive.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { WebRoutes } from "../route.js";
-import { WORKSPACE_DRIVE_RECONCILE, WORKSPACE_DRIVE_RECONCILE_PATH } from "./maintenance-bounds.js";
+import {
+  CRON_JOB,
+  WORKSPACE_DRIVE_RECONCILE,
+  WORKSPACE_DRIVE_RECONCILE_PATH,
+} from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
 
 const reconciledWorkspaceDrives = Effect.fn("web/reconciledWorkspaceDrives")(function* () {
@@ -36,5 +40,7 @@ const reconciledWorkspaceDrives = Effect.fn("web/reconciledWorkspaceDrives")(fun
 export function workspaceDriveReconcileApp(): WebRoutes<
   DatabaseServices | HostedEnvironment | SandboxRegistry
 > {
-  return scheduledCallApp(WORKSPACE_DRIVE_RECONCILE_PATH, () => reconciledWorkspaceDrives());
+  return scheduledCallApp(WORKSPACE_DRIVE_RECONCILE_PATH, CRON_JOB.WORKSPACE_DRIVES, () =>
+    reconciledWorkspaceDrives(),
+  );
 }

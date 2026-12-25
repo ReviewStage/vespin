@@ -3,7 +3,6 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
-import { createTask } from "@repo/database/models/task-store";
 import {
   type SettledAgentTurn,
   SettledTurnListener,
@@ -13,7 +12,7 @@ import {
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
