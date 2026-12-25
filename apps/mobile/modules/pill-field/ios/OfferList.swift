@@ -17,7 +17,6 @@ struct OfferMarkData: Decodable, Equatable {
   let ink: String?
   let size: Double?
   let corner: Double?
-  let well: String?
   let mark: TileMark?
   let glyph: TileGlyph?
   let hue: String?
@@ -181,7 +180,6 @@ private struct OfferMark: View {
       switch mark.kind {
       case "tile":
         ZStack {
-          RoundedRectangle(cornerRadius: CGFloat(mark.corner ?? 0)).foregroundStyle(offerColor(mark.well))
           if let tile = mark.mark {
             Image(tile.asset)
               .resizable()

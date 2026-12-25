@@ -475,8 +475,6 @@ export type PreviewNode =
   | {
       readonly kind: typeof PREVIEW_NODE.TILE;
       readonly size: number;
-      readonly corner: number;
-      readonly well: string;
       readonly ink: string;
       readonly mark?: { readonly asset: string; readonly side: number } | undefined;
       readonly glyph?: (PreviewGlyph & { readonly size: number }) | undefined;
@@ -774,8 +772,6 @@ function branchChip(name: string, look: PreviewLook): PreviewNode {
   };
 }
 
-const NO_WELL = "#00000000";
-
 function agentTile(
   harness: ModelProvider | undefined,
   size: number,
@@ -788,8 +784,6 @@ function agentTile(
     return {
       kind: PREVIEW_NODE.TILE,
       size,
-      corner: 0,
-      well: NO_WELL,
       ink: managerFaceInk(face, look.dark, look.colors.TEXT),
       glyph: { ...previewGlyph(glyph), size: size * MANAGER_FACE_GLYPH_SCALE },
     };
@@ -810,8 +804,6 @@ function agentTile(
     return {
       kind: PREVIEW_NODE.TILE,
       size,
-      corner: 0,
-      well: NO_WELL,
       ink: look.colors.TEXT,
       mark: { asset: managerFaceAsset(face, false), side: size },
     };
@@ -819,8 +811,6 @@ function agentTile(
   return {
     kind: PREVIEW_NODE.TILE,
     size,
-    corner: size * TILE_ROUNDING,
-    well: look.colors.WELL,
     ink: look.colors.TEXT,
     ...(harness === undefined
       ? { glyph: { ...previewGlyph(GLYPH.AGENT), size: size * TILE_GLYPH_SCALE } }

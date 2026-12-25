@@ -30,7 +30,7 @@ import {
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
-import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE, TILE_ROUNDING } from "./mark-look.js";
+import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE } from "./mark-look.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press, RowPress } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
@@ -228,17 +228,7 @@ export function AgentFace({
       {face !== undefined ? (
         <NativeManagerFace face={face} size={size} />
       ) : (
-        <View
-          style={[
-            styles.centered,
-            {
-              width: size,
-              height: size,
-              borderRadius: size * TILE_ROUNDING,
-              backgroundColor: colors.WELL,
-            },
-          ]}
-        >
+        <View style={[styles.centered, { width: size, height: size }]}>
           {harness === undefined ? (
             <SymbolView
               name={glyphSymbol(GLYPH.AGENT)}
