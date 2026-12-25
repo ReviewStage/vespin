@@ -41,13 +41,17 @@ import {
   Inline,
   LAYOUT_ELEMENT,
   TEXT_AREA_LOOK,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   TextArea,
   useDropTarget,
 } from "@repo/ui";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { actMutation } from "./act-mutations.js";
 import { enterKeyHint, enterSubmitKey } from "./enter-sends.js";
 import { failureShown } from "./failure-report.js";
@@ -213,6 +217,7 @@ export function FeedbackDialog({
 
   const open = kind !== undefined;
   const field = useRef<HTMLTextAreaElement | null>(null);
+  const signatureId = useId();
   const signature = accountSignature(account);
 
   const draftAbout = useRef<Record<FeedbackKind, string | undefined>>({
@@ -429,16 +434,28 @@ export function FeedbackDialog({
         </ComposerFrame>
         {signature ? (
           <Checkbox
-            label={FEEDBACK_WORDS.SIGN}
-            description={signatureLine(
-              signature,
-              shown.draft.signed,
-              shown.kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
-            )}
             checked={shown.draft.signed}
             disabled={busy}
-            onChange={(event) => changeDraft({ signed: event.target.checked })}
-          />
+            aria-describedby={signatureId}
+            onChange={(signed) => changeDraft({ signed })}
+            detail={
+              <Text
+                as={TEXT_ELEMENT.SPAN}
+                variant={TEXT_VARIANT.CAPTION}
+                tone={TEXT_TONE.MUTED}
+                truncate
+                id={signatureId}
+              >
+                {signatureLine(
+                  signature,
+                  shown.draft.signed,
+                  shown.kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
+                )}
+              </Text>
+            }
+          >
+            {FEEDBACK_WORDS.SIGN}
+          </Checkbox>
         ) : null}
       </div>
     </Dialog>

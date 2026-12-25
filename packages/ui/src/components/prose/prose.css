@@ -137,7 +137,7 @@
     list-style: none;
   }
 
-  .ui-markdown-flow li.task-list-item input[type="checkbox"]:not(.ui-chk__input) {
+  .ui-markdown-flow li.task-list-item input[type="checkbox"] {
     position: absolute;
     top: calc((1lh - 0.95em) / 2);
     left: -1.45em;
@@ -153,10 +153,14 @@
     position: absolute;
     top: calc((1lh - 0.95em) / 2);
     left: -1.45em;
-    display: grid;
-    place-content: center;
+    display: flex;
     width: 0.95em;
     height: 0.95em;
+  }
+
+  .ui-markdown-flow li.task-list-item > .ui-markdown-task input[type="checkbox"] {
+    position: static;
+    display: block;
   }
 
   :is(.ui-markdown-flow, .ui-prose-document) table {

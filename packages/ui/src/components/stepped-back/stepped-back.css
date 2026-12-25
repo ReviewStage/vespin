@@ -13,12 +13,8 @@
     box-shadow: none;
   }
 
-  .ui-stepped-back .ui-choice-detail {
+  .ui-stepped-back :is(.ui-choice-detail, .ui-checkbox[data-read-only="true"]) {
     color: var(--ui-color-text-muted);
-  }
-
-  .ui-stepped-back .ui-chk[data-read-only] {
-    --ui-chk-ink: var(--ui-color-text-muted);
   }
 
   .ui-stepped-back .ui-button {

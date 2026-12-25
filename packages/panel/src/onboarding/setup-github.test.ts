@@ -127,11 +127,9 @@ function mountDrawn(
 }
 
 function pressable(role: string, words: string): HTMLElement {
-  const found = [
-    ...document.body.querySelectorAll<HTMLElement>(
-      `[role="${role}"], input[type="${role}"]:not([aria-hidden="true"])`,
-    ),
-  ].find((one) => (one.closest("label") ?? one).textContent?.includes(words) === true);
+  const found = [...document.body.querySelectorAll<HTMLElement>(`[role="${role}"]`)].find(
+    (one) => (one.closest("label") ?? one).textContent?.includes(words) === true,
+  );
 
   if (found === undefined) throw new Error(`No ${role} says ${words}.`);
 
@@ -191,11 +189,7 @@ async function pressButton(words: string): Promise<void> {
 }
 
 function boxOf(words: string): string | null {
-  const box = pressable("checkbox", words);
-
-  if (!(box instanceof HTMLInputElement)) return box.getAttribute("aria-checked");
-
-  return box.indeterminate ? "mixed" : String(box.checked);
+  return pressable("checkbox", words).getAttribute("aria-checked");
 }
 
 const RELAY = repository("acme/relay", GITHUB_ACCESS.APP, 3);
