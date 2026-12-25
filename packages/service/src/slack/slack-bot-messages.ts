@@ -247,12 +247,14 @@ export const messageWithUploaded = Effect.fnUntraced(function* (
   }
 
   yield* Effect.logWarning("The Slack bot could not share files in one message", shared.failure);
+
   const message = yield* postedMessage(
     api,
     place,
     withUnsentSaid(wanted, wanted.files ?? []),
     ownFace,
   );
+
   yield* api(SLACK_METHOD.FILES_COMPLETE_UPLOAD_EXTERNAL, {
     files,
     channel_id: message.channel,
