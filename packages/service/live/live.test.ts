@@ -975,7 +975,6 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
 
     const cleaned = Effect.gen(function* () {
       const cloud = yield* inner.cloud(SANDBOX_PROVIDER.INSTABOX);
-      if (process.env.LIVE_SCENARIO === "cancel") mine.snapshots.add("sn_agrkw5wurj6oezjmlekckgwrga");
       for (const name of mine.machines) say("cleaned machine", { name, ok: Exit.isSuccess(yield* Effect.exit(cloud.delete(name))) });
       for (const id of mine.snapshots) say("cleaned snapshot", { id, ok: Exit.isSuccess(yield* Effect.exit(cloud.deleteSnapshot(id))) });
       say("cleaned", { machines: [...mine.machines], snapshots: [...mine.snapshots] });
@@ -1045,6 +1044,11 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
     const manifest = (box: string, key: string) => Effect.map(exec(box, "root", script("manifest")), (ran) => { for (const line of ran.out.split("\n")) say(`manifest ${key}`, line); if (ran.err) say(`manifest-err ${key}`, ran.err); return ran.out; });
     const compared = (a: string, b: string) => say("COMPARE", a === b && a.includes("tree ") ? "identical" : { differs: a.split("\n").filter((l) => !b.includes(l)) });
 
+    const status = (id: string) => Effect.promise(async () => {
+      const res = await fetch(`https://api.instabox.sh/v1/snapshots/${id}`, { headers: { "x-api-key": process.env.INSTABOX_API_KEY as string } });
+      const body = (await res.json().catch(() => ({}))) as any;
+      return `${res.status} ${res.ok ? body.status : (body.error?.code ?? body.code ?? "")}`;
+    });
     const flow: Record<string, any> = {
       full: Effect.gen(function* () {
         const marker = `live-secret-${randomUUID()}`;
@@ -1090,6 +1094,8 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         yield* at.messaged("saved and deleted");
         const back = yield* at.name;
         say("restored on a new machine", back !== box);
+        say("restored machine's deadline", ((yield* service.get(back)) as any)?.endsBy ?? "none");
+        say("journal after", yield* exec(back, "root", "systemctl is-active systemd-journald; journalctl -n 1 --no-pager | wc -l"));
         compared(before, yield* manifest(back, "after"));
         say("archive after", yield* exec(back, "root", "ls -lA /var/lib/vespin; ls -ld /tmp/shared"));
         say("runner after", yield* at.runners(back));
@@ -1131,11 +1137,6 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         say("release: row", (yield* at.row) ?? "forgotten");
       }),
       cancel: Effect.gen(function* () {
-        const status = (id: string) => Effect.promise(async () => {
-          const res = await fetch(`https://api.instabox.sh/v1/snapshots/${id}`, { headers: { "x-api-key": process.env.INSTABOX_API_KEY as string } });
-          const body = (await res.json().catch(() => ({}))) as any;
-          return `${res.status} ${res.ok ? body.status : (body.error?.code ?? body.code ?? "")}`;
-        });
         const box = (yield* service.create({ label: `idle-save-cancel-${randomUUID().slice(0, 8)}`, from: { snapshotId: BASE }, tags: {}, vcpus: 4, env: {} })) as any;
         const taken = (key: string) => Effect.gen(function* () { const got = (yield* service.snapshotStarted(box, randomUUID())) as any; say(`${key} status after start`, yield* status(got.id)); return got.id as string; });
         const dropped = (key: string, id: string) => Effect.gen(function* () {
@@ -1166,31 +1167,57 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         yield* exec(box, "agent", script("fixtures"), ["x"]);
         const before = yield* manifest(box, "before");
         yield* at.idled;
-        const open = (openAgentSandbox({ sessionId: at.sessionId, agentId: at.agent.id, tags: {}, vcpus: undefined, provider: undefined }) as any).pipe(Effect.provide(all));
+        const opened = (key: string) => Effect.gen(function* () {
+          const asked = Date.now();
+          const open = (openAgentSandbox({ sessionId: at.sessionId, agentId: at.agent.id, tags: {}, vcpus: undefined, provider: undefined }) as any).pipe(Effect.provide(all));
+          const got = (yield* open) as any;
+          say(`${key}: open answered`, { ms: Date.now() - asked, created: got.created, same: got.sandbox.name === box });
+          say(`${key}: snapshots when the seal is off`, yield* Effect.forEach([...mine.snapshots], status));
+          say(`${key}: credential written`, yield* exec(box, "agent", "ls ~/.config/vespin/credentials-sealed 2>&1; mkdir -p ~/.config/gh; echo not-a-real-token > ~/.config/gh/hosts.yml; ps -eo user:12,stat | awk '$1==\"agent\"' | sort | uniq -c"));
+        });
+        const pausedAgain = Effect.gen(function* () { yield* swept(DAY); say("paused again", ((yield* service.get(box)) as any)?.status); });
+        const first = yield* Effect.forkDetach(opened("open first"));
+        yield* Effect.sleep("150 millis");
+        yield* swept(DAY);
+        yield* Fiber.join(first);
+        say("open first: snapshots made", mine.snapshots.size);
+        yield* pausedAgain;
+        const packing = yield* Effect.forkDetach(swept(DAY));
+        yield* Effect.sleep("1500 millis");
+        say("while packing: snapshots made as the open is asked", mine.snapshots.size);
+        yield* opened("while packing");
+        yield* Fiber.join(packing);
+        yield* pausedAgain;
         let opening: any;
         beforeStart.run = Effect.gen(function* () {
-          const place = yield* service.resume(box);
-          say("credential files as the snapshot starts", (yield* service.run(place, { command: "sudo", args: ["-n", "-u", "agent", "-H", "bash", "-c", "ls ~/.config/gh/hosts.yml ~/.config/vespin/credentials-sealed 2>&1"] })).stdout);
-          const asked = Date.now();
-          opening = yield* Effect.forkDetach(Effect.gen(function* () {
-            const opened = (yield* open) as any;
-            say("open answered", { ms: Date.now() - asked, created: opened.created, same: opened.sandbox.name === box });
-            say("credential written after the open", yield* exec(box, "agent", "ls ~/.config/vespin/credentials-sealed 2>&1; mkdir -p ~/.config/gh; echo not-a-real-token > ~/.config/gh/hosts.yml; ps -eo user:12,stat | awk '$1==\"agent\"' | sort | uniq -c"));
-          }));
+          opening = yield* Effect.forkDetach(opened("while starting"));
           yield* Effect.sleep("4 seconds");
-          say("open answered before the snapshot started", opening.pollUnsafe() !== undefined);
+          say("while starting: open answered before the snapshot started", opening.pollUnsafe() !== undefined);
         });
-        yield* timed("save sweep with an open before its snapshot starts", swept(DAY));
+        yield* swept(DAY);
         beforeStart.run = Effect.void;
         yield* Fiber.join(opening);
-        say("taking", yield* at.taking);
-        compared(before, yield* manifest(box, "after open"));
-        for (let i = 0; i < 20; i += 1) { yield* Effect.sleep("25 seconds"); yield* swept(NOW); }
-        say("machine once the snapshot is ready", { state: ((yield* service.get(box)) as any)?.status ?? "gone", row: yield* at.row });
-        const raw = (yield* service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: [...mine.snapshots][0] as string }, tags: {}, vcpus: 4, env: {} })) as any;
-        say("abandoned snapshot's credential file", yield* exec(raw.name, "root", "ls /home/agent/.config/gh/hosts.yml 2>&1; ls /home/agent/.config/vespin/"));
-        yield* at.messaged("after an open that took over a save");
+        yield* pausedAgain;
+        yield* swept(DAY);
+        yield* opened("just after the start");
+        yield* pausedAgain;
+        yield* swept(DAY);
+        yield* Effect.sleep("90 seconds");
+        yield* opened("a minute and a half after");
+        compared(before, yield* manifest(box, "after the opens"));
+        say("snapshots left", { made: mine.snapshots.size, statuses: yield* Effect.forEach([...mine.snapshots], status), taking: yield* at.taking });
+        for (let i = 0; i < 16; i += 1) { yield* Effect.sleep("25 seconds"); yield* swept(NOW); }
+        say("snapshots left once each would be ready", yield* Effect.forEach([...mine.snapshots], status));
+        say("machine", { state: ((yield* service.get(box)) as any)?.status ?? "gone", row: yield* at.row });
+        yield* at.messaged("after opens that took over saves");
         say("same machine", (yield* at.name) === box);
+        yield* exec(box, "agent", "mkdir -p ~/.config/gh; echo not-a-real-token > ~/.config/gh/hosts.yml");
+        yield* at.idled;
+        yield* swept(DAY);
+        yield* settled(at);
+        const kept = (yield* at.row)?.snapshot as string;
+        const raw = (yield* service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: kept }, tags: {}, vcpus: 4, env: {} })) as any;
+        say("the kept snapshot's credential files", yield* exec(raw.name, "root", "ls /home/agent/.config/gh/hosts.yml 2>&1; grep -rlF not-a-real-token /home /data /etc /root /var 2>/dev/null | wc -l; ls /home/agent/.config/vespin/"));
       }),
       archived: Effect.gen(function* () {
         const about = (key: string, box: string) => Effect.gen(function* () { const got = (yield* service.get(box)) as any; say(key, got === undefined ? "gone" : { status: got.status, endsInMs: got.endsBy === undefined ? null : got.endsBy - Date.now() }); });
