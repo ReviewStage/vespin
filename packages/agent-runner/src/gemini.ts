@@ -25,11 +25,10 @@ import {
 } from "./agy-mcp.js";
 import { readAgyUsage } from "./agy-usage.js";
 import {
-  kindOf,
+  approvalKeyOf,
   PERMISSION_ANSWER,
   type PermissionRules,
   permissionAnswer,
-  subjectOf,
 } from "./gemini-permissions.js";
 import { type LaunchContext, runsOnHost, toolEnvOf, withheldExcept } from "./launch.js";
 import { detailOf, ended } from "./launch-loop.js";
@@ -301,7 +300,7 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (
 });
 
 function permissionsOf(config: GeminiConfig): AcpHarness["permissions"] {
-  const allowedForAgent = new Map<string, Set<string>>();
+  const allowedForAgent = new Set<string>();
 
   const rules: PermissionRules = {
     mode: config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS,
@@ -313,12 +312,7 @@ function permissionsOf(config: GeminiConfig): AcpHarness["permissions"] {
 
   return {
     allowed: (call) => permissionAnswer(call, rules) === PERMISSION_ANSWER.ALLOW,
-    allowForAgent: (call) => {
-      const kind = kindOf(call);
-      const kept = allowedForAgent.get(kind) ?? new Set<string>();
-      kept.add(subjectOf(call));
-      allowedForAgent.set(kind, kept);
-    },
+    allowForAgent: (call) => void allowedForAgent.add(approvalKeyOf(call, config.cwd)),
   };
 }
 
