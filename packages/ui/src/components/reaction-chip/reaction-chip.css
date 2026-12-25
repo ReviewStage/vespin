@@ -1,40 +1,40 @@
 @layer components {
   .ui-rb {
-    --ui-rb-button: var(--ui-type-caption-leading);
+    --ui-rb-button: var(--ui-space-24);
     --ui-rb-emoji: calc(var(--ui-icon-16) - var(--ui-space-2));
+    --ui-rb-line: var(--ui-color-chip-edge);
+    --ui-rb-mine-line: color-mix(in srgb, var(--ui-color-accent) 40%, transparent);
 
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--ui-space-2);
+    gap: var(--ui-space-4);
     width: fit-content;
     max-width: 100%;
-    padding: var(--ui-space-2);
-    border: 1px solid var(--ui-color-chip-edge);
-    border-radius: var(--ui-radius-12);
-    background: var(--ui-color-chip);
-    box-shadow: var(--ui-shadow-card);
   }
 
   .ui-rb__btn {
     position: relative;
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
-    gap: var(--ui-space-4);
+    gap: var(--ui-space-6);
     height: var(--ui-rb-button);
     margin: 0;
-    padding: 0 var(--ui-space-6);
+    padding: 0 var(--ui-space-8);
     border: 0;
-    border-radius: var(--ui-radius-full);
-    background: transparent;
+    border-radius: var(--ui-radius-6);
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--ui-rb-line);
     font: inherit;
     font-size: var(--ui-type-caption-size);
     font-weight: var(--ui-weight-medium);
     line-height: var(--ui-type-caption-leading);
     color: var(--ui-color-text-muted);
-    transition-property: background-color, color;
-    transition-duration: var(--ui-duration-hover);
+    transition-property: background-color, box-shadow, color;
+    transition-duration:
+      var(--ui-duration-exit), var(--ui-duration-quick), var(--ui-duration-quick);
     transition-timing-function: var(--ui-motion-exit);
     -webkit-tap-highlight-color: transparent;
   }
@@ -43,19 +43,22 @@
     cursor: var(--ui-cursor-press);
   }
 
-  button.ui-rb__btn:is(:hover, [aria-expanded="true"]):enabled {
-    background: var(--ui-color-fill-selected);
+  @media (hover: hover) {
+    button.ui-rb__btn:hover:enabled {
+      background-color: var(--ui-color-fill-hover);
+      color: var(--ui-color-text);
+    }
+  }
+
+  button.ui-rb__btn[aria-expanded="true"]:enabled {
+    background-color: var(--ui-color-fill-hover);
     color: var(--ui-color-text);
   }
 
-  .ui-rb__btn:is([aria-pressed="true"], [data-reacted]) {
-    background: var(--ui-color-fill-current);
-    color: var(--ui-color-accent-text);
-  }
-
+  .ui-rb__btn:is([aria-pressed="true"], [data-reacted]),
   button.ui-rb__btn[aria-pressed="true"]:hover:enabled {
-    background: var(--ui-color-fill-current);
-    box-shadow: inset 0 0 0 1px var(--ui-color-fill-current);
+    background-color: var(--ui-color-fill-current);
+    box-shadow: inset 0 0 0 1px var(--ui-rb-mine-line);
     color: var(--ui-color-accent-text);
   }
 
@@ -73,26 +76,37 @@
   }
 
   .ui-rb__icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     flex: none;
     font-size: var(--ui-rb-emoji);
     line-height: 1;
-    transition: transform var(--ui-duration-fast) var(--ui-spring-fast);
+    transition: color var(--ui-duration-quick) var(--ui-motion-exit);
   }
 
   .ui-rb__icon svg {
+    display: block;
     width: var(--ui-rb-emoji);
     height: var(--ui-rb-emoji);
   }
 
-  button.ui-rb__btn:active:enabled .ui-rb__icon {
-    transform: scale(0.85);
-  }
-
   .ui-rb__icon[data-pop] {
     animation: ui-rb-pop var(--ui-duration-fast) var(--ui-motion-pane);
+  }
+
+  .ui-rb__count {
+    display: inline-block;
+    overflow: hidden;
+    line-height: var(--ui-type-caption-leading);
+  }
+
+  .ui-rb__count[data-smooth] {
+    transition: width var(--ui-duration-shape) var(--ui-motion-pane);
+  }
+
+  .ui-rb__digits {
+    display: inline-flex;
+    white-space: nowrap;
   }
 
   @media (pointer: coarse) {
@@ -100,11 +114,11 @@
       --ui-rb-button: var(--ui-space-32);
       --ui-rb-emoji: calc(var(--ui-icon-20) - var(--ui-space-2));
 
-      border-radius: var(--ui-space-20);
+      gap: var(--ui-space-6);
     }
 
     .ui-rb__btn {
-      padding: 0 var(--ui-space-8);
+      padding: 0 var(--ui-space-10);
       font-size: var(--ui-type-label-size);
     }
 
@@ -120,12 +134,20 @@
   }
 
   @keyframes ui-rb-pop {
-    from {
-      transform: scale(0.85);
+    0% {
+      transform: scale(1);
     }
 
-    50% {
-      transform: scale(1.1);
+    35% {
+      transform: scale(0.75);
+    }
+
+    70% {
+      transform: scale(1.12);
+    }
+
+    100% {
+      transform: scale(1);
     }
   }
 }
