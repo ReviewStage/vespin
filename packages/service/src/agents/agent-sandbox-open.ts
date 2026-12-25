@@ -179,6 +179,8 @@ const SNAPSHOT_STILL_TAKING: SnapshotProgress = {
   snapshotId: undefined,
 };
 
+const SAVE_NOT_DROPPED = "the sandbox's unfinished save could not be deleted, so try again";
+
 const SNAPSHOT_UNMARKED = "the put-away's snapshot could not be marked as taking";
 
 const SNAPSHOT_FAILED = "the put-away's snapshot failed";
@@ -1556,7 +1558,18 @@ const idleSaveAbandoned = (api: SandboxService, saving: PutAwayTaking, place: Sa
     if (abandoned === undefined) return yield* new SandboxEnding({});
     yield* Effect.logInfo("an idle sandbox's save was abandoned: its agent is used again");
 
-    if (abandoned.snapshotId !== undefined) yield* api.deleteSnapshot(abandoned.snapshotId);
+    if (abandoned.snapshotId !== undefined) {
+      yield* api.deleteSnapshot(abandoned.snapshotId).pipe(
+        Effect.mapError(
+          ({ message }) =>
+            new SandboxUnavailable({
+              retryable: true,
+              detail: `${SAVE_NOT_DROPPED}: ${message}`,
+            }),
+        ),
+      );
+    }
+
     yield* idleSaveUndone(api, place);
 
     yield* forgetSessionSnapshotTaking(abandoned.taking).pipe(

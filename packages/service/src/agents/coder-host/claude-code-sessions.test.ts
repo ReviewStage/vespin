@@ -4180,7 +4180,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           deleteSnapshot: () => Effect.fail(new SandboxUnavailable({ detail: "not deleted" })),
         }));
 
-        assert.ok(Exit.isFailure(yield* Effect.exit(at.openedOver(refusing))));
+        const failure = yield* Effect.flip(at.openedOver(refusing));
+        assert.ok(failure instanceof SandboxUnavailable && failure.retryable === true);
         const whileKept = [...at.leftAtUnseal];
         yield* at.openedElsewhere;
 
@@ -4192,6 +4193,34 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             standing: [SANDBOX_STATUS.RUNNING],
             tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
           },
+        );
+      }),
+  );
+
+  it.effect(
+    "an open that can never delete a save's snapshot works once the snapshot has finished",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+
+        const refusing = registrySlowed((api) => ({
+          ...api,
+          deleteSnapshot: () => Effect.fail(new SandboxUnavailable({ detail: "not deleted" })),
+        }));
+
+        yield* at.swept;
+        yield* Effect.flip(at.openedOver(refusing));
+        const saved = yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.READY);
+        yield* TestClock.adjust(Duration.minutes(7));
+        yield* at.sweptOver(refusing);
+        yield* at.openedOver(refusing);
+
+        assert.deepEqual(
+          {
+            standing: at.standing(),
+            from: at.placed.sandboxes.map((each) => each.sourceSnapshotId).at(-1),
+          },
+          { standing: ["gone", SANDBOX_STATUS.RUNNING], from: saved },
         );
       }),
   );
