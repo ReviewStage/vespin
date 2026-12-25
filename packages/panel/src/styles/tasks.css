@@ -542,9 +542,9 @@
 .file-tree-skeleton {
   display: flex;
   flex-direction: column;
-  padding: var(--ui-space-4) var(--ui-space-16);
+  padding: var(--ui-space-4) calc(var(--ui-space-8) + var(--ui-space-6));
   font-size: var(--ui-type-caption-size);
-  line-height: var(--ui-space-32);
+  line-height: calc(var(--ui-space-24) + var(--ui-space-4));
 }
 
 .file-tree-host {

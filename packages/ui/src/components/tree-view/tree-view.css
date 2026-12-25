@@ -1,21 +1,20 @@
 @layer components {
   .ui-tv {
     --ui-tv-ink: var(--ui-color-text);
-    --ui-tv-text: var(--ui-color-text);
     --ui-tv-icon: var(--ui-color-text-soft);
     --ui-tv-meta: var(--ui-color-text-soft);
     --ui-tv-faint: color-mix(in srgb, var(--ui-color-text-soft) 65%, transparent);
     --ui-tv-wash: var(--ui-color-fill-hover);
-    --ui-tv-fill: var(--ui-color-chip-selected);
+    --ui-tv-fill: var(--ui-color-fill-strong);
     --ui-tv-guide: var(--ui-color-border);
-    --ui-tv-guide-on: var(--ui-color-chip-edge-strong);
+    --ui-tv-active: var(--ui-color-accent);
     --ui-tv-focus: var(--ui-color-focus-ring);
-    --ui-tv-h: var(--ui-space-32);
-    --ui-tv-pad: var(--ui-space-8);
-    --ui-tv-indent: calc(var(--ui-space-16) + var(--ui-space-2));
+    --ui-tv-h: calc(var(--ui-space-24) + var(--ui-space-4));
+    --ui-tv-pad: var(--ui-space-6);
+    --ui-tv-indent: var(--ui-space-16);
     --ui-tv-chev: var(--ui-icon-16);
-    --ui-tv-gap: calc(var(--ui-space-4) + 1px);
-    --ui-tv-r: var(--ui-radius-8);
+    --ui-tv-gap: var(--ui-space-4);
+    --ui-tv-r: var(--ui-radius-6);
 
     display: block;
     box-sizing: border-box;
@@ -27,7 +26,7 @@
     font-size: var(--ui-type-caption-size);
     font-weight: var(--ui-weight-regular);
     line-height: var(--ui-space-20);
-    color: var(--ui-tv-text);
+    color: var(--ui-tv-ink);
   }
 
   .ui-tv *,
@@ -69,11 +68,6 @@
 
   .ui-tv__item[aria-selected="true"] > .ui-tv__row {
     background: var(--ui-tv-fill);
-    color: var(--ui-tv-ink);
-  }
-
-  .ui-tv__item[aria-selected="true"] > .ui-tv__row .ui-tv__label {
-    font-weight: var(--ui-weight-medium);
   }
 
   @media (hover: hover) {
@@ -113,8 +107,8 @@
 
   .ui-tv__chev svg {
     display: block;
-    width: 14px;
-    height: 14px;
+    width: var(--ui-icon-12);
+    height: var(--ui-icon-12);
   }
 
   .ui-tv__chev:dir(rtl) svg {
@@ -150,7 +144,7 @@
   }
 
   .ui-tv__item[aria-selected="true"] > .ui-tv__row .ui-tv__icon {
-    color: var(--ui-tv-ink);
+    color: var(--ui-tv-active);
   }
 
   .ui-tv__label {
@@ -200,7 +194,7 @@
   }
 
   .ui-tv[data-guides] .ui-tv__group[data-lit]::before {
-    background: var(--ui-tv-guide-on);
+    background: var(--ui-tv-active);
   }
 
   .ui-tv__empty {
@@ -221,8 +215,8 @@
 
   @media (pointer: coarse) {
     .ui-tv {
-      --ui-tv-h: var(--ui-space-40);
-      --ui-tv-indent: var(--ui-space-20);
+      --ui-tv-h: calc(var(--ui-space-32) + var(--ui-space-4));
+      --ui-tv-indent: calc(var(--ui-space-16) + var(--ui-space-2));
     }
   }
 }
