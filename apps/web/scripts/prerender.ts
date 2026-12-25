@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { withPageHead } from "../src/page-head";
+import { withPageHead, withStructuredData } from "../src/page-head";
 
 const DIST = join(import.meta.dirname, "..", "dist");
 
@@ -39,7 +39,7 @@ async function builtSource(file: string): Promise<string> {
 
 const isExternalUrl = (src: string) => /^https?:\/\//iu.test(src);
 
-for (const { file, template, markup, head } of renderPrerenderedPages()) {
+for (const { file, template, markup, head, structuredData } of renderPrerenderedPages()) {
   const path = join(DIST, file);
   const source = await builtSource(template ?? file);
 
@@ -52,7 +52,8 @@ for (const { file, template, markup, head } of renderPrerenderedPages()) {
       ? undefined
       : await pngSize(join(DIST, head.image.src));
 
-  const html = head === undefined ? source : withPageHead(source, head, imageSize);
+  const headed = head === undefined ? source : withPageHead(source, head, imageSize);
+  const html = withStructuredData(headed, structuredData);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(
     path,
