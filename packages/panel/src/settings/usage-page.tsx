@@ -40,7 +40,6 @@ const PROVIDER_LABEL = {
   [MODEL_PROVIDER.ANTHROPIC]: "Anthropic",
   [MODEL_PROVIDER.OPENAI]: "OpenAI",
   [MODEL_PROVIDER.GOOGLE]: "Google",
-  [MODEL_PROVIDER.XAI]: "xAI",
   [MODEL_PROVIDER.CURSOR]: "Cursor",
 } as const satisfies Record<ModelProvider, string>;
 

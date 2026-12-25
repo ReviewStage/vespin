@@ -99,7 +99,6 @@ export const HARNESS_COMMANDS = {
   [RUNNER_HARNESS.CODEX]: { commandRoute: codexCommandRoute },
   [RUNNER_HARNESS.CURSOR]: { commandRoute: cursorCommandRoute },
   [RUNNER_HARNESS.GEMINI]: { commandRoute: geminiCommandRoute },
-  [RUNNER_HARNESS.GROK_BUILD]: { commandRoute: () => COMMAND_ROUTE.WORDS },
 } as const satisfies Record<Harness, HarnessCommands>;
 
 export function commandRouteOf(

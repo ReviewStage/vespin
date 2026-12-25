@@ -1,8 +1,8 @@
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { WireValue } from "@repo/wire";
-import { Effect } from "effect";
-import { type HomeFile, LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
+import type { Effect } from "effect";
+import type { HomeFile, LaunchRefused, MachineLayout } from "../machine/agent-machine.js";
 import { claudeCodeMoments } from "../native-events/claude-code-moments.js";
 import { codexMoments } from "../native-events/codex-moments.js";
 import { cursorMoments } from "../native-events/cursor-moments.js";
@@ -12,7 +12,7 @@ import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { codexAdapter } from "./codex-sessions.js";
 import { cursorAdapter } from "./cursor-sessions.js";
 import { geminiAdapter } from "./gemini-sessions.js";
-import { type CommandRoute, HARNESS_COMMANDS } from "./harness-commands.js";
+import type { CommandRoute } from "./harness-commands.js";
 import type {
   HarnessAhead,
   LaunchConfig,
@@ -68,21 +68,6 @@ function adapterOf(
   );
 }
 
-const grokUnbuilt = () => Effect.fail(new LaunchRefused({ reason: "grok build unbuilt" }));
-
-const grokBuildUnbuilt = adapterOf(
-  RUNNER_HARNESS.GROK_BUILD,
-  () => [],
-  () => ({
-    harness: RUNNER_HARNESS.GROK_BUILD,
-    sessionsOnDisk: false,
-    launch: grokUnbuilt,
-    config: grokUnbuilt,
-    ahead: grokUnbuilt,
-    ...HARNESS_COMMANDS[RUNNER_HARNESS.GROK_BUILD],
-  }),
-);
-
 export const HARNESS_ADAPTERS = {
   [RUNNER_HARNESS.CLAUDE_CODE]: adapterOf(
     RUNNER_HARNESS.CLAUDE_CODE,
@@ -98,5 +83,4 @@ export const HARNESS_ADAPTERS = {
   [RUNNER_HARNESS.GEMINI]: adapterOf(RUNNER_HARNESS.GEMINI, geminiMoments, (options) =>
     geminiAdapter(options),
   ),
-  [RUNNER_HARNESS.GROK_BUILD]: grokBuildUnbuilt,
 } as const satisfies Record<Harness, HarnessAdapterOf>;

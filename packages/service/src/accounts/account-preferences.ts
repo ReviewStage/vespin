@@ -48,7 +48,7 @@ import {
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
 import {
-  type AccountOffer,
+  type AccountFastOffer,
   currentChoiceOf,
   ModelCatalog,
   offeredToAccount,
@@ -105,10 +105,10 @@ export interface AccountPreferenceSeams {
   homeWorkspaceOf: (userId: string) => AccountSeamEffect<string | undefined>;
   isWorkspaceMember: (userId: string, workspaceId: string) => AccountSeamEffect<boolean>;
   readCreatedAt: (userId: string) => AccountSeamEffect<Date | undefined>;
-  accountOffer: (
+  accountFastOffer: (
     userId: string,
     workspaceId: string,
-  ) => Effect.Effect<AccountOffer, TaskStoreFailure, DatabaseServices | ModelCatalog>;
+  ) => Effect.Effect<AccountFastOffer, TaskStoreFailure, DatabaseServices | ModelCatalog>;
   writePreferences: (
     userId: string,
     workspaceId: string | undefined,
@@ -183,7 +183,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(userId));
 
   if (home === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const accountOffered = yield* hostedStoreOrUnavailable(seams.accountOffer(userId, workspaceId));
+  const fastOffer = yield* hostedStoreOrUnavailable(seams.accountFastOffer(userId, workspaceId));
 
   const catalog = yield* (yield* ModelCatalog).read;
 
@@ -196,7 +196,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
     : [];
 
   const listed = withoutPersistent(
-    withCursorModels(offeredToAccount(catalog, accountOffered), cursorModels),
+    withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels),
   );
 
   const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, home, listed));

@@ -27,7 +27,6 @@ import {
   listProviderKeyRows,
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
-import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -51,6 +50,7 @@ import { hostVersionMeets } from "@repo/features/host-wire";
 import {
   type MacOffer,
   MODEL_PROVIDER,
+  MODEL_PROVIDERS,
   type ModelProvider,
   type TeammateMac,
 } from "@repo/features/models-wire";
@@ -68,7 +68,6 @@ import {
   planStopped,
   SUBSCRIPTION_KIND_PROVIDER,
 } from "@repo/features/provider-key-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import { Clock, Data, Duration, Effect, Option, type Redacted, Result } from "effect";
@@ -88,7 +87,7 @@ import {
   type HostedEnvironmentValues,
   PREVIEW_API_KEY_ENVIRONMENT,
 } from "../../environment.js";
-import { type AccountOffer, providerModelOf } from "../../providers/model-catalog.js";
+import { type AccountFastOffer, providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused } from "../machine/agent-machine.js";
 import { runsInSandbox, runsOnHostVm, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
@@ -288,7 +287,7 @@ const PREVIEW_PAYER = {
 type PreviewPayer = (typeof PREVIEW_PAYER)[keyof typeof PREVIEW_PAYER];
 
 const PAID_ON_PREVIEW_KEY_ALONE: ReadonlySet<ModelProvider> = new Set(
-  Object.values(MODEL_PROVIDER).filter((provider) => provider !== MODEL_PROVIDER.CURSOR),
+  MODEL_PROVIDERS.filter((provider) => provider !== MODEL_PROVIDER.CURSOR),
 );
 
 const previewPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -430,8 +429,6 @@ function macRunsProvider(device: Device, provider: ModelProvider): boolean {
       return runsCursor(device);
     case MODEL_PROVIDER.GOOGLE:
       return runsGemini(device);
-    case MODEL_PROVIDER.XAI:
-      return false;
   }
 }
 
@@ -502,7 +499,6 @@ const MISSING_HARNESS_REFUSAL = {
   [CONVERSATION_RUNTIME.CODEX]: LOCAL_AGENT_REFUSAL.CODEX,
   [CONVERSATION_RUNTIME.CURSOR]: LOCAL_AGENT_REFUSAL.CURSOR,
   [CONVERSATION_RUNTIME.GEMINI]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
-  [CONVERSATION_RUNTIME.GROK_BUILD]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
 } as const satisfies Record<NativeRuntime, LocalAgentRefusal>;
 
 const SETUP_REFUSAL = {
@@ -1146,11 +1142,11 @@ export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <
   });
 });
 
-export const accountOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const accountFastOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   read?: AccountKeyRows,
-): Effect.fn.Return<AccountOffer, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<AccountFastOffer, StoreFailure, DatabaseServices> {
   const rows = yield* keyRowsOf(userId, workspaceId, read);
 
   const anthropic = rows.find(
@@ -1158,8 +1154,5 @@ export const accountOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
       row.kind === PROVIDER_KEY_KIND.API_KEY && row.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC,
   )?.fastAccess;
 
-  return {
-    anthropic: anthropic ?? undefined,
-    grokBuild: yield* workspaceExperimentOn(workspaceId, EXPERIMENT.GROK_BUILD),
-  };
+  return { anthropic: anthropic ?? undefined };
 });

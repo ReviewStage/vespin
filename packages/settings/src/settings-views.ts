@@ -262,13 +262,10 @@ const HARNESS_SECTION = {
   [MODEL_PROVIDER.OPENAI]: SETTINGS_SECTION.CODEX,
   [MODEL_PROVIDER.CURSOR]: SETTINGS_SECTION.CURSOR,
   [MODEL_PROVIDER.GOOGLE]: SETTINGS_SECTION.GEMINI,
-  [MODEL_PROVIDER.XAI]: undefined,
-} as const satisfies Record<ModelProvider, SettingsSection | undefined>;
+} as const satisfies Record<ModelProvider, SettingsSection>;
 
 export function agentKeyLink(provider: ModelProvider | undefined): SettingsLink {
-  const section = provider === undefined ? undefined : HARNESS_SECTION[provider];
+  if (provider === undefined) return { page: SETTINGS_VIEW.AGENTS };
 
-  if (section === undefined) return { page: SETTINGS_VIEW.AGENTS };
-
-  return { page: SETTINGS_VIEW.AGENTS, section };
+  return { page: SETTINGS_VIEW.AGENTS, section: HARNESS_SECTION[provider] };
 }
