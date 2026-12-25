@@ -4,17 +4,17 @@ import {
   Data,
   Effect,
   Option,
-  Redacted,
+  type Redacted,
   Result,
   Schema,
   type Scope,
   Stream,
 } from "effect";
-import { WebSocket } from "ws";
-import { EXCESS_KEYS, unparsedWire, valueFromJsonText, type WireValue } from "../core.js";
-import { SOCKET_CLOSE_CODE, type VoiceFrame, voiceSocket } from "../http/socket.js";
-import { HOSTED_OPENAI_DEFAULTS } from "../providers/openai.js";
-import { LIVE_SESSION } from "./live-session.js";
+import type OpenAI from "openai";
+import type { ConnectClientEvent } from "openai/resources/live/sideband/sideband";
+import { SidebandWS } from "openai/resources/live/sideband/ws";
+import { EXCESS_KEYS, unparsedWire, type WireValue } from "../core.js";
+import { liveClient } from "./live-session.js";
 import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
 
 export const LIVE_SIDEBAND_EVENT = {
@@ -49,9 +49,12 @@ export interface LiveEvent {
   readonly body: WireValue;
 }
 
+type SidebandMessage =
+  ReturnType<SidebandWS["stream"]> extends AsyncIterable<infer Message> ? Message : never;
+
 interface LiveSideband {
   readonly events: Stream.Stream<LiveEvent>;
-  readonly send: (event: { readonly type: string }) => Effect.Effect<void>;
+  readonly send: (event: ConnectClientEvent) => Effect.Effect<void>;
 }
 
 export class SidebandRefused extends Data.TaggedError("SidebandRefused")<{
@@ -81,8 +84,11 @@ export function closedSeconds(event: LiveEvent): Option.Option<number> {
   return Result.isSuccess(read) ? Option.some(read.success.usage.seconds) : Option.none();
 }
 
-function eventOf(text: string): Option.Option<LiveEvent> {
-  const body = valueFromJsonText(text);
+function eventOf(message: SidebandMessage): Option.Option<LiveEvent> {
+  if (message.type !== "message") return Option.none();
+  const parsed: unknown = message.message;
+  // SAFETY: the SDK parsed this event from one JSON text frame, so it is a wire value.
+  const body = parsed as WireValue;
   const head = readEither(LiveEventHeadSchema, { excess: EXCESS_KEYS.DROP })(unparsedWire(body));
 
   if (Result.isFailure(head) || VIDEO_EVENT.test(head.success.type)) return Option.none();
@@ -90,63 +96,75 @@ function eventOf(text: string): Option.Option<LiveEvent> {
   return Option.some({ type: head.success.type, eventId: head.success.event_id, body });
 }
 
-export function liveEventsOf(frames: Stream.Stream<VoiceFrame>): Stream.Stream<LiveEvent> {
-  return Stream.filterMap(frames, (frame) => {
-    const event = "text" in frame ? eventOf(frame.text) : Option.none();
+function refusedCommand(message: SidebandMessage): Effect.Effect<void> {
+  if (message.type !== "error" || message.error.error === undefined) return Effect.void;
+  const { type, code, param } = message.error.error.error;
 
-    return Option.isSome(event) ? Result.succeed(event.value) : Result.fail(undefined);
-  });
+  return Effect.logWarning(
+    `GPT Live refused a voice call's event: ${type} ${code ?? "no code"} ${param ?? "no param"}`,
+  );
 }
 
-function attachUrl(sessionId: string): string {
-  const base = HOSTED_OPENAI_DEFAULTS.BASE_URL.replace(/^http/u, "ws");
+function liveEventsOf(messages: Stream.Stream<SidebandMessage>): Stream.Stream<LiveEvent> {
+  return messages.pipe(
+    Stream.tap(refusedCommand),
+    Stream.filterMap((message) => {
+      const event = eventOf(message);
 
-  return `${base}${LIVE_SESSION.PATH}/${encodeURIComponent(sessionId)}/attach`;
+      return Option.isSome(event) ? Result.succeed(event.value) : Result.fail(undefined);
+    }),
+  );
 }
 
-function openedSocket(
+interface OpenedSideband {
+  readonly sideband: SidebandWS;
+  readonly messages: AsyncIterable<SidebandMessage>;
+}
+
+function openedSideband(
+  client: OpenAI,
   sessionId: string,
-  key: Redacted.Redacted,
-): Effect.Effect<WebSocket, SidebandRefused> {
-  return Effect.callback<WebSocket, SidebandRefused>((resume) => {
-    const socket = new WebSocket(attachUrl(sessionId), {
-      headers: { Authorization: `Bearer ${Redacted.value(key)}` },
-      handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
-    });
-
-    socket.once("open", () => {
-      socket.pause();
-      resume(Effect.succeed(socket));
-    });
-    socket.once("unexpected-response", (_request, response) => {
-      socket.terminate();
-      resume(Effect.fail(new SidebandRefused({ status: response.statusCode })));
-    });
-    socket.once("error", () => resume(Effect.fail(new SidebandRefused({ status: undefined }))));
-
-    return Effect.sync(() => socket.terminate());
-  });
-}
-
-const attachOverWs = (
-  sessionId: string,
-  key: Redacted.Redacted,
-): Effect.Effect<LiveSideband, SidebandRefused, Scope.Scope> =>
-  Effect.gen(function* () {
-    const socket = yield* Effect.acquireRelease(openedSocket(sessionId, key), (open) =>
-      Effect.sync(() => open.close(SOCKET_CLOSE_CODE.NORMAL)),
+): Effect.Effect<OpenedSideband, SidebandRefused> {
+  return Effect.callback<OpenedSideband, SidebandRefused>((resume) => {
+    const sideband = new SidebandWS(
+      client,
+      { session_id: sessionId },
+      { handshakeTimeout: HANDSHAKE_TIMEOUT_MS },
     );
 
-    const frames = yield* voiceSocket(socket);
-    socket.resume();
+    const messages = sideband.stream();
+    const { platformSocket } = sideband.socket;
 
-    return {
-      events: liveEventsOf(frames.frames),
-      send: (event) => frames.send({ text: JSON.stringify(event) }),
-    };
+    platformSocket.once("open", () => resume(Effect.succeed({ sideband, messages })));
+    platformSocket.once("unexpected-response", (_request, response) => {
+      resume(Effect.fail(new SidebandRefused({ status: response.statusCode })));
+      platformSocket.terminate();
+    });
+    sideband.on("error", () => resume(Effect.fail(new SidebandRefused({ status: undefined }))));
+
+    return Effect.sync(() => platformSocket.terminate());
   });
+}
+
+export const attachSideband = (
+  client: OpenAI,
+  sessionId: string,
+): Effect.Effect<LiveSideband, SidebandRefused, Scope.Scope> =>
+  Effect.map(
+    Effect.acquireRelease(openedSideband(client, sessionId), ({ sideband }) =>
+      Effect.sync(() => sideband.close()),
+    ),
+    ({ sideband, messages }) => ({
+      events: liveEventsOf(Stream.orDie(Stream.fromAsyncIterable(messages, (cause) => cause))),
+      send: (event) => Effect.sync(() => sideband.send(event)),
+    }),
+  );
 
 export const LiveSidebands = Context.Reference<LiveSidebandsService>(
   "@repo/service/LiveSidebands",
-  { defaultValue: () => ({ attach: attachOverWs }) },
+  {
+    defaultValue: () => ({
+      attach: (sessionId, key) => attachSideband(liveClient(key), sessionId),
+    }),
+  },
 );

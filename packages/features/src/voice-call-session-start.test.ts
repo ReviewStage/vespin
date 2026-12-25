@@ -51,7 +51,7 @@ function call() {
 
   return {
     connected,
-    hear: (type: string) => events?.onMessage(JSON.stringify({ type })),
+    hear: (type: string) => events?.onEvent(type),
     closeChannel: () => events?.onChannelClosed(),
     state: () => state,
     failures,

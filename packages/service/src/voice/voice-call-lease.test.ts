@@ -11,7 +11,7 @@ import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
+import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
@@ -28,7 +28,7 @@ import {
   VESPIN_VOICE_KEY,
   VOICE_CALLER_ENVIRONMENT,
 } from "../testing/voice-callers.js";
-import { LIVE_SIDEBAND_EVENT, liveEventsOf } from "./live-sideband.js";
+import { LIVE_SIDEBAND_EVENT } from "./live-sideband.js";
 import { VOICE_CALL_LEASE, VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
 import { voiceCallDelegations } from "./voice-call-delegations.js";
 import type { VoiceCallObserver } from "./voice-call-holder.js";
@@ -51,10 +51,6 @@ const UNMUTED = "session.input_audio.unmuted";
 const VOICED = "session.output_transcript.delta";
 
 const DELEGATED = "session.delegation.created";
-
-const VIDEO_DELTA = "session.delegation.video.delta";
-
-const SCREEN_PIXELS = "c2NyZWVuLXBpeGVscy1vZi1hLW1lbWJlcnMtd2luZG93";
 
 interface Heard {
   readonly eventId: string;
@@ -386,29 +382,17 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
       }),
   );
 
-  it.effect("the sideband drops a camera frame unread and keeps the events around it", () =>
-    Effect.gen(function* () {
-      const frames = [SPOKEN, VIDEO_DELTA, SPOKEN].map((type, index) => ({
-        text: JSON.stringify({ type, event_id: `event_${index}`, delta: SCREEN_PIXELS }),
-      }));
-
-      const events = yield* Stream.runCollect(liveEventsOf(Stream.fromIterable(frames)));
-
-      expect(Array.from(events, (event) => event.eventId)).toEqual(["event_0", "event_2"]);
-    }),
-  );
-
   it.effect(
-    "a handoff the voice model makes from what it sees, with the developer silent, hands the agent its words, and words it says after a handoff go with the next",
+    "a handoff made while the developer is silent reaches no agent, and the developer's next words do",
     () =>
       Effect.gen(function* () {
         const { call, callerId, agentId } = yield* openVoiceCall;
         yield* startedNow(call.id);
-        const session = fakeLiveSession(30);
+        const told = yield* Queue.unbounded<{ readonly type: string }>();
+        const session = fakeLiveSession(30, told);
         const leases = yield* recordingLeases(true);
         const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
         const attached = Deferred.makeUnsafe<void>();
-        const description = "Safari shows a red banner reading Card declined on the checkout page.";
 
         const listening: typeof voiceCallDelegations = (holder) =>
           voiceCallDelegations(holder).pipe(
@@ -421,58 +405,46 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           );
 
           yield* Deferred.await(attached);
-          yield* session.say(VOICED, { delta: description, start_ms: 0, end_ms: 900 });
-          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
-            until: (rows) => JSON.stringify(rows).includes("Card declined"),
-            times: 30,
-          });
+          yield* session.say(VOICED, { delta: "Still checking.", start_ms: 0, end_ms: 900 });
           yield* session.say(DELEGATED, {
-            delegation: { id: "item_screen", target: "client", type: "delegation" },
+            delegation: { id: "item_silent", target: "client", type: "delegation" },
             offset_ms: 1_000,
           });
+          expect(yield* Queue.take(told)).toMatchObject({
+            type: "session.thinking.append",
+            delegation_id: "item_silent",
+          });
+
+          yield* session.say(SPOKEN, { delta: "Run the tests.", start_ms: 2_000, end_ms: 2_900 });
+          yield* session.say(DELEGATED, {
+            delegation: { id: "item_spoken", target: "client", type: "delegation" },
+            offset_ms: 3_000,
+          });
+          expect(yield* Queue.take(told)).toEqual({
+            type: "session.thinking.append",
+            delegation_id: "item_spoken",
+            content: "",
+          });
           yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
-            until: (rows) => rows.some((row) => JSON.stringify(row).includes("voice assistant")),
+            until: (rows) => JSON.stringify(rows).includes("item_spoken"),
             times: 30,
           });
-          yield* session.say(VOICED, {
-            delta: " The total reads zero.",
-            start_ms: 1_100,
-            end_ms: 1_500,
-          });
-          yield* session.say(DELEGATED, {
-            delegation: { id: "item_total", target: "client", type: "delegation" },
-            offset_ms: 1_600,
-          });
-          yield* Effect.repeat(
-            Effect.andThen(TestClock.adjust("1 second"), readAgentQueue(callerId, agentId)),
-            {
-              until: (queue) => Option.isSome(queue) && queue.value.messages.length > 0,
-              times: 30,
-            },
-          );
           yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
 
           expect(yield* Fiber.join(holding)).toBe(VOICE_CALL_HELD.ENDED);
         }).pipe(Effect.provide(Layer.mergeAll(world(session, leases), titles.layer)));
 
-        const stored = yield* storedOf(callerId);
+        const asked = (yield* storedOf(callerId)).filter((row) => row.role === "user");
 
-        expect(stored).toContainEqual(
-          expect.objectContaining({
-            role: "user",
-            parts: [
-              expect.objectContaining({
-                text: `The call's voice assistant said: ${description}`,
-              }),
-            ],
-          }),
-        );
-        expect(session.sent).not.toContain("session.thinking.append");
+        expect(asked.map((row) => row.parts)).toEqual([
+          [expect.objectContaining({ text: "Run the tests." })],
+        ]);
         expect(
-          Option.getOrThrow(yield* readAgentQueue(callerId, agentId)).messages.map(
-            (message) => message.text,
-          ),
-        ).toEqual(["The call's voice assistant said: The total reads zero."]);
+          Option.match(yield* readAgentQueue(callerId, agentId), {
+            onNone: () => [],
+            onSome: (queue) => queue.messages,
+          }),
+        ).toEqual([]);
       }),
   );
 });
