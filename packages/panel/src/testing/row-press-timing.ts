@@ -39,13 +39,14 @@ export function pressRow(startTime: number): void {
 }
 
 export function paintTimed(
-  timed: Pick<PerformanceEventTiming, "startTime" | "processingEnd">,
+  timed: Pick<PerformanceEventTiming, "startTime" | "processingEnd"> &
+    Partial<Pick<PerformanceEventTiming, "processingStart">>,
 ): void {
   const entry: PerformanceEventTiming = {
     name: "click",
     entryType: "event",
     startTime: timed.startTime,
-    processingStart: timed.startTime,
+    processingStart: timed.processingStart ?? timed.startTime,
     processingEnd: timed.processingEnd,
     duration: NEXT_PAINT_MS,
     cancelable: true,

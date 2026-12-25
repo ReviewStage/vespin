@@ -289,7 +289,13 @@ function notePress(timeStamp: number): void {
 }
 
 function pageOpenedBy(press: PressTimed, pagePaintedAt: number): PressPage | undefined {
-  return pagesNoted.find(({ at }) => at >= press.startTime && at <= pagePaintedAt)?.page;
+  const asked = placeDraws.find(
+    ({ askedAt }) => askedAt >= press.processingStart && askedAt <= press.processingEnd,
+  );
+
+  if (asked === undefined) return undefined;
+
+  return pagesNoted.find(({ at }) => at >= asked.askedAt && at <= pagePaintedAt)?.page;
 }
 
 function recordRowPress(press: PressTimed, pagePaintedAt: number): void {

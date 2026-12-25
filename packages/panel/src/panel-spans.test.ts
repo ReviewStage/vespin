@@ -6,9 +6,12 @@ import {
   installPanelSpanRecorder,
   notePlaceAsked,
   notePlaceDrawn,
+  notePlacePage,
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
   type PanelSpan,
+  PRESS_PAGE,
+  PRESS_PAGE_ATTRIBUTE,
 } from "./panel-spans.js";
 import { fakeEventTiming, paintTimed, pressRow } from "./testing/row-press-timing.js";
 
@@ -107,4 +110,38 @@ test("A press still ends at its page's paint when later navigations pass the rec
   const [span] = spans;
   assert.ok(span !== undefined);
   assert.ok((span.attributes()[PANEL_SPAN_ATTRIBUTE.PRESS_PAGE_WAIT] ?? 0) > 0);
+});
+
+test("A press made while an earlier press builds its page says what its own page was", async () => {
+  observeFrames();
+  let now = 1_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const spans: PanelSpan[] = [];
+  const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+
+  const built = { startTime: 1_000, processingEnd: 1_100 };
+  const queued = { startTime: 1_050, processingStart: 1_101, processingEnd: 1_110 };
+
+  pressRow(built.startTime);
+  notePlaceAsked();
+  now = 1_090;
+  notePlacePage(PRESS_PAGE.COLD);
+  notePlaceDrawn();
+
+  now = 1_102;
+  pressRow(queued.startTime);
+  notePlaceAsked();
+  now = 1_105;
+  notePlacePage(PRESS_PAGE.HELD);
+  notePlaceDrawn();
+
+  paintTimed(built);
+  paintTimed(queued);
+  await settled(spans);
+  uninstall();
+
+  assert.deepEqual(
+    spans.map((span) => span.attributes()[PRESS_PAGE_ATTRIBUTE]),
+    [PRESS_PAGE.COLD, PRESS_PAGE.HELD],
+  );
 });
