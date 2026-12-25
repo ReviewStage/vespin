@@ -5,7 +5,7 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import {
   GEMINI_PLAN_LOGIN,
   PROVIDER_KEY_KIND,
@@ -410,7 +410,12 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
 
   it.effect("a code answers with the keys of the workspace its login was started in", () =>
     Effect.gen(function* () {
-      const { owner, other, workspace, ask } = yield* openAccounts();
+      let includeEmail = true;
+
+      const { owner, other, workspace, ask } = yield* openAccounts(true, true, baseGiven, () =>
+        jsonResponse(includeEmail ? { email: "alice@example.com" } : {}),
+      );
+
       const db = yield* Database;
       const second = `org-${randomUUID()}`;
       const createdAt = new Date(Date.now() + 60_000);
@@ -444,6 +449,28 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         { id: kept[0]?.id, email: "alice@example.com", sources: [{ workspaceId: second }] },
       ]);
       expect((yield* ask(other, path, undefined, "GET")).text).not.toContain("alice@example.com");
+
+      includeEmail = false;
+      const earlier = yield* openWorkspace(owner);
+      const duplicate = yield* ask(owner, PATH.START, { workspaceId: earlier });
+      yield* ask(owner, PATH.CODE, { loginId: String(duplicate.body.loginId), code: CODE });
+      const grouped = yield* ask(owner, path, undefined, "GET");
+      expect(grouped.body.availableConnections).toMatchObject([
+        {
+          id: kept[0]?.id,
+          email: "alice@example.com",
+          sources: [{ workspaceId: second }, { workspaceId: earlier }],
+        },
+      ]);
+
+      const copied = yield* ask(owner, "/api/account/provider-keys/copy", {
+        workspaceId: workspace,
+        sourceWorkspaceId: second,
+        sourceCredentialId: kept[0]?.id,
+        providers: [PROVIDER_KEY_PROVIDER.GOOGLE],
+      });
+
+      expect(copied.body.subscriptions).toMatchObject([{ email: "alice@example.com" }]);
     }),
   );
 

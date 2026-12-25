@@ -1051,8 +1051,10 @@ const writeCopiedRow = SqlSchema.void({
   }),
   execute: (write) =>
     Database.use((db) => {
+      const { createdAt, usageAskedAt, ...saved } = savedColumns(write);
+
       const credential = {
-        ...savedColumns(write),
+        ...saved,
         status: write.status,
         statusAt: write.statusAt,
         limitResetsAt: write.limitResetsAt,
@@ -1065,6 +1067,7 @@ const writeCopiedRow = SqlSchema.void({
           .update(accountProviderKey)
           .set({
             ...credential,
+            accountEmail: sql`coalesce(${accountProviderKey.accountEmail}, ${write.accountEmail}::text)`,
             stopAtPercent: sql`least(${accountProviderKey.stopAtPercent}, ${write.stopAtPercent}::int)`,
           })
           .where(and(ofKind(write), eq(accountProviderKey.id, write.replaceId)));
@@ -1072,6 +1075,8 @@ const writeCopiedRow = SqlSchema.void({
 
       return db.insert(accountProviderKey).values({
         ...credential,
+        createdAt,
+        usageAskedAt,
         organizationId: write.workspaceId,
         userId: write.userId,
         provider: write.provider,
@@ -1146,9 +1151,21 @@ export function listOtherWorkspaceProviderKeys({
       const source = { workspaceId: row.workspaceId, workspaceName: row.workspaceName };
       const match = groups.find((group) => sameCredential(group.row, row, group.secret, secret));
 
-      if (match === undefined) groups.push({ row, secret, sources: [source] });
-      else if (!match.sources.some((entry) => entry.workspaceId === source.workspaceId))
+      if (match === undefined) {
+        groups.push({ row, secret, sources: [source] });
+      } else if (
+        match.row.label === null &&
+        match.row.accountEmail === null &&
+        row.accountEmail !== null
+      ) {
+        match.row = row;
+        match.sources = [
+          source,
+          ...match.sources.filter((entry) => entry.workspaceId !== source.workspaceId),
+        ];
+      } else if (!match.sources.some((entry) => entry.workspaceId === source.workspaceId)) {
         match.sources.push(source);
+      }
     }
 
     return groups.flatMap(({ row, sources }) => {

@@ -7,6 +7,7 @@ import {
   parseKeyRing,
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
+import { setPlanUsage } from "@repo/database/models/provider-key-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
@@ -1439,6 +1440,10 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           }
         }
 
+        const subscriptionId = copiedKeys.subscriptions?.[0]?.id;
+        expect.assert(subscriptionId);
+        yield* TestClock.adjust("1 second");
+        const asked = yield* DateTime.nowAsDate;
         const newerUsage = [{ usedPercent: 97, resetsAt }];
         const heard = new Date(now.getTime() + 1);
         yield* db
@@ -1457,6 +1462,8 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             ),
           );
 
+        yield* TestClock.adjust("1 second");
+
         const repaired = keysOf(
           yield* ask(
             request(owner, {
@@ -1472,6 +1479,23 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           usageHeardAt: heard.getTime(),
           stopAtPercent: 75,
         });
+
+        const refreshed = { usedPercent: 99, resetsAt };
+        yield* setPlanUsage({
+          userId: owner,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          window: refreshed,
+          subscriptionId,
+          savedBy: asked,
+          heardAt: asked,
+        });
+
+        const afterRefresh = keysOf(
+          yield* ask(request(owner, { query: `workspaceId=${targetWorkspaceId}` })),
+        );
+
+        expect(afterRefresh.subscriptions?.[0]?.usageWindows).toEqual([refreshed]);
 
         const otherCopyFromOtherOnly = yield* ask(
           request(owner, {
