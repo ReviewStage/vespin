@@ -1,8 +1,11 @@
+import { ACCOUNT_PATH } from "@repo/wire/account";
 import { AGENTS_PATH } from "@repo/wire/agents";
 import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
+import { EVENTS_PATH } from "@repo/wire/events";
 import { LATER_PATH } from "@repo/wire/later";
 import { REPOSITORY_PINS_PATH } from "@repo/wire/repository-pins";
 import { SLACK_MEMBER_TOKEN_PATH } from "@repo/wire/slack-member-token";
+import { SUPPORT_ACCESS_PATH } from "@repo/wire/support-access";
 import { TASK_SECTIONS_PATH } from "@repo/wire/task-sections";
 import { TASKS_PATH, WORKSPACES_PATH } from "@repo/wire/tasks";
 import { WORKSPACE_INVITATION_PATH } from "@repo/wire/workspace-invitations";
@@ -10,45 +13,15 @@ import { WORKSPACE_SLACK_BOT_PATH } from "@repo/wire/workspace-slack-bot";
 import { WORKSPACE_PATH } from "@repo/wire/workspaces";
 
 export const HOSTED_SERVICE_PATH = {
-  EVENTS: "/api/events",
+  EVENTS: EVENTS_PATH,
   FEEDBACK: "/api/feedback",
-  ACCOUNT_FEEDBACK: "/api/account/feedback",
-  ACCOUNT_PREFERENCES: "/api/account/preferences",
-  ACCOUNT_ACCESS: "/api/account/access",
-  ACCOUNT_ROLLOUTS: "/api/account/rollouts",
-  ACCOUNT_PROVIDER_KEYS: "/api/account/provider-keys",
-  ACCOUNT_PROVIDER_KEYS_COPY: "/api/account/provider-keys/copy",
-  ACCOUNT_SOUNDS: "/api/account/sounds",
-  ACCOUNT_SOUND_CHOICE: "/api/account/sounds/choice",
-  ACCOUNT_VIEW_CHOICES: "/api/account/view-choices",
-  ACCOUNT_SUBSCRIPTION_LABEL: "/api/account/provider-keys/label",
-  ACCOUNT_RESET_CREDIT: "/api/account/provider-keys/reset-credit",
-  ACCOUNT_PLAN_USAGE: "/api/account/provider-keys/usage",
-  ACCOUNT_SUBSCRIPTION_ORDER: "/api/account/provider-keys/order",
-  ACCOUNT_SUBSCRIPTION_STOP_AT: "/api/account/provider-keys/stop-at",
-  ACCOUNT_CHATGPT_DEVICE: "/api/account/chatgpt/device",
-  ACCOUNT_CHATGPT_DEVICE_POLL: "/api/account/chatgpt/device/poll",
-  ACCOUNT_CHATGPT_DEVICE_CANCEL: "/api/account/chatgpt/device/cancel",
-  ACCOUNT_GEMINI_PLAN_LOGIN: "/api/account/gemini/plan-login",
-  ACCOUNT_GEMINI_PLAN_LOGIN_POLL: "/api/account/gemini/plan-login/poll",
-  ACCOUNT_GEMINI_PLAN_LOGIN_CODE: "/api/account/gemini/plan-login/code",
-  ACCOUNT_GEMINI_PLAN_LOGIN_CANCEL: "/api/account/gemini/plan-login/cancel",
-  ACCOUNT_MEMORIES: "/api/account/memories",
-  ACCOUNT_ALLOWED_COMMANDS: "/api/account/allowed-commands",
-  ACCOUNT_MEMORIES_SEARCH: "/api/account/memories/search",
-  ACCOUNT_PUSH_DEVICES: "/api/account/push-devices",
-  ACCOUNT_PUSH_DEVICES_UNREGISTER: "/api/account/push-devices/unregister",
-  ACCOUNT_PUSH_DEVICES_STATUS: "/api/account/push-devices/status",
-  ACCOUNT_PUSH_DEVICES_NOTIFY: "/api/account/push-devices/notify",
-  ACCOUNT_LIVE_ACTIVITIES_START_TOKEN: "/api/account/live-activities/start-token",
-  ACCOUNT_LIVE_ACTIVITIES_ACTIVITY_TOKEN: "/api/account/live-activities/activity-token",
-  ACCOUNT_LIVE_ACTIVITIES_ENDED: "/api/account/live-activities/ended",
-  ACCOUNT_PRESENCE: "/api/account/presence",
-  ACCOUNT_TIME_ZONE: "/api/account/time-zone",
+  ACCOUNT_PREFERENCES: ACCOUNT_PATH.PREFERENCES,
+  ACCOUNT_ACCESS: ACCOUNT_PATH.ACCESS,
+  ACCOUNT_VIEW_CHOICES: ACCOUNT_PATH.VIEW_CHOICES,
   ACCOUNT_MCP_CLIENTS: "/api/account/mcp-clients",
   DICTATION: "/api/dictation",
   VOICE_SESSION: "/api/voice/session",
-  ACCOUNT_SUPPORT_ACCESS: "/api/account/support-access",
+  ACCOUNT_SUPPORT_ACCESS: SUPPORT_ACCESS_PATH,
   ACCOUNT_INTEGRATIONS: "/api/account/integrations",
   ACCOUNT_INTEGRATIONS_SETTLE: "/api/account/integrations/settle",
   ACCOUNT_INTEGRATIONS_GITHUB: "/api/account/integrations/github",
@@ -163,7 +136,6 @@ export const HOSTED_SERVICE_PATH = {
   AUTOMATIONS: AUTOMATIONS_PATH,
   AUTOMATION_WORKSPACE_RUNS: AUTOMATION_WORKSPACE_RUNS_PATH,
   INSTALLED_SKILLS: "/api/installed-skills",
-  MODELS: "/api/models",
   TASKS: TASKS_PATH,
   MEDIA_COMMENT_COUNTS: "/api/media/comments/counts",
   PAGE_COMMENT_COUNTS: "/api/pages/comments/counts",
@@ -198,14 +170,6 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_LINEAR_INSTALL: "/api/workspaces/linear/install",
   WORKSPACE_LINEAR_INSTALLATIONS: "/api/workspaces/linear/installations",
   WORKSPACE_LINEAR_DISCONNECT: "/api/workspaces/linear/disconnect",
-  BILLING_STATUS: "/api/workspaces/billing",
-  BILLING_MEMBERS: "/api/workspaces/billing/members",
-  BILLING_DAILY: "/api/workspaces/billing/daily",
-  BILLING_BREAKDOWN: "/api/workspaces/billing/breakdown",
-  BILLING_TOKENS: "/api/workspaces/billing/tokens",
-  BILLING_ACTIVITY: "/api/workspaces/billing/activity",
-  BILLING_SETUP: "/api/workspaces/billing/setup",
-  BILLING_PORTAL: "/api/workspaces/billing/portal",
   WORKSPACE_SLACK_BOT_INSTALL: WORKSPACE_SLACK_BOT_PATH.INSTALL,
   SLACK_OAUTH_CALLBACK: "/api/slack/oauth/callback",
   SLACK_MEMBER_TOKEN_CONNECT: SLACK_MEMBER_TOKEN_PATH.CONNECT,

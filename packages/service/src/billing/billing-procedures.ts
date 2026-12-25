@@ -1,5 +1,7 @@
+import { hostedOperations } from "@repo/features/contract";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   billingActivity,
   billingBreakdown,
@@ -18,37 +20,37 @@ export interface BillingProcedureSeams {
 export function billingProcedures(seams: BillingProcedureSeams) {
   const signedIn = hosted.billing.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    status: signedIn.status.effect(function* ({ input, context: { userId } }) {
+  return signedIn.router({
+    status: handle(hostedOperations["billing.status"], function* ({ input, userId }) {
       return yield* billingStatus(userId, input.workspaceId);
     }),
 
-    members: signedIn.members.effect(function* ({ input, context: { userId } }) {
+    members: handle(hostedOperations["billing.members"], function* ({ input, userId }) {
       return yield* billingMemberUsage(userId, input.workspaceId);
     }),
 
-    daily: signedIn.daily.effect(function* ({ input, context: { userId } }) {
+    daily: handle(hostedOperations["billing.daily"], function* ({ input, userId }) {
       return yield* billingDailyUsage(userId, input.workspaceId, input.month);
     }),
 
-    breakdown: signedIn.breakdown.effect(function* ({ input, context: { userId } }) {
+    breakdown: handle(hostedOperations["billing.breakdown"], function* ({ input, userId }) {
       return yield* billingBreakdown(userId, input.workspaceId, input.month);
     }),
 
-    tokens: signedIn.tokens.effect(function* ({ input, context: { userId } }) {
+    tokens: handle(hostedOperations["billing.tokens"], function* ({ input, userId }) {
       return yield* billingTokens(userId, input.workspaceId, input);
     }),
 
-    activity: signedIn.activity.effect(function* ({ input, context: { userId } }) {
+    activity: handle(hostedOperations["billing.activity"], function* ({ input, userId }) {
       return yield* billingActivity(userId, input.workspaceId, input);
     }),
 
-    setup: signedIn.setup.effect(function* ({ input, context: { userId } }) {
+    setup: handle(hostedOperations["billing.setup"], function* ({ input, userId }) {
       return yield* billingSetup(userId, input.workspaceId);
     }),
 
-    portal: signedIn.portal.effect(function* ({ input, context: { userId } }) {
+    portal: handle(hostedOperations["billing.portal"], function* ({ input, userId }) {
       return yield* billingPortal(userId, input.workspaceId);
     }),
-  };
+  });
 }

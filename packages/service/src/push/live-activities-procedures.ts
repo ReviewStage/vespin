@@ -4,6 +4,7 @@ import {
   type LiveActivityTokenKind,
   registerLiveActivityToken,
 } from "@repo/database/models/live-activity-store";
+import { hostedOperations } from "@repo/features/contract";
 import type { LiveActivityTokenRequest } from "@repo/features/live-activity-wire";
 import type { PushDeviceDoneAnswer } from "@repo/features/push-device-wire";
 import { Effect } from "effect";
@@ -14,6 +15,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "./live-activities.js";
 
 export interface LiveActivitiesProcedureSeams {
@@ -44,22 +46,28 @@ const registered = Effect.fnUntraced(function* (
 export function liveActivitiesProcedures(seams: LiveActivitiesProcedureSeams) {
   const signedIn = hosted.liveActivities.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    startToken: signedIn.startToken.effect(function* ({ input, context: { userId } }) {
-      const done = yield* registered(userId, input, LIVE_ACTIVITY_TOKEN.START);
-      yield* afterResponse(
-        "a launched phone's widget push",
-        refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
-      );
+  return signedIn.router({
+    startToken: handle(
+      hostedOperations["liveActivities.startToken"],
+      function* ({ input, userId }) {
+        const done = yield* registered(userId, input, LIVE_ACTIVITY_TOKEN.START);
+        yield* afterResponse(
+          "a launched phone's widget push",
+          refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
+        );
 
-      return done;
-    }),
+        return done;
+      },
+    ),
 
-    activityToken: signedIn.activityToken.effect(function* ({ input, context: { userId } }) {
-      return yield* registered(userId, input, LIVE_ACTIVITY_TOKEN.ACTIVITY);
-    }),
+    activityToken: handle(
+      hostedOperations["liveActivities.activityToken"],
+      function* ({ input, userId }) {
+        return yield* registered(userId, input, LIVE_ACTIVITY_TOKEN.ACTIVITY);
+      },
+    ),
 
-    ended: signedIn.ended.effect(function* ({ input, context: { userId } }) {
+    ended: handle(hostedOperations["liveActivities.ended"], function* ({ input, userId }) {
       yield* hostedStoreOrUnavailable(
         endLiveActivityOnPhone(
           userId,
@@ -70,5 +78,5 @@ export function liveActivitiesProcedures(seams: LiveActivitiesProcedureSeams) {
 
       return DONE;
     }),
-  };
+  });
 }

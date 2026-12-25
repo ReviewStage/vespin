@@ -3,7 +3,7 @@ import type { AccountAccessRow, AccountSeamEffect } from "@repo/database/models/
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { stampPresence } from "@repo/database/models/presence-store";
 import { CLIENT_PLATFORM, presentedClient } from "@repo/features/client-identity";
-import type { HostedContract } from "@repo/features/contract";
+import { type HostedContract, hostedOperations } from "@repo/features/contract";
 import type { PresenceDoneAnswer } from "@repo/features/presence-wire";
 import type { TimeZoneDoneAnswer } from "@repo/features/time-zone-wire";
 import {
@@ -21,7 +21,8 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, type HostedProcedureContext, hosted } from "../orpc/base.js";
+import { accountMiddleware, type HostedProcedureContext, hostedPart } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { readFlagsEffect } from "../providers/posthog.js";
 import {
   type AccountPreferenceSeams,
@@ -52,15 +53,15 @@ const TIME_ZONE_DONE: TimeZoneDoneAnswer = { done: true };
 export function accountProcedures(
   seams: AccountProcedureSeams,
 ): ContractedRouter<HostedContract["account"], HostedProcedureContext> {
-  const signedIn = hosted.account.use(accountMiddleware(seams.resolveUserId));
+  const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    preferences: signedIn.preferences.effect(function* ({ context, input }) {
-      return yield* readOwnPreferences(seams, context.userId, input?.workspaceId);
+  const own = signedIn.router({
+    preferences: handle(hostedOperations["account.preferences"], function* ({ input, userId }) {
+      return yield* readOwnPreferences(seams, userId, input?.workspaceId);
     }),
 
-    access: signedIn.access.effect(function* ({ context }) {
-      const access = yield* hostedStoreOrUnavailable(seams.readAccess(context.userId));
+    access: handle(hostedOperations["account.access"], function* ({ userId }) {
+      const access = yield* hostedStoreOrUnavailable(seams.readAccess(userId));
       const now = yield* Clock.currentTimeMillis;
 
       return {
@@ -69,17 +70,17 @@ export function accountProcedures(
       };
     }),
 
-    rollouts: signedIn.rollouts.effect(function* ({ context }) {
+    rollouts: handle(hostedOperations["account.rollouts"], function* ({ userId, request }) {
       const environment = yield* HostedEnvironment;
       const key = environment.posthogProjectApiKey;
 
       if (key === undefined) return {};
-      const client = presentedClient(context.request.headers);
+      const client = presentedClient(request.headers);
 
       const rollouts = yield* readFlagsEffect(
         {
           api_key: Redacted.value(key),
-          distinct_id: context.userId,
+          distinct_id: userId,
           person_properties:
             client === undefined ? {} : { platform: client.platform, app_version: client.version },
         },
@@ -89,49 +90,58 @@ export function accountProcedures(
       return rollouts === undefined ? {} : { rollouts };
     }),
 
-    active: signedIn.active.effect(function* ({ context }) {
-      yield* hostedStoreOrUnavailable(stampPresence(context.userId));
-      yield* idleCheckInsResumed(context.userId);
+    active: handle(hostedOperations["account.active"], function* ({ userId }) {
+      yield* hostedStoreOrUnavailable(stampPresence(userId));
+      yield* idleCheckInsResumed(userId);
 
       return PRESENCE_DONE;
     }),
 
-    writeTimeZone: signedIn.writeTimeZone.effect(function* ({ context, input }) {
-      yield* hostedStoreOrUnavailable(writeAccountTimeZone(context.userId, input.timeZone));
+    writeTimeZone: handle(hostedOperations["account.writeTimeZone"], function* ({ input, userId }) {
+      yield* hostedStoreOrUnavailable(writeAccountTimeZone(userId, input.timeZone));
 
       return TIME_ZONE_DONE;
     }),
 
-    writePreferences: signedIn.writePreferences.effect(function* ({ context, input }) {
-      const asked = input.newAgentServersOff;
+    writePreferences: handle(
+      hostedOperations["account.writePreferences"],
+      function* ({ input, userId }) {
+        const asked = input.newAgentServersOff;
 
-      if (!Predicate.isString(asked) || !isNewAgentServersOffJson(asked))
-        return yield* writeOwnPreferences(seams, context.userId, input);
+        if (!Predicate.isString(asked) || !isNewAgentServersOffJson(asked))
+          return yield* writeOwnPreferences(seams, userId, input);
 
-      return yield* writeOwnPreferences(seams, context.userId, {
-        ...input,
-        newAgentServersOff: newAgentServersOffJsonOf(newAgentServersOffFrom(asked)),
-      });
-    }),
+        return yield* writeOwnPreferences(seams, userId, {
+          ...input,
+          newAgentServersOff: newAgentServersOffJsonOf(newAgentServersOffFrom(asked)),
+        });
+      },
+    ),
 
-    sendFeedback: signedIn.sendFeedback.effect(function* ({ context, input }) {
-      const cli = presentedClient(context.request.headers)?.platform === CLIENT_PLATFORM.CLI;
-      const door = cli ? AGENT_FEEDBACK_DOOR.CLI : AGENT_FEEDBACK_DOOR.API;
+    sendFeedback: handle(
+      hostedOperations["account.sendFeedback"],
+      function* ({ input, userId, request }) {
+        const cli = presentedClient(request.headers)?.platform === CLIENT_PLATFORM.CLI;
+        const door = cli ? AGENT_FEEDBACK_DOOR.CLI : AGENT_FEEDBACK_DOOR.API;
 
-      const answer = yield* hostedStoreOrUnavailable(
-        sendAgentFeedback(context.userId, input.feedback, door),
-      );
+        const answer = yield* hostedStoreOrUnavailable(
+          sendAgentFeedback(userId, input.feedback, door),
+        );
 
-      switch (answer.kind) {
-        case AGENT_FEEDBACK.NO_ACCOUNT:
-          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-        case AGENT_FEEDBACK.UNDELIVERED:
-          return yield* Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR);
-        case AGENT_FEEDBACK.SENT:
-          return { delivered: true as const };
-      }
-    }),
+        switch (answer.kind) {
+          case AGENT_FEEDBACK.NO_ACCOUNT:
+            return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+          case AGENT_FEEDBACK.UNDELIVERED:
+            return yield* Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR);
+          case AGENT_FEEDBACK.SENT:
+            return { delivered: true as const };
+        }
+      },
+    ),
+  });
 
+  return {
+    ...own,
     ...providerKeysProcedures(seams),
     ...memoriesProcedures(seams),
     ...soundsProcedures(seams),

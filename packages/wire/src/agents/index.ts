@@ -58,6 +58,8 @@ export {
   agentRunsOnRequestSchema,
 } from "./agent-machine.js";
 
+export { AGENT_PAYER } from "./agent-payer.js";
+
 export {
   type AgentSandbox,
   agentSandboxSchema,
@@ -119,7 +121,13 @@ export {
   billingRequiredDataSchema,
 } from "./billing-refusal.js";
 
-export { DEVICE_KIND, DEVICE_PLATFORM, type DevicePlatform } from "./device.js";
+export {
+  DEVICE_KIND,
+  DEVICE_PLATFORM,
+  DEVICE_SETUP,
+  DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DevicePlatform,
+} from "./device.js";
 
 export {
   LOCAL_AGENT_REFUSAL,
@@ -148,7 +156,6 @@ export {
 export {
   CONTEXT_WINDOW,
   type ContextWindow,
-  choiceTextSchema,
   contextWindowSchema,
   type ModelChoice,
   modelChoiceSchema,

@@ -5,6 +5,7 @@ import {
   removeSound,
   renameSound,
 } from "@repo/database/models/account-sounds";
+import { hostedOperations } from "@repo/features/contract";
 import { SOUND_CLIP_QUERY, soundClipOfDataUrl } from "@repo/features/sound-clip-wire";
 import { Effect, Option } from "effect";
 import { Base64 } from "effect/encoding";
@@ -13,7 +14,8 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, hosted } from "../orpc/base.js";
+import { accountMiddleware, hostedPart } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 
 export interface SoundsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -22,12 +24,12 @@ export interface SoundsProcedureSeams {
 const GONE = { sound: null } as const;
 
 export function soundsProcedures(seams: SoundsProcedureSeams) {
-  const signedIn = hosted.account.use(accountMiddleware(seams.resolveUserId));
+  const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    sound: signedIn.sound.effect(function* ({ context, input }) {
+  return signedIn.router({
+    sound: handle(hostedOperations["account.sound"], function* ({ input, userId }) {
       const kept = yield* hostedStoreOrUnavailable(
-        readSoundClip(context.userId, input[SOUND_CLIP_QUERY.ID]),
+        readSoundClip(userId, input[SOUND_CLIP_QUERY.ID]),
       );
 
       return {
@@ -42,22 +44,18 @@ export function soundsProcedures(seams: SoundsProcedureSeams) {
       };
     }),
 
-    addSound: signedIn.addSound.effect(function* ({ context, input }) {
+    addSound: handle(hostedOperations["account.addSound"], function* ({ input, userId }) {
       const clip = soundClipOfDataUrl(input.clip);
 
       if (clip === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-      const sound = yield* hostedStoreOrUnavailable(
-        addSound(context.userId, input.name, clip, input.slot),
-      );
+      const sound = yield* hostedStoreOrUnavailable(addSound(userId, input.name, clip, input.slot));
 
       return { sound };
     }),
 
-    renameSound: signedIn.renameSound.effect(function* ({ context, input }) {
-      const renamed = yield* hostedStoreOrUnavailable(
-        renameSound(context.userId, input.id, input.name),
-      );
+    renameSound: handle(hostedOperations["account.renameSound"], function* ({ input, userId }) {
+      const renamed = yield* hostedStoreOrUnavailable(renameSound(userId, input.id, input.name));
 
       return Option.match(renamed, {
         onNone: () => GONE,
@@ -65,20 +63,16 @@ export function soundsProcedures(seams: SoundsProcedureSeams) {
       });
     }),
 
-    removeSound: signedIn.removeSound.effect(function* ({ context, input }) {
-      yield* hostedStoreOrUnavailable(
-        removeSound(context.userId, input.query[SOUND_CLIP_QUERY.ID]),
-      );
+    removeSound: handle(hostedOperations["account.removeSound"], function* ({ input, userId }) {
+      yield* hostedStoreOrUnavailable(removeSound(userId, input.query[SOUND_CLIP_QUERY.ID]));
 
       return GONE;
     }),
 
-    chooseSound: signedIn.chooseSound.effect(function* ({ context, input }) {
-      const chosen = yield* hostedStoreOrUnavailable(
-        chooseSound(context.userId, input.slot, input.id),
-      );
+    chooseSound: handle(hostedOperations["account.chooseSound"], function* ({ input, userId }) {
+      const chosen = yield* hostedStoreOrUnavailable(chooseSound(userId, input.slot, input.id));
 
       return { slot: input.slot, ...chosen };
     }),
-  };
+  });
 }

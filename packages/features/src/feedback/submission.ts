@@ -1,4 +1,5 @@
 import { isRecord, isWireString, type UnparsedWireValue } from "@repo/wire";
+import { FEEDBACK_MESSAGE_MAX_CHARS } from "@repo/wire/account";
 import { Option, Schema } from "effect";
 import { PICTURE_TYPE, type PictureType } from "../picture-wire.js";
 
@@ -21,7 +22,7 @@ export function isFeedbackImageType(value: UnparsedWireValue): value is Feedback
 }
 
 export const FEEDBACK_LIMITS = {
-  MESSAGE_MAX_LENGTH: 8_000,
+  MESSAGE_MAX_LENGTH: FEEDBACK_MESSAGE_MAX_CHARS,
   NAME_MAX_LENGTH: 120,
   EMAIL_MAX_LENGTH: 254,
   MAX_IMAGES: 3,

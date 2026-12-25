@@ -20,6 +20,7 @@ import {
   AGENT_FAILURE,
   AGENT_MACHINE,
   AGENT_OWNER,
+  AGENT_PAYER,
   AGENT_STATUS,
   type AgentFailure,
   type AgentMachineKind,
@@ -82,6 +83,7 @@ export {
   AGENT_BRIEF,
   AGENT_KIND,
   AGENT_OWNER,
+  AGENT_PAYER,
   AGENT_RUNTIME,
   AGENT_SOURCE,
   type AgentArchivedBy,
@@ -166,15 +168,6 @@ export const AGENT_AUTHOR = {
 } as const;
 
 export type AgentAuthor = (typeof AGENT_AUTHOR)[keyof typeof AGENT_AUTHOR];
-
-export const AGENT_PAYER = {
-  CLAUDE_SUBSCRIPTION: "claude_plan",
-  CHATGPT_SUBSCRIPTION: "chatgpt_plan",
-  GEMINI_SUBSCRIPTION: "gemini_plan",
-  API_KEY: "api_key",
-  APP: "app",
-  MAC_SIGN_IN: "mac_sign_in",
-} as const;
 
 export type AgentPayer = (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER];
 

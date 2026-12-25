@@ -5,6 +5,7 @@ import {
   unregisterPushDevice,
 } from "@repo/database/models/push-device-store";
 import { presentedClient } from "@repo/features/client-identity";
+import { hostedOperations } from "@repo/features/contract";
 import type { PushDeviceDoneAnswer } from "@repo/features/push-device-wire";
 import { Effect, Option } from "effect";
 import {
@@ -13,6 +14,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { refreshLiveActivitiesAfterResponse } from "./live-activities.js";
 
 export interface PushDevicesProcedureSeams {
@@ -24,22 +26,25 @@ const DONE: PushDeviceDoneAnswer = { done: true };
 export function pushDevicesProcedures(seams: PushDevicesProcedureSeams) {
   const signedIn = hosted.pushDevices.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    register: signedIn.register.effect(function* ({ input, context: { userId, request } }) {
-      const client = presentedClient(request.headers);
-      yield* hostedStoreOrUnavailable(
-        registerPushDevice(userId, {
-          token: input.token.toLowerCase(),
-          environment: input.environment,
-          bundleId: input.bundleId,
-          ...(client === undefined ? undefined : { apiVersion: client.apiVersion }),
-        }),
-      );
+  return signedIn.router({
+    register: handle(
+      hostedOperations["pushDevices.register"],
+      function* ({ input, userId, request }) {
+        const client = presentedClient(request.headers);
+        yield* hostedStoreOrUnavailable(
+          registerPushDevice(userId, {
+            token: input.token.toLowerCase(),
+            environment: input.environment,
+            bundleId: input.bundleId,
+            ...(client === undefined ? undefined : { apiVersion: client.apiVersion }),
+          }),
+        );
 
-      return DONE;
-    }),
+        return DONE;
+      },
+    ),
 
-    unregister: signedIn.unregister.effect(function* ({ input, context: { userId } }) {
+    unregister: handle(hostedOperations["pushDevices.unregister"], function* ({ input, userId }) {
       yield* hostedStoreOrUnavailable(
         unregisterPushDevice(userId, {
           token: input.token.toLowerCase(),
@@ -50,7 +55,7 @@ export function pushDevicesProcedures(seams: PushDevicesProcedureSeams) {
       return DONE;
     }),
 
-    status: signedIn.status.effect(function* ({ input, context: { userId } }) {
+    status: handle(hostedOperations["pushDevices.status"], function* ({ input, userId }) {
       const standing = yield* hostedStoreOrUnavailable(
         readPushDeviceStatus(userId, {
           token: input.token.toLowerCase(),
@@ -63,7 +68,7 @@ export function pushDevicesProcedures(seams: PushDevicesProcedureSeams) {
       return standing.value;
     }),
 
-    notify: signedIn.notify.effect(function* ({ input, context: { userId } }) {
+    notify: handle(hostedOperations["pushDevices.notify"], function* ({ input, userId }) {
       const held = yield* hostedStoreOrUnavailable(
         setPushDeviceNotify(
           userId,
@@ -77,5 +82,5 @@ export function pushDevicesProcedures(seams: PushDevicesProcedureSeams) {
 
       return DONE;
     }),
-  };
+  });
 }

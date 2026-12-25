@@ -48,7 +48,7 @@ type OperationClient<Table extends OperationTable, Failure, Requirements> = {
 
 export function operationCall<Input, Output, Failure, Requirements>(
   operation: AnsweredOnce & {
-    readonly input?: Schema.Codec<Input, unknown>;
+    readonly input?: Schema.Codec<Input, unknown> | undefined;
     readonly output: Schema.Codec<Output, unknown>;
   },
   transport: OperationTransport<Failure, Requirements>,

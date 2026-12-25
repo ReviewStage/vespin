@@ -1,10 +1,6 @@
 import { dropChatGptDeviceLogin } from "@repo/database/models/chatgpt-device-login-store";
 import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
-import {
-  type KeyRing,
-  openProviderKey,
-  sealProviderKey,
-} from "@repo/database/models/provider-key-seal";
+import { openProviderKey, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import {
   copyProviderKeysToWorkspace,
   type KeysReader,
@@ -19,6 +15,7 @@ import {
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { hostedOperations } from "@repo/features/contract";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import {
   type AvailableConnection,
@@ -59,7 +56,8 @@ import {
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
-import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hostedKeyRing, hostedPart, keyRingMiddleware } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
   checkProviderKey,
@@ -185,13 +183,13 @@ export const keysWorkspaceOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const readerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: { readonly userId: string; readonly ring: KeyRing },
+  userId: string,
   asked: string | undefined,
 ) {
   const reader: KeysReader = {
-    userId: context.userId,
-    ring: context.ring,
-    workspaceId: yield* keysWorkspaceOf(context.userId, asked),
+    userId,
+    ring: yield* hostedKeyRing,
+    workspaceId: yield* keysWorkspaceOf(userId, asked),
   };
 
   return reader;
@@ -354,13 +352,13 @@ const rejectedKey = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
-  context: { readonly userId: string; readonly ring: KeyRing },
+  userId: string,
   polled: GeminiPlanPoll,
 ) {
   if (polled.connectedNow) {
     yield* recordServerEvent(
       SERVER_EVENT.PROVIDER_KEY_CREATE,
-      { userId: context.userId },
+      { userId },
       { provider: PROVIDER_KEY_PROVIDER.GOOGLE },
     );
   }
@@ -370,7 +368,7 @@ const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (polled.outcome === GEMINI_PLAN_LOGIN.CONNECTED) {
     return {
       ...answered,
-      keys: yield* keysAnswer(yield* readerOf(context, polled.workspaceId)),
+      keys: yield* keysAnswer(yield* readerOf(userId, polled.workspaceId)),
     };
   }
 
@@ -381,56 +379,93 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
   const brake = createRateBrake(SAVE_BRAKE);
   const pollBrake = createRateBrake(DEVICE_POLL_BRAKE);
   const signingKeys = chatGptSigningKeys();
-  const keyed = hosted.account.use(accountMiddleware(seams.resolveUserId)).use(keyRingMiddleware);
+  const keyed = hostedPart.use(accountMiddleware(seams.resolveUserId)).use(keyRingMiddleware);
 
-  return {
-    providerKeys: keyed.providerKeys.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input?.workspaceId);
+  return keyed.router({
+    providerKeys: handle(hostedOperations["account.providerKeys"], function* ({ input, userId }) {
+      const reader = yield* readerOf(userId, input?.workspaceId);
       yield* readChatGptUsage(reader.userId, reader.workspaceId, reader.ring);
 
       return yield* keysAnswer(reader);
     }),
 
-    saveProviderKey: keyed.saveProviderKey.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.workspaceId);
-      const { userId, workspaceId, ring } = reader;
-      const { provider } = input;
-      const kind = input.kind ?? PROVIDER_KEY_KIND.API_KEY;
-      const key = Redacted.make(input.key);
+    saveProviderKey: handle(
+      hostedOperations["account.saveProviderKey"],
+      function* ({ input, userId }) {
+        const reader = yield* readerOf(userId, input.workspaceId);
+        const { workspaceId, ring } = reader;
+        const { provider } = input;
+        const kind = input.kind ?? PROVIDER_KEY_KIND.API_KEY;
+        const key = Redacted.make(input.key);
 
-      const written = yield* writtenBaseUrl({ ...input, kind });
+        const written = yield* writtenBaseUrl({ ...input, kind });
 
-      const baseUrl =
-        written === undefined ? yield* keptBaseUrl(reader, { ...input, kind }) : written;
+        const baseUrl =
+          written === undefined ? yield* keptBaseUrl(reader, { ...input, kind }) : written;
 
-      if (baseUrl === null && input.key.length < PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
-
-      if (!(yield* brake.check(userId))) {
-        return yield* rejectedKey(reader, {
-          provider,
-          kind,
-          rejection: PROVIDER_KEY_REJECTION.TOO_MANY_TRIES,
-        });
-      }
-
-      if (kind !== PROVIDER_KEY_KIND.API_KEY) {
-        const refused = subscriptionRefusalOf(provider, kind, key);
-
-        if (refused !== undefined) {
-          return yield* rejectedKey(reader, { provider, kind, rejection: refused });
+        if (baseUrl === null && input.key.length < PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS) {
+          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
         }
 
-        const now = yield* DateTime.nowAsDate;
-        const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
+        if (!(yield* brake.check(userId))) {
+          return yield* rejectedKey(reader, {
+            provider,
+            kind,
+            rejection: PROVIDER_KEY_REJECTION.TOO_MANY_TRIES,
+          });
+        }
 
-        const placement = {
-          ...(input.subscriptionId === undefined
-            ? undefined
-            : { subscriptionId: input.subscriptionId }),
-          ...(input.add === undefined ? undefined : { add: input.add }),
-        };
+        if (kind !== PROVIDER_KEY_KIND.API_KEY) {
+          const refused = subscriptionRefusalOf(provider, kind, key);
+
+          if (refused !== undefined) {
+            return yield* rejectedKey(reader, { provider, kind, rejection: refused });
+          }
+
+          const now = yield* DateTime.nowAsDate;
+          const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
+
+          const placement = {
+            ...(input.subscriptionId === undefined
+              ? undefined
+              : { subscriptionId: input.subscriptionId }),
+            ...(input.add === undefined ? undefined : { add: input.add }),
+          };
+
+          yield* hostedStoreOrUnavailable(
+            saveProviderKey({
+              userId,
+              workspaceId,
+              provider,
+              kind,
+              sealed,
+              hint: providerKeyHint(key),
+              fastAccess: null,
+              now,
+              placement,
+            }),
+          );
+          yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+          yield* settleProviderKeyAsks(userId, workspaceId, provider);
+
+          return yield* keysAnswer(reader);
+        }
+
+        if (baseUrl === null && spelledForOther(provider, key)) {
+          return yield* rejectedKey(reader, {
+            provider,
+            kind,
+            rejection: PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
+          });
+        }
+
+        const planRequired =
+          provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
+
+        const checked = baseUrl === null ? yield* checkProviderKey(provider, key) : {};
+
+        const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
+        const now = yield* DateTime.nowAsDate;
 
         yield* hostedStoreOrUnavailable(
           saveProviderKey({
@@ -439,340 +474,352 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
             provider,
             kind,
             sealed,
-            hint: providerKeyHint(key),
-            fastAccess: null,
+            hint: baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
+            fastAccess: checked.fastAccess ?? null,
             now,
-            placement,
+            placement: {
+              ...(input.subscriptionId === undefined
+                ? undefined
+                : { subscriptionId: input.subscriptionId }),
+              baseUrl,
+              status: planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused,
+            },
           }),
         );
+
         yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
         yield* settleProviderKeyAsks(userId, workspaceId, provider);
 
         return yield* keysAnswer(reader);
-      }
+      },
+    ),
 
-      if (baseUrl === null && spelledForOther(provider, key)) {
-        return yield* rejectedKey(reader, {
-          provider,
-          kind,
-          rejection: PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
-        });
-      }
+    copyProviderKeys: handle(
+      hostedOperations["account.copyProviderKeys"],
+      function* ({ input, userId }) {
+        const ring = yield* hostedKeyRing;
+        const { workspaceId, sourceWorkspaceId } = input;
 
-      const planRequired =
-        provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
+        if (sourceWorkspaceId === workspaceId) {
+          return yield* keysAnswer(yield* readerOf(userId, workspaceId));
+        }
 
-      const checked = baseUrl === null ? yield* checkProviderKey(provider, key) : {};
+        const now = yield* DateTime.nowAsDate;
 
-      const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
-      const now = yield* DateTime.nowAsDate;
-
-      yield* hostedStoreOrUnavailable(
-        saveProviderKey({
-          userId,
-          workspaceId,
-          provider,
-          kind,
-          sealed,
-          hint: baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
-          fastAccess: checked.fastAccess ?? null,
-          now,
-          placement: {
-            ...(input.subscriptionId === undefined
-              ? undefined
-              : { subscriptionId: input.subscriptionId }),
-            baseUrl,
-            status: planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused,
-          },
-        }),
-      );
-
-      yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
-      yield* settleProviderKeyAsks(userId, workspaceId, provider);
-
-      return yield* keysAnswer(reader);
-    }),
-
-    copyProviderKeys: keyed.copyProviderKeys.effect(function* ({ context, input }) {
-      const { userId, ring } = context;
-      const { workspaceId, sourceWorkspaceId } = input;
-
-      if (sourceWorkspaceId === workspaceId) {
-        return yield* keysAnswer(yield* readerOf(context, workspaceId));
-      }
-
-      const now = yield* DateTime.nowAsDate;
-
-      const result = yield* hostedStoreOrUnavailable(
-        copyProviderKeysToWorkspace({ ...input, userId, ring, now }),
-      );
-
-      if (Option.isNone(result)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      const { copied, connected } = result.value;
-
-      for (const provider of copied) {
-        yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
-      }
-
-      for (const provider of connected) {
-        yield* settleProviderKeyAsks(userId, workspaceId, provider);
-      }
-
-      return {
-        ...(yield* keysAnswer({ userId, workspaceId, ring })),
-        connectedFromSource: connected,
-      };
-    }),
-
-    removeProviderKey: keyed.removeProviderKey.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.query.workspaceId);
-      const { userId, workspaceId, ring } = reader;
-      const kind = input.query.kind ?? PROVIDER_KEY_KIND.API_KEY;
-      const { subscriptionId } = input.query;
-
-      if (
-        kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH &&
-        input.query.provider === SUBSCRIPTION_KIND_PROVIDER[kind]
-      ) {
-        const confirmed = yield* hostedStoreOrUnavailable(
-          removeChatGptCredentials(userId, workspaceId, ring, subscriptionId),
+        const result = yield* hostedStoreOrUnavailable(
+          copyProviderKeysToWorkspace({ ...input, userId, ring, now }),
         );
 
-        return yield* keysAnswer(reader, undefined, !confirmed);
-      }
+        if (Option.isNone(result)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        const { copied, connected } = result.value;
 
-      if (kind === PROVIDER_KEY_KIND.GEMINI_PLAN) {
+        for (const provider of copied) {
+          yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+        }
+
+        for (const provider of connected) {
+          yield* settleProviderKeyAsks(userId, workspaceId, provider);
+        }
+
+        return {
+          ...(yield* keysAnswer({ userId, workspaceId, ring })),
+          connectedFromSource: connected,
+        };
+      },
+    ),
+
+    removeProviderKey: handle(
+      hostedOperations["account.removeProviderKey"],
+      function* ({ input, userId }) {
+        const reader = yield* readerOf(userId, input.query.workspaceId);
+        const { workspaceId, ring } = reader;
+        const kind = input.query.kind ?? PROVIDER_KEY_KIND.API_KEY;
+        const { subscriptionId } = input.query;
+
+        if (
+          kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH &&
+          input.query.provider === SUBSCRIPTION_KIND_PROVIDER[kind]
+        ) {
+          const confirmed = yield* hostedStoreOrUnavailable(
+            removeChatGptCredentials(userId, workspaceId, ring, subscriptionId),
+          );
+
+          return yield* keysAnswer(reader, undefined, !confirmed);
+        }
+
+        if (kind === PROVIDER_KEY_KIND.GEMINI_PLAN) {
+          yield* hostedStoreOrUnavailable(
+            geminiPlanLoginsDropped(userId, workspaceId, subscriptionId),
+          );
+        }
+
         yield* hostedStoreOrUnavailable(
-          geminiPlanLoginsDropped(userId, workspaceId, subscriptionId),
+          removeProviderKey(userId, workspaceId, input.query.provider, kind, subscriptionId),
         );
-      }
 
-      yield* hostedStoreOrUnavailable(
-        removeProviderKey(userId, workspaceId, input.query.provider, kind, subscriptionId),
-      );
+        return yield* keysAnswer(reader);
+      },
+    ),
 
-      return yield* keysAnswer(reader);
-    }),
-
-    setProviderKeyForAgents: keyed.setProviderKeyForAgents.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.workspaceId);
-      yield* hostedStoreOrUnavailable(
-        setProviderKeyForAgents(
-          reader.userId,
-          reader.workspaceId,
-          input.provider,
-          input.kind,
-          input.forAgents,
-          input.subscriptionId,
-        ),
-      );
-
-      return yield* keysAnswer(reader);
-    }),
-
-    useResetCredit: keyed.useResetCredit.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.workspaceId);
-
-      const outcome = yield* spentResetCredit(
-        reader.userId,
-        reader.workspaceId,
-        reader.ring,
-        input.subscriptionId,
-        input.idempotencyKey,
-      );
-
-      const keys = yield* keysAnswer(reader);
-
-      return Option.isNone(outcome) ? keys : { ...keys, resetCredit: outcome.value };
-    }),
-
-    refreshPlanUsage: keyed.refreshPlanUsage.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.workspaceId);
-      const { userId, workspaceId, ring } = reader;
-
-      const [codex, claude] = yield* hostedStoreOrUnavailable(
-        Effect.all([
-          listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
-          listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
-        ]),
-      );
-
-      const mine = (row: ProviderKeyRow) => row.id === input.subscriptionId;
-      const codexPlan = codex.find(mine);
-      const claudePlan = claude.find(mine);
-
-      if (codexPlan !== undefined) yield* rereadPlanUsage(userId, ring, codexPlan);
-
-      if (claudePlan !== undefined) yield* rereadClaudeUsage(userId, ring, claudePlan);
-
-      return yield* keysAnswer(reader);
-    }),
-
-    renameSubscription: keyed.renameSubscription.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.workspaceId);
-      const label = input.label?.trim() ?? "";
-      yield* hostedStoreOrUnavailable(
-        setSubscriptionLabel(
-          reader.userId,
-          reader.workspaceId,
-          input.provider,
-          input.kind,
-          input.subscriptionId,
-          label === "" ? null : label,
-        ),
-      );
-
-      return yield* keysAnswer(reader);
-    }),
-
-    setSubscriptionStopAt: keyed.setSubscriptionStopAt.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.workspaceId);
-      yield* hostedStoreOrUnavailable(
-        setSubscriptionStopAt(
-          reader.userId,
-          reader.workspaceId,
-          input.subscriptionId,
-          input.stopAtPercent,
-        ),
-      );
-
-      return yield* keysAnswer(reader);
-    }),
-
-    reorderSubscriptions: keyed.reorderSubscriptions.effect(function* ({ context, input }) {
-      const reader = yield* readerOf(context, input.workspaceId);
-      yield* hostedStoreOrUnavailable(
-        reorderSubscriptions(
-          reader.userId,
-          reader.workspaceId,
-          input.provider,
-          input.subscriptionIds,
-        ),
-      );
-
-      return yield* keysAnswer(reader);
-    }),
-
-    startChatGptDeviceLogin: keyed.startChatGptDeviceLogin.effect(function* ({ context, input }) {
-      const { userId, workspaceId, ring } = yield* readerOf(context, input?.workspaceId);
-
-      if (!(yield* brake.check(userId))) return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-
-      const started = yield* hostedStoreOrUnavailable(
-        startChatGptDeviceLogin(userId, workspaceId, ring, input?.add === true),
-      );
-
-      if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR);
-
-      return started.value;
-    }),
-
-    pollChatGptDeviceLogin: keyed.pollChatGptDeviceLogin.effect(function* ({ context, input }) {
-      const { userId, ring } = context;
-
-      if (!(yield* pollBrake.check(userId))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-      }
-
-      const polled = yield* hostedStoreOrUnavailable(
-        pollChatGptDeviceLogin({ userId, loginId: input.loginId }, ring, signingKeys),
-      );
-
-      if (polled.connectedNow) {
-        yield* recordServerEvent(
-          SERVER_EVENT.PROVIDER_KEY_CREATE,
-          { userId },
-          { provider: PROVIDER_KEY_PROVIDER.OPENAI },
-        );
-      }
-
-      const answered = deviceAnswerOf(polled.outcome);
-
-      if (polled.outcome !== CHATGPT_DEVICE_LOGIN.CONNECTED) return answered;
-
-      return { ...answered, keys: yield* keysAnswer(yield* readerOf(context, polled.workspaceId)) };
-    }),
-
-    cancelChatGptDeviceLogin: keyed.cancelChatGptDeviceLogin.effect(function* ({ context, input }) {
-      const { userId } = context;
-
-      if (!(yield* pollBrake.check(userId))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-      }
-
-      yield* hostedStoreOrUnavailable(dropChatGptDeviceLogin({ userId, loginId: input.loginId }));
-
-      return deviceAnswerOf(CHATGPT_DEVICE_LOGIN.CANCELED);
-    }),
-
-    startGeminiPlanLogin: keyed.startGeminiPlanLogin.effect(function* ({ context, input }) {
-      const { workspaceId: asked, ...landing } = input ?? {};
-      const { userId, workspaceId } = yield* readerOf(context, asked);
-
-      if (seams.agentBase === undefined) {
-        return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      }
-
-      if (!(yield* brake.check(userId))) return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-
-      const started = yield* hostedStoreOrUnavailable(
-        startGeminiPlanLogin(userId, workspaceId, seams.agentBase, landing).pipe(
-          Effect.map(Option.some),
-          Effect.catchTag("SandboxUnsupported", () => Effect.succeedNone),
-        ),
-      );
-
-      if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_UNSUPPORTED);
-
-      if (Option.isNone(started.value)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-
-      return started.value.value;
-    }),
-
-    pollGeminiPlanLogin: keyed.pollGeminiPlanLogin.effect(function* ({ context, input }) {
-      const { userId, ring } = context;
-
-      if (!(yield* pollBrake.check(userId))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-      }
-
-      return yield* geminiPlanAnswered(
-        context,
+    setProviderKeyForAgents: handle(
+      hostedOperations["account.setProviderKeyForAgents"],
+      function* ({ input, userId }) {
+        const reader = yield* readerOf(userId, input.workspaceId);
         yield* hostedStoreOrUnavailable(
-          pollGeminiPlanLogin({ userId, loginId: input.loginId }, ring),
-        ),
-      );
-    }),
-
-    sendGeminiPlanLoginCode: keyed.sendGeminiPlanLoginCode.effect(function* ({ context, input }) {
-      const { userId, ring } = context;
-
-      if (!(yield* pollBrake.check(userId))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-      }
-
-      return yield* geminiPlanAnswered(
-        context,
-        yield* hostedStoreOrUnavailable(
-          sendGeminiPlanLoginCode(
-            { userId, loginId: input.loginId },
-            Redacted.make(input.code),
-            ring,
+          setProviderKeyForAgents(
+            reader.userId,
+            reader.workspaceId,
+            input.provider,
+            input.kind,
+            input.forAgents,
+            input.subscriptionId,
           ),
-        ),
-      );
-    }),
+        );
 
-    cancelGeminiPlanLogin: keyed.cancelGeminiPlanLogin.effect(function* ({ context, input }) {
-      const { userId } = context;
+        return yield* keysAnswer(reader);
+      },
+    ),
 
-      if (!(yield* pollBrake.check(userId))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-      }
+    useResetCredit: handle(
+      hostedOperations["account.useResetCredit"],
+      function* ({ input, userId }) {
+        const reader = yield* readerOf(userId, input.workspaceId);
 
-      yield* hostedStoreOrUnavailable(cancelGeminiPlanLogin({ userId, loginId: input.loginId }));
+        const outcome = yield* spentResetCredit(
+          reader.userId,
+          reader.workspaceId,
+          reader.ring,
+          input.subscriptionId,
+          input.idempotencyKey,
+        );
 
-      return geminiPlanAnswerOf(GEMINI_PLAN_LOGIN.CANCELED);
-    }),
-  };
+        const keys = yield* keysAnswer(reader);
+
+        return Option.isNone(outcome) ? keys : { ...keys, resetCredit: outcome.value };
+      },
+    ),
+
+    refreshPlanUsage: handle(
+      hostedOperations["account.refreshPlanUsage"],
+      function* ({ input, userId }) {
+        const reader = yield* readerOf(userId, input.workspaceId);
+        const { workspaceId, ring } = reader;
+
+        const [codex, claude] = yield* hostedStoreOrUnavailable(
+          Effect.all([
+            listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
+            listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+          ]),
+        );
+
+        const mine = (row: ProviderKeyRow) => row.id === input.subscriptionId;
+        const codexPlan = codex.find(mine);
+        const claudePlan = claude.find(mine);
+
+        if (codexPlan !== undefined) yield* rereadPlanUsage(userId, ring, codexPlan);
+
+        if (claudePlan !== undefined) yield* rereadClaudeUsage(userId, ring, claudePlan);
+
+        return yield* keysAnswer(reader);
+      },
+    ),
+
+    renameSubscription: handle(
+      hostedOperations["account.renameSubscription"],
+      function* ({ input, userId }) {
+        const reader = yield* readerOf(userId, input.workspaceId);
+        const label = input.label?.trim() ?? "";
+        yield* hostedStoreOrUnavailable(
+          setSubscriptionLabel(
+            reader.userId,
+            reader.workspaceId,
+            input.provider,
+            input.kind,
+            input.subscriptionId,
+            label === "" ? null : label,
+          ),
+        );
+
+        return yield* keysAnswer(reader);
+      },
+    ),
+
+    setSubscriptionStopAt: handle(
+      hostedOperations["account.setSubscriptionStopAt"],
+      function* ({ input, userId }) {
+        const reader = yield* readerOf(userId, input.workspaceId);
+        yield* hostedStoreOrUnavailable(
+          setSubscriptionStopAt(
+            reader.userId,
+            reader.workspaceId,
+            input.subscriptionId,
+            input.stopAtPercent,
+          ),
+        );
+
+        return yield* keysAnswer(reader);
+      },
+    ),
+
+    reorderSubscriptions: handle(
+      hostedOperations["account.reorderSubscriptions"],
+      function* ({ input, userId }) {
+        const reader = yield* readerOf(userId, input.workspaceId);
+        yield* hostedStoreOrUnavailable(
+          reorderSubscriptions(
+            reader.userId,
+            reader.workspaceId,
+            input.provider,
+            input.subscriptionIds,
+          ),
+        );
+
+        return yield* keysAnswer(reader);
+      },
+    ),
+
+    startChatGptDeviceLogin: handle(
+      hostedOperations["account.startChatGptDeviceLogin"],
+      function* ({ input, userId }) {
+        const { workspaceId, ring } = yield* readerOf(userId, input?.workspaceId);
+
+        if (!(yield* brake.check(userId)))
+          return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+
+        const started = yield* hostedStoreOrUnavailable(
+          startChatGptDeviceLogin(userId, workspaceId, ring, input?.add === true),
+        );
+
+        if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR);
+
+        return started.value;
+      },
+    ),
+
+    pollChatGptDeviceLogin: handle(
+      hostedOperations["account.pollChatGptDeviceLogin"],
+      function* ({ input, userId }) {
+        const ring = yield* hostedKeyRing;
+
+        if (!(yield* pollBrake.check(userId))) {
+          return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+        }
+
+        const polled = yield* hostedStoreOrUnavailable(
+          pollChatGptDeviceLogin({ userId, loginId: input.loginId }, ring, signingKeys),
+        );
+
+        if (polled.connectedNow) {
+          yield* recordServerEvent(
+            SERVER_EVENT.PROVIDER_KEY_CREATE,
+            { userId },
+            { provider: PROVIDER_KEY_PROVIDER.OPENAI },
+          );
+        }
+
+        const answered = deviceAnswerOf(polled.outcome);
+
+        if (polled.outcome !== CHATGPT_DEVICE_LOGIN.CONNECTED) return answered;
+
+        return {
+          ...answered,
+          keys: yield* keysAnswer(yield* readerOf(userId, polled.workspaceId)),
+        };
+      },
+    ),
+
+    cancelChatGptDeviceLogin: handle(
+      hostedOperations["account.cancelChatGptDeviceLogin"],
+      function* ({ input, userId }) {
+        if (!(yield* pollBrake.check(userId))) {
+          return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+        }
+
+        yield* hostedStoreOrUnavailable(dropChatGptDeviceLogin({ userId, loginId: input.loginId }));
+
+        return deviceAnswerOf(CHATGPT_DEVICE_LOGIN.CANCELED);
+      },
+    ),
+
+    startGeminiPlanLogin: handle(
+      hostedOperations["account.startGeminiPlanLogin"],
+      function* ({ input, userId }) {
+        const { workspaceId: asked, ...landing } = input ?? {};
+        const { workspaceId } = yield* readerOf(userId, asked);
+
+        if (seams.agentBase === undefined) {
+          return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+        }
+
+        if (!(yield* brake.check(userId)))
+          return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+
+        const started = yield* hostedStoreOrUnavailable(
+          startGeminiPlanLogin(userId, workspaceId, seams.agentBase, landing).pipe(
+            Effect.map(Option.some),
+            Effect.catchTag("SandboxUnsupported", () => Effect.succeedNone),
+          ),
+        );
+
+        if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_UNSUPPORTED);
+
+        if (Option.isNone(started.value)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
+        return started.value.value;
+      },
+    ),
+
+    pollGeminiPlanLogin: handle(
+      hostedOperations["account.pollGeminiPlanLogin"],
+      function* ({ input, userId }) {
+        const ring = yield* hostedKeyRing;
+
+        if (!(yield* pollBrake.check(userId))) {
+          return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+        }
+
+        return yield* geminiPlanAnswered(
+          userId,
+          yield* hostedStoreOrUnavailable(
+            pollGeminiPlanLogin({ userId, loginId: input.loginId }, ring),
+          ),
+        );
+      },
+    ),
+
+    sendGeminiPlanLoginCode: handle(
+      hostedOperations["account.sendGeminiPlanLoginCode"],
+      function* ({ input, userId }) {
+        const ring = yield* hostedKeyRing;
+
+        if (!(yield* pollBrake.check(userId))) {
+          return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+        }
+
+        return yield* geminiPlanAnswered(
+          userId,
+          yield* hostedStoreOrUnavailable(
+            sendGeminiPlanLoginCode(
+              { userId, loginId: input.loginId },
+              Redacted.make(input.code),
+              ring,
+            ),
+          ),
+        );
+      },
+    ),
+
+    cancelGeminiPlanLogin: handle(
+      hostedOperations["account.cancelGeminiPlanLogin"],
+      function* ({ input, userId }) {
+        if (!(yield* pollBrake.check(userId))) {
+          return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+        }
+
+        yield* hostedStoreOrUnavailable(cancelGeminiPlanLogin({ userId, loginId: input.loginId }));
+
+        return geminiPlanAnswerOf(GEMINI_PLAN_LOGIN.CANCELED);
+      },
+    ),
+  });
 }
