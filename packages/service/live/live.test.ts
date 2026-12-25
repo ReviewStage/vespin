@@ -1051,11 +1051,12 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         say("runner", yield* at.runners(box));
         yield* at.idled;
         yield* at.messaged("paused, not saved (baseline)");
-        const fixtures = yield* exec(box, "agent", script("fixtures"), [marker]);
+        const fixtures = yield* exec(box, "agent", script("fixtures"));
         say("fixtures", fixtures);
         assert.equal(fixtures.exit, 0);
         const home = (yield* service.run(yield* service.resume(box), { command: "bash", args: ["-c", "echo $HOME"] })).stdout.trim();
-        say("planted", yield* exec(box, "root", script("creds"), [marker, home]));
+        yield* service.writeFiles(yield* service.resume(box), [{ path: "/dev/shm/marker", contents: new TextEncoder().encode(marker), mode: 0o600 }]);
+        say("planted", yield* exec(box, "root", script("creds"), [home]));
         const talk = yield* exec(box, "agent", script("claude"), ["first", "Remember KEEP-WORD-ORCHID"]);
         say("conversation first", talk.out);
         const session = JSON.parse(talk.out.split("\n")[0] ?? "{}").session_id;
@@ -1073,7 +1074,10 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         assert.ok(saved);
         say("source after settle", ((yield* service.get(box)) as any)?.status ?? "gone");
         const raw = (yield* service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: saved }, tags: {}, vcpus: 4, env: {} })) as any;
-        const scan = yield* exec(raw.name, "root", script("scan"), [marker, PLAN_TOKEN, ...(bearer.length > 10 ? [bearer] : [])], Duration.minutes(6));
+        const needles = [marker, PLAN_TOKEN, bearer];
+        yield* service.writeFiles(raw, [{ path: "/dev/shm/needles", contents: new TextEncoder().encode(`${needles.join("\n")}\n`), mode: 0o600 }]);
+        say("needles", yield* exec(raw.name, "root", "wc -l < /dev/shm/needles"));
+        const scan = yield* exec(raw.name, "root", script("scan"), [], Duration.minutes(6));
         for (const line of scan.out.split("\n")) say("scan", line);
         if (scan.err) say("scan-err", scan.err);
         yield* service.delete(raw.name);
