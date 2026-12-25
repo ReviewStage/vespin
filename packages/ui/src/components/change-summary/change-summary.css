@@ -4,10 +4,12 @@
     width: 100%;
     max-width: 480px;
     container-type: inline-size;
-    background: var(--ui-cs-tray);
-    padding: 6px;
-    border-radius: var(--ui-cs-tray-radius);
+    background: var(--ui-cs-card);
+    border-radius: var(--ui-cs-radius);
+    box-shadow: var(--ui-cs-shadow);
     font-family: var(--ui-font-sans);
+    font-size: var(--ui-cs-size);
+    line-height: var(--ui-cs-leading);
     color: var(--ui-cs-ink);
     -webkit-font-smoothing: antialiased;
   }
@@ -16,19 +18,17 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 11px 18px 10px;
-    font-size: var(--ui-cs-text);
-    line-height: 20px;
+    gap: var(--ui-space-12);
+    min-height: var(--ui-cs-head-height);
+    padding: var(--ui-space-8) var(--ui-cs-inset);
   }
 
   .ui-cs__title {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--ui-space-8);
     min-width: 0;
     font-weight: var(--ui-weight-medium);
-    color: var(--ui-cs-accent);
   }
 
   .ui-cs__icon {
@@ -36,15 +36,16 @@
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
     flex: none;
-    width: 16px;
-    height: 16px;
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
     overflow: hidden;
+    color: var(--ui-cs-muted);
   }
 
   .ui-cs__icon > :is(img, svg) {
     display: block;
-    width: 16px;
-    height: 16px;
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
     object-fit: contain;
   }
 
@@ -57,16 +58,10 @@
     flex: 0 1 auto;
     min-width: 0;
     max-width: 50%;
-    font-size: var(--ui-cs-text-small);
+    font-size: var(--ui-cs-size-small);
+    line-height: var(--ui-cs-leading-small);
     text-align: end;
     color: var(--ui-cs-muted);
-  }
-
-  .ui-cs__card {
-    background: var(--ui-cs-card);
-    border: 1px solid var(--ui-cs-edge);
-    border-radius: var(--ui-cs-radius);
-    box-shadow: var(--ui-cs-shadow);
   }
 
   .ui-cs__rows {
@@ -77,15 +72,12 @@
     display: grid;
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
     align-items: center;
-    gap: 16px;
-    min-height: 52px;
-    padding: 0 20px;
+    gap: var(--ui-space-16);
+    min-height: var(--ui-cs-row-height);
+    padding: var(--ui-space-4) var(--ui-cs-inset);
+    border-top: var(--ui-cs-hairline) solid var(--ui-cs-line);
     animation: ui-cs-in var(--ui-cs-duration-in) var(--ui-cs-ease) both;
     transition: background-color var(--ui-cs-duration-hover);
-  }
-
-  .ui-cs__row + .ui-cs__row {
-    border-top: 1px solid var(--ui-cs-line);
   }
 
   .ui-cs__row:hover {
@@ -93,9 +85,7 @@
   }
 
   .ui-cs__label {
-    font-size: var(--ui-cs-text);
     font-weight: var(--ui-weight-medium);
-    line-height: 20px;
     overflow-wrap: anywhere;
     text-align: start;
   }
@@ -103,12 +93,10 @@
   .ui-cs__change {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--ui-space-8);
     min-width: 0;
     margin: 0;
-    font-size: var(--ui-cs-text);
-    line-height: 20px;
-    color: var(--ui-cs-muted);
+    color: var(--ui-cs-text);
   }
 
   .ui-cs__text {
@@ -121,26 +109,14 @@
     -webkit-box-orient: vertical;
   }
 
-  @container (max-width: 400px) {
-    .ui-cs__row {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 4px;
-      padding: 11px 16px;
-    }
-
-    .ui-cs__change {
-      align-items: flex-start;
-    }
-  }
-
   .ui-cs__trend {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
     flex: none;
-    width: 20px;
-    height: 20px;
-    border-radius: var(--ui-radius-6);
+    width: var(--ui-icon-20);
+    height: var(--ui-icon-20);
+    border-radius: var(--ui-cs-mark-radius);
   }
 
   .ui-cs__trend[data-tone="good"] {
@@ -158,6 +134,28 @@
     color: var(--ui-cs-neutral);
   }
 
+  @media (pointer: coarse) {
+    .ui-cs__row {
+      min-height: var(--ui-cs-row-height-touch);
+    }
+  }
+
+  @container (max-width: 400px) {
+    .ui-cs__head {
+      padding-inline: var(--ui-cs-inset-narrow);
+    }
+
+    .ui-cs__row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--ui-space-4);
+      padding: var(--ui-space-10) var(--ui-cs-inset-narrow);
+    }
+
+    .ui-cs__change {
+      align-items: flex-start;
+    }
+  }
+
   @keyframes ui-cs-in {
     from {
       opacity: 0;
@@ -168,6 +166,7 @@
   @media (prefers-reduced-motion: reduce) {
     .ui-cs__row {
       animation: none;
+      transition: none;
     }
   }
 }
