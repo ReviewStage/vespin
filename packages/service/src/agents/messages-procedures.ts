@@ -50,12 +50,11 @@ import {
   QUEUE_CHANGE,
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
-import { presentedClient } from "@repo/features/client-identity";
 import type { InboxAnswers } from "@repo/features/inbox-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { managerChatReadingAskedOf } from "@repo/features/manager-chat-reading-wire";
-import { AGENT_LINE_PREVIEW_API_VERSION, QUOTE_PLACE } from "@repo/features/message-preview-wire";
+import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { isRecord } from "@repo/wire";
@@ -339,12 +338,6 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
   yield* ownRowOfClientId(hostedStoreOrUnavailable(readInboxMessageHolder(id)), () => false);
 });
-
-function readsAgentLinePreview(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= AGENT_LINE_PREVIEW_API_VERSION;
-}
 
 const isRowId = Schema.is(wireUuidSchema);
 
@@ -838,10 +831,6 @@ const previewProcedure = (deps: MessagesProcedureDeps) =>
     );
 
     if (Option.isSome(linked)) return { preview: messagePreviewOf(agent, linked.value) };
-
-    if (!readsAgentLinePreview(context.request)) {
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-    }
 
     const line = yield* hostedStoreOrUnavailable(
       readLinkedAgentLine(context.userId, { agentId: agent.id, messageId: named }),

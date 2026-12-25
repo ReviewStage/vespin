@@ -183,7 +183,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(userId));
 
   if (home === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const accountOffered = yield* hostedStoreOrUnavailable(seams.accountOffer(userId, home));
+  const accountOffered = yield* hostedStoreOrUnavailable(seams.accountOffer(userId, workspaceId));
 
   const catalog = yield* (yield* ModelCatalog).read;
 
