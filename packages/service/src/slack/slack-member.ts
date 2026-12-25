@@ -1,16 +1,27 @@
+import { MemberDatabaseSchema } from "@repo/database/core/member-database";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readChosenIdHolder, readVisibleAgent } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readChosenIdHolder } from "@repo/database/models/agent-store";
 import {
   recordSlackMemberLookup,
   slackMemberByEmail,
 } from "@repo/database/models/slack-installation-store";
-import { Effect, Option } from "effect";
+import { agentTable } from "@repo/database/schemas/agent";
+import { eq } from "drizzle-orm";
+import { Effect, Option, Schema } from "effect";
+import { SqlSchema } from "effect/sql";
 import { SlackBot, type SlackBotFailure, type SlackWorkspaceBot } from "./slack-bot.js";
 
 export interface SlackPerson {
   readonly teamId: string;
   readonly slackUserId: string;
 }
+
+const findReachedAgent = SqlSchema.findOneOption({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ db, agentId }) => db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+});
 
 export const memberIn = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
@@ -63,5 +74,7 @@ export const agentHears = Effect.fn("web/slackAgentHears")(function* (
 
   if (Option.isNone(member)) return false;
 
-  return Option.isSome(yield* readVisibleAgent(member.value, agentId));
+  const db = yield* memberDb(member.value);
+
+  return Option.isSome(yield* findReachedAgent({ db, agentId }));
 });
