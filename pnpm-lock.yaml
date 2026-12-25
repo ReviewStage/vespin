@@ -344,7 +344,7 @@ patchedDependencies:
     hash: 03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3
     path: patches/@formatjs__intl-datetimeformat@8.0.3.patch
   '@insforge/instabox-sdk@0.11.0':
-    hash: 1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8
+    hash: f83da32bbafa9d6d021399ee5e15fc722086fc03161afe37f9e14e855b733d74
     path: patches/@insforge__instabox-sdk@0.11.0.patch
   '@sailresearch/sdk@0.18.3':
     hash: d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44
@@ -1757,7 +1757,7 @@ importers:
         version: 1.7.67(patch_hash=432debfd125caf81909c9275cfdd598ade84336060776bb3d41154a65033d7f5)
       '@insforge/instabox-sdk':
         specifier: 'catalog:'
-        version: 0.11.0(patch_hash=1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8)
+        version: 0.11.0(patch_hash=f83da32bbafa9d6d021399ee5e15fc722086fc03161afe37f9e14e855b733d74)
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
@@ -13270,7 +13270,7 @@ snapshots:
   '@computesdk/instabox@1.0.2(patch_hash=35338fb2be3956e315e290d3445bff90272d4b10cd57feabbad168e732b9266d)':
     dependencies:
       '@computesdk/provider': 2.1.35
-      '@insforge/instabox-sdk': 0.11.0(patch_hash=1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8)
+      '@insforge/instabox-sdk': 0.11.0(patch_hash=f83da32bbafa9d6d021399ee5e15fc722086fc03161afe37f9e14e855b733d74)
       computesdk: 4.1.29(patch_hash=95d79dd3707f99cc4232eb2b0ebe03c54692d0bc884d25895ec6bf263c0dfec4)
 
   '@computesdk/provider@2.1.35':
@@ -14248,7 +14248,7 @@ snapshots:
       '@types/node': 26.6.12
     optional: true
 
-  '@insforge/instabox-sdk@0.11.0(patch_hash=1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8)': {}
+  '@insforge/instabox-sdk@0.11.0(patch_hash=f83da32bbafa9d6d021399ee5e15fc722086fc03161afe37f9e14e855b733d74)': {}
 
   '@isaacs/fs-minipass@4.0.1':
     dependencies:

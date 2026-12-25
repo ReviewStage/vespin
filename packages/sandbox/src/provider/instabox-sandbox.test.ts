@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Duration, Effect, Option, Schema } from "effect";
+import { Duration, Effect, Option, Predicate, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
+import { SANDBOX_STATUS } from "../vocabulary.js";
 import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
 
 const MACHINE_ID = "m_fixture";
@@ -232,5 +233,90 @@ it.effect("a box never pauses for idleness, one made before that setting include
     const resumed = yield* sandbox.resume(MACHINE_ID);
 
     assert.equal(resumed?.name, MACHINE_ID);
+  }),
+);
+
+it.effect.each([
+  { state: "resuming", status: SANDBOX_STATUS.STARTING, up: true },
+  { state: "suspending", status: SANDBOX_STATUS.STOPPING, up: false },
+])("a box that is $state is read as it stands, without waiting for that to end", (expected) =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+    const box = { state: expected.state, operationId: "op_active" };
+    const operationsRead: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+
+      if (url.pathname.startsWith("/v1/operations/")) {
+        operationsRead.push(url.pathname);
+        Object.assign(box, { state: "suspended", operationId: undefined });
+
+        return answered(200, JSON.stringify({ id: "op_active", state: "failed" }));
+      }
+
+      return url.pathname === `/v1/machines/${MACHINE_ID}`
+        ? answered(200, JSON.stringify({ ...MACHINE, ...box }))
+        : hostedInstabox(url, init);
+    });
+
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.minutes(5),
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+    const createdAt = Date.parse(MACHINE.createdAt);
+
+    assert.deepEqual(yield* sandbox.get(MACHINE_ID), {
+      name: MACHINE_ID,
+      status: expected.status,
+      createdAt,
+      vcpus: PLAN_VCPUS,
+      ...(expected.up ? { running: String(createdAt) } : undefined),
+    });
+    assert.deepEqual(operationsRead, []);
+  }),
+);
+
+it.effect("a box whose host cannot start it is read as stopped, and its resume says why", () =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+
+    const refusal = {
+      code: "host_unavailable",
+      message: "this sandbox's server can't start it right now",
+      retryable: true,
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const machine = `/v1/machines/${MACHINE_ID}`;
+
+      if (url.pathname === `${machine}/resume`) {
+        return answered(
+          200,
+          JSON.stringify({ id: "op_fixture", type: "resume", state: "failed", error: refusal }),
+        );
+      }
+
+      return url.pathname === machine
+        ? answered(200, JSON.stringify({ ...MACHINE, state: "suspended", lastError: refusal }))
+        : hostedInstabox(url, init);
+    });
+
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.minutes(5),
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+    const read = yield* sandbox.get(MACHINE_ID);
+    const failure = yield* Effect.flip(sandbox.resume(MACHINE_ID));
+
+    assert.equal(read?.status, SANDBOX_STATUS.STOPPED);
+    assert.include(failure.message, refusal.message);
+    assert.ok(Predicate.isTagged(failure, "SandboxUnavailable"));
+    assert.equal(failure.retryable, true);
   }),
 );

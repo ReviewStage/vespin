@@ -7,6 +7,7 @@ import type { CreateInstanceOptions, Provider } from "computesdk";
 import { Config, Duration, Effect, Option, Redacted } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { instaboxFound } from "./instabox-states.js";
 import {
   instaboxSnapshotProgressOf,
   sailSnapshotProgressOf,
@@ -132,6 +133,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: SANDBOX_VCPUS.FOUR,
   vcpusOf: instaboxVcpusOf,
   endsByOf: instaboxEndsByOf,
+  found: instaboxFound,
   snapshotProgressOf: instaboxSnapshotProgressOf,
   declared: {
     ports: [SANDBOX_ROUTED_PORT],

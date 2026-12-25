@@ -88,6 +88,7 @@ import {
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import {
   hasEnded,
+  isAwaitingResume,
   isGone,
   listedState,
   PROVIDER_ANSWER,
@@ -1068,7 +1069,7 @@ export const recordedSandboxRunning = (
 
     if (running !== undefined) return running;
 
-    if (!hasEnded(sandbox.state)) return undefined;
+    if (!isAwaitingResume(sandbox.state)) return undefined;
 
     if (yield* isPutAway(sessionId, sandbox)) return yield* savedSandboxRunning(sessionId, sandbox);
     const resumed = yield* pausedResumed(api, sessionId);

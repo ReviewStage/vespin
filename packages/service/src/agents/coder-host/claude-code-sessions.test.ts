@@ -4000,6 +4000,63 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  it.effect.each([SANDBOX_STATUS.STARTING, SANDBOX_STATUS.STOPPING])(
+    "a message to a frozen runner whose sandbox reads as %s wakes it rather than launching another",
+    (status) =>
+      Effect.gen(function* () {
+        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
+
+        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+          ...memorySandboxEntry(SANDBOX_PROVIDER.SAIL, placed.memory, true),
+          sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+        });
+
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.SAIL);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, sandboxes)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        expect.assert(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        yield* openTurnsEnded(agent);
+
+        yield* runnerIdled({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 1,
+        }).pipe(Effect.provide(services(placed, sandboxes)));
+
+        const midway = registrySlowed((sandbox) => ({
+          ...sandbox,
+          get: (name) =>
+            Effect.map(sandbox.get(name), (listed) =>
+              listed?.status === SANDBOX_STATUS.STOPPED ? { ...listed, status } : listed,
+            ),
+        })).pipe(Layer.provide(sandboxes));
+
+        const during = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, Layer.merge(sandboxes, midway))),
+        );
+
+        const sent = yield* during.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        yield* during.deliverTurn(opened.sessionId, agent.conversationId);
+
+        expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        expect(placed.commands.map((command) => command.exitCode)).toEqual([null]);
+      }),
+  );
+
   it.effect(
     "a message to a frozen runner whose sandbox does not wake in time is queued before the hand-over's deadline, and its delivery leaves one runner, which takes it",
     () =>

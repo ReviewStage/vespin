@@ -251,6 +251,8 @@ export type SandboxSessionReader = (
 
 export type SandboxEndsByReader = (instance: ProviderInstance) => number | undefined;
 
+export type SandboxFinder = (name: string) => Promise<ListedSandbox | undefined>;
+
 export type TakenSnapshot = typeof TakenSnapshotSchema.Type;
 
 export interface SandboxFileBytes {
@@ -318,6 +320,7 @@ export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly sessionOf?: SandboxSessionReader | undefined;
   readonly endsByOf?: SandboxEndsByReader | undefined;
+  readonly found?: SandboxFinder | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly files?: SandboxFileBytes | undefined;
@@ -731,6 +734,23 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
     );
 
+  const listed = (name: string): Effect.Effect<ListedSandbox | undefined, Refused> => {
+    const read = config.found;
+
+    return read === undefined
+      ? Effect.map(standing(SANDBOX_CALL.GET, name), ({ instance, info }) =>
+          listedOf(instance, info),
+        )
+      : called(SANDBOX_CALL.GET, () => read(name), { leg: SANDBOX_LEG.LOOKUP }).pipe(
+          Effect.catchIf(isGone, () => Effect.succeed(undefined)),
+          Effect.tap((box) =>
+            Effect.sync(() => {
+              if (reachedCache.get(name)?.running !== box?.running) forgetReached(name);
+            }),
+          ),
+        );
+  };
+
   const upOf = ({ instance, info, status }: Standing) =>
     Effect.gen(function* () {
       if (UP_STATUSES.has(status)) {
@@ -1041,7 +1061,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     snapshotRetention: config.snapshotExpiry?.after,
     get: (name) =>
       neutral(
-        standing(SANDBOX_CALL.GET, name).pipe(
+        listed(name).pipe(
           Effect.timeoutOrElse({
             duration: GET_BOUND,
             orElse: () =>
@@ -1053,7 +1073,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
                 ),
               ),
           }),
-          Effect.map(({ instance, info }) => listedOf(instance, info)),
           Effect.catchIf(isGone, () => Effect.succeed(undefined)),
         ),
       ),

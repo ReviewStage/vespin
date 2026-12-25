@@ -220,6 +220,7 @@ import {
 import {
   DOWN_CAUSE,
   hasEnded,
+  isAwaitingResume,
   listedState,
   SANDBOX_KNOWN,
   type SandboxState,
@@ -778,7 +779,6 @@ function foundOf(
   const running = serving === undefined ? undefined : sandboxPlace(session, sandbox.name, serving);
 
   const kept: KeptPlace = { userId, sandbox };
-  const ended = hasEnded(sandbox.state);
 
   return {
     machine: AGENT_MACHINE.VERCEL,
@@ -786,9 +786,10 @@ function foundOf(
     agentId: sandbox.agentId,
     name: nameOfSandbox(sandbox.name),
     running,
-    ended,
+    ended: hasEnded(sandbox.state),
     pauseKeepsRunner: keepsRunner,
-    frozen: keepsRunner && ended && own !== undefined && own.commandId !== null,
+    frozen:
+      keepsRunner && isAwaitingResume(sandbox.state) && own !== undefined && own.commandId !== null,
     ...runnerInSession(session, sandbox, own),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
