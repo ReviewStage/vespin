@@ -1,4 +1,5 @@
 import { workspaceOf } from "@repo/database/models/workspace-store";
+import { hostedOperations } from "@repo/features/contract";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Effect, Option } from "effect";
 import { workspaceMacSeedsWarmed } from "../agents/host-workspace-seed.js";
@@ -15,6 +16,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 
 const INSTALL_STATE_PARAM = "state";
 
@@ -25,11 +27,9 @@ export interface WorkspaceGithubProcedureSeams {
 export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) {
   const resource = hosted.workspaceGithub.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    connect: resource.connect.effect(function* ({ input, context }) {
-      const workspace = yield* hostedStoreOrUnavailable(
-        workspaceOf(context.userId, input.workspaceId),
-      );
+  return resource.router({
+    connect: handle(hostedOperations["workspaceGithub.connect"], function* ({ input, userId, db }) {
+      const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, input.workspaceId));
 
       if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -45,21 +45,19 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
         ),
       );
 
-      const state = yield* hostedStoreOrUnavailable(
-        createConnectIntent(context.db, workspace.value.id),
-      );
+      const state = yield* hostedStoreOrUnavailable(createConnectIntent(db, workspace.value.id));
 
       const url = new URL(installUrl);
       url.searchParams.set(INSTALL_STATE_PARAM, state);
 
       return { url: url.toString() };
     }),
-    disconnect: resource.disconnect.effect(function* () {
+    disconnect: handle(hostedOperations["workspaceGithub.disconnect"], function* () {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }),
-    move: resource.move.effect(function* ({ input, context }) {
+    move: handle(hostedOperations["workspaceGithub.move"], function* ({ input, db }) {
       const outcome = yield* hostedStoreOrUnavailable(
-        moveInstallationsAs(context.db, input.sourceWorkspaceId, input.workspaceId),
+        moveInstallationsAs(db, input.sourceWorkspaceId, input.workspaceId),
       );
 
       if (outcome === MOVE_OUTCOME.NOT_FOUND) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -73,5 +71,5 @@ export function workspaceGithubProcedures(seams: WorkspaceGithubProcedureSeams) 
 
       return { workspaceId: input.workspaceId };
     }),
-  };
+  });
 }

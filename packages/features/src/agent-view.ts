@@ -30,10 +30,8 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
-import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
 import { agentsContract } from "./contract/agents.js";
 import { dictationContract } from "./contract/dictation.js";
-import { githubTokenContract } from "./contract/github-token.js";
 import { hostsContract } from "./contract/hosts.js";
 import { inboxContract } from "./contract/inbox.js";
 import { messagesContract } from "./contract/messages.js";
@@ -143,7 +141,7 @@ const AGENT_ACCOUNT_CALLS = {
   voice: voiceContract,
   pushDevices: pushDevicesContract,
   liveActivities: liveActivitiesContract,
-  githubToken: githubTokenContract,
+  githubToken: operationsContract.githubToken,
   slackConfigToken: operationsContract.slackConfigToken,
   slackManagerApp: operationsContract.slackManagerApp,
   slackMemberToken: operationsContract.slackMemberToken,
@@ -265,7 +263,7 @@ const AGENT_PAGE_CALLS = {
     reviewOptions: agentsContract.reviewOptions,
     workspaceTools: agentsContract.workspaceTools,
   },
-  agentPullRequests: agentPullRequestsContract,
+  agentPullRequests: operationsContract.agentPullRequests,
 };
 
 export const AGENT_INBOX_WRITE_RENAMES = {
@@ -533,7 +531,7 @@ export const chatGptDeviceStartParamsSchema = inWorkspace(chatGptDeviceStartRequ
 
 export type ChatGptDeviceStartParams = typeof chatGptDeviceStartParamsSchema.Type;
 
-export const githubTokenAnswerViewSchema = answerView(githubTokenContract.read);
+export const githubTokenAnswerViewSchema = answerView(operationsContract.githubToken.read);
 
 export type GitHubTokenAnswerView = typeof githubTokenAnswerViewSchema.Type;
 
@@ -1191,9 +1189,12 @@ export const PULL_REQUEST_PART = {
 
 export type PullRequestPart = (typeof PULL_REQUEST_PART)[keyof typeof PULL_REQUEST_PART];
 
-const agentPullRequestAnswerViewSchema = answerView(agentPullRequestsContract.pullRequest, {
-  as: AGENT_NOT_FOUND_RENAMES,
-});
+const agentPullRequestAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.pullRequest,
+  {
+    as: AGENT_NOT_FOUND_RENAMES,
+  },
+);
 
 export type AgentPullRequestAnswerView = typeof agentPullRequestAnswerViewSchema.Type;
 
@@ -1210,15 +1211,21 @@ export const agentDefaultMachineParamsSchema = EffectSchema.Struct({
   machineId: EffectSchema.NonEmptyString,
 });
 
-const agentPullRequestWriteAnswerViewSchema = answerView(agentPullRequestsContract.action, {
-  as: PULL_REQUEST_WRITE_VIEW_RENAMES,
-});
+const agentPullRequestWriteAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.action,
+  {
+    as: PULL_REQUEST_WRITE_VIEW_RENAMES,
+  },
+);
 
 export type AgentPullRequestWriteAnswerView = typeof agentPullRequestWriteAnswerViewSchema.Type;
 
-const agentPullRequestViewedAnswerViewSchema = answerView(agentPullRequestsContract.viewed, {
-  as: PULL_REQUEST_WRITE_VIEW_RENAMES,
-});
+const agentPullRequestViewedAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.viewed,
+  {
+    as: PULL_REQUEST_WRITE_VIEW_RENAMES,
+  },
+);
 
 export type AgentPullRequestViewedAnswerView = typeof agentPullRequestViewedAnswerViewSchema.Type;
 
