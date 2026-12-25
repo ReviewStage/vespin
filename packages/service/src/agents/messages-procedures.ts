@@ -47,7 +47,6 @@ import {
   agentBeforeSchema,
   agentCallIdSchema,
   agentCursorSchema,
-  QUEUE_CHANGE,
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
 import { presentedClient } from "@repo/features/client-identity";
@@ -61,7 +60,6 @@ import { failureKind } from "@repo/runtime/effect";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
-import { clearSentDraft } from "../composer-drafts/sent-draft.js";
 import { unparsedWire, wireUuidSchema } from "../core.js";
 import { afterResponse } from "../http/after-response.js";
 import { ownRowOfClientId } from "../http/client-id.js";
@@ -511,8 +509,16 @@ const sendProcedure = (deps: MessagesProcedureDeps) =>
     .send.effect(function* ({ input, context }) {
       const { agent, target } = yield* reachedAgent(context.userId, input.params.id);
 
-      const { retry, channel, delegationId, lines, comment, attachments, clearsDraft, ...typed } =
-        input.body;
+      const {
+        retry,
+        channel,
+        delegationId,
+        lines,
+        comment,
+        attachments,
+        clearsDraft: _clearsDraft,
+        ...typed
+      } = input.body;
 
       const handed = yield* handedFilesOrNone(context.userId, target, attachments);
       const words = handed === undefined ? typed : { ...typed, attachments: handed };
@@ -537,8 +543,6 @@ const sendProcedure = (deps: MessagesProcedureDeps) =>
         line,
         retry === true,
       );
-
-      yield* clearSentDraft(context.userId, agent.organizationId, clearsDraft);
 
       const summary = yield* summaryOf(context.userId, agent);
 
@@ -582,7 +586,7 @@ const chatSendProcedure = (deps: MessagesProcedureDeps) =>
         broadcast: _broadcast,
         showLinked,
         attachments,
-        clearsDraft,
+        clearsDraft: _clearsDraft,
         ...typed
       } = input.body;
 
@@ -605,8 +609,6 @@ const chatSendProcedure = (deps: MessagesProcedureDeps) =>
       );
 
       if (id !== undefined) yield* chatIdHeldByNoOther(context.db, agent.id, id);
-
-      yield* clearSentDraft(context.userId, agent.organizationId, clearsDraft);
 
       const messageId = yield* chatMessageIdOf(context.db, agent.id, words.clientKey, {
         outcome,
@@ -1022,10 +1024,6 @@ const queueProcedure = (deps: MessagesProcedureDeps) =>
     const { agent } = yield* reachedAgent(context.userId, input.params.id);
 
     const queue = yield* changeAgentQueue(context.userId, agent, input.body);
-
-    if (input.body.change === QUEUE_CHANGE.ADD) {
-      yield* clearSentDraft(context.userId, agent.organizationId, input.body.clearsDraft);
-    }
 
     return { queue };
   });

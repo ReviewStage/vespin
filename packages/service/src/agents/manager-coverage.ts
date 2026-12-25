@@ -480,7 +480,6 @@ export const MANAGER_EXCLUSIONS = {
     remove: MEMBER_ONLY,
   },
   later: { list: MEMBER_ONLY, put: MEMBER_ONLY, change: MEMBER_ONLY, remove: MEMBER_ONLY },
-  composerDrafts: { file: SCREEN_ONLY, list: SCREEN_ONLY, put: SCREEN_ONLY, remove: SCREEN_ONLY },
   sent: { list: SCREEN_ONLY },
   voice: { open: SCREEN_ONLY },
   workspaceEnvironment: { put: SECRET, save: SECRET },

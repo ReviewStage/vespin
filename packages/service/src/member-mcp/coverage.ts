@@ -400,12 +400,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
   later: {
     change: NOT_YET_BUILT,
   },
-  composerDrafts: {
-    file: SCREEN_ONLY,
-    list: SCREEN_ONLY,
-    put: SCREEN_ONLY,
-    remove: SCREEN_ONLY,
-  },
   descriptionComments: { mediaCounts: SCREEN_ONLY },
   mediaComments: {
     read: NOT_YET_BUILT,

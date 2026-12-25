@@ -42,7 +42,6 @@ import { admitted, LIVE_SCOPE, type LiveRowScope, lostStatement } from "./live-s
 import { agentFollowersRead } from "./reads/agent-followers.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { agentBrowserTabsRead, taskBrowserTabsRead } from "./reads/browser-tabs.js";
-import { composerDraftsRead } from "./reads/composer-drafts.js";
 import { mediaCommentsRead } from "./reads/media-comments.js";
 import { pageCommentsRead } from "./reads/page-comments.js";
 import { agentPagesRead, movedPages, taskPagesRead } from "./reads/pages.js";
@@ -253,7 +252,6 @@ it("a workspace read is admitted by membership alone and never lost by a moved r
 
 it.each([
   [viewChoicesRead, [memberSync]],
-  [composerDraftsRead, [memberSync]],
   [sidebarRead, TASK_ADMISSION_TABLES],
 ] as const)(
   "$0.name asks no admission and is answered whole as its own rows' gates move",

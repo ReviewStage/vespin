@@ -135,7 +135,6 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["pageComments.ids", [PAGES]],
   ["pageComments.id", [PAGES]],
   ["mediaComments.id", [PICTURES]],
-  ["composerDrafts.id", [["composer_draft", "id"]]],
   ["workspaceSandboxSetup.id", [RUN_ACTIONS]],
   ["taskSections.id", [SECTIONS]],
   ["later.id", [["later_item", "id"]]],

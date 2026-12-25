@@ -28,7 +28,7 @@ import {
 import { MOST_UNREACHED, UNREACHED } from "./isolation-unreached.js";
 
 export const FAMILY = {
-  ACCOUNT: ["account", "admin", "billing", "composerDrafts", "later", "mediaComments"],
+  ACCOUNT: ["account", "admin", "billing", "later", "mediaComments"],
   AGENTS: ["agents", "agentPullRequests", "agentFollowers", "automations", "managerMembers"],
   INBOX: ["inbox", "messages", "descriptionComments", "pageComments"],
   LIVE: ["live"],
@@ -178,8 +178,6 @@ function asksOf(
   };
 }
 
-const KEEPS_TYPED_IDS: ReadonlySet<string> = new Set(["composerDrafts.put"]);
-
 const ANSWERS_WHAT_IT_KEPT: ReadonlySet<string> = new Set([
   "workspaceSandboxSetup.putRunActions",
   "memberTools.edit_run_action",
@@ -225,11 +223,9 @@ const provesIsolation = (procedure: Procedure) =>
     const now = new Set(after.map(keyOf));
     const changed = two.rows.map(keyOf).filter((row) => !now.has(row));
 
-    const kept = KEEPS_TYPED_IDS.has(procedure.name)
-      ? [...words].filter((word) => ![...attacks.keys()].some((ask) => ask.includes(word)))
-      : words;
-
-    const planted = after.map(keyOf).filter((row) => !before.has(row) && !isClean(kept, read(row)));
+    const planted = after
+      .map(keyOf)
+      .filter((row) => !before.has(row) && !isClean(words, read(row)));
 
     yield* restoreRows(standing);
     let isReached = false;
