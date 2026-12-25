@@ -124,7 +124,6 @@ const KEY_PROVIDER_LABEL = {
   [MODEL_PROVIDER.OPENAI]: "OpenAI",
   [MODEL_PROVIDER.CURSOR]: "Cursor",
   [MODEL_PROVIDER.GOOGLE]: "Google",
-  [MODEL_PROVIDER.XAI]: "xAI",
 } as const;
 
 const KEY_STATUS_LABEL = {

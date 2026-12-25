@@ -2,12 +2,7 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
-import {
-  MODEL_PROVIDER,
-  MODEL_PROVIDERS,
-  type ModelProvider,
-  type OfferedProvider,
-} from "./models-wire.js";
+import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   apiKeyName,
@@ -33,7 +28,11 @@ import {
 import { dueText } from "./time-format.js";
 import { SIGNED_OUT_WORDS, VERB } from "./words.js";
 
-export type CredentialProvider = OfferedProvider;
+export type CredentialProvider =
+  | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
+  | typeof PROVIDER_KEY_PROVIDER.OPENAI
+  | typeof PROVIDER_KEY_PROVIDER.CURSOR
+  | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
 
 export type PlanProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
