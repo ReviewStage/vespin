@@ -476,7 +476,7 @@ function AutomationsSection({
       ) : (
         <>
           {aimed.length === 0 ? (
-            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />} framed>
               {WORDS.NO_AUTOMATIONS}
             </EmptyState>
           ) : null}

@@ -1,0 +1,97 @@
+@layer components {
+  .ui-est {
+    --ui-est-title: var(--ui-color-text);
+    --ui-est-text: var(--ui-color-text-soft);
+    --ui-est-icon: var(--ui-color-text-soft);
+    --ui-est-tile: var(--ui-color-empty-tile);
+    --ui-est-frame: var(--ui-color-empty-frame);
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: var(--ui-space-48) var(--ui-space-24) calc(var(--ui-space-48) + var(--ui-space-4));
+    border-radius: var(--ui-radius-12);
+    background: var(--ui-est-frame);
+    box-shadow: var(--ui-empty-frame-ring);
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-type-empty-size);
+    line-height: var(--ui-type-empty-leading);
+    text-align: center;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .ui-est[data-bare] {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .ui-est[data-tall] {
+    justify-content: center;
+    min-height: 100%;
+  }
+
+  .ui-est__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: var(--ui-empty-tile);
+    height: var(--ui-empty-tile);
+    border-radius: var(--ui-empty-tile-radius);
+    background: var(--ui-est-tile);
+    color: var(--ui-est-icon);
+  }
+
+  .ui-est__icon svg,
+  .ui-est__icon img {
+    display: block;
+    width: var(--ui-empty-icon);
+    height: var(--ui-empty-icon);
+    stroke-width: 1.9;
+  }
+
+  .ui-est__title {
+    max-width: 100%;
+    margin: 0;
+    font-size: inherit;
+    font-weight: var(--ui-weight-medium);
+    line-height: inherit;
+    color: var(--ui-est-title);
+    overflow-wrap: anywhere;
+  }
+
+  .ui-est__icon + .ui-est__title {
+    margin-top: var(--ui-space-16);
+  }
+
+  .ui-est__text {
+    max-width: var(--ui-empty-measure);
+    margin: var(--ui-space-4) 0 0;
+    color: var(--ui-est-text);
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-est__action {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 100%;
+    gap: var(--ui-space-8);
+    margin-top: var(--ui-empty-action-gap);
+  }
+
+  .ui-est__action:empty {
+    display: none;
+  }
+
+  @media (max-width: 560px) {
+    .ui-est:not([data-bare]) {
+      padding: calc(var(--ui-space-32) + var(--ui-space-4))
+        calc(var(--ui-space-16) + var(--ui-space-2)) var(--ui-space-40);
+    }
+  }
+}

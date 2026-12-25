@@ -38,6 +38,16 @@ function EmptyStates(): React.JSX.Element {
           <EmptyState>Couldn't load the history.</EmptyState>
         </div>
       </CatalogSection>
+      <CatalogSection id="empty-state-framed" title="Framed, in a section">
+        <EmptyState
+          icon={<UserIcon />}
+          title="No agents yet"
+          framed
+          action={{ label: "New agent", onClick: stay }}
+        >
+          Agents started on this task are listed here.
+        </EmptyState>
+      </CatalogSection>
       <CatalogSection id="empty-state-narrow" title="Narrow pane, long words">
         <div className="catalog-frame catalog-empty-room catalog-empty-room-narrow">
           <EmptyState

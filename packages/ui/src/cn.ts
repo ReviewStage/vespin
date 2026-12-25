@@ -328,7 +328,6 @@ const PAGE_PATTERNS = {
   container: [
     "auth-card",
     "collection-page",
-    "empty-state",
     "public-page",
     "public-page-lead",
     "public-page-wide",
