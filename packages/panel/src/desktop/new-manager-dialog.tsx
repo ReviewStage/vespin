@@ -3,6 +3,13 @@ import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-
 import { AGENT_BOUNDS, type AgentRuntime } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
+  EVERYONE_ACCESS,
+  type ManagerAccess,
+  managerAccessAsked,
+  managerAccessSent,
+  managerMemberRefusedNote,
+} from "@repo/features/manager-members-view";
+import {
   MANAGER_TEMPLATE_DRAFT,
   MANAGER_TEMPLATES,
   type ManagerTemplate,
@@ -58,7 +65,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
-import { unreachedAs } from "../act.js";
+import { toastFailure, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
@@ -78,6 +85,7 @@ import { useToast } from "../toast.js";
 import { useAppStateSlice } from "../use-app-state.js";
 import { ManagerAccessField } from "./manager-access-field.js";
 import { RecentManagerFacePicker } from "./manager-face-recent.js";
+import { memberUnreached } from "./manager-members.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
@@ -160,6 +168,7 @@ const START_OPTIONS: readonly ChoiceOption<StartFrom>[] = [
 
 interface ManagerSent {
   readonly request: ManagerCreateRequest;
+  readonly access: ManagerAccess;
   readonly choice: ModelChoice;
   readonly from: StartFrom;
 }
@@ -256,7 +265,7 @@ function ManagerCard({
   field,
   name,
   instructions,
-  privateTo,
+  access,
   workspace,
   face,
   machine,
@@ -267,9 +276,9 @@ function ManagerCard({
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
   instructions: { readonly value: string; readonly onChange: (next: string) => void };
-  privateTo: {
-    readonly value: readonly string[] | undefined;
-    readonly onChange: (next: readonly string[] | undefined) => void;
+  access: {
+    readonly value: ManagerAccess;
+    readonly onChange: (next: ManagerAccess) => void;
   };
   workspace: Workspace | undefined;
   face: {
@@ -339,8 +348,8 @@ function ManagerCard({
             </FormField>
             {workspace === undefined ? null : (
               <ManagerAccessField
-                privateTo={privateTo.value}
-                onChange={privateTo.onChange}
+                access={access.value}
+                onChange={access.onChange}
                 workspace={workspace}
               />
             )}
@@ -408,7 +417,7 @@ export function useNewManagerDialog({
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
   const [instructions, setInstructions] = useState("");
-  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(undefined);
+  const [access, setAccess] = useState(EVERYONE_ACCESS);
   const [from, setFrom] = useState<StartFrom>(SCRATCH);
 
   const field = useRef<HTMLInputElement | null>(null);
@@ -444,7 +453,7 @@ export function useNewManagerDialog({
     setName(request.name);
     setFace(request.face);
     setInstructions(request.instructions ?? "");
-    setPrivateTo(request.privateTo);
+    setAccess(sent.access);
     setPicked(sent.choice);
     setFrom(sent.from);
     confirm.ask();
@@ -452,6 +461,23 @@ export function useNewManagerDialog({
 
   const accountId = useAppStateSlice(selectAccountId);
   const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
+
+  const { mutateAsync: addMember } = useMutation(actMutation(ACT_KIND.AGENTS_ADD_MEMBER));
+
+  const addNamed = async (agentId: string, people: readonly string[]) => {
+    for (const userId of people) {
+      const answer = await addMember({ agentId, userId }).catch(memberUnreached);
+
+      if ("failure" in answer) {
+        toastFailure({
+          words: managerMemberRefusedNote(answer.failure),
+          surface: FAILURE_SURFACE.MANAGER_CREATE,
+          cause: answer,
+          about: { agentId },
+        });
+      }
+    }
+  };
 
   const createAtOnce = (sent: ManagerSent) => {
     const { request } = sent;
@@ -472,6 +498,7 @@ export function useNewManagerDialog({
       .then((answer) => {
         if ("agent" in answer) {
           managerMade(idempotencyKey, answer.agent.id);
+          void addNamed(answer.agent.id, managerAccessSent(sent.access).addAfter);
           onOpen(answer.agent.id, homeOf(request.workspaceId));
 
           return;
@@ -519,11 +546,11 @@ export function useNewManagerDialog({
         effort: choice.effort,
         ...(face === undefined ? undefined : { face }),
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
-        ...(privateTo === undefined ? undefined : { privateTo }),
+        ...managerAccessSent(access).create,
         ...(proposal.current === undefined ? undefined : { proposal: proposal.current }),
       };
 
-      createAtOnce({ request, choice, from });
+      createAtOnce({ request, access, choice, from });
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED };
     },
@@ -579,11 +606,11 @@ export function useNewManagerDialog({
           changed();
         },
       }}
-      privateTo={{
-        value: privateTo,
+      access={{
+        value: access,
         onChange: (next) => {
           if (form.settling) return;
-          setPrivateTo(next);
+          setAccess(next);
           changed();
         },
       }}
@@ -640,7 +667,7 @@ export function useNewManagerDialog({
       );
       setFace(request?.face);
       setInstructions(request?.instructions ?? "");
-      setPrivateTo(request?.privateTo);
+      setAccess(managerAccessAsked(request?.privateTo));
       setFrom(SCRATCH);
       newTask.readModels();
       confirm.ask();

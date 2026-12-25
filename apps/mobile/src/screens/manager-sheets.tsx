@@ -8,6 +8,8 @@ import {
   MANAGER_MEMBERS_WORDS,
   MANAGER_SHARING_WORDS,
   MANAGER_VISIBILITY_WORDS,
+  type ManagerAccess,
+  managerAccessAsked,
   managerEveryoneWords,
   managerMadePrivateLine,
   managerNotMadePrivateNote,
@@ -219,23 +221,27 @@ function FaceRow({
 }
 
 function SharingSection({
-  privateTo,
+  access,
   onChange,
   workspace,
 }: {
-  readonly privateTo: readonly string[] | undefined;
-  readonly onChange: (next: readonly string[] | undefined) => void;
+  readonly access: ManagerAccess;
+  readonly onChange: (next: ManagerAccess) => void;
   readonly workspace: Workspace;
 }) {
   const members = useListedMembers(workspace.id);
   const held = useHeldMembers(workspace.id);
   const pictureOf = useMemberPictures(workspace.id);
   const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
-  const named = privateTo ?? [];
+  const { everyone, people } = access;
 
   const pick = (id: string) => {
-    if (id === EVERYONE) onChange(privateTo === undefined ? [] : undefined);
-    else onChange(named.includes(id) ? named.filter((each) => each !== id) : [...named, id]);
+    if (id === EVERYONE) onChange({ everyone: !everyone, people });
+    else
+      onChange({
+        everyone,
+        people: people.includes(id) ? people.filter((each) => each !== id) : [...people, id],
+      });
   };
 
   return (
@@ -247,19 +253,17 @@ function SharingSection({
             label: managerEveryoneWords(workspace.name),
             mark: <WorkspaceTile workspace={workspace} size={MARK_SIZE.FACE} />,
           },
-          ...members
-            .filter(({ you }) => you || privateTo !== undefined)
-            .map(({ userId, name, you }) => ({
-              id: userId,
-              label: name,
-              hint: you ? `${MANAGER_MEMBERS_WORDS.OWNER} · ${FOLLOWING_WORDS.YOU}` : undefined,
-              mark: (
-                <Avatar name={name} id={userId} picture={pictureOf(userId)} size={MARK_SIZE.FACE} />
-              ),
-              disabled: you,
-            })),
+          ...members.map(({ userId, name, you }) => ({
+            id: userId,
+            label: name,
+            hint: you ? `${MANAGER_MEMBERS_WORDS.OWNER} · ${FOLLOWING_WORDS.YOU}` : undefined,
+            mark: (
+              <Avatar name={name} id={userId} picture={pictureOf(userId)} size={MARK_SIZE.FACE} />
+            ),
+            disabled: you,
+          })),
         ]}
-        picked={[...(privateTo === undefined ? [EVERYONE] : []), ...reader, ...named]}
+        picked={[...(everyone ? [EVERYONE] : []), ...reader, ...people]}
         onPick={pick}
       />
       {held.members !== undefined ? null : held.failed ? (
@@ -342,7 +346,7 @@ function NewManagerForm({
   const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
-  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
+  const [access, setAccess] = useState(() => managerAccessAsked(asked?.privateTo));
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
 
@@ -377,7 +381,7 @@ function NewManagerForm({
         face,
         instructions: asked?.instructions,
         proposal: proposed?.subject,
-        privateTo,
+        access,
       }).then((made) => {
         if ("refused" in made) return made.refused;
 
@@ -426,9 +430,9 @@ function NewManagerForm({
           </ListSection>
           {workspace === undefined ? null : (
             <SharingSection
-              privateTo={privateTo}
+              access={access}
               onChange={(next) => {
-                setPrivateTo(next);
+                setAccess(next);
                 changed();
               }}
               workspace={workspace}

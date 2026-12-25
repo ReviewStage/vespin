@@ -2,6 +2,10 @@
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
+  accountPreferencesOfLiveRows,
+  accountSoundsOfLiveRows,
+} from "@repo/features/account-preferences-live";
+import {
   AGENT_KIND,
   AGENT_STATUS,
   type ListedAgent,
@@ -10,9 +14,10 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
+import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
@@ -53,6 +58,11 @@ const RAJ: WorkspaceMember = {
   name: "Raj Patel",
   email: "raj@example.com",
   role: WORKSPACE_ROLE.MEMBER,
+};
+
+const PREFERENCES = {
+  ...accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
+  agent: { model: "anthropic/claude-opus-5.6", effort: "medium" },
 };
 
 const RELEASE: ListedAgent = {
@@ -138,10 +148,10 @@ async function drawSidebar(
   at = `/${ACME.slug}/agent/${RELEASE.id}`,
   group = "Managers",
   reads: Parameters<typeof handState>[1] = {},
+  answer: (request: AnyAct) => Promise<FakeActAnswer> = () =>
+    Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
 ): Promise<HTMLElement> {
-  fakeActs({
-    act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
-  });
+  fakeActs({ act: answer });
   handState({}, { tasks, account: READER, ...reads });
   const visit = await drawAppWindow();
   await visit(at);
@@ -298,37 +308,76 @@ test("a New Manager row stands last under the Chief of Staff's tree, open or fol
   expect(dialogNames()).toContain("New Manager");
 });
 
-test("a new Manager starts shared with everyone, and removing them leaves its maker and whoever is added", async () => {
-  const managers = await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`, "Managers", {
-    [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
-  });
+test("a new Manager shared with everyone and a person is created, then the person is added by name", async () => {
+  const sent: AnyAct[] = [];
+
+  const managers = await drawSidebar(
+    { ...LISTED, taskAgents: [] },
+    `/${ACME.slug}`,
+    "Managers",
+    {
+      [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
+      [LIVE_READ.ACCOUNT_PREFERENCES]: {
+        [READER.id]: {
+          [ACME.id]: { rows: PREFERENCES },
+        },
+      },
+    },
+    (request) => {
+      if (
+        request.kind === ACT_KIND.AGENTS_CREATE_MANAGER ||
+        request.kind === ACT_KIND.AGENTS_ADD_MEMBER
+      ) {
+        sent.push(request);
+      }
+
+      return request.kind === ACT_KIND.AGENTS_CREATE_MANAGER
+        ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: { agent: RELEASE } })
+        : Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  );
 
   const [row] = managers.querySelectorAll<HTMLElement>("button");
 
   if (row === undefined) throw new Error("No New Manager row.");
   await click(row);
 
-  const everyone = () =>
-    document.querySelector<HTMLElement>('[aria-label="Everyone at Acme actions"]');
+  const actions = (name: string) =>
+    document.querySelector<HTMLElement>(`[aria-label="${name} actions"]`);
 
   const search = () => document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
-  const removal = everyone();
-
-  if (removal === null) throw new Error("Everyone is not on the list.");
-  expect(search()).toBeNull();
-
-  await click(removal);
-  await click(menuItem("Remove access"));
-  expect(everyone()).toBeNull();
-  expect(document.body.textContent).toContain(DANA.email);
-  expect(document.body.textContent).not.toContain(RAJ.email);
+  const everyone = "Everyone at Acme";
 
   await pickPerson(search(), RAJ.name);
-  expect(document.querySelector(`[aria-label="${RAJ.name} actions"]`)).not.toBeNull();
+  const removal = actions(everyone);
 
-  await pickPerson(search(), "Everyone at Acme");
-  expect(everyone()).not.toBeNull();
-  expect(document.querySelector(`[aria-label="${RAJ.name} actions"]`)).toBeNull();
+  if (removal === null) throw new Error("Everyone is not on the list.");
+  await click(removal);
+  await click(menuItem("Remove access"));
+  expect(actions(everyone)).toBeNull();
+  expect(actions(RAJ.name)).not.toBeNull();
+
+  await pickPerson(search(), everyone);
+  expect(actions(everyone)).not.toBeNull();
+
+  const template = document.querySelector<HTMLElement>(`button[data-value="backend"]`);
+
+  if (template === null) throw new Error("No Backend Engineer template.");
+  await click(template);
+
+  const create = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (each) => each.textContent?.trim() === "Create",
+  );
+
+  if (create === undefined) throw new Error("No Create button.");
+  await click(create);
+
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[0]?.payload).not.toHaveProperty("privateTo");
+  expect(sent[1]).toMatchObject({
+    kind: ACT_KIND.AGENTS_ADD_MEMBER,
+    payload: { agentId: RELEASE.id, userId: RAJ.userId },
+  });
 });
 
 test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {

@@ -9,6 +9,12 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { threadLineMessage } from "@repo/features/manager-chat-thread-read";
 import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
+import {
+  MANAGER_MEMBER_FAILURE,
+  type ManagerAccess,
+  managerAccessSent,
+  managerMemberRefusedNote,
+} from "@repo/features/manager-members-view";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
 import {
@@ -380,7 +386,7 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
   readonly instructions?: string | undefined;
   readonly proposal?: string | undefined;
-  readonly privateTo?: readonly string[] | undefined;
+  readonly access: ManagerAccess;
 }
 
 export type ManagerMade = { readonly refused: string } | { readonly pending: true };
@@ -396,7 +402,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     sameManagerFace(one.face, other.face) &&
     one.instructions === other.instructions &&
     one.proposal === other.proposal &&
-    Equal.equals(one.privateTo, other.privateTo) &&
+    Equal.equals(one.access, other.access) &&
     one.repositories.length === other.repositories.length &&
     one.repositories.every((repository, at) => repository === other.repositories[at])
   );
@@ -415,6 +421,16 @@ export function useCreateManager(
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
 
+  const addNamed = async (agentId: string, people: readonly string[]) => {
+    for (const userId of people) {
+      await write(() => acts[ACT_KIND.AGENTS_ADD_MEMBER]({ agentId, userId }), {
+        refused: (answer) =>
+          "failure" in answer ? managerMemberRefusedNote(answer.failure) : undefined,
+        unanswered: managerMemberRefusedNote(MANAGER_MEMBER_FAILURE.UNANSWERED),
+      });
+    }
+  };
+
   return async (ask) => {
     if (workspaceId === undefined) {
       return { refused: createRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }) };
@@ -423,6 +439,8 @@ export function useCreateManager(
     const was = sent.current;
     const key = was !== undefined && sameAsk(was.ask, ask) ? was.key : randomUUID();
     sent.current = { ask, key };
+
+    const access = managerAccessSent(ask.access);
 
     const request = {
       idempotencyKey: key,
@@ -435,7 +453,7 @@ export function useCreateManager(
       ...(ask.face === undefined ? undefined : { face: ask.face }),
       ...(ask.instructions === undefined ? undefined : { instructions: ask.instructions }),
       ...(ask.proposal === undefined ? undefined : { proposal: ask.proposal }),
-      ...(ask.privateTo === undefined ? undefined : { privateTo: ask.privateTo }),
+      ...access.create,
     };
 
     const create = () =>
@@ -475,7 +493,9 @@ export function useCreateManager(
         retry: true,
         went: BUZZ.SUCCESS,
         done: () => {
-          if (made !== undefined) onMade(made);
+          if (made === undefined) return;
+          onMade(made);
+          void addNamed(made, access.addAfter);
         },
       },
     );

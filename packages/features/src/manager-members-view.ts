@@ -43,6 +43,26 @@ export type ManagerServersAnswerView = typeof managerServersAnswerViewSchema.Typ
 
 export type ManagerMemberWire = ManagerMembersAnswer["members"][number];
 
+export interface ManagerAccess {
+  readonly everyone: boolean;
+  readonly people: readonly string[];
+}
+
+export const EVERYONE_ACCESS: ManagerAccess = { everyone: true, people: [] };
+
+export function managerAccessAsked(privateTo: readonly string[] | undefined): ManagerAccess {
+  return privateTo === undefined ? EVERYONE_ACCESS : { everyone: false, people: privateTo };
+}
+
+export function managerAccessSent({ everyone, people }: ManagerAccess): {
+  readonly create: { readonly privateTo?: readonly string[] };
+  readonly addAfter: readonly string[];
+} {
+  return everyone
+    ? { create: {}, addAfter: people }
+    : { create: { privateTo: people }, addAfter: [] };
+}
+
 export const MANAGER_MEMBERS_WORDS = {
   HEAD: "Members",
   OWNER: "Owner",

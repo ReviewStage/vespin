@@ -1,4 +1,4 @@
-import { MANAGER_SHARING_WORDS } from "@repo/features/manager-members-view";
+import { MANAGER_SHARING_WORDS, type ManagerAccess } from "@repo/features/manager-members-view";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { FormField, SETTINGS_SECTION_FRAME, SettingsSection } from "@repo/ui";
 import { useWorkspaceDirectory } from "../member-directory.js";
@@ -30,37 +30,35 @@ function Person({
 }
 
 export function ManagerAccessField({
-  privateTo,
+  access,
   onChange,
   workspace,
 }: {
-  privateTo: readonly string[] | undefined;
-  onChange: (next: readonly string[] | undefined) => void;
+  access: ManagerAccess;
+  onChange: (next: ManagerAccess) => void;
   workspace: Workspace;
 }): React.JSX.Element {
   const { readerId, members } = useWorkspaceDirectory({ id: workspace.id });
-  const named = (privateTo ?? []).filter((userId) => userId !== readerId);
+  const named = access.people.filter((userId) => userId !== readerId);
   const listed = readerId === undefined ? named : [readerId, ...named];
 
   return (
     <FormField label={MANAGER_SHARING_WORDS.HEAD}>
       {() => (
         <SettingsSection frame={SETTINGS_SECTION_FRAME.NONE}>
-          {privateTo === undefined ? null : (
-            <AddPeople
-              workspace={workspace}
-              taken={listed.map((userId) => ({ userId }))}
-              everyoneListed={false}
-              onAdd={(userId) => onChange([...named, userId])}
-              onAddEveryone={() => onChange(undefined)}
-            />
-          )}
+          <AddPeople
+            workspace={workspace}
+            taken={listed.map((userId) => ({ userId }))}
+            everyoneListed={access.everyone}
+            onAdd={(userId) => onChange({ ...access, people: [...named, userId] })}
+            onAddEveryone={() => onChange({ ...access, everyone: true })}
+          />
           <SettingsSection>
-            {privateTo === undefined ? (
+            {access.everyone ? (
               <EveryoneRow
                 workspace={workspace}
                 people={members?.length}
-                onRemove={() => onChange([])}
+                onRemove={() => onChange({ ...access, everyone: false })}
               />
             ) : null}
             {listed.map((userId) => (
@@ -72,7 +70,7 @@ export function ManagerAccessField({
                 onRemove={
                   userId === readerId
                     ? undefined
-                    : () => onChange(named.filter((each) => each !== userId))
+                    : () => onChange({ ...access, people: named.filter((each) => each !== userId) })
                 }
               />
             ))}
