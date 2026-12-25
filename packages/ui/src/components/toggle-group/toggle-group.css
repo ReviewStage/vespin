@@ -4,21 +4,18 @@
       var(--ui-color-chip-hover),
       color-mix(in srgb, var(--ui-color-chip), var(--ui-color-ground))
     );
-    --ui-toggle-group-pill: light-dark(var(--ui-color-chip), var(--ui-color-chip-selected));
-    --ui-toggle-group-pill-shadow:
-      0 0 0 0.5px light-dark(var(--ui-color-shadow-soft), transparent),
-      0 0 0 1px light-dark(transparent, var(--ui-color-fill-hover)),
-      0 1px 2px var(--ui-color-shadow-soft),
-      0 2px 8px -2px
-      light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 75%, transparent), transparent);
+    --ui-toggle-group-pill: var(--ui-color-accent);
+    --ui-toggle-group-pill-shadow: 0 1px 2px var(--ui-color-shadow-soft);
     --ui-toggle-group-line: var(--ui-color-chip-edge);
     --ui-toggle-group-line-strong: var(--ui-color-chip-edge-strong);
     --ui-toggle-group-chip: var(--ui-color-chip);
     --ui-toggle-group-chip-hover: var(--ui-color-chip-hover);
     --ui-toggle-group-chip-shadow: 0 1px 2px
       light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent), transparent);
-    --ui-toggle-group-fill: var(--ui-color-chip-selected);
-    --ui-toggle-group-ink: var(--ui-color-text);
+    --ui-toggle-group-fill: var(--ui-color-accent);
+    --ui-toggle-group-fill-edge: var(--ui-color-accent);
+    --ui-toggle-group-ink: var(--ui-color-on-accent);
+    --ui-toggle-group-badge-active: color-mix(in srgb, var(--ui-color-on-accent) 16%, transparent);
     --ui-toggle-group-text: var(--ui-color-text-soft);
     --ui-toggle-group-hover-text: var(--ui-color-text);
     --ui-toggle-group-h: calc(var(--ui-space-32) - var(--ui-space-2));
@@ -193,9 +190,13 @@
     font-size: var(--ui-type-tag-size);
   }
 
+  .ui-toggle-group-item[aria-pressed="true"] .ui-toggle-group-badge {
+    background: var(--ui-toggle-group-badge-active);
+  }
+
   .ui-toggle-group[data-variant="tray"] {
     flex-wrap: nowrap;
-    gap: 0;
+    gap: var(--ui-space-2);
     padding: var(--ui-toggle-group-pad);
     overflow-x: auto;
     border-radius: var(--ui-toggle-group-r);
@@ -215,6 +216,10 @@
     outline-offset: var(--ui-focus-ring-inset);
   }
 
+  .ui-toggle-group[data-variant="tray"] .ui-toggle-group-item[aria-pressed="true"]:focus-visible {
+    outline-color: var(--ui-color-on-accent);
+  }
+
   .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item {
     height: auto;
     min-height: var(--ui-toggle-group-h);
@@ -230,7 +235,7 @@
 
   .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item::before {
     background: var(--ui-toggle-group-fill);
-    box-shadow: inset 0 0 0 1px var(--ui-toggle-group-line-strong);
+    box-shadow: inset 0 0 0 1px var(--ui-toggle-group-fill-edge);
   }
 
   .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item[aria-pressed="true"] {
