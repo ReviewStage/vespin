@@ -47,17 +47,23 @@ const FAILED = {
   [TEMP_MARK.THAW]: "the sandbox's agent could not be let run again",
 } as const;
 
+const ARCHIVE_WIPED = [
+  'for left in "$archive"*; do',
+  '  if [ -e "$left" ]; then shred -n 0 -z -u -- "$left"; fi',
+  "done",
+].join("\n");
+
 const PACK_SCRIPT = [
   "set -eu",
   "umask 077",
   'archive="$1"; temp="$2"; shift 2',
   'mkdir -p -- "$(dirname -- "$archive")"',
-  'rm -f -- "$archive"*',
+  ARCHIVE_WIPED,
   `pkill -STOP -u ${AGENT_USER} || [ "$?" -eq 1 ]`,
   `tar --create --verbose --index-file="$archive.packed" --format=posix --sparse ${TAR_KEEPS} --anchored "$@" --file "$archive" -C "$temp" .`,
   `tar --compare --verbose --index-file="$archive.read" ${TAR_KEEPS} --file "$archive" -C "$temp"`,
   'cmp -- "$archive.packed" "$archive.read"',
-  'rm -f -- "$archive.packed" "$archive.read"',
+  'shred -n 0 -z -u -- "$archive.packed" "$archive.read"',
   "sync",
 ].join("\n");
 
@@ -66,10 +72,10 @@ const UNPACK_SCRIPT = [
   'archive="$1"; temp="$2"',
   '[ -e "$archive" ] || exit 0',
   `tar --extract --preserve-permissions --same-owner ${TAR_KEEPS} --file "$archive" -C "$temp"`,
-  'rm -f -- "$archive"',
+  ARCHIVE_WIPED,
 ].join("\n");
 
-const DROP_SCRIPT = 'rm -f -- "$1"*';
+const DROP_SCRIPT = ["set -eu", 'archive="$1"', ARCHIVE_WIPED].join("\n");
 
 const THAW_SCRIPT = ["set -eu", `pkill -CONT -u ${AGENT_USER} || [ "$?" -eq 1 ]`, DROP_SCRIPT].join(
   "\n",
