@@ -189,6 +189,7 @@ test("Escape closes an open tooltip without reaching an outer dialog listener", 
     bubbles: true,
     cancelable: true,
   });
+
   act(() => {
     control.dispatchEvent(escapeKey);
   });
