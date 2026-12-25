@@ -255,8 +255,48 @@ const rendererBuild = build({
   },
 });
 
+const SQLITE_PACKAGE = path.join(
+  appRoot,
+  "../../packages/host/node_modules/@tanstack/browser-db-sqlite-persistence/dist",
+);
+
+const SQLITE_FILES = [
+  { module: /esm[\\/]opfs-worker\.js$/, from: "assets/opfs-worker.js", to: "opfs-worker.js" },
+  { module: /_tanstack-wa-sqlite-wasm-url\.js$/, from: "wa-sqlite.wasm", to: "wa-sqlite.wasm" },
+];
+
+const sqliteFilesBeside = {
+  name: "sqlite-files-beside",
+  setup(build) {
+    for (const { module, to } of SQLITE_FILES) {
+      build.onLoad({ filter: module }, () => ({
+        contents: `export default new URL(${JSON.stringify(to)}, import.meta.url).href;`,
+        loader: "js",
+      }));
+    }
+  },
+};
+
+const rendererClientWorkerBuild = build({
+  entryPoints: {
+    "renderer-client-worker": path.join(appRoot, "src/renderer/renderer-client/worker.ts"),
+  },
+  outdir: path.join(outputRoot, "renderer"),
+  bundle: true,
+  platform: "browser",
+  format: "esm",
+  target: "chrome140",
+  minify: true,
+  conditions: ["production"],
+  plugins: [panelRedirects, sqliteFilesBeside],
+  sourcemap: "external",
+  logLevel: "info",
+  define: panelDefines(highlightWorkerText),
+});
+
 await Promise.all([
   rendererBuild,
+  rendererClientWorkerBuild,
   build({
     entryPoints: [path.join(appRoot, "src/main/index.ts")],
     outfile: path.join(outputRoot, "main.js"),
@@ -363,6 +403,24 @@ await Promise.all(
 await Promise.all(
   Object.entries(WINDOW_ENTRIES).map(([name, { document }]) =>
     assertModuleEntry(document, `${name}.js`),
+  ),
+);
+
+const PAGE_WORKERS = "worker-src blob:";
+const panelDocument = await fs.readFile(path.join(appRoot, "src/renderer/index.html"), "utf8");
+
+if (panelDocument.split(PAGE_WORKERS).length !== 2) {
+  throw new Error(`index.html must allow workers once, as ${PAGE_WORKERS}`);
+}
+
+await fs.writeFile(
+  path.join(outputRoot, "renderer", "renderer-client.html"),
+  panelDocument.replace(PAGE_WORKERS, "worker-src 'self' blob:"),
+);
+
+await Promise.all(
+  SQLITE_FILES.map(({ from, to }) =>
+    fs.copyFile(path.join(SQLITE_PACKAGE, from), path.join(outputRoot, "renderer", to)),
   ),
 );
 

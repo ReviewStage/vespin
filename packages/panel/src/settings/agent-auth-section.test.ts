@@ -483,7 +483,7 @@ test("a plain API key opens without a base URL field", async () => {
   expect(container.textContent).not.toContain("Auth token");
 });
 
-test("a Codex plan takes a usage cap from its menu, as a Claude plan does", async () => {
+test("a Codex plan takes a usage cap from its menu, and Enter saves the one typed", async () => {
   const sent: AnyAct[] = [];
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
@@ -558,21 +558,28 @@ test("a Codex plan takes a usage cap from its menu, as a Claude plan does", asyn
 
   act(() => toggle.click());
 
-  const save = await vi.waitFor(() =>
-    requireElement(
-      [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-        (each) => each.textContent === "Save",
-      ),
-      "Save",
-    ),
+  const stopAt = await vi.waitFor(() =>
+    requireElement(document.querySelector<HTMLInputElement>('[role="spinbutton"]'), "Stop at"),
   );
 
-  act(() => save.click());
+  act(() => {
+    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+  });
+  expect(stopAt.value).toBe("90");
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(stopAt, "63");
+    stopAt.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  act(() => stopAt.form?.requestSubmit());
 
   await vi.waitFor(() =>
     expect(sent).toContainEqual({
       kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
-      payload: { subscriptionId: "codex-plan", stopAtPercent: 80, workspaceId: SHOWN_WORKSPACE },
+      payload: { subscriptionId: "codex-plan", stopAtPercent: 63, workspaceId: SHOWN_WORKSPACE },
     }),
   );
 });

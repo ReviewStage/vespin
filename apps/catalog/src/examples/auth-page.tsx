@@ -125,7 +125,8 @@ function TeamFields(): React.JSX.Element {
             typed={typed}
             onTyped={setTyped}
             placeholder="name@example.com"
-            onAdd={(words) =>
+            onAdd={(words) => {
+              const named = new Set(inviteesOf(words).map((one) => one.email.toLowerCase()));
               setChips((now) => [
                 ...now,
                 ...inviteesOf(words)
@@ -137,8 +138,10 @@ function TeamFields(): React.JSX.Element {
                     state: one.invitable ? EMAIL_CHIP_STATE.DRAFT : EMAIL_CHIP_STATE.BAD,
                     reason: one.invitable ? undefined : "Not an email address",
                   })),
-              ])
-            }
+              ]);
+
+              return chips.flatMap((chip) => (named.has(chip.id) ? [chip.id] : []));
+            }}
             onRemove={(id) => setChips((now) => now.filter((chip) => chip.id !== id))}
           />
         )}

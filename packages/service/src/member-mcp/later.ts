@@ -11,13 +11,9 @@ import { Clock, Effect, Option } from "effect";
 import { agentToolRejected } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type WireRecord } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import {
-  changeLater,
-  laterRowOf,
-  laterRows,
-  putLater,
-  removeLater,
-} from "../later/later-writes.js";
+import { logStoreFailure } from "../http/store-failure.js";
+import { changeLater, laterRowOf, putLater, removeLater } from "../later/later-writes.js";
+import { laterServed } from "../live/reads/later.js";
 
 const MEMBER_LATER_REFUSAL = {
   PLACE:
@@ -147,12 +143,15 @@ export function saveMessageAsMember(
 export function listLaterAsMember(userId: string, filter: LaterFilter | undefined) {
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const rows = yield* laterRows(userId);
+    const { items: rows } = yield* laterServed.read({ userId, input: undefined });
     const { counts } = laterList(rows, LATER_FILTER.OVERDUE, now);
 
     return {
       items: laterShown(rows, filter, now).map((row) => laterLineOf(row, now)),
       counts,
     } satisfies WireRecord;
-  }).pipe(Effect.catch(() => Effect.succeed(agentToolRejected(MEMBER_LATER_REFUSAL.UNREAD))));
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(agentToolRejected(MEMBER_LATER_REFUSAL.UNREAD))),
+  );
 }

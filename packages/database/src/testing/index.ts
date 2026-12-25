@@ -22,9 +22,13 @@ export * from "./sync.js";
 
 export * from "./task-agents.js";
 
+export * from "./tasks.js";
+
 export * from "./test-postgres.js";
 
 export * from "./turns.js";
+
+export * from "./two-tenants.js";
 
 export * from "./usage-charges.js";
 

@@ -6,6 +6,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { user } from "../../schemas/auth.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import {
@@ -131,7 +132,7 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
           now: REACTED_AT,
         });
 
-        const written = yield* writeManagerChatMessage(owner, {
+        const written = yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           id: "c3c3c3c3",
           clientKey: randomUUID(),

@@ -20,11 +20,16 @@ import {
 } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
-import { createTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   AGENT_CHAT,
   AGENT_MACHINE,
@@ -951,7 +956,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is the Mac of someone who cannot see the task, or one never registered, is refused and leaves no agent",
+      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is the Mac of someone its starter shares no workspace with, or one never registered, is refused and leaves no agent",
       () =>
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openStarter(true);
@@ -1042,10 +1047,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
 
           for (const [deviceId, refusal] of [
-            [
-              den,
-              localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, { name: "Den", owner: "Test User" }),
-            ],
+            [den, localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY)],
             [randomUUID(), localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY)],
           ] as const) {
             const ask = {

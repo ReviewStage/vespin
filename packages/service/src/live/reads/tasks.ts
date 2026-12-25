@@ -1,5 +1,6 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
-import { taskReachableBy, workspacesWithTasks } from "@repo/database/models/workspace-store";
+import { readTasksRunsOn } from "@repo/database/models/task-store";
+import { workspacesWithTasks } from "@repo/database/models/workspace-store";
 import { agentPin, taskPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task } from "@repo/database/schemas/task";
@@ -11,104 +12,111 @@ import {
   taskPinSync,
   taskSync,
 } from "@repo/database/sync/tables";
+import { hostedOperations } from "@repo/features/contract";
 import { ORDER } from "@repo/features/live-read";
-import { TASK_LIST_READ, TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
-import { and, isNull, or, sql } from "drizzle-orm";
-import { Clock, Effect } from "effect";
+import {
+  heldTaskListOf,
+  TASK_LIST_READ,
+  TASK_LIVE_WINDOW_MILLIS,
+} from "@repo/features/task-list-live";
+import { and, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { Effect } from "effect";
+import { refreshRepositoryReads } from "../../github/repository-reads.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
-import { bindLiveRead } from "../live-read-binding.js";
+import type { LivePage } from "../live-pages.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { serve } from "../serve.js";
 import { movedAgents, movedPlans, withheldAgents, withheldTasks } from "./task-list-moves.js";
 import {
   agentsStatement,
+  HELD_COLUMNS,
   issuesStatement,
   listedAgentOf,
   liveTaskOf,
-  TASK_LIST_TABLES,
+  TASK_LIST_READS,
   tasksStatement,
 } from "./task-list-statements.js";
-import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 const TASKS_A_PAGE = 80;
 
-export const tasksRead = bindLiveRead(TASK_LIST_READ, {
-  reads: TASK_LIST_TABLES,
-  topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  serve: () =>
-    Effect.map(Clock.currentTimeMillis, (now) => ({
-      liveSince: String(now - TASK_LIVE_WINDOW_MILLIS),
-    })),
-  statements: ({ userId, liveSince }) => {
-    const since = instantParam(liveSince);
+function agentsOfPage({ keys, first }: LivePage) {
+  return or(liveKeysIn(agentTable.taskId, keys), first ? isNull(agentTable.taskId) : undefined);
+}
 
-    return {
-      tasks: tasksStatement(userId, liveTaskOf(userId, since)),
-      agents: agentsStatement(userId, listedAgentOf(userId, since)),
-      issues: issuesStatement(),
-    };
-  },
-  delta: {
-    whole: TASK_ADMISSION_TABLES,
-    anyTopic: [messagesSync, conversationsSync],
-    own: {
-      tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
-      agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
-    },
-    withheld: ({ userId }, moved) => ({
-      tasks: withheldTasks(userId, moved),
-      agents: withheldAgents(userId, moved),
-    }),
-    lost: ({ userId }, moved) => lostReach(userId, moved),
-    statements: ({ userId, liveSince }, moved) => {
-      const since = instantParam(liveSince);
+export const tasksServed = serve(
+  hostedOperations["tasks.list"],
+  TASK_LIST_READ,
+  (db, { userId, served, moved, page }) =>
+    (ordered) => {
+      const liveSince = ordered ? undefined : instantParam(served.liveSince);
 
       return {
         tasks: tasksStatement(
+          db,
           userId,
-          and(liveTaskOf(userId, since), movedPlans(moved)) ?? sql`false`,
+          and(
+            liveSince === undefined ? undefined : liveTaskOf(userId, liveSince),
+            moved === undefined ? undefined : movedPlans(moved),
+            page === undefined ? undefined : liveKeysIn(task.id, page.keys),
+          ),
         ),
         agents: agentsStatement(
+          db,
           userId,
-          and(listedAgentOf(userId, since), movedAgents(moved)) ?? sql`false`,
+          and(
+            liveSince === undefined
+              ? isNotNull(agentTable.taskId)
+              : listedAgentOf(db, userId, liveSince),
+            moved === undefined ? undefined : movedAgents(moved),
+            page === undefined ? undefined : agentsOfPage(page),
+          ),
+          liveSince === undefined ? HELD_COLUMNS : undefined,
         ),
         issues: issuesStatement(),
       };
     },
-    page: {
-      size: TASKS_A_PAGE,
-      order: [
-        [task.createdAt, ORDER.DESC],
-        [task.id, ORDER.DESC],
-      ],
-      parents: ({ userId, liveSince }) => ({
-        table: task,
-        where:
-          and(taskReachableBy(userId), liveTaskOf(userId, instantParam(liveSince))) ?? sql`false`,
+  {
+    scope: { of: LIVE_SCOPE.TASKS },
+    reads: TASK_LIST_READS,
+    topics: ({ userId }) => readerAndWorkspaceTopics(userId),
+    input: () => ({}),
+    serves: (now) => ({ liveSince: String(now - TASK_LIVE_WINDOW_MILLIS) }),
+    asked: (input, userId) => Effect.as(refreshRepositoryReads(userId), input),
+    answer: (rows, now, db) =>
+      Effect.map(readTasksRunsOn(db), (runsOn) => heldTaskListOf(rows, now, runsOn)),
+    delta: {
+      anyTopic: [messagesSync, conversationsSync],
+      own: {
+        tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
+        agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
+      },
+      withheld: ({ userId }, moved) => ({
+        tasks: withheldTasks(userId, moved),
+        agents: withheldAgents(userId, moved),
       }),
-      statements: (params, { keys, first }) => {
-        const { userId } = params;
-        const since = instantParam(params.liveSince);
-
-        const ofPage = or(
-          liveKeysIn(agentTable.taskId, keys),
-          first ? isNull(agentTable.taskId) : undefined,
-        );
-
-        return {
-          tasks: tasksStatement(
-            userId,
-            and(liveTaskOf(userId, since), liveKeysIn(task.id, keys)) ?? sql`false`,
-          ),
-          agents: agentsStatement(userId, and(listedAgentOf(userId, since), ofPage) ?? sql`false`),
-          issues: issuesStatement(),
-        };
+      page: {
+        size: TASKS_A_PAGE,
+        order: [
+          [task.createdAt, ORDER.DESC],
+          [task.id, ORDER.DESC],
+        ],
+        parents: ({ userId, liveSince }, reached) => ({
+          table: task,
+          where: and(reached, liveTaskOf(userId, instantParam(liveSince))) ?? sql`false`,
+        }),
       },
     },
+    beside: ({ params }) =>
+      Effect.map(
+        hostedStoreOrUnavailable(workspacesWithTasks(params.userId)),
+        (taskWorkspaces) => ({
+          taskWorkspaces,
+          liveSince: instantParam(params.liveSince).getTime(),
+        }),
+      ),
   },
-  beside: ({ params }) =>
-    Effect.map(hostedStoreOrUnavailable(workspacesWithTasks(params.userId)), (taskWorkspaces) => ({
-      taskWorkspaces,
-      liveSince: instantParam(params.liveSince).getTime(),
-    })),
-});
+);
+
+export const tasksRead = tasksServed.live;

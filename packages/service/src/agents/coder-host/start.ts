@@ -4,6 +4,7 @@ import {
   READ_CONCURRENCY,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import {
   AGENT_PLACE,
@@ -23,7 +24,7 @@ import {
   taskNamesOf,
 } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
-import { devicesNamed } from "@repo/database/models/device-store";
+import { deviceReachedBy } from "@repo/database/models/device-store";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -568,7 +569,7 @@ const startWorkspaceOf = Effect.fnUntraced(function* (
   if (place.taskId === null) return place.workspaceId;
 
   if (landed !== undefined && landed.task.id === place.taskId) return landed.task.workspaceId;
-  const read = yield* hostedStoreOrUnavailable(readTask(userId, place.taskId));
+  const read = yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -588,7 +589,7 @@ const landingOf = Effect.fnUntraced(function* (
   const read =
     landed !== undefined && landed.task.id === place.taskId
       ? Option.some(landed)
-      : yield* hostedStoreOrUnavailable(readTask(userId, place.taskId));
+      : yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { task, ownerId } = read.value;
@@ -922,7 +923,9 @@ const ownDeviceOf = Effect.fnUntraced(function* (
   const device =
     place.kind === AGENT_PLACE.DEVICE_REMOVED
       ? undefined
-      : (yield* hostedStoreOrUnavailable(devicesNamed([place.deviceId]))).get(place.deviceId);
+      : Option.getOrUndefined(
+          yield* hostedStoreOrUnavailable(deviceReachedBy(userId, place.deviceId)),
+        );
 
   if (device === undefined) {
     return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY));
@@ -973,10 +976,10 @@ const startedAsOf = Effect.fnUntraced(function* (
   const { runsOn } = ask;
 
   if (runsOn?.machine !== AGENT_MACHINE.DEVICE || ask.forTeammate === true) return userId;
-  const found = yield* hostedStoreOrUnavailable(devicesNamed([runsOn.deviceId]));
-  const device = found.get(runsOn.deviceId);
+  const found = yield* hostedStoreOrUnavailable(deviceReachedBy(userId, runsOn.deviceId));
 
-  if (device === undefined || device.userId === userId) return userId;
+  if (Option.isNone(found) || found.value.userId === userId) return userId;
+  const device = found.value;
   const owner = device.userId;
 
   const seen =
@@ -1101,7 +1104,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
             readMentioned(userId, words, {
               task: landing.task,
               workspaceId: landing.workspaceId,
-              reach: undefined,
+              viewer: undefined,
             }),
           ),
         );
@@ -1320,7 +1323,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const { task } = landing;
 
   if (handed !== null && ask.byTool !== true && task !== undefined) {
-    const begun = yield* beginTaskWorkCommitted(userId, task.id).pipe(
+    const begun = yield* beginTaskWorkCommitted(yield* memberDb(userId), task.id).pipe(
       Effect.catch((failure) => Effect.as(logStoreFailure(failure), Option.none())),
     );
 
@@ -1328,7 +1331,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   }
 
   if (ask.automationOrigin === undefined && ask.byTool !== true && task !== undefined) {
-    const assigned = yield* assignUnassignedTaskCommitted(userId, task.id).pipe(
+    const assigned = yield* assignUnassignedTaskCommitted(yield* memberDb(userId), task.id).pipe(
       Effect.catch((failure) => Effect.as(logStoreFailure(failure), Option.none())),
     );
 

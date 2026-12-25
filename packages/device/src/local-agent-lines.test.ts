@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { mkdirSync, symlinkSync } from "node:fs";
+import path from "node:path";
+import { NodeFileSystem, NodePath } from "@effect/platform-node";
+import { it } from "@effect/vitest";
+import { fixedBearer, HOSTED_SERVICE_PATH, HostedDeviceAgentClient } from "@repo/features";
+import {
+  DEVICE_AGENT_LINE_KIND,
+  DEVICE_ARCH,
+  DEVICE_CAPABILITY,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_PLATFORM,
+  type DeviceAgentLine,
+  deviceAgentAttachmentsFolder,
+  deviceAgentLayoutIn,
+  deviceAgentsFolder,
+  deviceAgentTempFolder,
+} from "@repo/features/device-agent-wire";
+import { Environment, LocalAgentPlatform, Reporter } from "@repo/host/seams";
+import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { ConfigProvider, Deferred, Effect, Exit, Layer, Stream } from "effect";
+import { composeLocalAgents } from "./compose-local-agents.js";
+import { fakeClis } from "./testing/fake-clis.js";
+import { scriptedSpawner } from "./testing/scripted-spawner.js";
+
+const SERVICE = "https://app.test";
+const AGENT_ID = "6f1c2a4e-0b7d-4c55-9a3e-2d8f61b0c9a1";
+const DEVICE_ID = "2b7e1d4c-8a3f-4e95-b061-5c2d7f8e9a10";
+
+const WORKTREE_SCRIPT = "make-the-agents-repository";
+
+const RUNNER = "/opt/vespin-host/node/bin/node";
+
+const json = <Body>(body: Body) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+
+const held = () => new Promise<Response>(() => {});
+
+const layoutUnder = (root: string) =>
+  deviceAgentLayoutIn(
+    {
+      agentsFolder: deviceAgentsFolder(path.join(root, "home")),
+      tempFolder: deviceAgentTempFolder(path.join(root, "tmp")),
+      attachmentsFolder: deviceAgentAttachmentsFolder(path.join(root, "state")),
+    },
+    AGENT_ID,
+  );
+
+const directMac = (tempFolder: string) => ({
+  launch: ({
+    node,
+    env,
+  }: {
+    readonly node: string;
+    readonly env: Readonly<Record<string, string>>;
+  }) => ({
+    command: node,
+    args: [env.APP_RUNNER_TOKEN ?? ""],
+    env: {},
+  }),
+  tools: {
+    node: RUNNER,
+    claude: "/opt/agent/agent-tools/claude",
+    codex: "/opt/agent/agent-tools/codex",
+  },
+  clis: fakeClis(),
+  runnerBundle: "/opt/agent/agent-runner/agent-runner.mjs",
+  runnerEnv: {},
+  tempFolder,
+  deviceName: "Studio",
+  deviceMachine: {},
+  devicePlatform: DEVICE_PLATFORM.DARWIN,
+  deviceArch: DEVICE_ARCH.ARM64,
+  deviceCapabilities: [DEVICE_CAPABILITY.DISCARD],
+  worktreeScript: () => WORKTREE_SCRIPT,
+  snapshotScript: () => "exit 0",
+  repositoryReachedScript: () => "exit 0",
+  freshFile: () => Effect.void,
+});
+
+const LAUNCH: DeviceAgentLine = {
+  id: "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d",
+  agentId: AGENT_ID,
+  seq: 1,
+  kind: DEVICE_AGENT_LINE_KIND.LAUNCH,
+  payload: {},
+};
+
+const RESUMING_LINES = [
+  { harness: "claude_code", resume: "session-fixture", firstSequence: 0 },
+  { type: "message", content: [{ type: "text", text: "Go on with the relay." }] },
+]
+  .map((line) => `${JSON.stringify(line)}\n`)
+  .join("");
+
+const launching = (workStands: boolean, repositoryHangs = false, tempPlanted = false) =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped("agent-launch-");
+    const home = path.join(root, "home");
+    const layout = layoutUnder(root);
+
+    if (workStands) mkdirSync(path.join(layout.checkoutPath, ".git"), { recursive: true });
+
+    if (tempPlanted) {
+      mkdirSync(path.join(root, "planted"));
+      mkdirSync(path.join(root, "tmp"));
+      symlinkSync(path.join(root, "planted"), path.dirname(layout.sharedFiles));
+    }
+
+    const launchSettled = Deferred.makeUnsafe<void>();
+    const starting = Deferred.makeUnsafe<void>();
+    const hung = Deferred.makeUnsafe<void>();
+    const reported: string[] = [];
+    const steps: string[] = [];
+    let linesRead = 0;
+
+    const fetchLike = async (url: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(String(url));
+      const body = init?.body === undefined ? {} : JSON.parse(String(init.body));
+
+      switch (pathname) {
+        case HOSTED_SERVICE_PATH.DEVICE_AGENT_DEVICES:
+        case HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE:
+          return json({ done: true });
+        case HOSTED_SERVICE_PATH.DEVICE_AGENT_LINE_STEP:
+          steps.push(body.step);
+
+          if (body.step === DEVICE_LAUNCH_STEP.STARTING) Deferred.doneUnsafe(starting, Exit.void);
+
+          return json({ done: true });
+        case HOSTED_SERVICE_PATH.DEVICE_AGENT_LINE_CLAIM:
+          return json({
+            line: {
+              ...LAUNCH,
+              payload: {
+                checkoutPath: layout.checkoutPath,
+                repository: "acme/app",
+                startBranch: "main",
+                firstSequence: 0,
+              },
+            },
+            secrets: { env: { APP_RUNNER_TOKEN: "runner-secret" }, stdin: RESUMING_LINES },
+          });
+        case HOSTED_SERVICE_PATH.DEVICE_AGENT_LINES:
+          if (init?.method === "POST") {
+            if (body.id === LAUNCH.id) Deferred.doneUnsafe(launchSettled, Exit.void);
+
+            return json({ done: true });
+          }
+
+          return linesRead++ === 0 ? json({ lines: [LAUNCH] }) : held();
+        default:
+          return held();
+      }
+    };
+
+    const worktrees: { readonly branch: string | null }[] = [];
+
+    const spawner = scriptedSpawner((program, args) => {
+      if (program === "/bin/bash" && args[0] === "-l") {
+        return { stdout: "/usr/bin:/bin", exitCode: 0 };
+      }
+
+      if (program === "/bin/bash" && args[1] === WORKTREE_SCRIPT) {
+        return {
+          exitCode: 0,
+          until: repositoryHangs
+            ? Effect.andThen(Deferred.succeed(hung, undefined), Effect.never)
+            : Effect.sync(() => {
+                mkdirSync(path.join(layout.checkoutPath, ".git"), { recursive: true });
+              }),
+        };
+      }
+
+      if (program === "/bin/bash") return { exitCode: 0 };
+
+      return program === RUNNER ? { exitCode: 0 } : undefined;
+    });
+
+    const platform = directMac(path.join(root, "tmp"));
+
+    const services = Layer.mergeAll(
+      spawner.layer,
+      NodePath.layer,
+      NodeFileSystem.layer,
+      fakeHttpClientLayer(fetchLike),
+      Layer.succeed(Environment, ConfigProvider.fromEnvRecord({ HOME: home, SHELL: "/bin/bash" })),
+      Layer.succeed(Reporter, { report: (message) => void reported.push(message) }),
+      Layer.succeed(LocalAgentPlatform, {
+        ...platform,
+        devicePlatform: DEVICE_PLATFORM.LINUX,
+        deviceArch: DEVICE_ARCH.X64,
+        worktreeScript: (input) => {
+          worktrees.push(input);
+
+          return WORKTREE_SCRIPT;
+        },
+      }),
+    );
+
+    const composer = yield* composeLocalAgents({
+      kernel: { stateRoot: path.join(root, "state"), createId: () => DEVICE_ID },
+      deviceId: DEVICE_ID,
+      switchedOn: Stream.make(true),
+      client: new HostedDeviceAgentClient({
+        credential: fixedBearer("device-token"),
+        serviceBaseUrl: SERVICE,
+      }),
+    }).pipe(Effect.provide(services));
+
+    yield* composer.lifetime;
+
+    return {
+      spawned: spawner.spawned,
+      worktrees,
+      steps,
+      reported,
+      hung: Deferred.await(hung),
+      settled: Deferred.await(launchSettled),
+      launched: Effect.andThen(Deferred.await(launchSettled), Deferred.await(starting)),
+    };
+  });
+
+it.effect(
+  "a launch whose shared files root is a link planted in the machine's temp folder is settled as not started, its runner never spawned, reporting why",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { spawned, reported, settled } = yield* launching(true, false, true);
+        yield* settled;
+
+        assert.equal(
+          spawned.some((each) => each.program === RUNNER),
+          false,
+        );
+        assert.ok(reported.some((message) => message.includes("shared files folder")));
+      }),
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
+);

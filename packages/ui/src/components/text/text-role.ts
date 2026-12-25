@@ -7,6 +7,7 @@ export const TEXT_VARIANT = {
   DIALOG: "dialog",
   TOOLBAR_TITLE: "toolbar-title",
   TITLE: "title",
+  FIGURE: "figure",
   INHERIT: "inherit",
 } as const;
 
@@ -23,4 +24,5 @@ export const TEXT_ROLE_CLASS = {
   [TEXT_VARIANT.DIALOG]: "text-dialog font-dialog",
   [TEXT_VARIANT.TOOLBAR_TITLE]: "text-toolbar-title font-toolbar-title tracking-title",
   [TEXT_VARIANT.TITLE]: "text-title font-title tracking-title",
+  [TEXT_VARIANT.FIGURE]: "text-figure font-figure tracking-figure",
 } as const satisfies Record<TextRole, string>;
