@@ -61,6 +61,7 @@ const MOTION_DURATION_MS = {
   QUICK: 140,
   HOVER: 70,
   PANE: 240,
+  ROLL: 900,
   SHOWCASE: 1000,
 };
 
@@ -76,7 +77,7 @@ const MOTION_EXIT = "cubic-bezier(0.4, 0, 0.6, 1)";
 
 const MOTION_PANE = "cubic-bezier(0.2, 0, 0, 1)";
 
-const MOTION_SETTLE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const MOTION_ROLL = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 const NATIVE_ROLES = [
   "ACCENT",
@@ -440,10 +441,11 @@ function uiMotionTokensCss() {
   --ui-duration-pane: ${ms(MOTION_DURATION_MS.PANE)};
   --ui-duration-fast: ${ms(MOTION_DURATION_MS.FAST)};
   --ui-duration-shape: ${ms(MOTION_DURATION_MS.SPRING)};
+  --ui-duration-roll: ${ms(MOTION_DURATION_MS.ROLL)};
   --ui-duration-showcase: ${ms(MOTION_DURATION_MS.SHOWCASE)};
   --ui-motion-exit: ${MOTION_EXIT};
   --ui-motion-pane: ${MOTION_PANE};
-  --ui-motion-settle: ${MOTION_SETTLE};
+  --ui-motion-roll: ${MOTION_ROLL};
   --ui-hint-delay: ${ms(MOTION_DELAY_MS.HINT)};
   --ui-late-delay: ${ms(MOTION_DELAY_MS.LATE)};
   --ui-confirm-delay: ${ms(MOTION_DELAY_MS.CONFIRM)};

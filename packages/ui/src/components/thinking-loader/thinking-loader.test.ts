@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { ThinkingLoader } from "./thinking-loader.js";
+import { ThinkingLoader } from "../../index.js";
 
 afterEach(() => {
   vi.useRealTimers();

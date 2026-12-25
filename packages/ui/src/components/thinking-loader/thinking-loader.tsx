@@ -96,7 +96,7 @@ function useGlide(turn: number): Glide {
       return undefined;
     }
 
-    const timing = tokenTiming(loader, MOTION_TOKEN.DURATION_SPRING, MOTION_TOKEN.EASE_SETTLE);
+    const timing = tokenTiming(loader, MOTION_TOKEN.DURATION_SPRING, MOTION_TOKEN.EASE_ROLL);
 
     if (timing === undefined) return undefined;
     const grown = after - before;

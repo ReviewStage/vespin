@@ -74,7 +74,7 @@
     overflow: visible;
     transition:
       opacity var(--ui-duration-pane),
-      transform var(--ui-thinking-loader-swap) var(--ui-motion-settle);
+      transform var(--ui-thinking-loader-swap) var(--ui-motion-roll);
   }
 
   .ui-thinking-loader__spinner line {
@@ -110,7 +110,7 @@
   }
 
   .ui-thinking-loader__icon[data-done] .ui-thinking-loader__check path {
-    animation: ui-thinking-loader-draw var(--ui-thinking-loader-draw) var(--ui-motion-settle)
+    animation: ui-thinking-loader-draw var(--ui-thinking-loader-draw) var(--ui-motion-roll)
       var(--ui-thinking-loader-draw-delay) forwards;
   }
 
@@ -135,14 +135,14 @@
   }
 
   .ui-thinking-loader__label--in {
-    animation: ui-thinking-loader-in var(--ui-duration-shape) var(--ui-motion-settle) both;
+    animation: ui-thinking-loader-in var(--ui-duration-shape) var(--ui-motion-roll) both;
   }
 
   .ui-thinking-loader__label--out {
     position: absolute;
     top: 0;
     left: 0;
-    animation: ui-thinking-loader-out var(--ui-thinking-loader-leave) var(--ui-motion-settle) both;
+    animation: ui-thinking-loader-out var(--ui-thinking-loader-leave) var(--ui-motion-roll) both;
   }
 
   .ui-thinking-loader__end {
@@ -162,6 +162,8 @@
       content: attr(data-text) / "";
       position: absolute;
       inset: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
       color: transparent;
       background:
