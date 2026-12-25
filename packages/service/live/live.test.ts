@@ -2,6 +2,7 @@
 import { readFileSync, writeSync } from "node:fs";
 import { Cause } from "effect";
 import { cloudSandboxEntries } from "@repo/sandbox/provider";
+import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { SANDBOX_UNEXTENDED_CAP } from "../src/agents/sandbox-lifetime.js";
 import assert from "node:assert/strict";
 import { createHash, randomInt, randomUUID } from "node:crypto";
@@ -1253,6 +1254,32 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         yield* busy.messaged("running one past its deadline").pipe(Effect.exit, Effect.map((e) => say("running one messaged ok", Exit.isSuccess(e))));
         yield* about("running one after", yield* busy.name);
         say("running one kept", (yield* exec(yield* busy.name, "root", `cat /home/agent/kept /tmp/live-kept 2>&1; ${state}`)).out);
+      }),
+      smaller: Effect.gen(function* () {
+        const at = yield* agentMade();
+        const box = yield* at.name;
+        yield* exec(box, "agent", script("fixtures"), ["x"]);
+        say("filled", yield* exec(box, "agent", "head -c 1500000000 /dev/urandom > /tmp/live-misc/big; df -h /tmp | tail -1"));
+        const before = yield* manifest(box, "before");
+        yield* at.idled;
+        yield* swept(DAY);
+        yield* settled(at);
+        const sized = (vcpus: 2 | 4) => setWorkspaceSandboxVcpus(at.agent.organizationId, vcpus, new Date());
+        yield* sized(2);
+        yield* at.messaged("on a smaller machine").pipe(Effect.exit, Effect.map((e) => say("smaller: message", Exit.isSuccess(e) ? "ok" : Cause.pretty(e.cause as any).slice(0, 400))));
+        const small = [...mine.machines].at(-1) as string;
+        const got = (yield* service.get(small)) as any;
+        say("smaller: newest machine", got === undefined ? "gone" : { status: got.status, vcpus: got.vcpus });
+        if (got !== undefined) say("smaller: tmp", yield* exec(small, "root", "nproc; df -h /tmp | tail -1"));
+        say("smaller: row", yield* at.row);
+        say("smaller: snapshot", yield* Effect.forEach([...mine.snapshots], status));
+        const turns = (yield* Database.use((db) => db.execute("select status, error from turns order by created_at desc limit 1") as any).pipe(Effect.exit)) as any;
+        say("smaller: turn", Exit.isSuccess(turns) ? JSON.stringify(turns.value).slice(0, 400) : "unread");
+        yield* sized(4);
+        yield* at.messaged("once the size is raised again").pipe(Effect.exit, Effect.map((e) => say("raised: message", Exit.isSuccess(e) ? "ok" : Cause.pretty(e.cause as any).slice(0, 400))));
+        const back = yield* at.name;
+        say("raised: restored on a new machine", back !== box);
+        compared(before, yield* manifest(back, "after"));
       }),
       nodisk: Effect.gen(function* () {
         const at = yield* agentMade();
