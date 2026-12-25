@@ -22,13 +22,16 @@ export const SLACK_MANAGER_APP_FAILURE = {
   TOKEN_MISSING: "token_missing",
   TOKEN_REFUSED: "token_refused",
   SLACK_REFUSED: "slack_refused",
+  NAME_REFUSED: "name_refused",
   SLACK_UNANSWERED: "slack_unanswered",
 } as const;
 
 export type SlackManagerAppFailure =
   (typeof SLACK_MANAGER_APP_FAILURE)[keyof typeof SLACK_MANAGER_APP_FAILURE];
 
-export const SLACK_MANAGER_HANDLE_MAX_CHARS = 80;
+export const SLACK_MANAGER_HANDLE_MAX_CHARS = 35;
+
+const REQUESTED_HANDLE_MAX_CHARS = 80;
 
 const SLACK_USERNAME_MAX_CHARS = 21;
 
@@ -69,14 +72,14 @@ export const slackManagerAppRenameRequestSchema = EffectSchema.Struct({
   handle: EffectSchema.String.check(
     EffectSchema.isTrimmed(),
     EffectSchema.isMinLength(1),
-    EffectSchema.isMaxLength(SLACK_MANAGER_HANDLE_MAX_CHARS),
+    EffectSchema.isMaxLength(REQUESTED_HANDLE_MAX_CHARS),
   ),
 });
 
 export const slackManagerAppCreateRequestSchema = EffectSchema.Struct({
   ...slackManagerAppRequestSchema.fields,
   handle: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(SLACK_MANAGER_HANDLE_MAX_CHARS)),
+    EffectSchema.String.check(EffectSchema.isMaxLength(REQUESTED_HANDLE_MAX_CHARS)),
   ),
 });
 
@@ -95,7 +98,6 @@ const failureFields = {
       SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED,
     ),
   ),
-  detail: EffectSchema.optionalKey(EffectSchema.String),
 };
 
 export const slackManagerAppCreateAnswerSchema = EffectSchema.Struct({
