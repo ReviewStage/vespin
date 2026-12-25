@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import {
   queuedTurnOf,
   turnAwaitsPickup,
@@ -175,7 +176,7 @@ const deliveredInProcess = (message: TurnMessage, until: number) =>
 
       if ((yield* Clock.currentTimeMillis) >= until) return;
     }
-  });
+  }).pipe(runAsSystem(TURN_DELIVERY.TOPIC));
 
 function inProcessTurnQueue(): TurnQueueService {
   const kept = new Map<string, number>();
@@ -278,6 +279,7 @@ export function agentTurnsHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    TURN_DELIVERY.TOPIC,
     (message) =>
       consumeTurnDelivery(message).pipe(
         Effect.tapCause((cause) =>

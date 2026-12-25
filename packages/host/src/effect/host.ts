@@ -1,4 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
+import type { Rollouts } from "@repo/features/rollouts";
 import {
   type GatewayHost,
   type GatewayShutdownOptions,
@@ -22,6 +23,7 @@ import type { FixtureInboxStore } from "../fixture-inbox-stored.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostConcern } from "../host-concerns.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
+import type { CallService } from "../service-calls.js";
 import type { TaskListMoved } from "../task-list-moved.js";
 import { layersInOrder } from "./composer.js";
 
@@ -76,6 +78,9 @@ export interface HostAssembly {
   readonly drain: HostDrain;
   readonly accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   readonly taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
+  readonly readRollouts: Effect.Effect<Rollouts | undefined>;
+  readonly queuedWrites: Effect.Effect<number | undefined>;
+  readonly callService: CallService;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   readonly inboxRows: InboxRowsSource;
   readonly fixtureInbox?: Effect.Effect<FixtureInboxStore, never, Scope.Scope>;

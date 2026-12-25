@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   readTaskHeader,
   TaskParentRepositoryDiffers,
@@ -17,7 +18,7 @@ export interface TaskParent {
 }
 
 export const taskParentOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   parentTaskId: string,
   repositoryAsked: string | null | undefined,
@@ -26,7 +27,7 @@ export const taskParentOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   TaskParentUnreached | TaskParentRepositoryDiffers | TaskStoreFailure,
   DatabaseServices
 > {
-  const header = yield* readTaskHeader(userId, parentTaskId);
+  const header = yield* readTaskHeader(db, parentTaskId);
 
   if (Option.isNone(header) || header.value.workspaceId !== workspaceId) {
     return yield* new TaskParentUnreached();

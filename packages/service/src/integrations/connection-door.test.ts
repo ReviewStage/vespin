@@ -262,25 +262,28 @@ function postHogAnswer(bearer: string): CallToolResult {
       };
 }
 
-const postHogServer = fakeHttpClientLayer(async (url, init) => {
-  const bearer = new Headers(init.headers).get("authorization") ?? "";
+const postHogServer = (methods: string[]) =>
+  fakeHttpClientLayer(async (url, init) => {
+    const bearer = new Headers(init.headers).get("authorization") ?? "";
 
-  const server = new Server(
-    { name: "posthog-fake", version: "1.0.0" },
-    { capabilities: { tools: {} } },
-  );
+    if (init.method === "POST") methods.push(decodeRpc(String(init.body)).method);
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [{ name: "organization-get", inputSchema: { type: "object" } }],
-  }));
-  server.setRequestHandler(CallToolRequestSchema, () => postHogAnswer(bearer));
-  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  await server.connect(transport);
+    const server = new Server(
+      { name: "posthog-fake", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
 
-  return url === INTEGRATION[POSTHOG].MCP_URL
-    ? transport.handleRequest(new Request(url, init))
-    : new Response("not found", { status: 404 });
-});
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: [{ name: "organization-get", inputSchema: { type: "object" } }],
+    }));
+    server.setRequestHandler(CallToolRequestSchema, () => postHogAnswer(bearer));
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    await server.connect(transport);
+
+    return url === INTEGRATION[POSTHOG].MCP_URL
+      ? transport.handleRequest(new Request(url, init))
+      : new Response("not found", { status: 404 });
+  });
 
 const GMAIL = INTEGRATION_PROVIDER.GMAIL;
 
@@ -706,10 +709,11 @@ it.layer(SUITE)("the integrations' door", (it) => {
   );
 
   it.effect(
-    "a provider that refuses a grant's access token in its answer is asked again with one Vercel Connect refreshed",
+    "a provider that refuses a grant's access token in its answer is asked again with one Vercel Connect refreshed, each try in one session",
     () =>
       Effect.gen(function* () {
         const member = yield* memberWith(POSTHOG);
+        const methods: string[] = [];
 
         const called = yield* callConnectionTool(
           member.admitted,
@@ -722,12 +726,15 @@ it.layer(SUITE)("the integrations' door", (it) => {
               NO_GITHUB,
               LOCAL_AGENT_ENVIRONMENT,
               POSTHOG_REFRESHING_CONNECT,
-              postHogServer,
+              postHogServer(methods),
             ),
           ),
         );
 
         assert.deepEqual(called, Result.succeed({ content: [{ type: "text", text: "Stage" }] }));
+
+        const oneSession = ["initialize", "notifications/initialized", "tools/list", "tools/call"];
+        assert.deepEqual(methods, [...oneSession, ...oneSession]);
       }),
   );
 

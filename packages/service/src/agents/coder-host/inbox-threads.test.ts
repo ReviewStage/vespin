@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -79,8 +80,8 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's thread", (it) =
         const item = posted(yield* postInboxThread(agent, REGION));
         const ask = item.thread?.[0]?.id ?? "";
 
-        assert.ok(Option.isNone(yield* readInboxItem(outsider, item.id)));
-        assert.deepEqual(yield* taskInboxItems(outsider, agent.taskId), []);
+        assert.ok(Option.isNone(yield* readInboxItem(yield* memberDb(outsider), item.id)));
+        assert.deepEqual(yield* taskInboxItems(yield* memberDb(outsider), agent.taskId), []);
 
         const sent = {
           answers: { ask, reply: INBOX_REPLY.CHOSE, choices: ["iad1"] },
@@ -88,15 +89,20 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's thread", (it) =
           clientKey: randomUUID(),
         };
 
-        assert.ok(Option.isNone(yield* answerInboxAsk(outsider, item.id, sent)));
+        assert.ok(Option.isNone(yield* answerInboxAsk(yield* memberDb(outsider), item.id, sent)));
         assert.equal(
-          Option.getOrThrow(yield* readInboxItem(agent.userId, item.id)).item.status,
+          Option.getOrThrow(yield* readInboxItem(yield* memberDb(agent.userId), item.id)).item
+            .status,
           INBOX_STATUS.OPEN,
         );
 
-        const [theirs] = yield* taskInboxItems(teammate, agent.taskId);
+        const [theirs] = yield* taskInboxItems(yield* memberDb(teammate), agent.taskId);
         assert.deepEqual(theirs?.thread, item.thread);
-        const taken = Option.getOrThrow(yield* answerInboxAsk(teammate, item.id, sent));
+
+        const taken = Option.getOrThrow(
+          yield* answerInboxAsk(yield* memberDb(teammate), item.id, sent),
+        );
+
         assert.equal(taken.outcome, INBOX_ASK_ANSWER.TAKEN);
       }),
   );

@@ -72,6 +72,7 @@ import {
   UPDATE_AGENT_TOOL,
   UPDATE_TASK_TOOL,
 } from "../agent-tools.js";
+import { type AgentViewer, agentViewer } from "../answer-reach.js";
 import {
   DELETE_AUTOMATION_TOOL,
   LIST_AUTOMATIONS_TOOL,
@@ -221,6 +222,7 @@ export interface WorkspaceMcpCallContext {
 
 interface DoorContext extends WorkspaceMcpCallContext {
   readonly standing: AgentStanding;
+  readonly viewer: Option.Option<AgentViewer>;
 }
 
 export type McpContent =
@@ -236,6 +238,7 @@ type Door = (
 export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
   readonly description: string;
+  readonly input: Schema.Top;
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
@@ -276,6 +279,7 @@ function served<const Name extends string>(
   return {
     name: spec.name,
     description: spec.description,
+    input: spec.inputSchema,
     inputSchema: emitJsonSchema(spec.inputSchema),
     run,
     ...options,
@@ -809,7 +813,12 @@ export function callTool(
         return answerOf(tool, refusalResult(tool, `Not done: ${checked.failure}`));
       }
 
-      return answerOf(tool, yield* tool.run(admitted, checked.success, { ...context, standing }));
+      const viewer = Option.map(standing.agent, agentViewer);
+
+      return answerOf(
+        tool,
+        yield* tool.run(admitted, checked.success, { ...context, standing, viewer }),
+      );
     });
   });
 }

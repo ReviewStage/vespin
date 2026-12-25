@@ -13,6 +13,7 @@ import {
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
+import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
@@ -21,7 +22,6 @@ import {
   claimedRedPullRequestNotice,
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
-import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
@@ -37,6 +37,7 @@ import {
   openManagerAgent,
   openRunningTurn,
   startTask,
+  updateTask,
 } from "@repo/database/testing";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
@@ -46,6 +47,12 @@ import {
   type AgentPullRequest,
   REVIEW_STATE,
 } from "@repo/features/agent-wire";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_TRIGGER,
+  GITHUB_TRIGGER_EVENT,
+} from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
@@ -529,6 +536,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             ),
             refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
           );
+          assert.deepEqual(
+            yield* answer(github, SECRET, rawDelivery("push", "{", signing)),
+            refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
+          );
         }
 
         assert.deepEqual(github.sent, []);
@@ -538,6 +549,52 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           refusal(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
         );
       }),
+  );
+
+  it.effect("a delivery sent again starts one run", () =>
+    Effect.gen(function* () {
+      const { github, owner, task } = yield* openAgent({
+        state: "open",
+        merged: false,
+        conclusion: "success",
+      });
+
+      const automation = Option.getOrThrow(
+        yield* createAutomation(owner, {
+          organizationId: task.workspaceId,
+          repositories: [RELAY_FULL_NAME],
+          name: "Triage issues",
+          trigger: { kind: AUTOMATION_TRIGGER.GITHUB, event: GITHUB_TRIGGER_EVENT.ISSUE_OPENED },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the issue." },
+          guards: AUTOMATION_DEFAULT_GUARDS,
+          nextRunAt: null,
+          webhookSecretHash: null,
+        }),
+      );
+
+      const opened = {
+        action: "opened",
+        repository,
+        sender: { login: "octo-member", id: 4242, type: "User" },
+        issue: {
+          number: 7,
+          title: "Invitations expire too early",
+          html_url: `https://github.com/${RELAY_FULL_NAME}/issues/7`,
+          labels: [],
+        },
+      };
+
+      const deliveryId = randomUUID();
+
+      const send = () =>
+        answer(github, SECRET, delivery("issues", opened, { secret: SECRET }, deliveryId));
+
+      assert.deepEqual(
+        [(yield* send()).status, (yield* send()).status],
+        [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
+      );
+      assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+    }),
   );
 
   it.effect("an event nothing reads is answered before its body is parsed", () =>
@@ -2087,7 +2144,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   );
 
   it.effect(
-    "preserves mentions and deliveryTarget deliveries while short-circuiting wake-only deliveries with no matching agent",
+    "hands off a mention, and any other delivery only when an agent is on its branches, head, or pull request",
     () =>
       Effect.gen(function* () {
         const recorded: DeliveryToRead[] = [];
@@ -2208,6 +2265,15 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           return { ...base, installation: { id: installationId } };
         };
 
+        const checkSuitePayload = (repo: typeof lowerRepo, headBranch: string, number: number) => ({
+          action: "requested",
+          repository: repo,
+          check_suite: {
+            head_branch: headBranch,
+            pull_requests: [{ number, head: { ref: headBranch } }],
+          },
+        });
+
         const checkSuiteWithoutHeadRef = (
           repo: typeof lowerRepo,
           headBranch: string,
@@ -2248,24 +2314,15 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             }),
           )).status,
         ).toBe(200);
-        expect(recorded).toHaveLength(1);
-        recorded.length = 0;
+        expect(recorded).toHaveLength(0);
 
         expect(
           (yield* sendRecorded(
             github,
-            delivery("check_suite", {
-              action: "completed",
-              repository: unmatchedRepo,
-              check_suite: {
-                head_branch: "feature/other",
-                pull_requests: [{ number: 999, head: { ref: "feature/other" } }],
-              },
-            }),
+            delivery("check_suite", checkSuitePayload(unmatchedRepo, "feature/other", 999)),
           )).status,
         ).toBe(200);
-        expect(recorded).toHaveLength(1);
-        recorded.length = 0;
+        expect(recorded).toHaveLength(0);
 
         expect(
           (yield* sendRecorded(
@@ -2280,8 +2337,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             }),
           )).status,
         ).toBe(200);
-        expect(recorded).toHaveLength(1);
-        recorded.length = 0;
+        expect(recorded).toHaveLength(0);
 
         const droppedCheckRun = yield* sendRecorded(
           github,
@@ -2320,6 +2376,19 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(recorded).toHaveLength(1);
         recorded.length = 0;
 
+        yield* sendRecorded(
+          github,
+          delivery("check_suite", checkSuitePayload(lowerRepo, ref, prNumber)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        yield* sendRecorded(
+          github,
+          delivery("check_suite", checkSuitePayload(lowerRepo, "feature/other", 999)),
+        );
+        expect(recorded).toHaveLength(0);
+
         const extraBranch = "agent/extra-repo-branch";
 
         const extraRepo = {
@@ -2346,6 +2415,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         ).agent;
 
         yield* recordAgentRepositoryHead(owner, extraAgent.id, extraRepo.full_name, extraBranch);
+        yield* sendRecorded(
+          github,
+          delivery("check_suite", checkSuitePayload(extraRepo, extraBranch, 501)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
         yield* sendRecorded(
           github,
           delivery(
@@ -2408,6 +2484,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* updateAgentBranch(owner, agent.id, "agent/moved-branch");
         yield* sendRecorded(
           github,
+          delivery("check_suite", checkSuitePayload(lowerRepo, ref, prNumber)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        yield* sendRecorded(
+          github,
           delivery("pull_request_review", reviewPayload(lowerRepo, ref, prNumber)),
         );
         expect(recorded).toHaveLength(1);
@@ -2437,7 +2520,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
 
-  it.effect("fails open and enqueues wake-only deliveries when the database pre-check errors", () =>
+  it.effect("fails open and enqueues a delivery when the database pre-check errors", () =>
     Effect.gen(function* () {
       const recorded: DeliveryToRead[] = [];
       const github = githubReaching([installationOfRelay()]);
@@ -2465,7 +2548,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         { disableLogger: true },
       );
 
-      const request = delivery("check_run", {
+      const checkSuite = delivery("check_suite", {
+        action: "requested",
+        repository,
+        check_suite: { head_branch: "feature/fail-open", pull_requests: [] },
+      });
+
+      const checkRun = delivery("check_run", {
         action: "completed",
         repository: {
           full_name: RELAY_FULL_NAME,
@@ -2480,12 +2569,14 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         },
       });
 
-      const response = yield* Effect.promise(() => handler(request));
+      const answered = yield* Effect.forEach([checkRun, checkSuite], (request) =>
+        Effect.promise(() => handler(request)),
+      );
+
       yield* Effect.promise(() => dispose());
 
-      expect(response.status).toBe(200);
-      expect(recorded).toHaveLength(1);
-      expect(recorded[0]?.event).toBe("check_run");
+      expect(answered.map(({ status }) => status)).toEqual([200, 200]);
+      expect(recorded.map(({ event }) => event)).toEqual(["check_run", "check_suite"]);
     }),
   );
 });

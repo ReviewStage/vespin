@@ -27,6 +27,7 @@ import type { AppStateStore, OperatorClient } from "@repo/host/client";
 import { PUSH } from "@repo/host/contract";
 import type { DesktopService } from "@repo/host/desktop-service";
 import { sharePicking, systemPickerAnswers } from "@repo/host/share-picking";
+import { shellReadsOnly } from "@repo/host/shell-client";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { devBuildBadge } from "@repo/settings/dev-build";
 import type { PermissionCoach } from "@repo/settings/mac-permissions";
@@ -46,6 +47,11 @@ import {
   session,
   type WebContents,
 } from "electron";
+import {
+  RENDERER_CLIENT,
+  type RendererClient,
+  rendererClientArguments,
+} from "../../renderer-client";
 import type { BuildLabelMenu } from "../app-menu";
 import { whenPageGone } from "../ipc/page-gone";
 import { appBundlePath, appNotificationSettings } from "../native/app-bundle";
@@ -94,6 +100,7 @@ export interface WindowServiceDependencies {
   notificationsAnswered: (status: NotificationsStatus) => void;
   screenRecording: () => boolean;
   quietLaunch: boolean;
+  rendererClient: RendererClient | undefined;
 }
 
 export interface WindowService extends DesktopService {
@@ -125,6 +132,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     notificationsAnswered,
     screenRecording,
     quietLaunch,
+    rendererClient,
   } = dependencies;
 
   const { runMode } = config;
@@ -142,7 +150,13 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   }
 
   const preloadPath = path.join(config.resourceDirectory, "preload.js");
-  const rendererHtmlPath = path.join(config.resourceDirectory, "renderer", "index.html");
+
+  const rendererHtmlPath = path.join(
+    config.resourceDirectory,
+    "renderer",
+    rendererClient === undefined ? "index.html" : RENDERER_CLIENT.DOCUMENT,
+  );
+
   const { scenario } = config.launch;
   const rendererSearch = scenario === undefined ? undefined : new URLSearchParams({ scenario });
   const rendererFileUrl = pathToFileURL(rendererHtmlPath).href;
@@ -160,6 +174,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     material,
     instance: config.instance,
     preloadPath,
+    additionalArguments: rendererClientArguments(rendererClient),
     rendererHtmlPath,
     rendererSearch: rendererSearch?.toString(),
     rendererUrl,
@@ -298,18 +313,18 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   function appStateFor(sender: WebContents): AppStateSnapshot {
     const document = { ...state.snapshot(), window: windowFactsFor(sender) };
 
-    return sideWindow(sender) ? withoutPanelReads(document) : document;
+    if (sideWindow(sender)) return withoutPanelReads(document);
+
+    return rendererClient === undefined ? document : shellReadsOnly(document);
   }
 
   function taskListFor(sender: WebContents): TaskListParts {
-    return sideWindow(sender) ? NO_TASK_LIST : state.taskList();
+    return sideWindow(sender) || rendererClient !== undefined ? NO_TASK_LIST : state.taskList();
   }
 
   function publishAppState(): void {
-    const taskList = state.taskList();
-
     for (const sender of panels.senders()) {
-      windowPushes.pushState(sender, appStateFor(sender), taskList);
+      windowPushes.pushState(sender, appStateFor(sender), taskListFor(sender));
     }
 
     const sides = [callWindow.current(), permissionGuide.current(), permissionCoach.current()];

@@ -1,5 +1,6 @@
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
+import { OPERATION_SCOPE, query } from "@repo/wire/operation";
 import { Schema as EffectSchema } from "effect";
 import { MAXIMUM_START_BODY_BYTES } from "../agent-wire.js";
 import { descriptionEditAnswerSchema, descriptionEditRequestSchema } from "../description-edit.js";
@@ -61,15 +62,36 @@ const startedSchema = EffectSchema.Struct({
   body: taskStartAnswerSchema,
 });
 
+const SINCE = 36;
+
+export const taskOperations = [
+  query({
+    name: "tasks.list",
+    scope: OPERATION_SCOPE.ACCOUNT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: HOSTED_SERVICE_PATH.TASKS,
+    input: EffectSchema.Struct({
+      [TASK_LIST_QUERY.ARCHIVED]: EffectSchema.optionalKey(EffectSchema.String),
+    }),
+    output: heldTaskListAnswerSchema,
+  }),
+  query({
+    name: "tasks.descriptionRevisions",
+    scope: OPERATION_SCOPE.TASK,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: REVISIONS,
+    input: EffectSchema.Struct({
+      ...taskParams,
+      before: EffectSchema.optionalKey(revisionSeqText),
+    }),
+    output: descriptionRevisionsAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+] as const;
+
 export const tasksContract = {
-  list: declaredProcedure
-    .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.TASKS }))
-    .input(
-      EffectSchema.Struct({
-        [TASK_LIST_QUERY.ARCHIVED]: EffectSchema.optionalKey(EffectSchema.String),
-      }),
-    )
-    .output(EffectSchema.flip(heldTaskListAnswerSchema)),
   create: declaredProcedure
     .errors(
       refuses(
@@ -170,13 +192,6 @@ export const tasksContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: DESCRIPTION, inputStructure: "detailed" }))
     .input(exactBodyInput(EffectSchema.Struct(taskParams), descriptionEditRequestSchema))
     .output(EffectSchema.flip(descriptionEditAnswerSchema)),
-  descriptionRevisions: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
-    .meta(openapi({ method: HTTP_METHOD.GET, path: REVISIONS }))
-    .input(
-      EffectSchema.Struct({ ...taskParams, before: EffectSchema.optionalKey(revisionSeqText) }),
-    )
-    .output(EffectSchema.flip(descriptionRevisionsAnswerSchema)),
   descriptionRevision: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: REVISION }))

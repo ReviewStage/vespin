@@ -17,7 +17,7 @@ import {
   checkedAppRepositoryIds,
   setAppRepositoriesChecked,
 } from "@repo/database/models/workspace-repositories";
-import { listWorkspaces, workspaceOf } from "@repo/database/models/workspace-store";
+import { workspaceOf } from "@repo/database/models/workspace-store";
 import { member } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { workspaceUncheckedAppRepository } from "@repo/database/schemas/workspace-unchecked-app-repository";
@@ -32,6 +32,7 @@ import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import {
   type ConnectedInstallation,

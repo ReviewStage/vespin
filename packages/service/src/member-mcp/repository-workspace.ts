@@ -1,10 +1,10 @@
-import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { workspaceTokenRepositoryAdder } from "@repo/database/models/workspace-token-repository-store";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { Effect, Option, Result } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { logWorkspaceReadFailure } from "../github/github-refusal.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 
 const REPOSITORY_WORKSPACE_REFUSAL = {
   NONE: "Not run: the member belongs to no workspace yet.",

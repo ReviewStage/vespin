@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_BOUNDS, type InboxSetupAsk, SETUP_CARD } from "@repo/features/inbox-wire";
@@ -516,7 +517,10 @@ function listed(
     case S.REPOSITORIES:
       return Effect.all({
         repositories: listWorkspaceRepositories(userId, workspaceId),
-        pinned: Effect.map(readRepositoryPins(userId), ({ pins }) => pins),
+        pinned: Effect.map(
+          Effect.flatMap(memberDb(userId), readRepositoryPins),
+          ({ pins }) => pins,
+        ),
       });
     case S.TOKEN_REPOSITORIES:
       return workspaceTokenRepositories(userId, workspaceId);
@@ -601,8 +605,9 @@ function doneAtOnce(
 
     case S.SLACK_BOT:
       return slackChange(reach, action, input);
-    case S.REPOSITORIES:
+    case S.REPOSITORIES: {
       if (input.id === undefined || !isRepositoryName(input.id)) return undefined;
+      const repository = input.id;
 
       if (action === A.CHANGE) {
         return input.checked === undefined
@@ -625,12 +630,17 @@ function doneAtOnce(
             );
       }
 
-      return withDoneCard(pinRepository(userId, input.id, action === A.ADD), {
-        key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
-        title: input.id,
-        subject: input.id,
-        ...turned(action === A.ADD, { on: DONE_WORDS.PINNED, off: DONE_WORDS.NOT_PINNED }),
-      });
+      return withDoneCard(
+        Effect.flatMap(memberDb(userId), (db) => pinRepository(db, repository, action === A.ADD)),
+        {
+          key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
+          title: input.id,
+          subject: input.id,
+          ...turned(action === A.ADD, { on: DONE_WORDS.PINNED, off: DONE_WORDS.NOT_PINNED }),
+        },
+      );
+    }
+
     case S.TOKEN_REPOSITORIES:
       return input.id === undefined || !isRepositoryName(input.id) || action === A.CHANGE
         ? undefined

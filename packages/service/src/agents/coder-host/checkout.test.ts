@@ -8,11 +8,11 @@ import {
   readAgent,
 } from "@repo/database/models/agent-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
-import { createTask } from "@repo/database/models/task-store";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAccount,
