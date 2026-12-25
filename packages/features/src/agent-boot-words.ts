@@ -5,7 +5,8 @@ export const BOOT_WORDS = {
   STARTING: "Starting…",
   PREPARING: "Preparing…",
   STARTING_ON_BEFORE: "Starting on ",
-  STARTING_ON_AFTER: "…",
+  SETTING_UP_BEFORE: "Setting up ",
+  ON_HOST_AFTER: "…",
   READY: "Ready",
   EDITED_ELSEWHERE: "The first message is being edited.",
   FAILED: "Couldn't start the machine",
@@ -13,7 +14,7 @@ export const BOOT_WORDS = {
 
 const STEP_WORDS = {
   [BOOT_STEP.SANDBOX]: "Opening a sandbox…",
-  [BOOT_STEP.IMAGE]: "Downloading the agent image…",
+  [BOOT_STEP.IMAGE]: "Setting up…",
   [BOOT_STEP.REPOSITORY]: "Checking out the repository…",
   [BOOT_STEP.AGENT]: "Starting the agent…",
 } as const satisfies Record<BootStep, string>;
@@ -28,20 +29,22 @@ const FAILURE_WORDS = {
   [BOOT_FAILURE.NO_RESPONSE]: "it stopped answering",
 } as const satisfies Record<BootFailure, string>;
 
+export function bootOnHostWords(step: BootStep | undefined): string {
+  return step === BOOT_STEP.IMAGE ? BOOT_WORDS.SETTING_UP_BEFORE : BOOT_WORDS.STARTING_ON_BEFORE;
+}
+
 export function bootStartingWords(
   machine: AgentMachineKind,
   host: string | undefined,
   step: BootStep | undefined,
 ): string {
-  if (step === BOOT_STEP.IMAGE) return STEP_WORDS[step];
-
   if (machine === AGENT_MACHINE.VERCEL) {
     return step === undefined ? BOOT_WORDS.PREPARING : STEP_WORDS[step];
   }
 
   return host === undefined
     ? BOOT_WORDS.STARTING
-    : `${BOOT_WORDS.STARTING_ON_BEFORE}${host}${BOOT_WORDS.STARTING_ON_AFTER}`;
+    : `${bootOnHostWords(step)}${host}${BOOT_WORDS.ON_HOST_AFTER}`;
 }
 
 export function bootReadyWords(editedElsewhere: boolean): string {
