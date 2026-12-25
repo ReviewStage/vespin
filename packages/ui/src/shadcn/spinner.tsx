@@ -24,14 +24,14 @@ export function ShadcnSpinner({ label, className, ...rest }: ShadcnSpinnerProps)
         r="6"
         fill="none"
         stroke="currentColor"
-        strokeOpacity="0.2"
-        strokeWidth="2"
+        strokeOpacity="0.18"
+        strokeWidth="1.8"
       />
       <path
         d="M8 2a6 6 0 0 1 6 6"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2"
+        strokeWidth="1.8"
         strokeLinecap="round"
       />
     </svg>

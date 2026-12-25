@@ -1,7 +1,7 @@
 :root {
   --ui-loop-motion: running;
   --ui-loop-motion-essential: running;
-  --ui-spinner-turn: 750ms;
+  --ui-spinner-turn: 800ms;
   --ui-scroll-glide: smooth;
 }
 
