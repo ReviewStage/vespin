@@ -1,5 +1,3 @@
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import type { InboxItem } from "@repo/features/inbox-wire";
 import { linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
@@ -11,6 +9,8 @@ import {
   type MadeThreadSource,
   type MessagesMade,
   madeThreadRowsOf,
+  madeThreadsAmong,
+  madeThreadsIn,
   messagesMade,
   NOTHING_MADE,
 } from "@repo/features/message-made-model";
@@ -44,39 +44,6 @@ function selectNothing(): undefined {
 
 function selectInboxRows(state: AppState): AppInboxItems | undefined {
   return state[LIVE_READ.INBOX_ITEMS].rows ?? undefined;
-}
-
-function appStateThreadsFrom(
-  fed: AppInboxItems | undefined,
-  managerId: string | undefined,
-): readonly MadeThreadSource[] {
-  if (fed === undefined || managerId === undefined) return NO_THREADS;
-  const from = (item: InboxItem) => item.fromMessage?.agentId === managerId;
-
-  const threads: MadeThreadSource[] = [
-    ...Object.entries(fed[INBOX_SCOPE_KIND.TASK]).flatMap(([taskId, items]) =>
-      items.filter(from).map((item) => ({
-        id: item.id,
-        title: item.title,
-        postedAt: item.postedAt,
-        fromMessage: item.fromMessage,
-        agentId: item.agentId,
-        taskId,
-      })),
-    ),
-    ...Object.values(fed.agents ?? {}).flatMap((items) =>
-      items.filter(from).map((item) => ({
-        id: item.id,
-        title: item.title,
-        postedAt: item.postedAt,
-        fromMessage: item.fromMessage,
-        agentId: item.agentId,
-        taskId: null,
-      })),
-    ),
-  ];
-
-  return threads.length === 0 ? NO_THREADS : threads;
 }
 
 export interface ChatMade {
@@ -194,22 +161,9 @@ export function useMessagesMade(managerId: string | undefined): ChatMade {
   const posted = useMemo((): readonly MadeThreadSource[] => {
     if (managerId === undefined) return NO_THREADS;
 
-    if (stored) {
-      const matched = (storedRows ?? []).filter((row) => row.fromMessage?.agentId === managerId);
-
-      return matched.length === 0
-        ? NO_THREADS
-        : matched.map((row) => ({
-            id: row.id,
-            title: row.title,
-            postedAt: row.postedAt,
-            fromMessage: row.fromMessage,
-            agentId: row.agentId,
-            taskId: row.taskId,
-          }));
-    }
-
-    return appStateThreadsFrom(inboxRows, managerId);
+    return stored
+      ? madeThreadsAmong(storedRows ?? [], managerId)
+      : madeThreadsIn(inboxRows, managerId);
   }, [stored, storedRows, inboxRows, managerId]);
 
   const threadTaskIds = useMemo(() => {
