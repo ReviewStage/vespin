@@ -128,6 +128,7 @@ export const CREDENTIAL_WORDS = {
   READ_FAILED: "Couldn't load your keys.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
+  ADDING: "Adding",
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",

@@ -152,7 +152,7 @@ async function openCursorSettings() {
   return { container, field };
 }
 
-test("adding a connection in Settings copies that one alone and keeps a key being typed for another provider", async () => {
+test("a connection chosen from Settings' Add menu is copied alone and keeps a key being typed for another provider", async () => {
   const copied = {
     keys: [
       {
@@ -191,12 +191,8 @@ test("adding a connection in Settings copies that one alone and keeps a key bein
 
   expect(container.textContent).not.toContain("Add all");
 
-  const add = requireElement(
-    container.querySelector<HTMLButtonElement>('button[aria-label="Add Builds from Personal"]'),
-    "Add Builds",
-  );
-
-  await act(async () => add.click());
+  expect(container.textContent).not.toContain("Builds");
+  await chooseAdd(container, "Codex", "BuildsFrom Personal · API key · …1234");
   expect(sent).toEqual([
     expect.objectContaining({
       payload: expect.objectContaining({
@@ -206,7 +202,9 @@ test("adding a connection in Settings copies that one alone and keeps a key bein
       }),
     }),
   ]);
-  await vi.waitFor(() => expect(add.isConnected).toBe(false));
+  await vi.waitFor(() =>
+    expect(container.querySelector('ol[aria-label="Codex"] li')).not.toBeNull(),
+  );
   expect(field.isConnected).toBe(true);
   expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
 });
@@ -761,7 +759,7 @@ test("choosing Disconnect again after canceling removes the credential chosen la
   );
 });
 
-test("Settings offers another workspace's connections under a provider whose only key was rejected, not under a connected one", async () => {
+test("a connected provider in Settings keeps its usage in view and holds other workspaces' connections in its Add menu", async () => {
   const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
   const now = Date.now();
 
@@ -772,16 +770,7 @@ test("Settings offers another workspace's connections under a provider whose onl
       [LIVE_READ.PROVIDER_KEYS]: {
         [ACCOUNT.id]: inShown({
           rows: {
-            keys: [
-              {
-                provider: PROVIDER_KEY_PROVIDER.OPENAI,
-                id: "rejected-key",
-                hint: "…9b3e",
-                addedAt: 1,
-                status: PROVIDER_KEY_STATUS.INVALID,
-                statusAt: 1,
-              },
-            ],
+            keys: [],
             subscriptions: [
               {
                 provider: ANTHROPIC,
@@ -818,10 +807,19 @@ test("Settings offers another workspace's connections under a provider whose onl
   );
 
   await vi.waitFor(() => expect(container.textContent).toContain("38%"));
-  expect(container.querySelector('[aria-label="Add to Claude"]')?.textContent).toBe("Add");
-  expect(container.querySelector('[aria-label="Add Spare from Personal"]')).toBeNull();
-  expect(container.querySelector('[aria-label="Add Builds from Personal"]')).not.toBeNull();
-  expect(container.querySelector('[aria-label="Add to Codex"]')?.textContent).toBe("Add new");
+  expect(container.textContent).not.toContain("Spare");
+
+  await chooseAdd(container, "Claude");
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent),
+    ).toEqual([
+      "Claude plan",
+      "API key",
+      "Custom endpoint",
+      "SpareFrom Personal · API key · …1234",
+    ]),
+  );
 });
 
 test("a refused key removal closes the question and shows its toast", async () => {

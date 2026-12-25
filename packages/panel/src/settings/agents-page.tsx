@@ -90,7 +90,6 @@ import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection } from "./agent-auth-section.js";
-import { connectionSources } from "./carry-over-connections.js";
 import { ReadFailed } from "./marks.js";
 import { PickerRow } from "./picker-row.js";
 import { type RowWrite, rowWrite } from "./row-write.js";
@@ -133,13 +132,11 @@ function DefaultRows({
   choice,
   models,
   ownKeys,
-  offering,
   modelsRetrying,
   onRetryModels,
 }: {
   choice: ModelChoice;
   models: readonly CatalogModel[] | undefined;
-  offering: boolean;
   ownKeys: ReadonlyMap<ModelProvider, ProviderKeyStatus>;
   modelsRetrying: boolean;
   onRetryModels: () => void;
@@ -156,7 +153,7 @@ function DefaultRows({
   const unrunnable = models === undefined ? undefined : unrunnableChoice(models, choice);
 
   const note =
-    offering || unrunnable === undefined ? undefined : (
+    unrunnable === undefined ? undefined : (
       <>
         {unrunnable.text}{" "}
         <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => remedy(unrunnable)?.()}>
@@ -348,12 +345,10 @@ function modeGlyph(field: AppSettingField, token: string): React.ReactNode {
 function AgentsSection({
   signedIn,
   ownKeys,
-  offering,
   view,
 }: {
   signedIn: boolean;
   view: SettingsRowsInput | undefined;
-  offering: boolean;
   ownKeys: ReadonlyMap<ModelProvider, ProviderKeyStatus>;
 }): React.JSX.Element {
   const drawn = useAgentDefault();
@@ -376,7 +371,6 @@ function AgentsSection({
           choice={drawn.choice}
           models={models}
           ownKeys={ownKeys}
-          offering={offering}
           modelsRetrying={offered.retrying}
           onRetryModels={offered.retry}
         />
@@ -424,28 +418,22 @@ export function AgentsPage({
 }): React.JSX.Element {
   const workspaceId = usePreferencesWorkspace();
   const keys = heldValue(useProviderKeys(signedIn ? workspaceId : undefined).held);
-  const offering = connectionSources(keys).length > 0;
 
   const ownKeys = useMemo(
     () => new Map(keys?.keys.map((key) => [key.provider, key.status])),
     [keys],
   );
 
-  const preferences = (
-    <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} offering={offering} />
-  );
-
   return (
     <>
-      {offering ? null : preferences}
+      <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
       <SettingsSection
         {...settingsSectionHead(SECTION.PROVIDERS)}
-        caption={offering ? undefined : PROVIDERS_CAPTION}
+        caption={PROVIDERS_CAPTION}
         frame={SETTINGS_SECTION_FRAME.NONE}
       >
         <AgentAuthSection signedIn={signedIn} />
       </SettingsSection>
-      {offering ? preferences : null}
       {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
       {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
     </>
