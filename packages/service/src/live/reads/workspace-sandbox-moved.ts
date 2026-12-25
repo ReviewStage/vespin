@@ -1,5 +1,4 @@
 import { queryBuilder } from "@repo/database/core/query";
-import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import {
   workspaceInstallScript,
   workspaceRepositoryRunAction,
@@ -8,7 +7,6 @@ import {
 import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
-  memberSync,
   workspaceInstallScriptSync,
   workspaceRepositoryRunActionSync,
   workspaceRepositorySetupSync,
@@ -18,23 +16,21 @@ import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-m
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { and, eq } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
-import { admitWorkspaceMember } from "./workspace-member.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 export const workspaceSandboxMovedRead = bindLiveRead(WORKSPACE_SANDBOX_MOVED_READ, {
+  scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
   reads: [
     workspaceSandboxSizeSync,
     workspaceInstallScriptSync,
     workspaceRepositorySetupSync,
     workspaceRepositoryRunActionSync,
-    memberSync,
   ],
   topics: ({ userId, workspaceId }) => [
     [TOPIC.WORKSPACE, workspaceId],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, workspaceId }) => {
-    const reached = workspaceReachableBy(userId, workspaceId);
-
+  statements: ({ workspaceId }, reached) => {
     return {
       size: liveRowsStatement(
         WORKSPACE_SANDBOX_MOVED_READ.parts.size,
@@ -94,5 +90,4 @@ export const workspaceSandboxMovedRead = bindLiveRead(WORKSPACE_SANDBOX_MOVED_RE
       ),
     };
   },
-  admit: admitWorkspaceMember,
 });

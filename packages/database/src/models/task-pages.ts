@@ -13,8 +13,9 @@ import {
 import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, queryBuilder } from "../core/query.js";
-import { findRow, findRowOption, findRows, type RowOf } from "../core/rows.js";
+import { Database } from "../core/query.js";
+import { findRow, findRowOption, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -165,21 +166,6 @@ const insertVersion = findRow({
   decode: PAGE_LINE_ROW_DECODERS,
   execute: (row) =>
     Database.use((db) => db.insert(taskPageVersion).values(row).returning(PAGE_LINE_COLUMNS)),
-});
-
-const findPageLines = findRows({
-  Request: OwnerKeySchema,
-  decode: PAGE_LINE_ROW_DECODERS,
-  execute: ({ userId, owner }) => {
-    const newest = queryBuilder
-      .selectDistinctOn([taskPageVersion.pageId], PAGE_LINE_COLUMNS)
-      .from(taskPageVersion)
-      .where(and(ownedBy(owner), pageReadableBy(userId)))
-      .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
-      .as("newest");
-
-    return Database.use((db) => db.select().from(newest).orderBy(desc(newest.at), newest.pageId));
-  },
 });
 
 const findVersion = findRowOption({
@@ -353,29 +339,15 @@ export function writePage(
   );
 }
 
-export function listPages(userId: string, owner: PageOwner): TaskStoreEffect<readonly PageLine[]> {
-  return Effect.map(findPageLines({ userId, owner }), (rows) => rows.map(lineOf));
-}
-
 export function readPageVersion(
-  userId: string,
+  db: MemberDatabase,
   owner: PageOwner,
   pageId: string,
   version: number,
 ): TaskStoreEffect<Option.Option<PageVersion>> {
   return Effect.map(
-    findVersion({ userId, owner, pageId, version }),
+    findVersion({ userId: db.userId, owner, pageId, version }),
     Option.map((row) => ({ ...lineOf(row), html: row.html })),
-  );
-}
-
-export function readPagesAgentWorkspace(
-  userId: string,
-  agentId: string,
-): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(
-    findAgentWorkspace({ userId, agentId }),
-    Option.map((found) => found.workspaceId),
   );
 }
 
@@ -388,16 +360,16 @@ export interface FoundPage {
 }
 
 export function readPageById(
-  userId: string,
+  db: MemberDatabase,
   pageId: string,
   version: number | undefined,
 ): TaskStoreEffect<Option.Option<FoundPage>> {
   return Effect.gen(function* () {
-    const found = yield* findPageById({ userId, pageId, version: version ?? null });
+    const found = yield* findPageById({ userId: db.userId, pageId, version: version ?? null });
 
     if (Option.isNone(found)) return Option.none();
     const { workspaceId, taskId, agentId, html, ...line } = found.value;
-    const newest = yield* findNewestVersion({ userId, pageId });
+    const newest = yield* findNewestVersion({ userId: db.userId, pageId });
 
     return Option.some({
       workspaceId,

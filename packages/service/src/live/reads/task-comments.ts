@@ -1,33 +1,25 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { readTaskHeader } from "@repo/database/models/task-store";
-import { taskReachedByJoin } from "@repo/database/models/workspace-store";
 import {
   attachment,
   descriptionComment,
   descriptionCommentThread,
 } from "@repo/database/schemas/attachment";
-import { member } from "@repo/database/schemas/auth";
-import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
   commentThreadReadSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
-  memberSync,
-  taskSync,
   userSync,
 } from "@repo/database/sync/tables";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { and, eq, isNull, not, type SQL, sql } from "drizzle-orm";
-import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { Effect } from "effect";
+import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 import {
   commentEntriesStatement,
   commentFilesStatement,
@@ -35,7 +27,6 @@ import {
   movedCommentFiles,
   movedCommentKeys,
 } from "./comment-read-parts.js";
-import { lostTask, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 const EMPTY_SUBJECT_PARAM = "";
 
@@ -77,30 +68,28 @@ function subjectOf({
   };
 }
 
-function threadsStatement(userId: string, subject: TaskCommentsSubject, narrowed?: SQL) {
+function threadsStatement(
+  userId: string,
+  subject: TaskCommentsSubject,
+  reached: SQL,
+  narrowed?: SQL,
+) {
   return commentThreadsStatement(TASK_COMMENTS_READ.parts.threads, userId, (rows) =>
-    rows
-      .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
-      .innerJoin(member, taskReachedByJoin(userId))
-      .where(and(ofSubject(subject), narrowed)),
+    rows.where(and(ofSubject(subject), reached, narrowed)),
   );
 }
 
-function entriesStatement(userId: string, subject: TaskCommentsSubject, narrowed?: SQL) {
+function entriesStatement(subject: TaskCommentsSubject, reached: SQL, narrowed?: SQL) {
   return commentEntriesStatement(TASK_COMMENTS_READ.parts.entries, (rows) =>
-    rows
-      .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
-      .innerJoin(member, taskReachedByJoin(userId))
-      .where(and(eq(descriptionComment.taskId, subject.taskId), ofSubject(subject), narrowed)),
+    rows.where(
+      and(eq(descriptionComment.taskId, subject.taskId), ofSubject(subject), reached, narrowed),
+    ),
   );
 }
 
-function filesStatement(userId: string, subject: TaskCommentsSubject, narrowed?: SQL) {
+function filesStatement(subject: TaskCommentsSubject, reached: SQL, narrowed?: SQL) {
   return commentFilesStatement(TASK_COMMENTS_READ.parts.files, (rows) =>
-    rows
-      .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
-      .innerJoin(member, taskReachedByJoin(userId))
-      .where(and(eq(attachment.taskId, subject.taskId), ofSubject(subject), narrowed)),
+    rows.where(and(eq(attachment.taskId, subject.taskId), ofSubject(subject), reached, narrowed)),
   );
 }
 
@@ -128,41 +117,35 @@ function withheldOf(subject: TaskCommentsSubject, moved: SyncMoved) {
 }
 
 export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
+  scope: { of: LIVE_SCOPE.TASK, id: "id" },
   reads: [
     descriptionCommentThreadSync,
     commentThreadReadSync,
     descriptionCommentSync,
     attachmentSync,
     userSync,
-    taskSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-    managerMemberSync,
   ],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: (params) => {
+  statements: (params, reached) => {
     const subject = subjectOf(params);
 
     return {
-      threads: threadsStatement(params.userId, subject),
-      entries: entriesStatement(params.userId, subject),
-      files: filesStatement(params.userId, subject),
+      threads: threadsStatement(params.userId, subject, reached),
+      entries: entriesStatement(subject, reached),
+      files: filesStatement(subject, reached),
     };
   },
   delta: {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: {
       threads: descriptionCommentThreadSync,
       entries: descriptionCommentSync,
     },
     withheld: (params, moved) => withheldOf(subjectOf(params), moved),
-    lost: ({ userId, id }, moved) => lostTask(userId, id, moved),
-    statements: (params, moved) => {
+    statements: (params, moved, reached) => {
       const subject = subjectOf(params);
       const keys = movedCommentKeys(moved);
 
@@ -170,21 +153,20 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
         threads: threadsStatement(
           params.userId,
           subject,
+          reached,
           liveKeysIn(descriptionCommentThread.id, keys.threads),
         ),
         entries: entriesStatement(
-          params.userId,
           subject,
+          reached,
           liveKeysIn(descriptionComment.id, keys.entries),
         ),
-        files: filesStatement(params.userId, subject, movedCommentFiles(keys)),
+        files: filesStatement(subject, reached, movedCommentFiles(keys)),
       };
     },
   },
-  admit: ({ userId, id, page, media }) =>
+  serve: ({ page, media }) =>
     page !== EMPTY_SUBJECT_PARAM && media !== EMPTY_SUBJECT_PARAM
       ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
-      : Effect.flatMap(hostedStoreOrUnavailable(readTaskHeader(userId, id)), (task) =>
-          Option.isNone(task) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
-        ),
+      : Effect.succeed({}),
 });

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { readTaskHeader, type TaskStoreFailure } from "@repo/database/models/task-store";
 import {
   CODE_PATH_MAX_CHARS,
@@ -27,7 +28,7 @@ function insideSecret(path: string): boolean {
 }
 
 export function readTaskTree(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   request: RepositoryTreeRead,
 ): Effect.Effect<
@@ -36,7 +37,7 @@ export function readTaskTree(
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
   return Effect.gen(function* () {
-    const stored = yield* readTaskHeader(userId, taskId);
+    const stored = yield* readTaskHeader(db, taskId);
 
     if (Option.isNone(stored)) return Option.none();
     const repository = stored.value.repository;
@@ -44,7 +45,7 @@ export function readTaskTree(
     if (repository === null) return Option.some(refused(TASK_FILE_REFUSAL.NO_REPOSITORY));
 
     return Option.some(
-      yield* readRepositoryTree(stored.value.workspaceId, repository, userId, request),
+      yield* readRepositoryTree(stored.value.workspaceId, repository, db.userId, request),
     );
   });
 }

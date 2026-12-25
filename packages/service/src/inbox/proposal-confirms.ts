@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgentByKey } from "@repo/database/models/agent-store";
 import { devicesSeenSince } from "@repo/database/models/device-store";
 import { AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
@@ -104,7 +105,7 @@ const openProposalOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (only === undefined || open.length > 1) return undefined;
 
   const read = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(readOpenAsk(userId, only.itemId)),
+    yield* hostedStoreOrUnavailable(readOpenAsk(yield* memberDb(userId), only.itemId)),
   );
 
   const ask = read?.id === only.askId ? read.ask : undefined;

@@ -160,6 +160,7 @@ export const agentTable = pgTable(
     }),
     runnerTokenHash: text("runner_token_hash"),
     runnerLaunch: bigint("runner_launch", { mode: "number" }).notNull().default(0),
+    runnerLaunchedAt: timestamptz("runner_launched_at"),
     visibility: text("visibility").$type<Visibility>().notNull().default(VISIBILITY.PUBLIC),
     kind: text("kind").$type<AgentKind>().notNull().default(AGENT_KIND.CODER),
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),

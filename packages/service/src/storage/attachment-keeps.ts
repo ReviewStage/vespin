@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import {
   keepConversationPicture,
@@ -157,15 +158,14 @@ export function keepPictureNote(
 }
 
 export function keepDescriptionFileBytes(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   file: DescriptionFileBytes,
 ): Effect.Effect<DescriptionAttachmentKeep, TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
   return withAttachmentUploads(
     Effect.flatMap(
       putAttachment(file.bytes, file.contentType, phoneOf(file.contentType, file.mp4Bytes)),
-      (stored) =>
-        keepDescriptionAttachment(userId, taskId, { contentType: file.contentType, stored }),
+      (stored) => keepDescriptionAttachment(db, taskId, { contentType: file.contentType, stored }),
     ),
   );
 }

@@ -1,4 +1,5 @@
 import { type ContentBlock, ResolvedContentBlockSchema } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import {
@@ -213,7 +214,7 @@ const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarn
 
 export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
   Effect.gen(function* () {
-    const said = yield* readManagerChatMessage(userId, agent.id, messageId);
+    const said = yield* readManagerChatMessage(yield* memberDb(userId), agent.id, messageId);
 
     if (Option.isNone(said)) return Option.none<SentTurnAnswer>();
     const { authorKind, lineId, createdAt } = said.value;

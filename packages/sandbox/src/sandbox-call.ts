@@ -38,6 +38,20 @@ export const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.VOLUME]: "web/sandboxVolume",
 } as const satisfies Record<SandboxCall, string>;
 
+export const SANDBOX_SPAN_ATTRIBUTE = {
+  PROVIDER: "sandbox.provider",
+  LEG: "sandbox.leg",
+} as const;
+
+export const SANDBOX_LEG = {
+  LOOKUP: "lookup",
+  CALL: "call",
+  WAIT: "wait",
+  OUTPUT: "output",
+} as const;
+
+export type SandboxLeg = (typeof SANDBOX_LEG)[keyof typeof SANDBOX_LEG];
+
 export class Refused extends Data.TaggedError("Refused")<{
   readonly call: SandboxCall;
   readonly refusal: ProviderRefusal;

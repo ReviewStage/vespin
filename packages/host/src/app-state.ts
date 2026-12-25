@@ -189,6 +189,7 @@ export interface AppRunFacts {
   captureMode: boolean;
   fixtureMode: boolean;
   accountRequired: boolean;
+  switchHeld?: true;
 }
 
 export interface AppAudioSlice {

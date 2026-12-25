@@ -6,7 +6,7 @@ import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { getTestDB, startTask } from "@repo/database/testing";
-import { declaredProcedure } from "@repo/features/contract";
+import { declaredProcedure, HOSTED_ERRORS } from "@repo/features/contract";
 import { HTTP_METHOD, Viewer, type WireRecord } from "@repo/wire";
 import {
   defineOperations,
@@ -43,7 +43,11 @@ const taskNamed = mutation({
   output: Schema.Struct({ names: Schema.Array(Schema.String), after: Schema.DateFromString }),
 });
 
-const contract = toContract(defineOperations([viewerNamed, taskNamed]), declaredProcedure);
+const contract = toContract(
+  defineOperations([viewerNamed, taskNamed]),
+  declaredProcedure,
+  HOSTED_ERRORS,
+);
 
 const fixture = implement(contract)
   .$context<HostedContext>()

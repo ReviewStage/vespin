@@ -1,14 +1,16 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { workspaceReachableBy } from "@repo/database/models/workspace-store";
+import { selfScope, workspaceScope } from "@repo/database/core/scope";
 import { accountViewChoice } from "@repo/database/schemas";
 import { TOPIC } from "@repo/database/sync/notification";
 import { accountViewChoiceSync, memberSync } from "@repo/database/sync/tables";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
-import { and, eq, isNull, or, type SQL } from "drizzle-orm";
+import type { Viewer } from "@repo/wire";
+import { and, isNull, or, type SQL } from "drizzle-orm";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
-function choicesStatement(userId: string, narrowed?: SQL) {
+function choicesStatement(viewer: Viewer, narrowed?: SQL) {
   return liveRowsStatement(
     VIEW_CHOICES_READ.parts.choices,
     {
@@ -25,10 +27,10 @@ function choicesStatement(userId: string, narrowed?: SQL) {
         .from(accountViewChoice)
         .where(
           and(
-            eq(accountViewChoice.userId, userId),
+            selfScope(viewer, accountViewChoice.userId),
             or(
               isNull(accountViewChoice.organizationId),
-              workspaceReachableBy(userId, accountViewChoice.organizationId),
+              workspaceScope(viewer, accountViewChoice.organizationId),
             ),
             narrowed,
           ),
@@ -37,16 +39,17 @@ function choicesStatement(userId: string, narrowed?: SQL) {
 }
 
 export const viewChoicesRead = bindLiveRead(VIEW_CHOICES_READ, {
-  reads: [accountViewChoiceSync, memberSync],
+  scope: { of: LIVE_SCOPE.SELF },
+  reads: [accountViewChoiceSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
-  statements: ({ userId }) => ({ choices: choicesStatement(userId) }),
+  statements: (_params, viewer) => ({ choices: choicesStatement(viewer) }),
   delta: {
     whole: [memberSync],
     anyTopic: [],
     own: { choices: accountViewChoiceSync },
-    statements: ({ userId }, moved) => ({
+    statements: (_params, moved, viewer) => ({
       choices: choicesStatement(
-        userId,
+        viewer,
         liveKeysIn(accountViewChoice.id, moved.keys(accountViewChoiceSync, accountViewChoice.id)),
       ),
     }),
