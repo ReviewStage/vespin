@@ -259,10 +259,7 @@ function SplitDialog({ open, onClose }: DialogBody): React.JSX.Element {
         }
         end={
           <>
-            <FormField
-              label="Name"
-              description={name.trim() === "" ? "Give it a name to create it." : undefined}
-            >
+            <FormField label="Name">
               {(entry) => (
                 <TextField
                   ref={field}

@@ -114,7 +114,6 @@ const CARD_WORDS = {
 const NAME_WORDS = {
   LABEL: "Name",
   PLACEHOLDER: "Name your Manager",
-  ASKED: "Give it a name to create it.",
 } as const;
 
 const INSTRUCTIONS_WORDS = {
@@ -318,7 +317,7 @@ function ManagerCard({
           <>
             <FormField
               label={NAME_WORDS.LABEL}
-              description={name.value.trim() === "" ? NAME_WORDS.ASKED : undefined}
+              count={{ length: name.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
               error={form.refusal}
             >
               {(control) => (
@@ -327,7 +326,6 @@ function ManagerCard({
                   field={control}
                   spellCheck={false}
                   placeholder={NAME_WORDS.PLACEHOLDER}
-                  counter
                   maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
                   value={name.value}
                   disabled={form.settling}
