@@ -311,6 +311,7 @@ test("a card the window's size is put away by a press on its veil, and not by on
     }),
   );
   expect(card()?.hasAttribute("aria-describedby")).toBe(false);
+  expect(card()?.classList).toContain("data-[expanding=true]:animate-none");
   const veil = document.querySelector("[data-testid=veil]") ?? expect.fail("the veil stands");
   const picture = veil.querySelector("img") ?? expect.fail("the picture stands");
   press(picture, picture);
