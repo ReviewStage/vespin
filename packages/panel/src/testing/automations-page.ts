@@ -823,7 +823,10 @@ export function type(field: HTMLInputElement | HTMLTextAreaElement | null, value
 }
 
 function picker(page: HTMLElement, label: string): HTMLButtonElement {
-  const found = page.querySelector<HTMLButtonElement>(`button[aria-label^="${label}: "]`);
+  const found = page.querySelector<HTMLButtonElement>(
+    `button[aria-label^="${label}: "], button[role=combobox][aria-label="${label}"]`,
+  );
+
   assert.ok(found, `no picker ${label}`);
 
   return found;
@@ -833,7 +836,8 @@ export function pick(page: HTMLElement, label: string, option: string): void {
   act(() => picker(page, label).click());
 
   const row = [...document.querySelectorAll<HTMLButtonElement>("[role=option]")].find(
-    (each) => each.querySelector(".ui-combobox-option-label")?.textContent === option,
+    (each) =>
+      each.querySelector(".ui-combobox-option-label, .ui-select__text")?.textContent === option,
   );
 
   assert.ok(row, `no ${option} in ${label}`);

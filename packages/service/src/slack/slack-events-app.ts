@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readChosenIdHolder } from "@repo/database/models/agent-store";
 import { deleteSlackTeamInstallations } from "@repo/database/models/slack-installation-store";
 import {
@@ -254,7 +255,7 @@ function tickedPlaces(press: BlockActions): readonly number[] {
 }
 
 const pressedItem = /* @__PURE__ */ Effect.fnUntraced(function* (member: string, itemId: string) {
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(member, itemId));
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(yield* memberDb(member), itemId));
 
   return Option.isNone(stored) ? undefined : stored.value.item;
 });
@@ -471,13 +472,18 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if ("note" in answers) return yield* tell(answers.note);
 
-  const saving = answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, choice.item, {
-    text: "",
-    clientKey: press.trigger_id ?? actionId,
-    attachments: [],
-    answers,
-    heardFrom,
-  }).pipe(
+  const saving = answerAsMember(
+    storeWriter({ tools: CODER_TOOL_SET }),
+    yield* memberDb(userId),
+    choice.item,
+    {
+      text: "",
+      clientKey: press.trigger_id ?? actionId,
+      attachments: [],
+      answers,
+      heardFrom,
+    },
+  ).pipe(
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.NOT_FOUND.error,
       () => Effect.void,

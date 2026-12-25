@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { readAgentPullRequests } from "@repo/database/models/agent-pull-requests";
@@ -1060,11 +1061,12 @@ function checksOfWake(
   }
 }
 
-const onOpenTask = ({ userId, agent }: OwnedAgent) =>
-  agent.taskId === null
+const onOpenTask = ({ userId, agent: { taskId } }: OwnedAgent) =>
+  taskId === null
     ? Effect.succeed(false)
-    : Effect.map(readTaskHeader(userId, agent.taskId), (header) =>
-        Option.exists(header, ({ status }) => !isTaskSettled(status)),
+    : Effect.map(
+        Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)),
+        (header) => Option.exists(header, ({ status }) => !isTaskSettled(status)),
       );
 
 const starterTakes = (wake: AgentWake, { agent }: OwnedAgent) =>
@@ -1236,7 +1238,7 @@ const taskManagerOf = (owned: OwnedAgent) =>
     const { taskId } = owned.agent;
 
     if (taskId === null) return Option.none<TaskManager>();
-    const header = yield* readTaskHeader(owned.userId, taskId);
+    const header = yield* readTaskHeader(yield* memberDb(owned.userId), taskId);
 
     if (Option.isNone(header) || header.value.managerAgentId === null) {
       return Option.none<TaskManager>();

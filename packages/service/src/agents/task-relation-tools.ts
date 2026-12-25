@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readTask } from "@repo/database/models/task-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
@@ -99,13 +100,17 @@ export function runChangeTaskRelation(
       if (Result.isFailure(other)) return agentToolRejected(other.failure);
       const taskId = named.success;
       const otherTaskId = other.success;
-      const read = yield* readTask(userId, taskId);
+      const read = yield* readTask(yield* memberDb(userId), taskId);
 
       if (Option.isNone(read) || read.value.task.workspaceId !== workspace.value) {
         return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
       }
 
-      const moved = yield* moveTaskRelation(userId, taskId, { taskId: otherTaskId, from, to }).pipe(
+      const moved = yield* moveTaskRelation(yield* memberDb(userId), taskId, {
+        taskId: otherTaskId,
+        from,
+        to,
+      }).pipe(
         Effect.map((written) =>
           Option.match(written, {
             onNone: () => Result.fail(CHANGE_TASK_RELATION_REFUSAL.NO_OTHER),
@@ -128,7 +133,7 @@ export function runChangeTaskRelation(
       );
 
       if (Result.isFailure(moved)) return agentToolRejected(moved.failure);
-      const after = yield* readTask(userId, taskId);
+      const after = yield* readTask(yield* memberDb(userId), taskId);
 
       if (Option.isNone(after)) return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
 

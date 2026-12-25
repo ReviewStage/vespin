@@ -5,6 +5,7 @@ import {
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { ScopedDatabase } from "@repo/database/core/scoped-db";
 import {
   RUNNER_LOST_DETAIL,
   RUNNER_REPLACED_DETAIL,
@@ -13,6 +14,8 @@ import {
 import { agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
+  type AgentWithoutText,
+  readAgentBriefSizeOfConversation,
   readAgentOfConversation,
   readAgentRouting,
   recordAgentCompaction,
@@ -32,7 +35,7 @@ import {
   setPlanUsageWindows,
 } from "@repo/database/models/provider-key-store";
 import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
-import { progressTurns, queuedTurnOf, supersededTurnsOf } from "@repo/database/models/turn-state";
+import { progressTurns, queuedTurnOf, supersededTurns } from "@repo/database/models/turn-state";
 import {
   type ConversationTarget,
   type PausedAgentTurn,
@@ -206,8 +209,8 @@ function storable(batch: RunnerEventBatch): RunnerEventBatch {
   };
 }
 
-function estimatedTokens(json: string): number {
-  return Math.ceil(new TextEncoder().encode(json).byteLength / BYTES_PER_TOKEN);
+function estimatedTokens(jsonBytes: number): number {
+  return Math.ceil(jsonBytes / BYTES_PER_TOKEN);
 }
 
 type PostingHarness = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED>;
@@ -220,6 +223,7 @@ function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness
 
 interface Posting {
   readonly target: ConversationTarget;
+  readonly db: ScopedDatabase;
   readonly agentId: string;
   readonly workspaceId: string;
   readonly model: string;
@@ -227,7 +231,7 @@ interface Posting {
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
-  readonly brief: string;
+  readonly briefJsonBytes: number;
   readonly machine: AgentMachineKind | undefined;
   readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
@@ -236,6 +240,17 @@ interface Posting {
 interface Applying extends Posting {
   readonly payer: AgentPayer | undefined;
   readonly subscriptionId: string | undefined;
+  readonly launchedAt: number | undefined;
+}
+
+function credentialSavedBy(
+  launchedAt: number | undefined,
+  turnOpenedAt: number | undefined,
+  now: number,
+): Date {
+  const at = turnOpenedAt ?? now;
+
+  return new Date(launchedAt === undefined ? at : Math.min(launchedAt, at));
 }
 
 const PLAN_ROW: Partial<
@@ -306,10 +321,10 @@ export interface RunnerEventsOptions<R = never> {
   ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
   readonly title?: (
     target: ConversationTarget,
-    agent: Agent,
+    agent: AgentWithoutText,
   ) => Effect.Effect<void, never, DatabaseServices | R>;
   readonly turnStarted?: (
-    agent: Agent,
+    agent: AgentWithoutText,
   ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry | HttpClient.HttpClient | R>;
 }
 
@@ -547,7 +562,7 @@ function landWrite(
         ...write.usage,
         systemPromptTokens: 0,
         toolDefinitionTokens: 0,
-        briefTokens: estimatedTokens(JSON.stringify(applying.brief)),
+        briefTokens: estimatedTokens(applying.briefJsonBytes),
         at: now,
       });
     case NATIVE_WRITE.FAILED:
@@ -597,7 +612,8 @@ function landWrite(
             ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
             : write.status,
         limitResetsAt: resetsAt === undefined ? undefined : new Date(resetsAt),
-        savedBy: new Date(write.turnOpenedAt ?? now),
+        savedBy: credentialSavedBy(applying.launchedAt, write.turnOpenedAt, now),
+        statusBy: new Date(write.turnOpenedAt ?? now),
         now: new Date(now),
         subscriptionId,
       });
@@ -620,7 +636,7 @@ function landWrite(
           ...(write.resetsAt !== undefined && { resetsAt: write.resetsAt }),
         },
         heardAt: new Date(now),
-        savedBy: new Date(write.turnOpenedAt ?? now),
+        savedBy: credentialSavedBy(applying.launchedAt, write.turnOpenedAt, now),
         subscriptionId,
       });
     }
@@ -631,7 +647,14 @@ function landWrite(
 
       if (row === undefined || subscriptionId === undefined) return Effect.void;
 
-      return setPlanUsageWindows(target.userId, subscriptionId, write.windows, new Date(now));
+      return setPlanUsageWindows(
+        target.userId,
+        subscriptionId,
+        write.windows,
+        new Date(now),
+        null,
+        credentialSavedBy(applying.launchedAt, undefined, now),
+      );
     }
   }
 }
@@ -666,7 +689,7 @@ function supersededDropped(
 ) {
   return Effect.gen(function* () {
     const { conversationId } = applying.target;
-    const found = yield* supersededTurnsOf(conversationId, launch);
+    const found = yield* supersededTurns(applying.db, launch);
 
     if (found.length === 0) return state;
     const retrying = state.turn?.retrying === true ? state.turn.id : undefined;
@@ -1003,11 +1026,15 @@ function landInOne<R>(
       (held) => {
         const payer = held.payer ?? undefined;
         const subscriptionId = held.subscriptionId ?? undefined;
+        const launchedAt = held.launchedAt?.getTime();
 
-        return Effect.map(apply({ ...posting, payer, subscriptionId }, held), (landed) => ({
-          ...landed,
-          result: { result: landed.result, payer },
-        }));
+        return Effect.map(
+          apply({ ...posting, payer, subscriptionId, launchedAt }, held),
+          (landed) => ({
+            ...landed,
+            result: { result: landed.result, payer },
+          }),
+        );
       },
       launch,
     ).pipe(Effect.provide(hearing));
@@ -1194,12 +1221,12 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const { bearer, runner } = yield* admitRunnerRequest(request);
+  const { bearer, runner, db } = yield* admitRunnerRequest(request);
   const { target } = runner;
   yield* Effect.annotateLogsScoped({ userId: target.userId });
 
   const agent = yield* hostedStoreOrUnavailable(
-    readAgentOfConversation(target.userId, target.conversationId),
+    readAgentBriefSizeOfConversation(db, target.conversationId),
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
@@ -1256,6 +1283,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   const posting: Posting = {
     target,
+    db,
     agentId: agent.value.id,
     workspaceId: agent.value.organizationId,
     model: agent.value.model,
@@ -1263,11 +1291,19 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
-    brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
+    briefJsonBytes: agent.value.briefJsonBytes,
     machine: agent.value.machine,
     sandboxProvider: agent.value.sandboxProvider,
     deviceId: agent.value.deviceId,
   };
+
+  const restored = runnerEventsOf(batch.value, null, RUNNER_EVENT.CONNECTION_RESTORED).length > 0;
+
+  const carrying = restored
+    ? yield* hostedStoreOrUnavailable(readAgentOfConversation(target.userId, target.conversationId))
+    : Option.none<Agent>();
+
+  if (restored && Option.isNone(carrying)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
   const landed = yield* hostedStoreOrUnavailable(
     landBatch(posting, storable(batch.value), runnerTokenDigest(bearer), runner.launch),
@@ -1341,23 +1377,25 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     );
   }
 
-  for (const { turnId, lostSequence } of applied.carriedOn) {
-    yield* afterResponse(
-      "a reconnected turn's carry-on",
-      carriedOn(
-        routedSessions,
-        agent.value,
-        turnId,
-        CARRY_ON_REASON.CONNECTION_LOST,
-        lostSequence,
-      ).pipe(
-        Effect.annotateLogs({
-          agentId: agent.value.id,
-          conversationId: target.conversationId,
+  if (Option.isSome(carrying)) {
+    for (const { turnId, lostSequence } of applied.carriedOn) {
+      yield* afterResponse(
+        "a reconnected turn's carry-on",
+        carriedOn(
+          routedSessions,
+          carrying.value,
           turnId,
-        }),
-      ),
-    );
+          CARRY_ON_REASON.CONNECTION_LOST,
+          lostSequence,
+        ).pipe(
+          Effect.annotateLogs({
+            agentId: agent.value.id,
+            conversationId: target.conversationId,
+            turnId,
+          }),
+        ),
+      );
+    }
   }
 
   if (title !== undefined && (applied.turns.started || applied.turns.ended)) {

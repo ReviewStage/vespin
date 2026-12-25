@@ -1,9 +1,14 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   readAgentRouting,
   recordAgentNativeSession,
 } from "@repo/database/models/agent-store";
-import { holdsSession, markSessionBroken } from "@repo/database/models/claude-session-entries";
+import {
+  holdsSession,
+  markSessionBroken,
+  sessionBroken,
+} from "@repo/database/models/claude-session-entries";
 import { readNativeRewind } from "@repo/database/models/conversation-rewind";
 import { holdsSessionClearedMark } from "@repo/database/models/message-reads";
 import { Effect, Option } from "effect";
@@ -74,7 +79,8 @@ export const resumedSessionWhen = <CE, CR>(
       const fromDisk =
         ctx.harness.sessionsOnDisk &&
         (layout.diskSessions || ctx.harness.sessionsInPlace === true) &&
-        !(yield* created);
+        !(yield* created) &&
+        !(yield* sessionBroken(yield* memberDb(ctx.userId), conversationId, own));
 
       return (fromDisk ? { resume: own, fromDisk } : { replay: true }) satisfies ResumedSession;
     }

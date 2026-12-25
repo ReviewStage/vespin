@@ -38,7 +38,7 @@
   },
   "reach-helpers-outside-database": {
     "counts": "references to a reach helper outside packages/database",
-    "count": 315,
+    "count": 218,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["packages/database/**", "**/*.test.*"],
@@ -46,7 +46,7 @@
   },
   "reach-helpers-in-live": {
     "counts": "references to a reach helper in the live reads, which take their reach from a declared scope",
-    "count": 37,
+    "count": 0,
     "direction": "fall",
     "files": ["packages/service/src/live/**/*.ts"],
     "except": ["**/*.test.*"],
@@ -93,7 +93,7 @@
   },
   "models-with-positional-scope": {
     "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
-    "count": 730,
+    "count": 644,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
@@ -110,5 +110,28 @@
       "**/*.test.*"
     ],
     "pattern": "\\bhmacVerifier\\b"
+  },
+  "bare-db-in-service-edges": {
+    "counts": "reads of the bare Database in a cron, queue, webhook, runner or device entry, which takes scopedDb(...).for(viewer) or runAsSystem(job)",
+    "count": 0,
+    "direction": "fall",
+    "files": [
+      "packages/service/src/{due-checks,intake,maintenance,queues,triggers}/**/*.ts",
+      "packages/service/src/**/*-webhook-app.ts",
+      "packages/service/src/slack/slack-events-app.ts",
+      "packages/service/src/agents/native-events/runner-*-app.ts",
+      "packages/service/src/agents/workspace-mcp/bearer.ts",
+      "packages/service/src/agents/device-agents-procedures.ts"
+    ],
+    "except": ["**/*.test.*"],
+    "pattern": "\\bDatabase\\.use\\(|(?<!scopedDb\\()\\byield\\* Database\\b"
+  },
+  "of-live-mappers": {
+    "counts": "exported OfLive mappers, each shaping a live read's rows into the answer its held twin gives",
+    "count": 22,
+    "direction": "fall",
+    "files": ["{apps,packages}/**/*.{ts,tsx}"],
+    "except": ["**/*.test.*"],
+    "pattern": "\\bexport (?:function|const) \\w+OfLive\\w*"
   }
 }

@@ -5,20 +5,15 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { DRIVE_TO_DISK, drivesSorted } from "../agents/drive-era.js";
 import { HostedEnvironment } from "../environment.js";
-import {
-  admittedCronCall,
-  errorResponse,
-  HOSTED_API_ERROR,
-  HOSTED_HTTP_STATUS,
-  jsonResponse,
-} from "../http/http.js";
+import { errorResponse, HOSTED_API_ERROR, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import { cronCall } from "./cron-call.js";
 import {
   CRON_JOB,
   MAINTENANCE_ORPHANED_DRIVES_PATH,
@@ -94,25 +89,34 @@ const orphanedDriveSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedDriveSwe
   ): Effect.fn.Return<Response, unknown, DatabaseServices | HostedEnvironment | SandboxRegistry> {
     const { cronSecret } = yield* HostedEnvironment;
 
-    const viewer = admittedCronCall(request, "POST", cronSecret, CRON_JOB.ORPHANED_DRIVES);
+    return yield* cronCall(
+      request,
+      "POST",
+      cronSecret,
+      CRON_JOB.ORPHANED_DRIVES,
+      Effect.gen(function* () {
+        const namespace = yield* ownDeploymentNamespace;
 
-    if (Result.isFailure(viewer)) return viewer.failure;
+        if (namespace === undefined) {
+          yield* Effect.logError(
+            "the orphaned-drive sweep cannot tell its own deployment's drives",
+          );
 
-    const namespace = yield* ownDeploymentNamespace;
+          return errorResponse(
+            HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+            HOSTED_API_ERROR.UNAVAILABLE,
+          );
+        }
 
-    if (namespace === undefined) {
-      yield* Effect.logError("the orphaned-drive sweep cannot tell its own deployment's drives");
+        const deleting =
+          new URL(request.url).searchParams.get(ORPHANED_DRIVE_SWEEP.DELETE_PARAMETER) ===
+          ORPHANED_DRIVE_SWEEP.DELETE_VALUE;
 
-      return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
-    }
-
-    const deleting =
-      new URL(request.url).searchParams.get(ORPHANED_DRIVE_SWEEP.DELETE_PARAMETER) ===
-      ORPHANED_DRIVE_SWEEP.DELETE_VALUE;
-
-    return jsonResponse(
-      HOSTED_HTTP_STATUS.OK,
-      yield* orphanedDrivesSwept(yield* SandboxRegistry, deleting),
+        return jsonResponse(
+          HOSTED_HTTP_STATUS.OK,
+          yield* orphanedDrivesSwept(yield* SandboxRegistry, deleting),
+        );
+      }),
     );
   },
 );

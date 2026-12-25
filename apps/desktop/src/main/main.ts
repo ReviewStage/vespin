@@ -1,8 +1,8 @@
+import { reportToStderr, tolerateClosedStderr } from "@repo/device/node";
 import { appLinkInArguments, appLinkInbox } from "@repo/features/app-links";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { launchFailureReported } from "@repo/features/sentry-reporting";
 import { appFlavorOf } from "@repo/host/app-flavor";
-import { reportToStderr, tolerateClosedStderr } from "@repo/host/node";
 import { desktopQuit, QUIT_STAGE } from "@repo/host/quit";
 import { Duration, Effect, Fiber, ManagedRuntime, Option } from "effect";
 import { app, Menu, protocol, shell } from "electron";

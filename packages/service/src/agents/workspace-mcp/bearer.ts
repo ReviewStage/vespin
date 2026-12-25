@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { type ScopedDatabase, scopedDb } from "@repo/database/core/scoped-db";
 import {
   type AgentStoreEffect,
   readRunnerTokenConversation,
@@ -64,6 +65,7 @@ export interface AdmittedRunnerRequest {
   readonly bearer: string;
   readonly runner: AdmittedRunner;
   readonly viewer: Viewer;
+  readonly db: ScopedDatabase;
 }
 
 export function admitRunnerRequest(
@@ -84,7 +86,8 @@ export function admitRunnerRequest(
     }
 
     const runner = admitted.value;
+    const viewer = Viewer.cases.Runner.make(runner.target);
 
-    return { bearer, runner, viewer: Viewer.cases.Runner.make(runner.target) };
+    return { bearer, runner, viewer, db: scopedDb(yield* Database).for(viewer) };
   });
 }

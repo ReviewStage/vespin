@@ -1,3 +1,5 @@
+import { Schema as EffectSchema } from "effect";
+
 export const GITHUB_HOST = "github.com";
 
 const GITHUB_HOSTS: ReadonlySet<string> = new Set([GITHUB_HOST, `www.${GITHUB_HOST}`]);
@@ -31,6 +33,12 @@ export function isGithubRepositoryName(words: string): boolean {
     repo.length <= GITHUB_REPOSITORY_BOUNDS.MAX_NAME_CHARS
   );
 }
+
+export const githubRepositoryFullNameSchema = EffectSchema.Trim.check(
+  EffectSchema.isMaxLength(GITHUB_REPOSITORY_MAX_CHARS),
+  EffectSchema.isPattern(GITHUB_REPOSITORY_GRAMMAR),
+  EffectSchema.makeFilter(isGithubRepositoryName),
+);
 
 export function isGithubHost(hostname: string): boolean {
   return GITHUB_HOSTS.has(hostname.toLowerCase());
