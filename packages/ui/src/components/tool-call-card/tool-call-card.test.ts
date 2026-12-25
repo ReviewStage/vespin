@@ -118,3 +118,28 @@ test("ToolCallGroup announces running and finished counts politely outside detai
   expect(liveRegions(container)[0]).toBe(region);
   expect(region?.textContent).toBe("Used 1 tool");
 });
+
+test("already-settled ToolCallCard and ToolCallGroup stay silent on initial mount", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+
+  act(() =>
+    root?.render(
+      createElement(ToolCallGroup, {
+        label: "1 tool call",
+        running: false,
+        calls: [{ icon, status: TOOL_CALL_STATUS.SUCCESS, startedAt: undefined }],
+        children: createElement(ToolCallCard, {
+          name: "Read",
+          icon,
+          status: TOOL_CALL_STATUS.SUCCESS,
+          copy,
+        }),
+      }),
+    ),
+  );
+
+  for (const region of liveRegions(container)) {
+    expect(region.textContent).toBe("");
+  }
+});

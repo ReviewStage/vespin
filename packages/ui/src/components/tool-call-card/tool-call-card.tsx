@@ -75,9 +75,20 @@ export function ToolCallCard({
   const [open, setOpen] = useState(opensItself);
   const [openedItself, setOpenedItself] = useState(opensItself);
 
+  const [announcedStatus, setAnnouncedStatus] = useState<ToolCallStatus | undefined>(
+    status === TOOL_CALL_STATUS.RUNNING ? status : undefined,
+  );
+
+  const [prevStatus, setPrevStatus] = useState<ToolCallStatus | undefined>(status);
+
   if (openedItself !== opensItself) {
     setOpenedItself(opensItself);
     setOpen(opensItself);
+  }
+
+  if (prevStatus !== status) {
+    setPrevStatus(status);
+    setAnnouncedStatus(status);
   }
 
   const { state, details } = useDisclosureFold(false, { open, onOpenChange: setOpen });
@@ -140,7 +151,7 @@ export function ToolCallCard({
       data-open={(folds ? open : failure !== null) || undefined}
     >
       <VisuallyHidden role="status" aria-live="polite" aria-atomic="true">
-        {cardAnnouncement(name, status, error)}
+        {cardAnnouncement(name, announcedStatus, error)}
       </VisuallyHidden>
       {folds ? (
         <DisclosureScope state={state}>
@@ -210,6 +221,18 @@ export function ToolCallGroup({
   children: ReactNode;
 }): React.JSX.Element {
   const { state, details } = useDisclosureFold(defaultOpen);
+
+  const [announcedRunning, setAnnouncedRunning] = useState<boolean | undefined>(
+    running ? true : undefined,
+  );
+
+  const [prevRunning, setPrevRunning] = useState(running);
+
+  if (prevRunning !== running) {
+    setPrevRunning(running);
+    setAnnouncedRunning(running);
+  }
+
   const failed = calls.filter((call) => call.status === TOOL_CALL_STATUS.ERROR).length;
 
   const starts = calls.flatMap((call) =>
@@ -267,7 +290,7 @@ export function ToolCallGroup({
         </Body>
       </details>
       <VisuallyHidden role="status" aria-live="polite" aria-atomic="true">
-        {groupAnnouncement(running, calls.length)}
+        {announcedRunning === undefined ? null : groupAnnouncement(announcedRunning, calls.length)}
       </VisuallyHidden>
     </DisclosureScope>
   );
