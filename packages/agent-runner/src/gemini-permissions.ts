@@ -43,7 +43,7 @@ export interface PermissionRules {
   readonly cwd: string;
   readonly servers: readonly string[];
   readonly allowedCommands: readonly (readonly string[])[];
-  readonly allowedForAgent: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly allowedForAgent: ReadonlySet<string>;
 }
 
 function commandLineOf(call: AcpToolCall): string | undefined {
@@ -52,12 +52,8 @@ function commandLineOf(call: AcpToolCall): string | undefined {
   return Predicate.isString(line) ? line : undefined;
 }
 
-export function kindOf(call: AcpToolCall): string {
+function kindOf(call: AcpToolCall): string {
   return call.kind ?? TOOL_KIND.OTHER;
-}
-
-export function subjectOf(call: AcpToolCall): string {
-  return commandLineOf(call) ?? call.title ?? call.name ?? call.toolCallId;
 }
 
 export function toolNameOf(call: {
@@ -129,8 +125,28 @@ function insideCheckout(path: string, cwd: string): boolean {
   return within === "" || (!within.startsWith("..") && !isAbsolute(within));
 }
 
+function pathsOf(call: AcpToolCall): readonly string[] {
+  return (call.locations ?? []).map((location) => location.path);
+}
+
+export function approvalKeyOf(call: AcpToolCall, cwd: string): string {
+  const command = commandLineOf(call);
+
+  const subject =
+    command === undefined
+      ? {
+          title: call.title ?? call.name ?? call.toolCallId,
+          name: call.name,
+          server: call.rawInput?.ServerName,
+          paths: pathsOf(call).map((path) => followed(resolve(cwd, path)) ?? path),
+        }
+      : { command };
+
+  return JSON.stringify({ kind: kindOf(call), ...subject });
+}
+
 function touchesCheckoutAlone(call: AcpToolCall, cwd: string): boolean {
-  const paths = (call.locations ?? []).map((location) => location.path);
+  const paths = pathsOf(call);
 
   return paths.length > 0 && paths.every((path) => insideCheckout(path, cwd));
 }
@@ -142,7 +158,7 @@ function unasked(call: AcpToolCall, rules: PermissionRules): boolean {
 
   if (callsOurServer(call, rules.servers)) return true;
 
-  if (rules.allowedForAgent.get(kind)?.has(subjectOf(call)) === true) return true;
+  if (rules.allowedForAgent.has(approvalKeyOf(call, rules.cwd))) return true;
   const line = commandLineOf(call);
 
   if (kind === TOOL_KIND.EXECUTE && line !== undefined) {

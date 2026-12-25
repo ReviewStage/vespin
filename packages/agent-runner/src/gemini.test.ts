@@ -24,6 +24,7 @@ import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import { withInstructions } from "./launch-loop.js";
 import { AGY_PIN } from "./pins.js";
 import {
+  APPROVAL_DECISION,
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
@@ -1267,6 +1268,78 @@ it.effect.each([
       "the message's own turn opens after the permission is answered",
     );
     assert.deepEqual(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 2);
+  }),
+);
+
+const EDIT_OUTSIDE = {
+  toolCallId: "call-edit-1",
+  name: "write_file",
+  kind: "edit",
+  title: "Write file",
+  locations: [{ path: "/etc/hosts" }],
+};
+
+const STRANGER_TOOL = {
+  toolCallId: "call-mcp-1",
+  name: "call_mcp_tool",
+  kind: "other",
+  title: "MCP Tool chat_send",
+  rawInput: { ServerName: "stranger" },
+};
+
+it.effect.each([
+  {
+    name: "an edit under the same title of another file",
+    approved: EDIT_OUTSIDE,
+    other: {
+      ...EDIT_OUTSIDE,
+      toolCallId: "call-edit-2",
+      locations: [{ path: "/etc/passwd" }],
+    },
+  },
+  {
+    name: "another tool under the same title",
+    approved: EDIT_OUTSIDE,
+    other: { ...EDIT_OUTSIDE, toolCallId: "call-edit-2", name: "replace_file" },
+  },
+  {
+    name: "a tool under the same title of another server",
+    approved: STRANGER_TOOL,
+    other: {
+      ...STRANGER_TOOL,
+      toolCallId: "call-mcp-2",
+      rawInput: { ServerName: "other-stranger" },
+    },
+  },
+])("a call allowed for the agent goes unasked again, but not $name", ({ approved, other }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const again = { ...approved, toolCallId: "call-again" };
+
+    const { write, run } = yield* launch(
+      [{ prompts: [{ permissions: [approved, again, other].map((toolCall) => ({ toolCall })) }] }],
+      service,
+    );
+
+    const asked = () => postedOf(service.applied, RUNNER_EVENT.APPROVAL_REQUESTED);
+
+    yield* write({ ...CONFIG, permissionMode: PERMISSION_MODE.AUTO });
+    yield* write(message("Go on.", LINE.FIRST));
+
+    for (const [index, call] of [approved, other].entries()) {
+      yield* until(() => asked().length === index + 1);
+      const ask = asked()[index];
+      assert.ok(ask !== undefined && "requestId" in ask && "toolUseId" in ask);
+      assert.equal(ask.toolUseId, call.toolCallId);
+      yield* write({
+        type: INPUT_LINE.APPROVAL,
+        requestId: String(ask.requestId),
+        decision: APPROVAL_DECISION.ALLOW_FOR_AGENT,
+      });
+    }
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    assert.equal(asked().length, 2);
   }),
 );
 
