@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markedWordsMarkdown } from "./searched-title-model.js";
+import { markedParts, markedWordsMarkdown } from "./searched-title-model.js";
 
 describe("markedWordsMarkdown", () => {
   it("bolds the spans a search read marked, by their offsets into the words", () => {
@@ -30,5 +30,21 @@ describe("markedWordsMarkdown", () => {
   it("answers nothing when no mark falls on a word", () => {
     expect(markedWordsMarkdown("deploy", [])).toBeUndefined();
     expect(markedWordsMarkdown("a - b", [{ start: 1, end: 4 }])).toBeUndefined();
+  });
+});
+
+describe("markedParts", () => {
+  it("splits the words at their marks, losing none of them", () => {
+    expect(
+      markedParts("merge queue *stalled*", [
+        { start: 13, end: 20 },
+        { start: 0, end: 5 },
+      ]),
+    ).toEqual([
+      { text: "merge", marked: true },
+      { text: " queue *", marked: false },
+      { text: "stalled", marked: true },
+      { text: "*", marked: false },
+    ]);
   });
 });
