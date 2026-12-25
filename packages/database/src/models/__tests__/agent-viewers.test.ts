@@ -9,10 +9,15 @@ import { Database } from "../../core/query.js";
 import { agentViewer } from "../../schemas/agent-viewer.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
-import { getTestDB, joinWorkspace, openAccount, openWorkspace } from "../../testing/index.js";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+} from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
 import { viewAgent } from "../agent-viewers.js";
-import { createTask } from "../task-store.js";
 
 const openTask = Effect.gen(function* () {
   const [starter, teammate, outsider] = [

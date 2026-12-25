@@ -13,6 +13,7 @@ export interface NativeProjectionRow {
   readonly sequence: number | null;
   readonly projection: WireValue | null;
   readonly launch: number;
+  readonly launchedAt: Date | null;
   readonly payer: AgentPayer | null;
   readonly subscriptionId: string | null;
 }
@@ -27,6 +28,7 @@ const lockProjectionRow = SqlSchema.findOneOption({
     sequence: Schema.NullOr(Schema.Number),
     projection: Schema.NullOr(WireValueSchema),
     launch: Schema.Number,
+    launchedAt: Schema.NullOr(Schema.Date),
     payer: Schema.NullOr(agentPayerSchema),
     subscriptionId: Schema.NullOr(Schema.String),
   }),
@@ -37,6 +39,7 @@ const lockProjectionRow = SqlSchema.findOneOption({
           sequence: conversations.nativeSequence,
           projection: conversations.nativeProjection,
           launch: agentTable.runnerLaunch,
+          launchedAt: agentTable.runnerLaunchedAt,
           payer: agentTable.payer,
           subscriptionId: agentTable.subscriptionId,
         })

@@ -84,6 +84,7 @@ import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation, Str
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import {
   agentDelegationTable,
@@ -446,6 +447,19 @@ type AgentOptionalColumn =
 export interface Agent
   extends Omit<AgentRow, AgentOptionalColumn>,
     Partial<Pick<AgentRow, AgentOptionalColumn>> {}
+
+const AGENT_TEXT_COLUMNS = ["prompt", "descriptionSnapshot", "instructions"] as const;
+
+export type AgentWithoutText = Omit<Agent, (typeof AGENT_TEXT_COLUMNS)[number]>;
+
+interface AgentWithBriefSize extends AgentWithoutText {
+  readonly briefJsonBytes: number;
+}
+
+const AGENT_BRIEF_SIZE_COLUMNS = {
+  ...Struct.omit(AGENT_COLUMNS, AGENT_TEXT_COLUMNS),
+  briefJsonBytes: sql<number>`octet_length(to_json(coalesce(${agentTable.prompt}, ${agentTable.descriptionSnapshot}, ''))::text)`,
+};
 
 const AGENT_LINE_ROW_DECODERS = Struct.omit(AGENT_ROW_DECODERS, ["automationOrigin"]);
 
@@ -1111,22 +1125,6 @@ const findVisibleAgentWorkspace = SqlSchema.findOneOption({
     ),
 });
 
-const findVisibleAgentHome = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  Result: Schema.Struct({
-    kind: Schema.Literals(Object.values(AGENT_KIND)),
-    workspaceId: Schema.String,
-  }),
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .select({ kind: agentTable.kind, workspaceId: agentTable.organizationId })
-        .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId)))
-        .limit(1),
-    ),
-});
-
 function reachableAgentConversation(userId: string, agentId: string): SQL {
   return inArray(
     conversations.id,
@@ -1366,16 +1364,21 @@ const updateAgentRunnerToken = SqlSchema.findAll({
     userId: Schema.String,
     agentId: Schema.String,
     runnerTokenHash: Schema.NullOr(Schema.String),
+    launchedAt: Schema.NullOr(Schema.Date),
   }),
   Result: Schema.Struct({ id: Schema.String, launch: Schema.Number }),
-  execute: ({ userId, agentId, runnerTokenHash }) =>
+  execute: ({ userId, agentId, runnerTokenHash, launchedAt }) =>
     Database.use((db) =>
       db
         .update(agentTable)
         .set(
           runnerTokenHash === null
             ? { runnerTokenHash }
-            : { runnerTokenHash, runnerLaunch: sql`${agentTable.runnerLaunch} + 1` },
+            : {
+                runnerTokenHash,
+                runnerLaunch: sql`${agentTable.runnerLaunch} + 1`,
+                runnerLaunchedAt: launchedAt,
+              },
         )
         .where(reachableAgent(userId, agentId))
         .returning({ id: agentTable.id, launch: agentTable.runnerLaunch }),
@@ -1389,17 +1392,46 @@ const updateAgentRunnerLaunch = SqlSchema.findAll({
     runnerTokenHash: Schema.String,
     payer: PayerColumnSchema,
     subscriptionId: Schema.NullOr(Schema.String),
+    launchedAt: Schema.Date,
   }),
   Result: Schema.Struct({ launch: Schema.Number }),
-  execute: ({ userId, agentId, ...launched }) =>
+  execute: ({ userId, agentId, launchedAt, ...launched }) =>
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ ...launched, runnerLaunch: sql`${agentTable.runnerLaunch} + 1` })
+        .set({
+          ...launched,
+          runnerLaunch: sql`${agentTable.runnerLaunch} + 1`,
+          runnerLaunchedAt: launchedAt,
+        })
         .where(reachableAgent(userId, agentId))
         .returning({ launch: agentTable.runnerLaunch }),
     ),
 });
+
+const updateAgentRunnerLaunchedAt = (db: ScopedDatabase) =>
+  SqlSchema.void({
+    Request: Schema.Struct({
+      agentId: Schema.String,
+      launch: Schema.Number,
+      launchedAt: Schema.Date,
+    }),
+    execute: ({ agentId, launch, launchedAt }) =>
+      Database.use((raw) =>
+        raw
+          .update(agentTable)
+          .set({ runnerLaunchedAt: launchedAt })
+          .where(
+            and(
+              inArray(
+                agentTable.id,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(agentTable.runnerLaunch, launch),
+            ),
+          ),
+      ),
+  });
 
 const updateRunnerTokenRestored = SqlSchema.void({
   Request: Schema.Struct({
@@ -2555,6 +2587,16 @@ const findAgentOfConversation = findRowOption({
     ),
 });
 
+const findAgentBriefSizeOfConversation = (db: ScopedDatabase) =>
+  findRowOption({
+    Request: Schema.String,
+    decode: AGENT_ROW_DECODERS,
+    execute: (conversationId) =>
+      db
+        .selectAgents(AGENT_BRIEF_SIZE_COLUMNS, eq(agentTable.conversationId, conversationId))
+        .limit(1),
+  });
+
 const deleteAgentRow = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ conversationId: Schema.String, txid: Schema.String }),
@@ -3703,18 +3745,6 @@ export function readAgentRouting(
   );
 }
 
-export interface VisibleAgentHome {
-  readonly kind: AgentKind;
-  readonly workspaceId: string;
-}
-
-export function readVisibleAgentHome(
-  userId: string,
-  agentId: string,
-): AgentStoreEffect<Option.Option<VisibleAgentHome>> {
-  return findVisibleAgentHome({ userId, agentId });
-}
-
 export function readVisibleAgentWorkspace(
   userId: string,
   agentId: string,
@@ -3801,8 +3831,10 @@ export function recordAgentRunnerLaunch(
     readonly subscriptionId: string | null;
   },
 ): AgentStoreEffect<Option.Option<number>> {
-  return Effect.map(updateAgentRunnerLaunch({ userId, agentId, ...launched }), (rows) =>
-    Option.map(Option.fromNullishOr(rows[0]), (row) => row.launch),
+  return Effect.flatMap(DateTime.nowAsDate, (launchedAt) =>
+    Effect.map(updateAgentRunnerLaunch({ userId, agentId, ...launched, launchedAt }), (rows) =>
+      Option.map(Option.fromNullishOr(rows[0]), (row) => row.launch),
+    ),
   );
 }
 
@@ -3835,10 +3867,23 @@ export function recordAgentRunnerToken(
   agentId: string,
   runnerTokenHash: string | null,
 ): AgentStoreEffect<boolean> {
-  return Effect.map(
-    updateAgentRunnerToken({ userId, agentId, runnerTokenHash }),
-    (rows) => rows.length > 0,
+  return Effect.flatMap(
+    runnerTokenHash === null ? Effect.succeed(null) : DateTime.nowAsDate,
+    (launchedAt) =>
+      Effect.map(
+        updateAgentRunnerToken({ userId, agentId, runnerTokenHash, launchedAt }),
+        (rows) => rows.length > 0,
+      ),
   );
+}
+
+export function touchAgentRunnerLaunchedAt(
+  db: ScopedDatabase,
+  id: string,
+  launch: number,
+  launchedAt: Date,
+): AgentStoreEffect<void> {
+  return updateAgentRunnerLaunchedAt(db)({ agentId: id, launch, launchedAt });
 }
 
 export function restoreAgentRunnerToken(
@@ -3928,6 +3973,13 @@ export function readAgentOfConversation(
   conversationId: string,
 ): AgentStoreEffect<Option.Option<Agent>> {
   return findAgentOfConversation({ userId, conversationId });
+}
+
+export function readAgentBriefSizeOfConversation(
+  db: ScopedDatabase,
+  conversationId: string,
+): AgentStoreEffect<Option.Option<AgentWithBriefSize>> {
+  return findAgentBriefSizeOfConversation(db)(conversationId);
 }
 
 export type AgentHeader = Pick<

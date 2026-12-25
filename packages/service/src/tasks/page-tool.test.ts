@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
-import { listPages } from "@repo/database/models/task-pages";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
@@ -12,6 +11,7 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { describe, expect } from "vitest";
 import { ACTION_RESULT_STATUS } from "../core.js";
+import { taskPagesServed } from "../live/reads/pages.js";
 import {
   type PageToolBinding,
   runShowPage,
@@ -101,7 +101,10 @@ it.layer(getTestDB())("show_page", (it) => {
         refused(SHOW_PAGE_REFUSAL.SECRET),
       );
       assert.ok(!reads.includes(`${CHECKOUT}/.env`), "a secret file is never read");
-      assert.deepEqual(yield* listPages(task.userId, taskPageOwner(task.taskId)), []);
+      assert.deepEqual(
+        yield* taskPagesServed.read({ userId: task.userId, input: task.taskId }),
+        [],
+      );
     }),
   );
 
@@ -118,7 +121,7 @@ it.layer(getTestDB())("show_page", (it) => {
       expect(
         yield* show({ ...task, sandbox }, { title: "Funnel", path: "funnel.html" }, task.agent),
       ).toEqual(refused(SHOW_PAGE_REFUSAL.UNAVAILABLE));
-      expect(yield* listPages(task.userId, taskPageOwner(task.taskId))).toEqual([]);
+      expect(yield* taskPagesServed.read({ userId: task.userId, input: task.taskId })).toEqual([]);
     }),
   );
 
@@ -154,7 +157,7 @@ it.layer(getTestDB())("show_page", (it) => {
         ).toEqual(refused(`${SHOW_PAGE_REFUSAL.VIEWPORT_HEIGHT} \`${found}\``));
       }
 
-      expect(yield* listPages(task.userId, taskPageOwner(task.taskId))).toEqual([]);
+      expect(yield* taskPagesServed.read({ userId: task.userId, input: task.taskId })).toEqual([]);
     }),
   );
 
@@ -202,7 +205,10 @@ it.layer(getTestDB())("show_page", (it) => {
         ),
         refused(SHOW_PAGE_REFUSAL.NO_TASK),
       );
-      assert.deepEqual(yield* listPages(task.userId, taskPageOwner(task.taskId)), []);
+      assert.deepEqual(
+        yield* taskPagesServed.read({ userId: task.userId, input: task.taskId }),
+        [],
+      );
     }),
   );
 });

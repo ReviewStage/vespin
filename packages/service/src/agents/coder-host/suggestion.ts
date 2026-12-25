@@ -1,5 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { accountExperimentOn } from "@repo/database/models/account-store";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -95,7 +96,7 @@ function suggestInThread(
   });
 
   return Effect.gen(function* () {
-    const thread = yield* readManagerChatThread(manager.userId, manager.id, root);
+    const thread = yield* readManagerChatThread(yield* memberDb(manager.userId), manager.id, root);
     const lines = threadLines(thread);
 
     if (lines.length === 0) return yield* release;

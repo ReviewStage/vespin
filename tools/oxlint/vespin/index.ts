@@ -34,6 +34,7 @@ import { noQueryStatusGateRule } from "./rules/no-query-status-gate.ts";
 import { noRawHeadingOutsideUiRule } from "./rules/no-raw-heading-outside-ui.ts";
 import { noRawPressOutsideUiRule } from "./rules/no-raw-press-outside-ui.ts";
 import { noRawPressOutsideUiNativeRule } from "./rules/no-raw-press-outside-ui-native.ts";
+import { noReachHelperInLiveRule } from "./rules/no-reach-helper-in-live.ts";
 import { noReducedMotionQueryRule } from "./rules/no-reduced-motion-query.ts";
 import { noShadcnFocusRingRule } from "./rules/no-shadcn-focus-ring.ts";
 import { noShortcutFlagRule } from "./rules/no-shortcut-flag.ts";
@@ -90,6 +91,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-raw-heading-outside-ui": noRawHeadingOutsideUiRule,
     "no-raw-press-outside-ui": noRawPressOutsideUiRule,
     "no-raw-press-outside-ui-native": noRawPressOutsideUiNativeRule,
+    "no-reach-helper-in-live": noReachHelperInLiveRule,
     "no-reduced-motion-query": noReducedMotionQueryRule,
     "no-shadcn-focus-ring": noShadcnFocusRingRule,
     "no-shortcut-flag": noShortcutFlagRule,

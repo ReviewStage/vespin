@@ -1,5 +1,5 @@
+import { jsonStateFile } from "@repo/device/node";
 import { NO_ROLLOUTS, type Rollouts, rolloutsFrom } from "@repo/features/rollouts";
-import { jsonStateFile } from "@repo/host/node";
 import { Duration, Effect, Stream } from "effect";
 import type { DesktopConfig } from "./services/desktop-config";
 
