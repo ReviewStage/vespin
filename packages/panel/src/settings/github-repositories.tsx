@@ -397,7 +397,7 @@ function RepositoryChecklist({
         {options.length === 0 ? (
           <SettingsLine>{empty}</SettingsLine>
         ) : (
-          <ScrollArea size={SCROLL_SIZE.ROWS}>
+          <ScrollArea size={SCROLL_SIZE.ROWS} fade>
             <ChoiceList
               legend={WORDS.LIST}
               options={options}

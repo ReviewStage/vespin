@@ -30,7 +30,9 @@
   --ui-color-input: light-dark(#fff, rgba(0, 0, 0, 0.4));
   --ui-color-input-focus: light-dark(#fff, rgba(0, 0, 0, 0.55));
   --ui-color-match: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.16));
-  --ui-color-scrollbar: light-dark(rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.18));
+  --ui-color-scrollbar: light-dark(rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.2));
+  --ui-color-scrollbar-hover: light-dark(rgba(0, 0, 0, 0.34), rgba(255, 255, 255, 0.34));
+  --ui-color-scrollbar-held: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.46));
 
   --ui-color-on-danger: #fff;
   --ui-color-on-attention: var(--ui-color-on-accent);
@@ -97,6 +99,8 @@
   --ui-color-input-focus: var(--geist-background-100);
   --ui-color-match: rgba(0, 0, 0, 0.09);
   --ui-color-scrollbar: rgba(0, 0, 0, 0.2);
+  --ui-color-scrollbar-hover: rgba(0, 0, 0, 0.34);
+  --ui-color-scrollbar-held: rgba(0, 0, 0, 0.45);
 
   --ui-color-on-danger: #fff;
   --ui-color-on-attention: var(--ui-color-on-accent);
@@ -155,7 +159,9 @@
   --ui-color-input: var(--ui-color-overlay);
   --ui-color-input-focus: var(--ui-color-overlay);
   --ui-color-match: rgba(255, 255, 255, 0.16);
-  --ui-color-scrollbar: rgba(255, 255, 255, 0.18);
+  --ui-color-scrollbar: rgba(255, 255, 255, 0.2);
+  --ui-color-scrollbar-hover: rgba(255, 255, 255, 0.34);
+  --ui-color-scrollbar-held: rgba(255, 255, 255, 0.46);
 
   --ui-color-on-danger: #fff;
   --ui-color-on-attention: var(--ui-color-on-accent);

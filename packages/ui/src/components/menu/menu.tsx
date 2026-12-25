@@ -946,7 +946,7 @@ function SteeredItem({
 
 function MenuRows({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <ScrollArea size={SCROLL_SIZE.CONTENT}>
+    <ScrollArea size={SCROLL_SIZE.CONTENT} fade>
       <div className="flex flex-col">{children}</div>
     </ScrollArea>
   );
@@ -2043,7 +2043,7 @@ function MenuSheet({
       {page !== undefined && isPanel(page) ? (
         <SheetPanel key={page.label} entry={page} onBack={back} onClose={() => onClose(true)} />
       ) : (
-        <ScrollArea size={SCROLL_SIZE.CONTENT}>
+        <ScrollArea size={SCROLL_SIZE.CONTENT} fade>
           <div
             ref={listed}
             id={id}

@@ -1,20 +1,261 @@
+@property --ui-sa-y-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --ui-sa-y-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --ui-sa-x-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --ui-sa-x-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @layer components {
   .ui-scroll-area[tabindex="-1"] {
     outline: none;
   }
 
-  .ui-scroll-area[data-axis="vertical"] {
-    overflow-x: hidden;
+  .ui-sa {
+    --ui-sa-thumb: var(--ui-color-scrollbar);
+    --ui-sa-thumb-hover: var(--ui-color-scrollbar-hover);
+    --ui-sa-thumb-active: var(--ui-color-scrollbar-held);
+    --ui-sa-size: var(--ui-scroll-bar-size);
+    --ui-sa-size-hover: var(--ui-scroll-bar-size-hover);
+    --ui-sa-track: var(--ui-space-10);
+    --ui-sa-inset: var(--ui-space-2);
+    --ui-sa-fade: var(--ui-scroll-fade);
+    --ui-sa-ease: var(--ui-scroll-bar-ease);
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ui-sa__viewport {
+    isolation: isolate;
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .ui-sa__viewport[data-overscroll="chain"] {
+    overscroll-behavior: auto;
+  }
+
+  .ui-sa[data-orientation="vertical"] > .ui-sa__viewport {
     overflow-y: auto;
   }
 
-  .ui-scroll-area[data-axis="horizontal"] {
+  .ui-sa[data-orientation="horizontal"] > .ui-sa__viewport {
     overflow-x: auto;
-    overflow-y: hidden;
   }
 
-  .ui-scroll-area[data-axis="both"] {
-    overflow-x: auto;
-    overflow-y: auto;
+  .ui-sa[data-orientation="both"] > .ui-sa__viewport {
+    overflow: auto;
+  }
+
+  .ui-sa__viewport:focus {
+    outline: none;
+  }
+
+  .ui-sa__viewport:focus-visible:not([tabindex="-1"]) {
+    outline: var(--ui-focus-ring-width) solid var(--ui-color-focus-ring);
+    outline-offset: var(--ui-focus-ring-inset);
+  }
+
+  .ui-sa:not([data-orientation="vertical"]) > .ui-sa__viewport > * {
+    min-width: fit-content;
+  }
+
+  .ui-sa[data-fade][data-scroll-y] > .ui-sa__viewport {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--ui-sa-y-start),
+      #000 calc(100% - var(--ui-sa-y-end)),
+      transparent
+    );
+  }
+
+  .ui-sa[data-fade][data-scroll-x]:not([data-scroll-y]) > .ui-sa__viewport {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--ui-sa-x-start),
+      #000 calc(100% - var(--ui-sa-x-end)),
+      transparent
+    );
+  }
+
+  [dir="rtl"] .ui-sa[data-fade][data-scroll-x]:not([data-scroll-y]) > .ui-sa__viewport {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      #000 var(--ui-sa-x-start),
+      #000 calc(100% - var(--ui-sa-x-end)),
+      transparent
+    );
+  }
+
+  .ui-sa[data-fade] > .ui-sa__viewport {
+    transition:
+      --ui-sa-y-start var(--ui-duration-quick),
+      --ui-sa-y-end var(--ui-duration-quick),
+      --ui-sa-x-start var(--ui-duration-quick),
+      --ui-sa-x-end var(--ui-duration-quick);
+  }
+
+  .ui-sa__bar {
+    position: absolute;
+    z-index: 1;
+    display: none;
+    box-sizing: border-box;
+    opacity: 0;
+    pointer-events: none;
+    touch-action: none;
+    user-select: none;
+    transition: opacity var(--ui-duration-fast) var(--ui-sa-ease);
+  }
+
+  .ui-sa__bar[data-axis="y"] {
+    top: var(--ui-sa-inset);
+    bottom: var(--ui-sa-inset);
+    inset-inline-end: 0;
+    width: var(--ui-sa-track);
+  }
+
+  .ui-sa__bar[data-axis="x"] {
+    left: var(--ui-sa-inset);
+    right: var(--ui-sa-inset);
+    bottom: 0;
+    height: var(--ui-sa-track);
+  }
+
+  .ui-sa[data-scroll-y][data-scroll-x] > .ui-sa__bar[data-axis="y"] {
+    bottom: var(--ui-sa-track);
+  }
+
+  .ui-sa[data-scroll-y][data-scroll-x] > .ui-sa__bar[data-axis="x"] {
+    inset-inline-end: var(--ui-sa-track);
+  }
+
+  .ui-sa[data-scroll-y] > .ui-sa__bar[data-axis="y"],
+  .ui-sa[data-scroll-x] > .ui-sa__bar[data-axis="x"] {
+    display: block;
+  }
+
+  .ui-sa__thumb {
+    --ui-sa-cut: calc(var(--ui-sa-size-hover) - var(--ui-sa-size));
+
+    position: absolute;
+    cursor: default;
+    will-change: transform;
+  }
+
+  .ui-sa__thumb::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--ui-space-4));
+  }
+
+  .ui-sa__thumb::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--ui-sa-thumb);
+    transition:
+      background-color var(--ui-duration-quick),
+      clip-path var(--ui-duration-quick) var(--ui-sa-ease);
+  }
+
+  .ui-sa__bar[data-axis="y"] > .ui-sa__thumb {
+    top: 0;
+    inset-inline-end: var(--ui-sa-inset);
+    width: var(--ui-sa-size);
+  }
+
+  .ui-sa__bar[data-axis="y"] > .ui-sa__thumb::after {
+    inset-inline-start: calc(var(--ui-sa-size) - var(--ui-sa-size-hover));
+    clip-path: inset(0 0 0 var(--ui-sa-cut) round var(--ui-radius-full));
+  }
+
+  .ui-sa__bar[data-axis="x"] > .ui-sa__thumb {
+    inset-inline-start: 0;
+    bottom: var(--ui-sa-inset);
+    height: var(--ui-sa-size);
+  }
+
+  .ui-sa__bar[data-axis="x"] > .ui-sa__thumb::after {
+    top: calc(var(--ui-sa-size) - var(--ui-sa-size-hover));
+    clip-path: inset(var(--ui-sa-cut) 0 0 0 round var(--ui-radius-full));
+  }
+
+  .ui-sa__bar:hover > .ui-sa__thumb,
+  .ui-sa[data-dragging] > .ui-sa__bar > .ui-sa__thumb {
+    --ui-sa-cut: 0px;
+  }
+
+  .ui-sa__bar:hover > .ui-sa__thumb::after {
+    background: var(--ui-sa-thumb-hover);
+  }
+
+  .ui-sa[data-dragging] > .ui-sa__bar > .ui-sa__thumb::after {
+    background: var(--ui-sa-thumb-active);
+  }
+
+  .ui-sa[data-dragging] {
+    user-select: none;
+  }
+
+  .ui-sa:is([data-type="always"], [data-scrolling], [data-dragging]) > .ui-sa__bar {
+    opacity: 1;
+    pointer-events: auto;
+    transition-duration: var(--ui-duration-quick);
+  }
+
+  @media (hover: hover) {
+    .ui-sa[data-type="hover"]:hover > .ui-sa__bar {
+      opacity: 1;
+      pointer-events: auto;
+      transition-duration: var(--ui-duration-quick);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .ui-sa {
+      --ui-sa-size: var(--ui-space-4);
+      --ui-sa-size-hover: var(--ui-space-4);
+    }
+
+    .ui-sa > .ui-sa__bar {
+      pointer-events: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ui-sa__thumb::after {
+      background: CanvasText;
+    }
   }
 }

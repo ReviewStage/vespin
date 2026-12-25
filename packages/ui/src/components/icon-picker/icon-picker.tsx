@@ -12,12 +12,7 @@ import { joinRefs } from "../../join-refs.js";
 import { Popover, PopoverContent } from "../../shadcn/popover.js";
 import { ICON_BUTTON_SIZE, IconButton } from "../button/button.js";
 import { ROVING_ORIENTATION, useRovingKeys } from "../roving-keys/roving-keys.js";
-import {
-  SCROLL_GUTTER,
-  SCROLL_SIZE,
-  ScrollArea,
-  type ScrollSize,
-} from "../scroll-area/scroll-area.js";
+import { SCROLL_SIZE, ScrollArea, type ScrollSize } from "../scroll-area/scroll-area.js";
 import { SearchField } from "../search-field/search-field.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
@@ -391,11 +386,7 @@ export function IconPicker({
         >
           <VisuallyHidden as="legend">{legend}</VisuallyHidden>
           <div className={`ui-icon-picker-scroll flex flex-col ${SCROLL_HEIGHT[height]}`}>
-            <ScrollArea
-              ref={holdScroller}
-              size={SCROLL_SIZE_OF[height]}
-              gutter={SCROLL_GUTTER.STABLE}
-            >
+            <ScrollArea ref={holdScroller} size={SCROLL_SIZE_OF[height]}>
               {children}
             </ScrollArea>
           </div>

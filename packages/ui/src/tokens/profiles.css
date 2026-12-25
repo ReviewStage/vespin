@@ -211,6 +211,10 @@
 
   --ui-label-fade: 20px;
   --ui-scroll-band: var(--ui-space-32);
+  --ui-scroll-bar-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-scroll-bar-size: 5px;
+  --ui-scroll-bar-size-hover: 7px;
+  --ui-scroll-fade: var(--ui-space-24);
 
   --ui-focus-ring-width: 2px;
   --ui-focus-ring-outset: 1px;
@@ -433,6 +437,10 @@
 
   --ui-label-fade: 20px;
   --ui-scroll-band: var(--ui-space-32);
+  --ui-scroll-bar-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-scroll-bar-size: 5px;
+  --ui-scroll-bar-size-hover: 7px;
+  --ui-scroll-fade: var(--ui-space-24);
 
   --ui-focus-ring-width: 2px;
   --ui-focus-ring-outset: 1px;

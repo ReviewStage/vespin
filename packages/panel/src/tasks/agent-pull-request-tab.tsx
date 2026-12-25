@@ -94,7 +94,6 @@ import {
   OutsideLink,
   PAGE_FRAME,
   PaneBar,
-  SCROLL_GUTTER,
   ScrollArea,
   SKELETON_KIND,
   Skeleton,
@@ -2313,13 +2312,7 @@ function ConversationView({
   }, [asked, target, conversationOpen, change]);
 
   return (
-    <ScrollArea
-      ref={scroller}
-      role="region"
-      aria-label="Pull request conversation"
-      tabIndex={0}
-      gutter={SCROLL_GUTTER.STABLE}
-    >
+    <ScrollArea ref={scroller} role="region" aria-label="Pull request conversation" tabIndex={0}>
       <div className="pull-request-page px-pull-request-page pt-section-gap text-body text-foreground wrap-anywhere [--pull-request-page-measure:var(--ui-page-measure)]">
         <PullRequestOrigin
           pullRequest={origin.pullRequest}
@@ -2601,7 +2594,7 @@ interface PullRequestTabProps {
 }
 
 const VIEW_SCROLLER =
-  ".ui-detail-page-body, .ui-detail-page-main, .pull-request-view > .ui-scroll-area, .diff-list > .ui-scroll-area";
+  ".ui-detail-page-body, .ui-detail-page-main, .pull-request-view > .ui-sa > .ui-sa__viewport, .diff-list > .ui-sa > .ui-sa__viewport";
 
 function viewScroller(box: Element, root: Element): boolean {
   const view = box.closest(".pull-request-view");
