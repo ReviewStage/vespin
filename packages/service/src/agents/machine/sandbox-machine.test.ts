@@ -18,6 +18,8 @@ import { it } from "@effect/vitest";
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import {
+  forgetSessionSnapshotTaking,
+  markSessionSnapshotTaking,
   recordSessionSnapshot,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
@@ -248,6 +250,8 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
 
     return {
       root,
+      session,
+      name: standing.name,
       folder: join(home, CREDENTIAL_FOLDER),
       write: (token: string) =>
         Effect.result(
@@ -307,6 +311,20 @@ const forkStanding = (startedFrom: string | undefined, hooks: MemorySandboxHooks
 
     return { sandboxes, userId, agentId, session, standing, context };
   });
+
+it.effect("no file is attached to a sandbox while its snapshot is being taken", (t) =>
+  Effect.gen(function* () {
+    const { attach, session, name } = yield* homeWriting(t);
+    const taking = { sessionId: session, source: randomUUID() };
+    yield* markSessionSnapshotTaking(taking, name, new Date());
+
+    const during = yield* attach("notes.txt", Buffer.from("kept"));
+    yield* forgetSessionSnapshotTaking(taking);
+    const after = yield* attach("notes.txt", Buffer.from("kept"));
+
+    expect([Result.isFailure(during), Result.isSuccess(after)]).toEqual([true, true]);
+  }).pipe(Effect.provide(getTestDB())),
+);
 
 it.effect(
   "a home file renewed while another renewal removes it still lands whole and private",

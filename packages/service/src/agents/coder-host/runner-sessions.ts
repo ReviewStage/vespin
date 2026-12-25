@@ -1,5 +1,9 @@
 import { INPUT_LINE, type InputLine, type RunnerEnd } from "@repo/agent-runner/protocol";
 import {
+  forgetAgentRunnerRecord,
+  readAgentRunnerRecord,
+} from "@repo/database/models/agent-runner-record";
+import {
   agentSandboxBeatsOf,
   agentSandboxHeld,
   agentSandboxHolds,
@@ -32,7 +36,7 @@ import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Sandbox } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Clock, Duration, Effect, Option, Schedule } from "effect";
+import { Clock, Duration, Effect, Exit, Option, Schedule } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import {
@@ -372,6 +376,45 @@ export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(func
 
   return yield* stoppedHolding(machine, unheld, undefined, unheld.sandboxName);
 });
+
+export const pausedRunnerRetired = <A, E, R>(
+  paused: UnheldSandbox & { readonly sandboxName: string },
+  killed: (command: string | undefined) => Effect.Effect<A | undefined, E, R>,
+) => {
+  const { userId, agentId, sessionId, sandboxName } = paused;
+
+  return Effect.acquireUseRelease(
+    runnerRetiredIfIdle(userId, agentId, IDLE_RUNNER_TOKEN.CLEARED, (heldBy) =>
+      stopDeclined(sandboxName, heldBy),
+    ),
+    (retired) =>
+      Effect.gen(function* () {
+        if (Option.isNone(retired)) return undefined;
+        const record = Option.getOrUndefined(yield* readAgentRunnerRecord(userId, sessionId));
+        const own = record?.sandboxName === sandboxName ? record : undefined;
+        const done = yield* killed(own?.commandId ?? undefined);
+
+        return done === undefined ? undefined : { done, own };
+      }),
+    (retired, exit) =>
+      Option.isNone(retired) ||
+      retired.value === null ||
+      (Exit.isSuccess(exit) && exit.value !== undefined)
+        ? Effect.void
+        : restoreAgentRunnerToken(userId, agentId, retired.value).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.ignore,
+          ),
+  ).pipe(
+    Effect.tap((retired) =>
+      retired?.own === undefined
+        ? Effect.void
+        : forgetAgentRunnerRecord(userId, sessionId, sandboxName),
+    ),
+    Effect.map((retired) => retired?.done),
+    Effect.withSpan("web/pausedRunnerRetired"),
+  );
+};
 
 const settledStopped = (sessionId: string) =>
   Effect.gen(function* () {

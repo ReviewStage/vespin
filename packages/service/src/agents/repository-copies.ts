@@ -2,6 +2,7 @@ import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
   type CommandAsk,
+  SANDBOX_TEMP,
   type SandboxService,
   type SandboxTarget,
   SandboxUnavailable,
@@ -16,10 +17,11 @@ import {
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { LANDED_INTO_FUNCTION } from "./repository-shell.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
+import { SERVICE_TEMP } from "./sandbox-temp-names.js";
 
 const REPOSITORY_COPY = {
-  RUNS: "/tmp/vespin-copies",
-  STAGED: "/tmp/vespin-copies-staged",
+  RUNS: `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.COPIES}`,
+  STAGED: `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.COPIES_STAGED}`,
   PARALLEL: 8,
   REASON_CHARS: 500,
 } as const;

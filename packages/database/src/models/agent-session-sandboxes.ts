@@ -643,13 +643,14 @@ const promoteTaking = SqlSchema.findAll({
     reserved: Schema.String,
     source: Schema.String,
     since: Schema.Date,
+    snapshotId: Schema.NullOr(Schema.String),
   }),
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: ({ sessionId, reserved, source, since }) =>
+  execute: ({ sessionId, reserved, source, since, snapshotId }) =>
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ takingSince: since, takingSource: source, takingSnapshotId: null })
+        .set({ takingSince: since, takingSource: source, takingSnapshotId: snapshotId })
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
@@ -1317,9 +1318,10 @@ export function reserveSessionSnapshotTakingClaimed(
   taking: SessionSnapshotTaking,
   instanceId: string,
   since: Date,
+  keepsSource: boolean,
 ): SessionSandboxEffect<boolean> {
   return Effect.map(
-    markTaking({ ...taking, instanceId, since, keepsSource: true }),
+    markTaking({ ...taking, instanceId, since, keepsSource }),
     (marked) => marked.length > 0,
   );
 }
@@ -1329,9 +1331,10 @@ export function promoteSessionSnapshotTaking(
   reserved: string,
   source: string,
   since: Date,
+  snapshotId: string | null,
 ): SessionSandboxEffect<boolean> {
   return Effect.map(
-    promoteTaking({ sessionId, reserved, source, since }),
+    promoteTaking({ sessionId, reserved, source, since, snapshotId }),
     (promoted) => promoted.length > 0,
   );
 }

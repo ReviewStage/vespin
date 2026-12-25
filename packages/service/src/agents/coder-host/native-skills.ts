@@ -7,10 +7,12 @@ import {
   skillModelInvocable,
 } from "@repo/features/skill-file";
 import type { SandboxFile } from "@repo/sandbox";
+import { SANDBOX_TEMP } from "@repo/sandbox";
 import type { AgentSkill } from "../agent-runtime/skills.js";
+import { SERVICE_TEMP } from "../sandbox-temp-names.js";
 
 export const NATIVE_SKILLS_PATH = {
-  UPLOAD: "/tmp/agent-installed-skills",
+  UPLOAD: `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.SKILLS_UPLOAD}`,
   INSTALLED: "/opt/agent/installed-skills",
 } as const;
 

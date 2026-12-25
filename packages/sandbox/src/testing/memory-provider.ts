@@ -749,11 +749,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
                       : MEMORY_SNAPSHOT_STATUS.READY,
                 });
                 snapshotFiles.set(id, filesIn(record.running));
-                record.snapshotId = id;
 
                 const taken = { id, metadata: { status: MEMORY_SNAPSHOT_CREATED } };
 
                 if (hooks.snapshotKeepsSource === true) return taken;
+                record.snapshotId = id;
                 stop(record);
                 record.status = hooks.snapshotLeaves ?? SANDBOX_STATUS.STOPPED;
 
