@@ -93,7 +93,7 @@ import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import { listWorkspaces } from "../live/reads/workspaces.js";
-import { postMemberChatReplyToSlack } from "../slack/slack-chat-mirror.js";
+import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";
 import { AdmittedMember } from "./admission.js";
@@ -746,16 +746,10 @@ const memberMessage = (
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
       const { outcome } = sent.success;
 
-      if (root !== undefined && outcome !== STEER_OUTCOME.REPEATED) {
+      if (chat !== undefined && root !== undefined && outcome === STEER_OUTCOME.SENT) {
         yield* afterResponse(
           "a chat reply's Slack post",
-          postMemberChatReplyToSlack(
-            userId,
-            agent,
-            root,
-            outcome === STEER_OUTCOME.QUEUED ? undefined : chat?.id,
-            line,
-          ),
+          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id }),
         );
       }
 

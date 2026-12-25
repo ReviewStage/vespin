@@ -19,7 +19,7 @@ import {
   type SlackWebApi,
 } from "./slack-bot-contract.js";
 import { connectedSlackIdOrSkip } from "./slack-bot-members.js";
-import { contentArgs, postedMessage, type SlackVoice } from "./slack-bot-messages.js";
+import { contentArgs, postedMessage } from "./slack-bot-messages.js";
 import { SLACK_METHOD } from "./slack-web-api.js";
 
 const SLACK_REVOKED_CODES: ReadonlySet<string> = new Set([
@@ -58,8 +58,6 @@ function memberRefusalOf(cause: { readonly code?: string | undefined }): SlackMe
   });
 }
 
-const MEMBER_VOICE: SlackVoice = { customizes: false, ownFace: undefined };
-
 function slackMemberVoiceOver(
   grant: string | undefined,
   slackUserId: string,
@@ -69,7 +67,7 @@ function slackMemberVoiceOver(
     grant,
     slackUserId,
     reply: (channel, threadTs, content) =>
-      postedMessage(api, { channel, threadTs }, content, MEMBER_VOICE).pipe(
+      postedMessage(api, { channel, threadTs }, content, undefined).pipe(
         Effect.mapError(memberRefusalOf),
       ),
     update: (channel, ts, content) =>

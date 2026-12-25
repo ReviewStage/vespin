@@ -1756,99 +1756,114 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
-  it.effect("a resolve edited to a pick posts the answer to the ask's Slack thread", () =>
-    Effect.gen(function* () {
-      const posted: Readonly<Record<string, string>>[] = [];
+  it.effect(
+    "a resolve edited to a pick posts the answer, as the member who connected Slack, to the ask's Slack thread",
+    () =>
+      Effect.gen(function* () {
+        const posted: Readonly<Record<string, string>>[] = [];
 
-      const slack: SlackWebApi = (method, args) => {
-        if (method === "chat.postMessage") posted.push(args);
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "chat.postMessage") posted.push(args);
 
-        return Effect.succeed({ ok: true, channel: "C0001", ts: "1700000000.000300" });
-      };
+          return Effect.succeed({
+            ok: true,
+            team_id: "T0001",
+            user_id: "U0OWNER",
+            channel: "C0001",
+            ts: "1700000000.000300",
+          });
+        };
 
-      const { owner, agent, ask, close, item, askId, db } = yield* askedOnManagerChat(
-        fakeAgentSessions(),
-        slack,
-      );
-
-      const { organizationId } = Option.getOrThrow(yield* readAgent(owner, agent.id));
-      const thread = { organizationId, channelId: "C0001", threadTs: "1700000000.000100" };
-      yield* writeManagerChatMessage(yield* memberDb(owner), {
-        agentId: agent.id,
-        id: "f0f0f0f0",
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: owner,
-        authorName: "Ada Lovelace",
-        text: "Draw the icon.",
-        attachments: [],
-        inReplyTo: null,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now: new Date(yield* Clock.currentTimeMillis),
-      });
-      yield* linkSlackInstallation({
-        organizationId,
-        teamId: "T0001",
-        teamName: "Team",
-        userId: owner,
-      });
-      yield* recordSlackAgentThread({
-        ...thread,
-        agentId: agent.id,
-        userId: owner,
-        origin: SLACK_THREAD_ORIGIN.START,
-      });
-      yield* claimSlackThreadChatRoot({ ...thread, agentId: agent.id, root: "f0f0f0f0" });
-      yield* recordSlackChatMessage({
-        organizationId,
-        agentId: agent.id,
-        chatId: "a1b2c3d4",
-        channelId: thread.channelId,
-        ts: "1700000000.000200",
-        managerApp: false,
-        direct: false,
-      });
-      yield* db
-        .update(inboxMessage)
-        .set({ threadRoot: "f0f0f0f0" })
-        .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, "a1b2c3d4")));
-
-      yield* close(item.id, {
-        revision: item.revision,
-        clientKey: randomUUID(),
-        text: "Handled it myself.",
-      });
-
-      const [note] = yield* db
-        .select({ id: inboxMessage.id })
-        .from(inboxMessage)
-        .where(
-          and(
-            eq(inboxMessage.itemId, item.id),
-            eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
-          ),
+        const { owner, agent, ask, close, item, askId, db } = yield* askedOnManagerChat(
+          fakeAgentSessions(),
+          slack,
         );
 
-      expect(posted).toEqual([]);
+        const { organizationId } = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const thread = { organizationId, channelId: "C0001", threadTs: "1700000000.000100" };
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
+          agentId: agent.id,
+          id: "f0f0f0f0",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada Lovelace",
+          text: "Draw the icon.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+        yield* linkSlackInstallation({
+          organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
 
-      yield* ask(
-        request(chatMessagePath(note?.id ?? ""), owner, {
-          method: "PATCH",
-          id: agent.id,
-          body: {
-            text: "Handled it myself.",
-            clientKey: randomUUID(),
-            answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
-          },
-        }),
-      );
+        const slackSignIn = { organizationId, userId: owner };
+        yield* beginIntegrationSignIn(
+          slackSignIn,
+          firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK),
+          `s-${owner}`,
+        );
+        yield* completeIntegrationSignIn(slackSignIn, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
+        yield* recordSlackAgentThread({
+          ...thread,
+          agentId: agent.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+        yield* claimSlackThreadChatRoot({ ...thread, agentId: agent.id, root: "f0f0f0f0" });
+        yield* recordSlackChatMessage({
+          organizationId,
+          agentId: agent.id,
+          chatId: "a1b2c3d4",
+          channelId: thread.channelId,
+          ts: "1700000000.000200",
+          direct: false,
+        });
+        yield* db
+          .update(inboxMessage)
+          .set({ threadRoot: "f0f0f0f0" })
+          .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, "a1b2c3d4")));
 
-      expect(posted).toHaveLength(1);
-      expect(posted[0]).toMatchObject({ channel: "C0001", thread_ts: thread.threadTs });
-      expect(posted[0]?.blocks).toContain("✓ *Approve the icon*");
-    }),
+        yield* close(item.id, {
+          revision: item.revision,
+          clientKey: randomUUID(),
+          text: "Handled it myself.",
+        });
+
+        const [note] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(
+            and(
+              eq(inboxMessage.itemId, item.id),
+              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            ),
+          );
+
+        expect(posted).toEqual([]);
+
+        yield* ask(
+          request(chatMessagePath(note?.id ?? ""), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: {
+              text: "Handled it myself.",
+              clientKey: randomUUID(),
+              answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
+            },
+          }),
+        );
+
+        expect(posted).toHaveLength(1);
+        expect(posted[0]).toMatchObject({ channel: "C0001", thread_ts: thread.threadTs });
+        expect(posted[0]?.blocks).toContain("✓ *Approve the icon*");
+      }),
   );
 
   it.effect(

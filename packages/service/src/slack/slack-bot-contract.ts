@@ -4,7 +4,6 @@ import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { failureKind } from "@repo/runtime/effect";
 import type { WireRecord } from "@repo/wire";
 import { Context, Data, type Effect, type Option, type Redacted, type Scope } from "effect";
-import type { SlackSender } from "./slack-sender.js";
 import type { SlackMethod } from "./slack-web-api.js";
 
 export const SLACK_REACTION_ERROR = {
@@ -35,7 +34,6 @@ export type SlackBlock = WireRecord;
 export interface SlackMessageContent {
   readonly text: string;
   readonly blocks: readonly SlackBlock[];
-  readonly sender?: SlackSender;
   readonly files?: readonly SlackUpload[];
   readonly withUnsent?: (
     unsent: readonly SlackUpload[],
@@ -226,10 +224,6 @@ export interface SlackTeammate {
   readonly avatar?: string;
 }
 
-export interface SlackAgentBot extends SlackWorkspaceBot {
-  readonly managerApp: boolean;
-}
-
 export interface SlackMemberVoice {
   readonly grant: string | undefined;
   readonly slackUserId: string;
@@ -269,7 +263,7 @@ export interface SlackBotService {
   readonly forWorkspace: (
     organizationId: string,
   ) => Effect.Effect<SlackWorkspaceBot, never, DatabaseServices>;
-  readonly forAgent: (agent: Agent) => Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices>;
+  readonly forAgent: (agent: Agent) => Effect.Effect<SlackWorkspaceBot, never, DatabaseServices>;
 }
 
 export class SlackBot extends Context.Service<SlackBot, SlackBotService>()("SlackBot") {}

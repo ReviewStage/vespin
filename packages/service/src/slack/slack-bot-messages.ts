@@ -47,31 +47,25 @@ export function contentArgs(content: SlackMessageContent) {
   >;
 }
 
-function voiceArgs(content: SlackMessageContent, customizes: boolean, ownFace?: string) {
-  const sender = customizes && ownFace === undefined ? content.sender : undefined;
-
-  return {
-    ...(sender === undefined ? undefined : { username: sender.name }),
-    ...(sender?.iconUrl === undefined ? undefined : { icon_url: sender.iconUrl }),
-    ...(ownFace === undefined ? undefined : { icon_url: ownFace }),
-  } satisfies Record<string, string>;
+function faceArgs(ownFace: string | undefined) {
+  return ownFace === undefined ? undefined : { icon_url: ownFace };
 }
 
-function postArgs(content: SlackMessageContent, customizes: boolean, ownFace?: string) {
+function postArgs(content: SlackMessageContent, ownFace: string | undefined) {
   return {
     ...contentArgs(content),
     unfurl_links: "false",
     unfurl_media: "false",
-    ...voiceArgs(content, customizes, ownFace),
+    ...faceArgs(ownFace),
   } satisfies Record<string, string>;
 }
 
-function shareArgs(content: SlackMessageContent, customizes: boolean, ownFace?: string) {
+function shareArgs(content: SlackMessageContent, ownFace: string | undefined) {
   return {
     ...(content.blocks.length === 0
       ? { initial_comment: content.text }
       : { blocks: JSON.stringify(content.blocks) }),
-    ...voiceArgs(content, customizes, ownFace),
+    ...faceArgs(ownFace),
   } satisfies Record<string, string>;
 }
 
@@ -148,11 +142,6 @@ interface SlackPlace {
   readonly threadTs: string | undefined;
 }
 
-export interface SlackVoice {
-  readonly customizes: boolean;
-  readonly ownFace: string | undefined;
-}
-
 function threadArgs(place: SlackPlace) {
   return place.threadTs === undefined ? undefined : { thread_ts: place.threadTs };
 }
@@ -161,12 +150,12 @@ export function postedMessage(
   api: SlackWebApi,
   place: SlackPlace,
   content: SlackMessageContent,
-  voice: SlackVoice,
+  ownFace: string | undefined,
 ): Effect.Effect<SlackMessage, SlackBotFailure> {
   return api(SLACK_METHOD.CHAT_POST_MESSAGE, {
     channel: place.channel,
     ...threadArgs(place),
-    ...postArgs(content, voice.customizes, voice.ownFace),
+    ...postArgs(content, ownFace),
   }).pipe(
     Effect.flatMap(readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)),
     Effect.map((message): SlackMessage => ({ channel: message.channel, ts: message.ts })),
@@ -204,7 +193,7 @@ const messageWithFiles = Effect.fnUntraced(function* (
   transfer: SlackFileTransfer,
   place: SlackPlace,
   wanted: SlackMessageContent,
-  voice: SlackVoice,
+  ownFace: string | undefined,
 ) {
   const uploads = wanted.files ?? [];
 
@@ -232,7 +221,7 @@ const messageWithFiles = Effect.fnUntraced(function* (
 
   const [first] = sent;
 
-  if (first === undefined) return yield* postedMessage(api, place, content, voice);
+  if (first === undefined) return yield* postedMessage(api, place, content, ownFace);
   const files = JSON.stringify(sent);
 
   const shared = yield* Effect.result(
@@ -240,7 +229,7 @@ const messageWithFiles = Effect.fnUntraced(function* (
       files,
       channel_id: place.channel,
       ...threadArgs(place),
-      ...shareArgs(content, voice.customizes, voice.ownFace),
+      ...shareArgs(content, ownFace),
     }),
   );
 
@@ -251,7 +240,7 @@ const messageWithFiles = Effect.fnUntraced(function* (
   }
 
   yield* Effect.logWarning("The Slack bot could not share files in one message", shared.failure);
-  const message = yield* postedMessage(api, place, withUnsentSaid(wanted, uploads), voice);
+  const message = yield* postedMessage(api, place, withUnsentSaid(wanted, uploads), ownFace);
   yield* api(SLACK_METHOD.FILES_COMPLETE_UPLOAD_EXTERNAL, {
     files,
     channel_id: message.channel,
@@ -273,13 +262,13 @@ export function sentMessage(
   transfer: SlackFileTransfer | undefined,
   place: SlackPlace,
   content: SlackMessageContent,
-  voice: SlackVoice,
+  ownFace: string | undefined,
 ): Effect.Effect<SlackMessage, SlackBotFailure | SlackShareUnread> {
   const files = content.files ?? [];
 
-  if (files.length === 0) return postedMessage(api, place, content, voice);
+  if (files.length === 0) return postedMessage(api, place, content, ownFace);
 
   return transfer === undefined
-    ? postedMessage(api, place, withUnsentSaid(content, files), voice)
-    : messageWithFiles(api, transfer, place, content, voice);
+    ? postedMessage(api, place, withUnsentSaid(content, files), ownFace)
+    : messageWithFiles(api, transfer, place, content, ownFace);
 }

@@ -570,13 +570,8 @@ const keptFiles = (
     Effect.orElseSucceed(() => []),
   );
 
-interface SlackAgentPoster {
-  readonly agent: Agent;
-  readonly managerApp: boolean;
-}
-
 const chatOfSlackPost = (
-  manager: SlackAgentPoster,
+  manager: Agent,
   posted: SlackMessage,
   thread: SlackThread,
   clientKey: string,
@@ -587,11 +582,11 @@ const chatOfSlackPost = (
 
     const root = yield* claimSlackThreadChatRoot({
       ...thread,
-      agentId: manager.agent.id,
+      agentId: manager.id,
       root: id,
     });
 
-    const written = yield* writeManagerSaid(manager.agent, {
+    const written = yield* writeManagerSaid(manager, {
       clientKey,
       ...said,
       inReplyTo: Option.getOrUndefined(Option.filter(root, (standing) => standing !== id)),
@@ -604,12 +599,11 @@ const chatOfSlackPost = (
     }
 
     yield* recordSlackChatMessage({
-      agentId: manager.agent.id,
+      agentId: manager.id,
       chatId: written.id,
       organizationId: thread.organizationId,
       channelId: posted.channel,
       ts: posted.ts,
-      managerApp: manager.managerApp,
       direct: true,
     });
   }).pipe(
@@ -640,7 +634,7 @@ export function runSendSlackMessage(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent);
+      const reached = yield* reachSlack(agent, SLACK_USE.POST);
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
@@ -692,9 +686,8 @@ export function runSendSlackMessage(
           threadTs: thread,
         };
 
-        const poster = { agent, managerApp: reach.bot.managerApp };
         const said = { text: read.success.text, attachments };
-        yield* chatOfSlackPost(poster, message, where, call.clientKey, said);
+        yield* chatOfSlackPost(agent, message, where, call.clientKey, said);
       }
 
       const link = yield* reach.bot.permalink(message.channel, message.ts);

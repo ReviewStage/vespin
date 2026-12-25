@@ -357,20 +357,14 @@ function slackLiteral(text: string): string {
 }
 
 const managerAppPresser = Effect.fnUntraced(function* (
-  place: { readonly agentId: string; readonly organizationId: string },
+  bot: SlackWorkspaceBot,
+  organizationId: string,
   teamId: string,
   slackUserId: string,
 ) {
-  const manager = yield* readChosenIdHolder(place.agentId);
-  const nobody: SlackPresser = { linked: Option.none(), teammate: undefined };
-
-  if (Option.isNone(manager)) return nobody;
-  const bot = yield* (yield* SlackBot).forAgent(manager.value);
-
-  if (!bot.connected || !bot.managerApp) return nobody;
   const pressed = { teamId, slackUserId };
 
-  const linked = yield* memberIn(bot, bot.userEmail(slackUserId), place.organizationId, pressed);
+  const linked = yield* memberIn(bot, bot.userEmail(slackUserId), organizationId, pressed);
 
   if (Option.isSome(linked)) return { linked, teammate: undefined } satisfies SlackPresser;
 
@@ -392,31 +386,9 @@ interface PressScope {
   readonly teamId: string | undefined;
 }
 
-const whisperToPresser = /* @__PURE__ */ Effect.fnUntraced(function* (
-  press: BlockActions,
-  scope: PressScope | undefined,
-  shared: SlackWorkspaceBot,
-  text: string,
-) {
-  const channel = press.container?.channel_id;
-
-  if (channel === undefined) return;
-
-  const manager =
-    scope === undefined
-      ? Option.none()
-      : yield* hostedStoreOrUnavailable(readChosenIdHolder(scope.agentId));
-
-  const bot = Option.isSome(manager)
-    ? yield* hostedStoreOrUnavailable((yield* SlackBot).forAgent(manager.value))
-    : shared;
-
-  yield* bot.whisper(channel, press.user.id, press.container?.thread_ts, text);
-});
-
 const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   press: BlockActions,
-  scope: PressScope | undefined,
+  scope: PressScope,
 ) {
   const pressed = pressedChoice(press);
 
@@ -431,20 +403,18 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (teamId === undefined) return;
 
-  if (scope !== undefined && (scope.agentId !== place.value.agentId || scope.teamId !== teamId)) {
-    return;
-  }
+  if (scope.agentId !== place.value.agentId || scope.teamId !== teamId) return;
+  const manager = yield* hostedStoreOrUnavailable(readChosenIdHolder(scope.agentId));
 
-  if (scope === undefined) {
-    const person = { teamId, slackUserId: press.user.id };
-    const hears = yield* hostedStoreOrUnavailable(agentHears(place.value.agentId, person));
+  if (Option.isNone(manager)) return;
+  const bot = yield* (yield* SlackBot).forAgent(manager.value);
+  const channel = press.container?.channel_id;
 
-    if (!hears) return;
-  }
+  const tell = (text: string) =>
+    channel === undefined
+      ? Effect.void
+      : Effect.asVoid(bot.whisper(channel, press.user.id, press.container?.thread_ts, text));
 
-  const slack = yield* SlackBot;
-  const bot = yield* slack.forWorkspace(place.value.organizationId);
-  const tell = (text: string) => whisperToPresser(press, scope, bot, text);
   const standing = yield* hostedStoreOrUnavailable(chatAskStanding(choice.item, choice.ask));
 
   if (Option.isNone(standing)) return yield* tell(PRESS_NOTE.UNREACHABLE);
@@ -452,12 +422,7 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (!standing.value.open) return yield* tell(PRESS_NOTE.SETTLED);
 
   const presser = yield* hostedStoreOrUnavailable(
-    scope === undefined
-      ? Effect.map(
-          bot.memberOf(teamId, press.user.id),
-          (linked): SlackPresser => ({ linked, teammate: undefined }),
-        )
-      : managerAppPresser(place.value, teamId, press.user.id),
+    managerAppPresser(bot, manager.value.organizationId, teamId, press.user.id),
   );
 
   const answerer = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, presser));
@@ -584,12 +549,9 @@ function readInbound(
         kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
       }),
       work:
-        pressedChoice(press.success) === undefined
+        manager === undefined || pressedChoice(press.success) === undefined
           ? undefined
-          : answerPress(
-              press.success,
-              manager === undefined ? undefined : { agentId: manager, teamId: managerTeam },
-            ),
+          : answerPress(press.success, { agentId: manager, teamId: managerTeam }),
     };
   }
 

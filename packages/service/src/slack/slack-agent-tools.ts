@@ -17,7 +17,6 @@ import { reachedChannels } from "./slack-channels.js";
 import {
   reachChannel,
   reachSlack,
-  readsPrivateChannels,
   SLACK_REACH_REFUSAL,
   SLACK_USE,
   type SlackReach,
@@ -127,10 +126,8 @@ const listedChannels = Effect.fn("web/slackAgentChannels")(function* (reach: Sla
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
   const channels: WireRecord[] = [];
 
-  const readsPrivate = readsPrivateChannels(reach.bot);
-
   for (const channel of listed.value) {
-    if (channel.private && !readsPrivate) continue;
+    if (channel.private && !reach.ownApp) continue;
 
     channels.push({
       id: channel.id,
@@ -154,7 +151,7 @@ export function runListSlackChannels(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent);
+      const reached = yield* reachSlack(agent, SLACK_USE.READ);
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
@@ -261,7 +258,7 @@ export function runReadSlack(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent);
+      const reached = yield* reachSlack(agent, SLACK_USE.READ);
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
@@ -314,7 +311,7 @@ export function runReactSlack(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent);
+      const reached = yield* reachSlack(agent, SLACK_USE.POST);
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;

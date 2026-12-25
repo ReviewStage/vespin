@@ -566,7 +566,6 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           organizationId: workspace,
           channelId: "C0001",
           ts: "1764000000.000200",
-          managerApp: false,
           direct: false,
         });
 

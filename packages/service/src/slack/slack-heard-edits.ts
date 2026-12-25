@@ -113,14 +113,14 @@ const heardIn = Effect.fnUntraced(function* (edited: SlackEdited, scope: SlackEd
       edited.ts,
     );
 
-    return heard.filter((found) => found.managerApp && found.agentId === scope.managerId);
+    return heard.filter((found) => found.agentId === scope.managerId);
   }
 
   const heard = yield* Effect.forEach(yield* slackTeamWorkspaces(edited.teamId), (organizationId) =>
     slackHeardMessagesAt(organizationId, edited.channel, edited.ts),
   );
 
-  return heard.flat().filter((found) => !found.managerApp);
+  return heard.flat().filter((found) => found.chatId === null);
 });
 
 export function actOnSlackEdit(edited: SlackEdited, scope: SlackEditScope) {
