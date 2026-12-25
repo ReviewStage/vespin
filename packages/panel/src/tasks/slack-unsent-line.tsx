@@ -106,17 +106,20 @@ function ManagerUnsentLine({
         },
       );
 
-  const connect = () => {
-    setAsked(true);
-    setup.connect();
-  };
-
   const dismiss = () => {
     setAsked(false);
     setTyping(false);
   };
 
+  const connect = () => {
+    installing.reset();
+    setTyping(false);
+    setAsked(true);
+    setup.connect();
+  };
+
   const tokensSaved = () => {
+    dismiss();
     setup.tokensSaved();
     setup.install(undefined);
   };

@@ -41,7 +41,7 @@ import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
-import { runListSlackChannels, runReadSlack } from "./slack-agent-tools.js";
+import { runListSlackChannels, runReactSlack, runReadSlack } from "./slack-agent-tools.js";
 import {
   SlackBot,
   SlackBotFailure,
@@ -992,7 +992,7 @@ const slackWithPrivateChannel: SlackWebApi = (method, args) => {
 
 it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
   it.effect(
-    "a Manager's own app joins a public channel to post there, as no other agent does",
+    "a Manager's own app joins a public channel to post there but not to react, as no other agent does",
     () =>
       Effect.gen(function* () {
         const joined: unknown[] = [];
@@ -1019,6 +1019,18 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
         expect(yield* sent(AGENT_KIND.CODER)).toMatchObject({
           status: ACTION_RESULT_STATUS.REJECTED,
           reason: SLACK_REACH_REFUSAL.NOT_IN_CHANNEL,
+        });
+
+        const manager = yield* openAgent(AGENT_KIND.MANAGER);
+
+        const reacted = runReactSlack(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager } },
+          unparsedWire({ channel: "feedback", message: "1700000000.000003", emoji: "eyes" }),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+        expect(yield* reacted).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.MANAGER_NOT_IN_CHANNEL,
         });
         expect(joined).toEqual([]);
         expect(yield* sent(AGENT_KIND.MANAGER)).toMatchObject({

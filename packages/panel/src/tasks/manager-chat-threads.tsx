@@ -278,18 +278,7 @@ export function MessageSlackMark({ href }: { href: string }): ReactNode {
 }
 
 export function ThreadSlackMark({ agentId, root }: { agentId: string; root: string }): ReactNode {
-  const openLink = useOpenLink();
-  const message = useSlackRoot(agentId, root);
-
-  if (message?.slackMirrored !== true) return null;
-
-  return (
-    <SlackThreadMark
-      href={message.slackThreadUrl}
-      words={CHAT_THREAD_WORDS.MIRRORS_TO_SLACK}
-      onOpen={openLink}
-    />
-  );
+  return <ChatSlackMark message={useSlackRoot(agentId, root)} />;
 }
 
 export function ThreadAskRule({

@@ -104,6 +104,7 @@ function mountLine(
     ...reads,
     [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect,
     [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: install,
+    [ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: () => Promise.resolve({ saved: true }),
   });
   handState(
     {},
@@ -154,6 +155,13 @@ async function pressConnect(container: HTMLElement): Promise<void> {
   await act(async () => button?.click());
 }
 
+async function type(field: HTMLInputElement | null, words: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, words);
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 const { NONE, INSTALLED } = SLACK_MANAGER_APP_ROW_STATE;
 
 test("Connect under a Manager's message installs its Slack app with no dialog", async () => {
@@ -171,6 +179,7 @@ test("Connect asks for missing Slack tokens first, and installs only after them"
     app: NONE,
     connected: true,
     saved: false,
+    refused: SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED,
   });
 
   await settleQueries();
@@ -178,6 +187,21 @@ test("Connect asks for missing Slack tokens first, and installs only after them"
 
   expect(document.querySelector("dialog, [role=dialog]")?.textContent).toContain("Access token");
   expect(install).not.toHaveBeenCalled();
+
+  for (const field of document.querySelectorAll<HTMLInputElement>(
+    "[role=dialog] input, dialog input",
+  )) {
+    await type(field, "xoxe-fixture");
+  }
+
+  const save = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Save tokens",
+  );
+
+  await act(async () => save?.click());
+  await vi.waitFor(() => expect(install).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(container.textContent).toContain("Slack didn't answer"));
+  expect(document.querySelector("dialog[open], [role=dialog]")).toBeNull();
 });
 
 test("a name Slack refuses can be typed over in the dialog", async () => {
@@ -196,10 +220,7 @@ test("a name Slack refuses can be typed over in the dialog", async () => {
     return found;
   });
 
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "Rel");
-    field?.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await type(field, "Rel");
 
   expect(field?.isConnected).toBe(true);
   expect(field?.value).toBe("Rel");

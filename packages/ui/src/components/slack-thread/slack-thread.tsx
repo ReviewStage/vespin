@@ -6,16 +6,14 @@ import { TextLink } from "../text-link/text-link.js";
 
 export function SlackThreadMark({
   href,
-  words = CHAT_THREAD_WORDS.SLACK,
   onOpen,
 }: {
   href?: string | undefined;
-  words?: string;
   onOpen?: ((href: string) => void) | undefined;
 }): React.JSX.Element {
   const mark = (
     <Badge icon={<ProviderMark provider={MARK_PROVIDER.SLACK} size={PROVIDER_MARK_SIZE.CAPTION} />}>
-      {words}
+      {CHAT_THREAD_WORDS.SLACK}
     </Badge>
   );
 
