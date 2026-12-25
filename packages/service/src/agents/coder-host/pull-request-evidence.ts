@@ -59,7 +59,7 @@ import {
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
-import { unreachedWords } from "./pull-request.js";
+import { ownRepository, unreachedWords } from "./pull-request.js";
 import { closingReferences, plainReference } from "./pull-request-closing.js";
 import { beforeFooter, withoutFooter } from "./pull-request-footer.js";
 import { ASSETS_BRANCH } from "./repository-media.js";
@@ -888,10 +888,10 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Result.isFailure(repositories)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
 
-  const branch = sameRepository(input.repository, agent.repository)
+  const branch = ownRepository(agent, input.repository, fullName)
     ? agent.branch
-    : (repositories.success.find((each) => sameRepository(each.repository, input.repository))
-        ?.headBranch ?? null);
+    : (repositories.success.find((each) => sameRepository(each.repository, fullName))?.headBranch ??
+      null);
 
   const asked = { fullName, number: input.number };
 

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
@@ -535,13 +537,31 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
 
       if (pathname === `${CORE_PULLS}/3`) {
         return Response.json({
+          number: 3,
+          title: INPUT.title,
           html_url: CORE_URL,
+          state: "open",
+          draft: false,
+          merged: false,
+          additions: 1,
+          deletions: 0,
+          changed_files: 1,
           body: "",
-          head: { ref: INPUT.head, repo: { full_name: CORE_FULL_NAME } },
+          head: { ref: INPUT.head, sha: "c0re", repo: { full_name: CORE_FULL_NAME } },
         });
       }
 
-      if (pathname !== CORE_PULLS || sent.method !== "POST") return undefined;
+      if (pathname === `/repos/${CORE_FULL_NAME}/commits/c0re/check-runs`) {
+        return Response.json({ check_runs: [] });
+      }
+
+      if (pathname === `/repos/${CORE_FULL_NAME}/commits/c0re/status`) {
+        return Response.json({ state: "success", statuses: [] });
+      }
+
+      if (pathname !== CORE_PULLS) return undefined;
+
+      if (sent.method === "GET") return Response.json([{ number: 3 }]);
       openings.push(sent);
 
       return Response.json({ number: 3, html_url: CORE_URL }, { status: 201 });
@@ -596,11 +616,14 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
               "Not opened: your workspace connects no GitHub repository `Gamma/Elsewhere` it can write to. Name one it connects, as owner/name.",
           });
 
-          for (const head of ["agent/first", INPUT.head]) {
+          for (const opening of [
+            { head: "agent/first", repository: CORE_FULL_NAME.toLowerCase() },
+            { head: INPUT.head, repository: CORE_FULL_NAME },
+          ]) {
             const result = yield* openPullRequest(
               at,
               worker,
-              unparsedWire({ ...IN_CORE, head }),
+              unparsedWire({ ...IN_CORE, ...opening }),
             ).pipe(Effect.provide(reaching));
 
             expect(result).toMatchObject({
@@ -613,6 +636,12 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
 
           expect(kept.map((each) => each.repository)).toEqual([...own, CORE_FULL_NAME]);
           expect(kept.at(-1)?.headBranch).toBe(INPUT.head);
+
+          const linked = yield* readAgentPullRequests(yield* memberDb(at.userId), worker.id);
+
+          expect(linked.map((each) => [each.repository, each.pullRequest.number])).toEqual([
+            [CORE_FULL_NAME, 3],
+          ]);
 
           const evidence = yield* postPullRequestEvidence(
             at,

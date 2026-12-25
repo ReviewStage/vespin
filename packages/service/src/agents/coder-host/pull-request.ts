@@ -133,6 +133,10 @@ const UNREADABLE_REFUSAL =
   "the branch your own values name, else the repository's default branch, or the parent's branch for a stacked pull request, " +
   "and draft false to open it ready for review or true to open it as a draft.";
 
+export function ownRepository(agent: Agent, named: string, fullName: string): boolean {
+  return sameRepository(named, agent.repository) || sameRepository(fullName, agent.repository);
+}
+
 export function unreachedWords(failure: CheckoutRefused, repository: string): string {
   return failure.reason === CODER_REFUSAL.NOT_REACHABLE
     ? `your workspace connects no GitHub repository \`${repository}\` it can write to. Name one it connects, as owner/name.`
@@ -322,18 +326,16 @@ function answerOf(
   };
 }
 
+type OpeningReach = Effect.Success<ReturnType<typeof agentRepositoryToken>> & {
+  readonly own: boolean;
+};
+
 const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening")(function* (
   target: ConversationTarget,
   agent: Agent,
   input: OpenPullRequestInput,
+  { bearer, fullName, access, own }: OpeningReach,
 ): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices | SlackBot> {
-  const minted = yield* Effect.result(agentRepositoryToken(target, agent, input.repository));
-
-  if (Result.isFailure(minted)) {
-    return pullRequestRejected(`Not opened: ${unreachedWords(minted.failure, input.repository)}`);
-  }
-
-  const { bearer, fullName, access } = minted.success;
   const closed = yield* Effect.result(closedOpenPullRequest(bearer, fullName, input.body));
 
   if (Result.isFailure(closed)) {
@@ -358,7 +360,6 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
       : answerOf(asMember, input.title, OPENED_AS.DEVELOPER);
   }
 
-  const own = sameRepository(input.repository, agent.repository);
   const asDeveloper = yield* attemptAsDeveloper(target, agent, { fullName, own }, pullRequest);
 
   if (asDeveloper !== undefined && asDeveloper.kind !== ATTEMPT.TOKEN_REFUSED) {
@@ -391,17 +392,18 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
 const recordOpened = (
   target: ConversationTarget,
   agent: Agent,
-  { head, repository }: OpenPullRequestInput,
+  head: string,
+  { fullName, own }: OpeningReach,
 ) =>
   Effect.gen(function* () {
-    if (sameRepository(repository, agent.repository)) {
+    if (own) {
       yield* updateAgentBranch(target.userId, agent.id, head);
       yield* agentPublished(target.userId, { ...agent, branch: head });
 
       return;
     }
 
-    yield* recordAgentRepositoryHead(target.userId, agent.id, repository, head);
+    yield* recordAgentRepositoryHead(target.userId, agent.id, fullName, head);
     yield* agentPublished(target.userId, agent);
   }).pipe(
     Effect.catch((failure) =>
@@ -419,10 +421,22 @@ export const openPullRequest = /* @__PURE__ */ Effect.fn("web/openPullRequest")(
   const read = readInput(input);
 
   if (Result.isFailure(read)) return pullRequestRejected(UNREADABLE_REFUSAL);
-  const result = yield* attemptOpening(target, agent, read.success);
+  const { repository } = read.success;
+  const minted = yield* Effect.result(agentRepositoryToken(target, agent, repository));
+
+  if (Result.isFailure(minted)) {
+    return pullRequestRejected(`Not opened: ${unreachedWords(minted.failure, repository)}`);
+  }
+
+  const reach = {
+    ...minted.success,
+    own: ownRepository(agent, repository, minted.success.fullName),
+  };
+
+  const result = yield* attemptOpening(target, agent, read.success, reach);
 
   if (result.status === ACTION_RESULT_STATUS.ACCEPTED) {
-    yield* recordOpened(target, agent, read.success);
+    yield* recordOpened(target, agent, read.success.head, reach);
     yield* recordServerEvent(
       SERVER_EVENT.PULL_REQUEST_CREATE,
       { userId: target.userId, workspaceId: agent.organizationId },

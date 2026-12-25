@@ -743,7 +743,7 @@ function extrasWords(extras: readonly AgentRepositoryEntry[]): string {
     const quoted = shellQuoted(each.headBranch);
 
     return [
-      ` In \`${each.repository}\` it pushed \`${each.headBranch}\`${pullWords(each.pullRequest)}: switch to it there with \`git fetch origin ${quoted} && git switch ${quoted}\` and continue there.`,
+      ` In \`${each.repository}\` it pushed \`${each.headBranch}\`${pullWords(each.pullRequest)}: in a fresh clone, switch to it with \`git fetch origin ${quoted} && git switch ${quoted}\` and continue there.`,
     ];
   });
 
