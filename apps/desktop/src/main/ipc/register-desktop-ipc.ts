@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { ProductEventPropertiesFor } from "@repo/features/analytics";
 import {
   BROWSER_LIVE_PORT_CHANNEL,
   type BrowserLivePortOutbound,
@@ -40,6 +41,7 @@ import {
   ipcMain,
   MessageChannelMain,
   nativeImage,
+  powerMonitor,
   type WebContents,
   webContents,
 } from "electron";
@@ -60,6 +62,7 @@ import { macPhotoProcedures } from "./mac-photo-acts";
 import { macResourcesProcedures } from "./mac-resources-acts";
 import { macTerminalProcedures } from "./mac-terminal-acts";
 import { whenPageGone } from "./page-gone";
+import { serveRendererClients } from "./renderer-client";
 import { updateProcedures } from "./update-acts";
 import { windowSurfaceProcedures } from "./window-surface";
 
@@ -285,6 +288,27 @@ export function registerDesktopIpc(services: DesktopServices): void {
       config.quit();
     },
   };
+
+  const { rendererClient } = services;
+
+  if (rendererClient !== undefined) {
+    serveRendererClients({
+      ipcMain,
+      onWake: (woke) => {
+        powerMonitor.on("resume", woke);
+        powerMonitor.on("unlock-screen", woke);
+      },
+      trustedSender: windows.trustedSender,
+      isPanel: (sender) => panels.owns(sender),
+      serviceBaseUrl: rendererClient.serviceBaseUrl,
+      callService: services.callService,
+      openExternal: config.openExternal,
+      count: ({ name, properties }) =>
+        // SAFETY: the event's own guard read these properties under this name.
+        recordProductEvent(name, properties as ProductEventPropertiesFor<typeof name>),
+      services: effectServices,
+    });
+  }
 
   registerBridgeHost({
     ipcMain,

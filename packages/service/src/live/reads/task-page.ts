@@ -59,6 +59,6 @@ export const taskPageRead = bindLiveRead(TASK_PAGE_READ, {
   reads: TASK_LIST_READS,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   statements: (params, reached) =>
-    subjectStatements(params.userId, reached, settledSubject(params, reached)),
+    subjectStatements(params.userId, settledSubject(params, reached)),
   delta: subjectDelta(settledPast),
 });

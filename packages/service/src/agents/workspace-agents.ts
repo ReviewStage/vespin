@@ -26,7 +26,7 @@ import { TURN_UNFINISHED } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Data, Effect, Option, Result, Schema } from "effect";
 import { isRecord, TURN_STATUS, type UnparsedWireValue, wireUuidSchema } from "../core.js";
-import { answerableAgents, answerReachOf } from "./answer-reach.js";
+import { answerableAgents, viewerOf } from "./answer-reach.js";
 import { statusOfStanding } from "./coder-host/status.js";
 import { standingsReached } from "./coder-host/stop.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "./task-assignee.js";
@@ -281,13 +281,12 @@ function newestTurnOf(statuses: readonly AgentStatus[]): NewestTurnAsked {
 export class StatusScanSpent extends Data.TaggedError("StatusScanSpent") {}
 
 const standingIn = (
-  userId: string,
   caller: Agent | undefined,
   rows: readonly Agent[],
   statuses: ReadonlySet<AgentStatus>,
 ) =>
   Effect.gen(function* () {
-    const agents = yield* answerableAgents(answerReachOf(caller), userId, rows);
+    const agents = yield* answerableAgents(viewerOf(caller), rows);
 
     const standingOf = yield* standingsReached(
       agents.map((agent) => agent.conversationId),
@@ -348,7 +347,7 @@ const listedOf = (
         limit: STATUS_SCAN_ROWS,
       });
 
-      matching.push(...(yield* standingIn(userId, caller, rows, statuses)));
+      matching.push(...(yield* standingIn(caller, rows, statuses)));
 
       if (rows.length < STATUS_SCAN_ROWS || matching.length >= filter.offset + wanted) {
         return matching.slice(filter.offset, filter.offset + wanted);

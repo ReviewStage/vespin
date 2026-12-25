@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -72,7 +73,7 @@ const onSandbox = <A>(call: (sandbox: AgentSandboxService) => Effect.Effect<A, S
 
 const linkOf = (userId: string, id: string, sandbox: PageSandbox) =>
   Effect.gen(function* () {
-    const task = yield* hostedStoreOrUnavailable(taskKeyOfAgent(userId, id));
+    const task = yield* hostedStoreOrUnavailable(taskKeyOfAgent(yield* memberDb(userId), id));
 
     return `${previewOrigin(sandbox, previewNameOfAgent(id, task))}/`;
   });

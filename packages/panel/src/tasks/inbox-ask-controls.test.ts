@@ -194,8 +194,8 @@ test("a to-do's Select all ticks every step, reads mixed when some are ticked, c
     ),
   );
 
-  const boxes = () => [...page.querySelectorAll<HTMLElement>('[role="checkbox"]')];
-  const states = () => boxes().map((box) => box.getAttribute("aria-checked"));
+  const boxes = () => [...page.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const states = () => boxes().map((box) => (box.indeterminate ? "mixed" : String(box.checked)));
 
   expect(page.textContent).not.toContain("Mark done");
   expect(page.textContent).not.toContain("Couldn't do it");

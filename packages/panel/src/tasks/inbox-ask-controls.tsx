@@ -100,7 +100,7 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isWireBoolean } from "@repo/wire";
-import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
+import { createContext, Fragment, useCallback, useEffect, useId, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
@@ -639,41 +639,43 @@ function StepBox({
   const link = useMentionLink();
   const { say, fences } = stepParts(step);
 
-  const detail =
-    fences.length === 0 ? undefined : (
-      <Stack gap={GAP.CONTROL}>
-        {fences.map((fence, place) => (
-          <Fragment key={place}>
-            {draftKindOf(fence.lang ?? "") === undefined ? (
-              <CodeCard
-                title={fence.lang ?? STEP_CODE_TITLE}
-                code={fence.code}
-                copy={copyThroughShell}
-              />
-            ) : (
-              <DraftFence language={fence.lang} code={fence.code} />
-            )}
-          </Fragment>
-        ))}
-      </Stack>
-    );
-
   return (
-    <Checkbox
-      checked={checked}
-      disabled={disabled}
-      readOnly={readOnly}
-      onChange={() => onChange?.()}
-      detail={detail}
-    >
-      {say === "" ? (
-        unnamedStep(at)
-      ) : (
-        <ReplayPrivate>
-          <MarkdownMessage words={say} inline link={link} openLink={openLink} />
-        </ReplayPrivate>
+    <div className="flex min-w-0 flex-col gap-tight-gap">
+      <Checkbox
+        label={
+          say === "" ? (
+            unnamedStep(at)
+          ) : (
+            <ReplayPrivate>
+              <MarkdownMessage words={say} inline link={link} openLink={openLink} />
+            </ReplayPrivate>
+          )
+        }
+        checked={checked}
+        disabled={disabled}
+        readOnly={readOnly}
+        onChange={() => onChange?.()}
+      />
+      {fences.length === 0 ? null : (
+        <div className="min-w-0 ps-[calc(var(--spacing-select-box)+var(--ui-space-10))]">
+          <Stack gap={GAP.CONTROL}>
+            {fences.map((fence, place) => (
+              <Fragment key={place}>
+                {draftKindOf(fence.lang ?? "") === undefined ? (
+                  <CodeCard
+                    title={fence.lang ?? STEP_CODE_TITLE}
+                    code={fence.code}
+                    copy={copyThroughShell}
+                  />
+                ) : (
+                  <DraftFence language={fence.lang} code={fence.code} />
+                )}
+              </Fragment>
+            ))}
+          </Stack>
+        </div>
       )}
-    </Checkbox>
+    </div>
   );
 }
 
@@ -694,6 +696,8 @@ function StepList({
   onAll?: (() => void) | undefined;
   onStep?: ((at: number) => void) | undefined;
 }): React.JSX.Element | null {
+  const doneId = useId();
+
   if (steps.length === 0) return null;
 
   return (
@@ -702,16 +706,22 @@ function StepList({
         <Stack gap={GAP.CONTROL} data-inbox-select-all="">
           <Inline wrap={false}>
             <Checkbox
-              label={
+              aria-label={
                 all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL
               }
-              aside={
-                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              aria-describedby={doneId}
+              label={
+                <Text
+                  as={TEXT_ELEMENT.SPAN}
+                  variant={TEXT_VARIANT.CAPTION}
+                  tone={TEXT_TONE.MUTED}
+                  id={doneId}
+                >
                   {stepsDoneWords(ticked, steps.length)}
                 </Text>
               }
               checked={all === ALL_STEPS.ALL}
-              mixed={all === ALL_STEPS.SOME}
+              indeterminate={all === ALL_STEPS.SOME}
               disabled={disabled}
               readOnly={readOnly}
               onChange={() => onAll?.()}

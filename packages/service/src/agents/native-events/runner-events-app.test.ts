@@ -11,9 +11,11 @@ import {
   type RunnerEvent,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAgent,
   readAgent,
+  readAgentContext,
   readAgentRouting,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
@@ -24,7 +26,7 @@ import {
   setPlanUsage,
 } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { readTask, updateTask } from "@repo/database/models/task-store";
+import { readTask } from "@repo/database/models/task-store";
 import {
   type SettledTurnListener,
   type StartedTurnListener,
@@ -36,7 +38,7 @@ import { user } from "@repo/database/schemas/auth";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, startTask, updateTask } from "@repo/database/testing";
 import {
   AGENT_ARCHIVER,
   AGENT_FAILURE,
@@ -177,6 +179,8 @@ const standingWith = (
 
 const standing = standingWith({});
 
+const BRIEF = '# Teammate "invitations"\n\n\tCafé für 東京 🎉 \\ \u0001\n';
+
 const HARNESS = {
   CLAUDE_CODE: {
     model: "anthropic/claude-opus-5.5",
@@ -221,7 +225,7 @@ const agentOn = (
       model: harness.model,
       effort: "high",
       repository: "acme/relay",
-      descriptionSnapshot: "# Teammate invitations\n",
+      descriptionSnapshot: BRIEF,
       prompt: null,
       runtime: harness.runtime,
       payer: harness.payer,
@@ -260,7 +264,10 @@ const agentOn = (
   });
 
 const taskStatusOf = (userId: string, taskId: string) =>
-  Effect.map(readTask(userId, taskId), (read) => Option.getOrThrow(read).task.status);
+  Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => readTask(db, taskId)),
+    (read) => Option.getOrThrow(read).task.status,
+  );
 
 const agentWithBearer = agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
 
@@ -319,7 +326,10 @@ function workflowTurn(lineId: string): readonly RunnerEvent[] {
     partial("TURN-1-DONE"),
     {
       type: "assistant",
-      message: { content: [{ type: "text", text: "Background done. AGENT-PROBE-TURN-1-DONE" }] },
+      message: {
+        content: [{ type: "text", text: "Background done. AGENT-PROBE-TURN-1-DONE" }],
+        usage: { input_tokens: 3, output_tokens: 2 },
+      },
       ...envelope,
     },
     result(3, 2),
@@ -510,6 +520,11 @@ it.layer(SUITE)("the runner events route", (it) => {
         ]);
         const routing = yield* readAgentRouting(agent.userId, agent.agentId);
         assert.equal(Option.getOrThrow(routing).nativeSession, SESSION);
+        const context = yield* readAgentContext(agent.userId, agent.agentId);
+        assert.equal(
+          Option.getOrThrow(context).lastStep?.briefTokens,
+          Math.ceil(Buffer.byteLength(JSON.stringify(BRIEF)) / 4),
+        );
         assert.deepEqual(
           ANALYTICS.recorded
             .filter(
@@ -1766,5 +1781,32 @@ it.layer(SUITE)(
           }),
       );
     }
+
+    it.effect("carries a turn on once its provider's connection is back", () =>
+      Effect.gen(function* () {
+        const { layer } = recordingRetries();
+        const post = yield* standingWith({}, layer);
+        const agent = yield* agentWithBearer;
+
+        yield* claimRuntimeSession(
+          agent.target,
+          `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}`,
+          new Date(0),
+        );
+
+        const host = "api.anthropic.com";
+
+        const posted = yield* post(agent.bearer, [
+          { sequence: 0, message: { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId } },
+          { sequence: 1, message: { type: RUNNER_EVENT.CONNECTION_LOST, host } },
+          { sequence: 2, message: { type: RUNNER_EVENT.CONNECTION_RESTORED, host, carryOn: true } },
+        ]);
+
+        const { rows } = yield* transcriptOf(agent.target.conversationId);
+
+        expect(posted.status).toBe(HOSTED_HTTP_STATUS.OK);
+        expect(JSON.stringify(rows)).toContain("the connection to the model's provider was lost");
+      }),
+    );
   },
 );

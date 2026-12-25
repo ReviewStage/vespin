@@ -11,9 +11,9 @@
     :is(
       .ui-choice-label,
       .ui-choice-detail,
-      .ui-checkbox-words,
-      .ui-field-words,
-      .ui-field-optional,
+      .ui-chk__label,
+      .ui-fld__label,
+      .ui-fld__optional,
       .ui-toggle-group-label
     ) {
     -webkit-user-select: text;

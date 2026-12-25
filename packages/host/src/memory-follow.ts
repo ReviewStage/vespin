@@ -5,10 +5,11 @@ import {
   type MemorySaveAnswerView,
   type MemorySaveParams,
 } from "@repo/features/agent-view";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type MemoryLiveRow,
-  memoriesOfLiveRows,
+  memorySummaryOf,
   WORKSPACE_MEMORIES_READ,
   type WorkspaceMemoriesLiveAnswer,
 } from "@repo/features/memory-live";
@@ -120,7 +121,10 @@ export function heldMemories(
           kind: MEMORY,
           endsFollow: (failure) => failure === AGENT_CALL_FAILURE.NOT_FOUND,
           beside: () => undefined,
-          draw: (rows) => memoriesOfLiveRows(firstOfEachId(rows)),
+          draw: (rows) =>
+            orderedLiveRows(WORKSPACE_MEMORIES_READ.parts.memories, firstOfEachId(rows)).map(
+              memorySummaryOf,
+            ),
           adopts: (row) => Equal.equals(dependencies.made?.get(row.id), key),
         },
         answers,
