@@ -344,7 +344,7 @@ function CloseIcon(): React.JSX.Element {
       height="16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.4"
+      strokeWidth="1.1"
       strokeLinecap="round"
       aria-hidden="true"
     >
@@ -357,11 +357,11 @@ function ArrowIcon(): React.JSX.Element {
   return (
     <svg
       viewBox="0 0 16 16"
-      width="14"
-      height="14"
+      width="16"
+      height="16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.4"
+      strokeWidth="1.1"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

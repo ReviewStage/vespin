@@ -1,21 +1,51 @@
 :root {
   --ui-notification-width: 380px;
-  --ui-notification-radius: 20px;
-  --ui-notification-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-notification-radius: var(--ui-radius-10);
+  --ui-notification-ease: var(--ui-motion-roll);
+  --ui-notification-inset-top: 12px;
+  --ui-notification-inset-start: 16px;
+  --ui-notification-inset-end: 12px;
+  --ui-notification-inset-bottom: 16px;
   --ui-notification-pattern-width: 220px;
   --ui-notification-pattern-height: 160px;
-  --ui-notification-inset-top: 18px;
-  --ui-notification-top-height: 26px;
-  --ui-notification-top-gap: 14px;
-  --ui-notification-badge-inset: 9px;
-  --ui-notification-badge-size: 11px;
-  --ui-notification-badge-leading: 18px;
+  --ui-notification-top-height: 28px;
+  --ui-notification-badge-radius: 5px;
+  --ui-notification-badge-size: 10px;
+  --ui-notification-badge-leading: 16px;
+  --ui-notification-badge-tracking: 0.5px;
   --ui-notification-close: 28px;
-  --ui-notification-title-size: 16px;
-  --ui-notification-title-leading: 22px;
-  --ui-notification-text-size: 14px;
-  --ui-notification-text-leading: 21px;
-  --ui-notification-text-width: 34ch;
-  --ui-notification-button-size: 13px;
-  --ui-notification-button-radius: 9px;
+  --ui-notification-close-outset: 0px;
+  --ui-notification-title-size: 15px;
+  --ui-notification-title-leading: 24px;
+  --ui-notification-text-size: 13px;
+  --ui-notification-text-leading: 20px;
+  --ui-notification-text-width: 38ch;
+  --ui-notification-button-height: 28px;
+  --ui-notification-button-block: 4px;
+  --ui-notification-button-inline: 10px;
+  --ui-notification-art: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.07));
+  --ui-notification-badge-fill: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+  --ui-notification-button-fill: light-dark(transparent, rgba(255, 255, 255, 0.04));
+  --ui-notification-lift:
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.1), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-notification-lift-hover:
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.12), transparent),
+    0 1px 3px 0 light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.4));
+  --ui-notification-shadow:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1)),
+    var(--ui-notification-lift);
+  --ui-notification-shadow-hover:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.16)),
+    var(--ui-notification-lift-hover);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-notification-close: 36px;
+    --ui-notification-close-outset: -4px;
+    --ui-notification-button-height: 36px;
+    --ui-notification-button-block: 8px;
+    --ui-notification-button-inline: 14px;
+  }
 }

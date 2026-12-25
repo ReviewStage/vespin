@@ -5,6 +5,7 @@
     right: var(--ui-space-16);
     bottom: calc(var(--ui-space-16) + var(--ui-keyboard-inset));
     box-sizing: border-box;
+    container: ui-notification / inline-size;
     width: min(var(--ui-notification-width), calc(var(--ui-stage-width) - 2 * var(--ui-space-16)));
     color: var(--ui-color-text);
   }
@@ -34,10 +35,9 @@
     left: 0;
     display: flex;
     flex-direction: column;
-    background: var(--ui-color-notification);
-    border: 1px solid var(--ui-color-notification-line);
+    background: var(--ui-color-surface);
     border-radius: var(--ui-notification-radius);
-    box-shadow: var(--ui-shadow-toast);
+    box-shadow: var(--ui-notification-shadow);
     transform-origin: 50% 100%;
     transition:
       transform var(--ui-duration-shape) var(--ui-notification-ease),
@@ -71,25 +71,26 @@
     width: var(--ui-notification-pattern-width);
     height: var(--ui-notification-pattern-height);
     max-height: 100%;
-    stroke: var(--ui-color-notification-art);
-    stroke-width: 1;
+    stroke: var(--ui-notification-art);
+    stroke-width: 0.75;
     pointer-events: none;
     mask-image: radial-gradient(120% 110% at 100% 0%, #000 20%, transparent 70%);
   }
 
   .ui-ns__dot {
-    fill: var(--ui-color-notification-dot);
+    fill: var(--ui-color-accent);
     stroke: none;
   }
 
   .ui-ns__fill {
-    fill: var(--ui-color-notification-art-fill);
+    fill: color-mix(in srgb, var(--ui-color-accent) 10%, transparent);
   }
 
   .ui-ns__body {
     position: relative;
     isolation: isolate;
-    padding: var(--ui-notification-inset-top) var(--ui-space-20) var(--ui-space-20);
+    padding: var(--ui-notification-inset-top) var(--ui-notification-inset-end)
+      var(--ui-notification-inset-bottom) var(--ui-notification-inset-start);
   }
 
   .ui-ns__top {
@@ -98,24 +99,23 @@
     justify-content: space-between;
     gap: var(--ui-space-8);
     min-height: var(--ui-notification-top-height);
-    margin-bottom: var(--ui-notification-top-gap);
+    margin-bottom: var(--ui-space-8);
   }
 
   .ui-ns__badge {
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-6);
-    padding: var(--ui-space-2) var(--ui-notification-badge-inset);
-    border-radius: var(--ui-radius-full);
-    background: var(--ui-color-notification-badge);
-    box-shadow: inset 0 0 0 1px var(--ui-color-notification-line);
+    padding: var(--ui-space-2) var(--ui-space-6);
+    border-radius: var(--ui-notification-badge-radius);
+    background: var(--ui-notification-badge-fill);
     font-size: var(--ui-notification-badge-size);
     font-weight: var(--ui-weight-medium);
     line-height: var(--ui-notification-badge-leading);
-    letter-spacing: 0.06em;
+    letter-spacing: var(--ui-notification-badge-tracking);
     text-transform: uppercase;
     white-space: nowrap;
-    color: var(--ui-color-notification-badge-text);
+    color: var(--ui-color-text-muted);
   }
 
   .ui-ns__glyph {
@@ -140,7 +140,6 @@
     flex: none;
     align-items: center;
     gap: var(--ui-space-2);
-    margin: calc(-1 * var(--ui-space-2)) calc(-1 * var(--ui-space-6)) 0 0;
   }
 
   .ui-ns__close {
@@ -150,11 +149,13 @@
     justify-content: center;
     width: var(--ui-notification-close);
     height: var(--ui-notification-close);
+    margin-block: var(--ui-notification-close-outset);
+    margin-inline-end: var(--ui-notification-close-outset);
     padding: 0;
     border: 0;
-    border-radius: var(--ui-radius-8);
+    border-radius: var(--ui-radius-6);
     background: transparent;
-    color: var(--ui-color-notification-muted);
+    color: var(--ui-color-text-soft);
     cursor: var(--ui-cursor-press);
     transition:
       background-color var(--ui-duration-quick),
@@ -168,20 +169,22 @@
 
   .ui-ns__title {
     margin: 0;
+    padding-inline-end: var(--ui-space-4);
     font-size: var(--ui-notification-title-size);
     font-weight: var(--ui-weight-medium);
     line-height: var(--ui-notification-title-leading);
-    letter-spacing: -0.01em;
+    color: var(--ui-color-ink);
     text-align: start;
     overflow-wrap: anywhere;
   }
 
   .ui-ns__text {
-    margin: var(--ui-space-6) 0 0;
+    margin: var(--ui-space-2) 0 0;
+    padding-inline-end: var(--ui-space-4);
     max-width: var(--ui-notification-text-width);
     font-size: var(--ui-notification-text-size);
     line-height: var(--ui-notification-text-leading);
-    color: var(--ui-color-notification-muted);
+    color: var(--ui-color-text-muted);
     text-align: start;
     overflow-wrap: anywhere;
     white-space: pre-line;
@@ -190,40 +193,62 @@
   .ui-ns__btn {
     display: inline-flex;
     align-items: center;
-    gap: var(--ui-space-8);
-    min-height: var(--ui-space-32);
+    gap: var(--ui-space-6);
+    min-height: var(--ui-notification-button-height);
     max-width: 100%;
-    margin-top: var(--ui-space-16);
-    padding: var(--ui-space-6) var(--ui-space-12);
+    margin-top: var(--ui-space-12);
+    padding: var(--ui-notification-button-block) var(--ui-notification-button-inline);
     border: 0;
-    border-radius: var(--ui-notification-button-radius);
-    background: var(--ui-color-notification-button);
-    box-shadow:
-      0 0 0 1px var(--ui-color-notification-line),
-      var(--ui-shadow-notification-button);
+    border-radius: var(--ui-radius-6);
+    background: var(--ui-notification-button-fill);
+    box-shadow: var(--ui-notification-shadow);
     font: inherit;
-    font-size: var(--ui-notification-button-size);
+    font-size: var(--ui-notification-text-size);
     font-weight: var(--ui-weight-medium);
-    color: var(--ui-color-text);
+    line-height: var(--ui-notification-text-leading);
+    color: var(--ui-color-ink);
     text-align: start;
     overflow-wrap: anywhere;
     text-decoration: none;
     cursor: var(--ui-cursor-press);
     transition:
-      background-color var(--ui-duration-quick),
-      transform var(--ui-duration-quick);
+      box-shadow var(--ui-duration-quick),
+      color var(--ui-duration-quick),
+      transform var(--ui-duration-quick) var(--ui-notification-ease);
+  }
+
+  .ui-ns__btn[href] {
+    padding-inline-end: calc(var(--ui-notification-button-inline) - var(--ui-space-2));
   }
 
   .ui-ns__btn:hover {
-    background: var(--ui-color-notification-button-hover);
+    box-shadow: var(--ui-notification-shadow-hover);
   }
 
   .ui-ns__btn:active {
-    transform: scale(0.98);
+    color: var(--ui-color-accent);
+    transform: scale(0.97);
   }
 
   .ui-ns__btn svg {
     flex: none;
-    color: var(--ui-color-notification-muted);
+    color: var(--ui-color-text-soft);
+  }
+
+  .ui-ns__btn:active svg {
+    color: inherit;
+  }
+
+  @container ui-notification (width <= 340px) {
+    .ui-ns__body {
+      --ui-notification-inset-top: 10px;
+      --ui-notification-inset-start: 14px;
+      --ui-notification-inset-end: 10px;
+      --ui-notification-inset-bottom: 14px;
+    }
+
+    .ui-ns__text {
+      max-width: none;
+    }
   }
 }
