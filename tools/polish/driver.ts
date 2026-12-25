@@ -1,23 +1,22 @@
-import type { ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { READY_SCRIPT } from "./ready.ts";
 import { type Client, pressedOn, STEP, type Step } from "./scenes.ts";
 import { scrollScript } from "./scroll.ts";
 
-export const THEME = { LIGHT: "light", DARK: "dark" } as const;
+const THEME = { LIGHT: "light", DARK: "dark" } as const;
 
 export type Theme = (typeof THEME)[keyof typeof THEME];
 
 export const THEMES: readonly Theme[] = Object.values(THEME);
 
-export const STAGE_SELECTOR = ".app-stage";
+const STAGE_SELECTOR = ".app-stage";
 export const FIRST_LOAD_TIMEOUT_MS = 180_000;
 export const READY_TIMEOUT_MS = 30_000;
-export const READING_TIMEOUT_MS = 10_000;
+const READING_TIMEOUT_MS = 10_000;
 const LOAD_SETTLE_MS = 1_200;
 const STEP_TIMEOUT_MS = 5_000;
-export const STEP_SETTLE_MS = 400;
+const STEP_SETTLE_MS = 400;
 
 const RECORDING_CUT = {
   LEAD_IN_MS: 500,
@@ -114,12 +113,6 @@ interface ContextOptions extends Partial<MediaOptions> {
   readonly isMobile?: boolean;
 }
 
-interface ElectronLaunchOptions extends TimeoutOptions {
-  readonly executablePath: string;
-  readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string | undefined>>;
-}
-
 interface PlaywrightConsoleLocation {
   readonly url?: string;
   readonly lineNumber?: number;
@@ -178,27 +171,8 @@ export interface PlaywrightBrowser {
   close(): Promise<void>;
 }
 
-export interface PlaywrightHandle {
-  evaluate<Arg, Result>(
-    script: (value: never, arg: Arg) => Result,
-    arg: Arg,
-  ): Promise<Awaited<Result>>;
-}
-
-export interface ElectronApplication {
-  windows(): PlaywrightPage[];
-  browserWindow(page: PlaywrightPage): Promise<PlaywrightHandle>;
-  waitForEvent(event: "window", options: TimeoutOptions): Promise<PlaywrightPage>;
-  evaluate<Arg, Result>(
-    script: (electron: never, arg: Arg) => Result,
-    arg: Arg,
-  ): Promise<Awaited<Result>>;
-  process(): ChildProcess;
-}
-
 export interface Playwright {
   chromium: { launch(): Promise<PlaywrightBrowser> };
-  _electron: { launch(options: ElectronLaunchOptions): Promise<ElectronApplication> };
 }
 
 export interface Served {
@@ -206,7 +180,7 @@ export interface Served {
   readonly stop: () => Promise<void>;
 }
 
-export async function viteOf(appRoot: string): Promise<typeof import("vite")> {
+async function viteOf(appRoot: string): Promise<typeof import("vite")> {
   const require = createRequire(path.join(appRoot, "package.json"));
 
   // SAFETY: the module resolved is the app's own Vite, which `typeof import("vite")` describes.
