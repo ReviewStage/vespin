@@ -1,3 +1,4 @@
+import { INBOX_SCOPE_KIND } from "./agent-view.js";
 import type { FromMessage } from "./agent-wire.js";
 
 export const MADE_LEAD_WORDS = "Started";
@@ -504,6 +505,43 @@ export interface MadeThreadSource {
   readonly fromMessage?: FromMessage | undefined;
   readonly agentId: string;
   readonly taskId: string | null;
+}
+
+type PostedThread = Omit<MadeThreadSource, "taskId">;
+
+interface PostedThreads {
+  readonly [INBOX_SCOPE_KIND.TASK]: Readonly<Record<string, readonly PostedThread[]>>;
+  readonly agents?: Readonly<Record<string, readonly PostedThread[]>>;
+}
+
+const NO_THREADS: readonly MadeThreadSource[] = [];
+
+export function madeThreadsAmong(
+  rows: readonly MadeThreadSource[],
+  managerId: string,
+): readonly MadeThreadSource[] {
+  const threads = rows.filter((row) => row.fromMessage?.agentId === managerId);
+
+  return threads.length === 0 ? NO_THREADS : threads;
+}
+
+export function madeThreadsIn(
+  posted: PostedThreads | undefined,
+  managerId: string | undefined,
+): readonly MadeThreadSource[] {
+  if (posted === undefined || managerId === undefined) return NO_THREADS;
+
+  const placed = (items: readonly PostedThread[], taskId: string | null) =>
+    items.flatMap((item) => (item.fromMessage?.agentId === managerId ? [{ ...item, taskId }] : []));
+
+  const threads = [
+    ...Object.entries(posted[INBOX_SCOPE_KIND.TASK]).flatMap(([taskId, items]) =>
+      placed(items, taskId),
+    ),
+    ...Object.values(posted.agents ?? {}).flatMap((items) => placed(items, null)),
+  ];
+
+  return threads.length === 0 ? NO_THREADS : threads;
 }
 
 export function madeThreadRowsOf(
