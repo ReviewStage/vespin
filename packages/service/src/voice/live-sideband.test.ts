@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import OpenAI from "openai";
@@ -11,7 +11,9 @@ const KEY = "synthetic-live-key";
 
 const SCREEN_PIXELS = "c2NyZWVuLXBpeGVscw==";
 
-const liveServer = (joined: (socket: WebSocket) => void, refusal?: number) =>
+const RESERVED_OPCODE_FRAME = Buffer.from([0x83, 0x00]);
+
+const liveServer = (joined: (socket: WebSocket, raw: Socket) => void, refusal?: number) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const asked: { url: string | undefined; authorization: string | undefined }[] = [];
@@ -26,7 +28,8 @@ const liveServer = (joined: (socket: WebSocket) => void, refusal?: number) =>
           return;
         }
 
-        sockets.handleUpgrade(request, socket, head, joined);
+        // SAFETY: a plain HTTP server upgrades the TCP socket the request came on.
+        sockets.handleUpgrade(request, socket, head, (open) => joined(open, socket as Socket));
       });
       await new Promise<void>((resolve) => {
         server.listen(0, "127.0.0.1", resolve);
@@ -82,6 +85,31 @@ it.live(
         "event_3",
         JSON.stringify({ type: "session.close" }),
       ]);
+    }).pipe(Effect.scoped),
+);
+
+it.live.each(["reset", "malformed frame"] as const)(
+  "a sideband dropped by a %s ends its events, and a send while it closes or after is passed over",
+  (drop) =>
+    Effect.gen(function* () {
+      const { client } = yield* liveServer((socket, raw) => {
+        socket.send(JSON.stringify({ type: "session.resumed", event_id: "event_0" }), () => {
+          if (drop === "reset") raw.resetAndDestroy();
+          else raw.write(RESERVED_OPCODE_FRAME);
+        });
+      });
+
+      const sideband = yield* attachSideband(client, "live_test");
+      const close = sideband.send({ type: "session.close" });
+
+      const events = yield* sideband.events.pipe(
+        Stream.tap(() => close),
+        Stream.runCollect,
+      );
+
+      yield* close;
+
+      expect(Array.from(events, (event) => event.eventId)).toEqual(["event_0"]);
     }).pipe(Effect.scoped),
 );
 
