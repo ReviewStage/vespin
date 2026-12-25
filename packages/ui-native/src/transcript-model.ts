@@ -141,6 +141,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
+import type { MessageReactionShown, MessageReactions } from "@repo/features/message-reactions";
 import { effortLabel, persistentStatusWords } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { type ModelChoice, type ModelProvider, NO_EFFORT } from "@repo/features/models-wire";
@@ -174,6 +175,7 @@ import {
   delegationView,
   type SentWords,
   type SetupResult,
+  sentMessageIdOf,
   sentWords,
   setupResultOf,
   shownPageVersion,
@@ -451,7 +453,7 @@ export interface ChatThreadMark {
   readonly reason?: ThreadReason | undefined;
 }
 
-interface SaidAgent {
+export interface SaidAgent {
   readonly agentId: string | undefined;
   readonly harness: ModelProvider | undefined;
 }
@@ -512,6 +514,7 @@ export type TranscriptItem = {
       readonly answer?: ChatAnswerShown | undefined;
       readonly editedAt?: number | undefined;
       readonly reactions?: readonly ManagerChatReactionCount[] | undefined;
+      readonly given?: readonly MessageReactionShown[] | undefined;
       readonly workShown?: boolean | undefined;
       readonly from?: readonly OriginPart[] | undefined;
       readonly body?: string | undefined;
@@ -541,9 +544,12 @@ export type TranscriptItem = {
       readonly emoji: string | undefined;
       readonly line: CallLine;
       readonly chip: string | undefined;
+      readonly called?: SaidAgent | undefined;
+      readonly given?: readonly MessageReactionShown[] | undefined;
       readonly thread: string | undefined;
       readonly postsAsk: boolean;
       readonly agent: string | undefined;
+      readonly message?: string | undefined;
       readonly sent: SentWords | undefined;
       readonly opensAgent: boolean;
       readonly runOn: string | undefined;
@@ -709,6 +715,8 @@ interface TranscriptReading {
   readonly worker?: boolean | undefined;
   readonly placeAddress?: ((place: LinkDestination) => string | undefined) | undefined;
   readonly managerAgentId?: string | undefined;
+  readonly agentId?: string | undefined;
+  readonly messageReactions?: MessageReactions | undefined;
   readonly waitingCalls?: ReadonlySet<string> | undefined;
   readonly askingThreads?: ReadonlySet<string> | undefined;
   readonly workers?: ReadonlyMap<string, AgentSubagentStanding> | undefined;
@@ -773,6 +781,7 @@ interface ChatThreadsReading {
 type ItemsReading = TranscriptReading & {
   readonly computerApps: ComputerApps;
   readonly askPosts: ReadonlySet<string>;
+  readonly agentLines: readonly AgentTranscriptMessage[];
   readonly goals: ReadonlySet<string>;
   readonly todos: TodosReading;
 };
@@ -817,6 +826,7 @@ function itemsReading(
     ...reading,
     computerApps: computerAppsOf(messages),
     askPosts: newestAskPosts(messages),
+    agentLines: messages.filter((message) => message.sentBy?.agent === true),
     goals: goalConditions(messages),
     todos: { lists, live },
   };
@@ -1199,6 +1209,13 @@ function carryOnItem(
   };
 }
 
+function givenTo(
+  messageId: string | undefined,
+  reading: TranscriptReading,
+): readonly MessageReactionShown[] | undefined {
+  return messageId === undefined ? undefined : reading.messageReactions?.get(messageId);
+}
+
 function saidItem(
   line: AgentTranscriptMessage,
   base: ItemBase,
@@ -1254,6 +1271,7 @@ function saidItem(
         : senderAddressOf(line.sentBy, reading),
     received: !own,
     agent: started || own ? undefined : saidAgentOf(line.sentBy),
+    given: givenTo(line.clientId ?? line.id, reading),
     from,
     head: steered.head,
     by: sender === undefined ? undefined : line.sentBy?.userId,
@@ -1412,6 +1430,62 @@ function callNaming(
   return { line: { ...callLine(view.kind, moreFiles(files), undefined), code: false }, chip };
 }
 
+const REACTED_CHIP_WORDS = {
+  FROM: (author: string) => `Message from ${author}`,
+  UNREAD: "Message",
+} as const;
+
+function reactionNaming(
+  part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>,
+  view: ToolCallView,
+  standing: CallStanding,
+  reading: ItemsReading,
+):
+  | Pick<
+      Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.CALL }>,
+      "line" | "chip" | "called" | "agent" | "message"
+    >
+  | undefined {
+  if (view.kind !== CALL_KIND.AGENT_REACT || standing === CALL_STANDING.FAILED) return undefined;
+
+  if (namedEmoji(view.reaction) === undefined) return undefined;
+  const target = toolTarget(part);
+
+  if (target?.kind === TOOL_TARGET.AGENT) {
+    const { agent: agentId } = target;
+    const sender = reading.agentLines.findLast((line) => line.sentBy?.agentId === agentId)?.sentBy;
+
+    if (sender === undefined) return undefined;
+
+    return {
+      line: madeCallLine(CALL_KIND.AGENT_REACT),
+      chip: sender.name,
+      called: saidAgentOf(sender),
+      agent: senderAddressOf(sender, reading),
+    };
+  }
+
+  if (target?.kind !== TOOL_TARGET.MESSAGE) return undefined;
+
+  const line = reading.agentLines.find((each) => (each.clientId ?? each.id) === target.message);
+  const sender = line?.sentBy;
+
+  return {
+    line: madeCallLine(CALL_KIND.CHAT_REACT),
+    chip: sender === undefined ? REACTED_CHIP_WORDS.UNREAD : REACTED_CHIP_WORDS.FROM(sender.name),
+    called: saidAgentOf(sender),
+    agent: undefined,
+    message:
+      reading.agentId === undefined
+        ? undefined
+        : reading.placeAddress?.({
+            kind: LINK_DESTINATION.MESSAGE,
+            agentId: reading.agentId,
+            messageId: line?.id ?? target.message,
+          }),
+  };
+}
+
 const UNNAMED_AGENT = "Agent";
 
 function agentNaming(
@@ -1422,7 +1496,7 @@ function agentNaming(
 ):
   | Pick<
       Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.CALL }>,
-      "line" | "chip" | "agent" | "sent" | "opensAgent"
+      "line" | "chip" | "called" | "agent" | "sent" | "opensAgent"
     >
   | undefined {
   if (!isAgentCallKind(view.kind)) return undefined;
@@ -1441,6 +1515,10 @@ function agentNaming(
   return {
     line: agentCallLine(view.kind, view.subject),
     chip: name,
+    called: {
+      agentId: called?.id,
+      harness: called?.model === undefined ? undefined : providerOf(called.model),
+    },
     agent,
     sent,
     opensAgent:
@@ -1688,7 +1766,14 @@ function callItems(
       (view.kind === CALL_KIND.COMPUTER ? view.appIcon : undefined) ??
       reading.computerApps.byCall.get(part.callId)?.icon,
     emoji: "reaction" in view ? namedEmoji(view.reaction) : undefined,
-    ...(named ?? { ...callNaming(view), agent: undefined, sent: undefined, opensAgent: false }),
+    ...(named ?? {
+      ...callNaming(view),
+      agent: undefined,
+      ...reactionNaming(drawn, view, standing, reading),
+      sent: undefined,
+      opensAgent: false,
+    }),
+    given: givenTo(sentMessageIdOf(part.tool, part.output), reading),
     thread: calledThread(part),
     postsAsk: askedOfReader(part, view, reading),
     runOn: callPlace(view, CALL_MARK.LEADS),

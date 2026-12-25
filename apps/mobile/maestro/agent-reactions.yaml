@@ -1,0 +1,31 @@
+appId: dev.vespin.ios
+tags: [agents, transcript, tool-calls]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+- extendedWaitUntil:
+    visible: "Waiting for approval"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Reacted to Message from Triage manager.*"
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
+- assertVisible: "Build teammate invitations reacted with thumbs up"
+- assertVisible: "Triage manager reacted with eyes"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-reactions-transcript
+- tapOn: "Triage manager reacted with eyes"
+- extendedWaitUntil:
+    visible: "reacted with :eyes:"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-reactions-sheet

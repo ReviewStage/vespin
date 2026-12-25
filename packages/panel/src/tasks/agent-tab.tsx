@@ -88,6 +88,7 @@ import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { messageFileChips } from "@repo/features/message-files";
+import type { MessageReactions } from "@repo/features/message-reactions";
 import {
   type CatalogModel,
   type ModelChoice,
@@ -369,7 +370,7 @@ import {
   useMessageAsked,
   useMessageReveal,
 } from "./message-links.js";
-import { type MessageReactions, MessageReactionsOn } from "./message-reactions.js";
+import { MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {

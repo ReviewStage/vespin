@@ -2,6 +2,7 @@ import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { CHAT_SIDE } from "@repo/features/chat-place";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
@@ -12,6 +13,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
+import { type MessageReactionShown, reactionCountOf } from "@repo/features/message-reactions";
 import { persistentStatusWords } from "@repo/features/model-effort";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
@@ -42,6 +44,7 @@ import {
   type HostInstance,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  Text as RawText,
   ScrollView,
   StyleSheet,
   View,
@@ -57,7 +60,7 @@ import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./
 import { BUBBLE_PADDING, BUBBLE_SHARE, BubbleHead, ChatBubble, chatRunOf } from "./chat-bubble.js";
 import { chatMessageMenu } from "./chat-message-menu-model.js";
 import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
-import { ChipMarkView } from "./chip-mark.js";
+import { ChipMarkView, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import {
   ASK_SEEN_REACH,
@@ -113,7 +116,7 @@ import {
   SenderFace,
   SenderPress,
 } from "./message-row.js";
-import { NativeText as Text } from "./native-text.js";
+import { NativeText as Text, useTextRamp } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
@@ -148,6 +151,7 @@ import { CALL_SYMBOL } from "./transcript-look.js";
 import {
   CALL_STANDING,
   CARD_LEAD,
+  type SaidAgent as CalledAgent,
   type CallStanding,
   type CardLead,
   type ChatInboxReply,
@@ -311,6 +315,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.S,
     paddingHorizontal: SPACE.S1,
   },
+  given: { marginLeft: BODY_STEP },
   body: {
     marginLeft: BODY_STEP,
     gap: SPACE_OFF_GRID.S1_5,
@@ -454,6 +459,44 @@ function ChatReactionChips({
           emoji: reaction.emoji,
         });
       }}
+    />
+  );
+}
+
+function GivenReactions({
+  given,
+  drawing,
+}: {
+  readonly given: readonly MessageReactionShown[] | undefined;
+  readonly drawing: RowDrawing;
+}) {
+  if (given === undefined) return null;
+
+  const show = (kind: string) => {
+    const reaction = given.find((each) => each.kind === kind);
+
+    if (reaction === undefined) return;
+    drawing.onHoldReaction?.({
+      ...chatReactionCard(reactionCountOf(reaction)),
+      reactors: reaction.reactors,
+    });
+  };
+
+  return (
+    <ReactionChips
+      reactions={given.map((reaction) => {
+        const counted = reactionCountOf(reaction);
+
+        return {
+          key: reaction.kind,
+          emoji: chatReactionEmoji(counted),
+          count: counted.count,
+          label: chatReactionWords(counted),
+          reacted: false,
+        };
+      })}
+      onHold={show}
+      onPress={show}
     />
   );
 }
@@ -857,6 +900,7 @@ function CallGlyph({
 }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
+  const ramp = useTextRamp();
   const drawn = usePictureRef(icon) ?? undefined;
 
   if (drawn !== undefined) {
@@ -873,13 +917,14 @@ function CallGlyph({
 
   if (emoji !== undefined) {
     return (
-      <Text
+      <RawText
+        dynamicTypeRamp={ramp}
         style={{ fontSize: MARK_SIZE.GLYPH }}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
         {emoji}
-      </Text>
+      </RawText>
     );
   }
 
@@ -899,6 +944,7 @@ function CallGlyph({
 
 const OPEN_THREAD_ACTION = { name: "openThread", label: "Open thread" } as const;
 const OPEN_AGENT_ACTION = { name: "openAgent", label: "Open agent" } as const;
+const OPEN_MESSAGE_ACTION = { name: "openMessage", label: "Open message" } as const;
 
 const SENT_NOTE = "Note";
 
@@ -965,6 +1011,19 @@ function AskInCallPlace({
   );
 }
 
+function CalledMark({ called }: { readonly called: CalledAgent }) {
+  const colors = useColors();
+  const markOf = useChipMarkOf();
+  const size = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+  const { agentId, harness } = called;
+
+  const mark =
+    (agentId === undefined ? undefined : markOf({ kind: ENTITY_KIND.AGENT, agentId })) ??
+    (harness === undefined ? undefined : { kind: CHIP_MARK.HARNESS, harness });
+
+  return mark === undefined ? null : <ChipMarkView mark={mark} size={size} colors={colors} />;
+}
+
 function CallRow({
   item,
   held,
@@ -980,14 +1039,22 @@ function CallRow({
   readonly onOpenThread: ((threadId: string) => void) | undefined;
   readonly placeCall: ((callId: string, row: HostInstance | null) => void) | undefined;
 }) {
-  const { callId, thread, agent } = item;
+  const { callId, thread, agent, message } = item;
 
   const openThread =
     thread === undefined || onOpenThread === undefined ? undefined : () => onOpenThread(thread);
 
   const openAgent = agent === undefined ? undefined : () => drawing.onOpenLink(agent);
-  const openChip = openThread ?? openAgent;
-  const chipAction = openThread !== undefined ? OPEN_THREAD_ACTION : OPEN_AGENT_ACTION;
+  const openMessage = message === undefined ? undefined : () => drawing.onOpenLink(message);
+  const openChip = openThread ?? openMessage ?? openAgent;
+
+  const chipAction =
+    openThread !== undefined
+      ? OPEN_THREAD_ACTION
+      : openMessage !== undefined
+        ? OPEN_MESSAGE_ACTION
+        : OPEN_AGENT_ACTION;
+
   const opensWhole = item.opensAgent ? openAgent : undefined;
 
   const press = useCallback(
@@ -1061,12 +1128,19 @@ function CallRow({
               onPress={openChip}
               style={[
                 styles.chip,
+                styles.headChip,
                 { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE },
               ]}
             >
+              {item.called === undefined ? null : <CalledMark called={item.called} />}
               <Text
                 numberOfLines={lines}
-                style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_BODY, fontWeight: "500" }}
+                style={{
+                  flexShrink: 1,
+                  fontSize: ROLE_SIZE.TIME,
+                  color: colors.TEXT_BODY,
+                  fontWeight: "500",
+                }}
               >
                 {chip}
               </Text>
@@ -1096,6 +1170,11 @@ function CallRow({
         )}
         <StandingMark standing={held?.waiting === true ? undefined : endStanding(item)} />
       </Press>
+      {item.given === undefined ? null : (
+        <View style={styles.given}>
+          <GivenReactions given={item.given} drawing={drawing} />
+        </View>
+      )}
       {held === undefined ? null : (
         <View style={styles.body}>
           <InlineHost matchContents={{ vertical: true }}>
@@ -2211,6 +2290,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
         </MessageMenu>
       )}
       {item.body === undefined ? null : <OriginBody body={item.body} />}
+      <GivenReactions given={item.given} drawing={drawing} />
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} atEnd={!item.received} />
     </View>
   );
@@ -2302,6 +2382,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
           </MessageMenu>
         )}
         {item.body === undefined ? null : <OriginBody body={item.body} />}
+        <GivenReactions given={item.given} drawing={drawing} />
         <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
       </MessageRow>
     </View>
@@ -3403,9 +3484,7 @@ export function AgentTranscript({
             onDone={() => setPicking(undefined)}
           />
         )}
-        {react === undefined ? null : (
-          <ReactionSheet look={held} onDismiss={() => setHeld(undefined)} />
-        )}
+        <ReactionSheet look={held} onDismiss={() => setHeld(undefined)} />
       </View>
     </SafeAreaView>
   );

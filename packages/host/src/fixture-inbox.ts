@@ -294,6 +294,7 @@ import {
   fixtureLongTranscript,
   fixtureManagerTranscript,
   fixtureStreamedManager,
+  MESSAGING_AGENT,
 } from "./fixture-agent-transcript.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
@@ -488,7 +489,7 @@ const AGENT = {
   ROUNDING: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7",
   MANAGER: FIXTURE_IDS.MANAGER,
   DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
-  TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
+  TRIAGE_MANAGER: MESSAGING_AGENT.id,
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
   CHIEF_OF_STAFF: FIXTURE_IDS.CHIEF_OF_STAFF,
@@ -1852,11 +1853,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.TRIAGE_MANAGER, "", "Triage manager", AGENT_STATUS.COMPLETED, 2 * DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
-    face: {
-      character: MANAGER_FACE_CHARACTER.GHOST,
-      color: MANAGER_FACE_COLOR.PURPLE,
-      glyph: "bug",
-    },
+    face: MESSAGING_AGENT.face,
   },
   {
     ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
@@ -3500,7 +3497,11 @@ function noneHeldIn(workspaceIds: readonly string[]): AppHeldById<readonly never
 }
 
 const INVITES_TRANSCRIPT = withQueued(
-  fixtureAgentTranscript(INVITES_STARTED, DEAN, "Build teammate invitations"),
+  fixtureAgentTranscript(INVITES_STARTED, DEAN, {
+    id: AGENT.INVITES,
+    title: "Build teammate invitations",
+    model: "anthropic/claude-opus-5.6",
+  }),
 );
 
 const ROUNDING_TRANSCRIPT = fixtureLongTranscript(LANDED - 5 * DAY, DEAN, "Fix ledger rounding");

@@ -7,6 +7,7 @@ import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agen
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
+import { type MessageReactions, messageReactionsOf } from "@repo/features/message-reactions";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -20,7 +21,6 @@ import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { TurnWorkRows } from "./agent-tab.js";
-import { type MessageReactions, messageReactionsOf } from "./message-reactions.js";
 import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 

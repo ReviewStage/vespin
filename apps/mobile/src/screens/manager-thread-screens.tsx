@@ -17,6 +17,7 @@ import {
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
+import { messageReactionsOf } from "@repo/features/message-reactions";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { AppManagerChat } from "@repo/host/app-state";
@@ -552,6 +553,9 @@ export function ManagerThread({
     [itemMarks],
   );
 
+  const given = transcript?.word?.reactions;
+  const messageReactions = useMemo(() => messageReactionsOf(given), [given]);
+
   const items = useMemo(
     () =>
       !(ready || seeded !== undefined) || chatPage === undefined || chatView === undefined
@@ -566,6 +570,8 @@ export function ManagerThread({
             sending: chatPage.sending,
             managerName: chatFaces?.managerName,
             managerAgentId: id,
+            agentId: id,
+            messageReactions,
             readerName: chatFaces?.readerName,
             placeAddress,
             threadReasons,
@@ -587,6 +593,8 @@ export function ManagerThread({
       whole.read,
       chatFaces,
       placeAddress,
+      id,
+      messageReactions,
       threadReasons,
       askDrawing.asks,
       inboxReactions,
