@@ -1,13 +1,6 @@
 import { formatCompact } from "@repo/features/number-format";
 import { andListParts } from "@repo/features/words";
-import {
-  type ComponentPropsWithRef,
-  Fragment,
-  type ReactNode,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ComponentPropsWithRef, Fragment, type ReactNode, useState } from "react";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { RollingNumber } from "../rolling-number/rolling-number.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -63,29 +56,9 @@ function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Elemen
 const COMPACT_FROM = 1000;
 
 function Count({ value }: { value: number }): React.JSX.Element {
-  const outer = useRef<HTMLSpanElement>(null);
-  const inner = useRef<HTMLSpanElement>(null);
-  const shown = value < COMPACT_FROM ? String(value) : formatCompact(value);
-
-  useLayoutEffect(() => {
-    const outerNode = outer.current;
-    const innerNode = inner.current;
-
-    if (!outerNode || !innerNode) return;
-
-    if (innerNode.offsetWidth > 0) outerNode.style.width = `${innerNode.offsetWidth}px`;
-
-    if (outerNode.hasAttribute("data-smooth")) return;
-    const frame = requestAnimationFrame(() => outerNode.setAttribute("data-smooth", ""));
-
-    return () => cancelAnimationFrame(frame);
-  }, [shown]);
-
   return (
-    <span className="ui-rb__count tabular-nums" ref={outer} aria-hidden="true">
-      <span className="ui-rb__digits" ref={inner}>
-        {value < COMPACT_FROM ? <RollingNumber value={value} /> : formatCompact(value)}
-      </span>
+    <span className="tabular-nums" aria-hidden="true">
+      {value < COMPACT_FROM ? <RollingNumber value={value} /> : formatCompact(value)}
     </span>
   );
 }

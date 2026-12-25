@@ -76,8 +76,9 @@
   }
 
   .ui-rb__icon {
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     flex: none;
     font-size: var(--ui-rb-emoji);
     line-height: 1;
@@ -92,21 +93,6 @@
 
   .ui-rb__icon[data-pop] {
     animation: ui-rb-pop var(--ui-duration-fast) var(--ui-motion-pane);
-  }
-
-  .ui-rb__count {
-    display: inline-block;
-    overflow: hidden;
-    line-height: var(--ui-type-caption-leading);
-  }
-
-  .ui-rb__count[data-smooth] {
-    transition: width var(--ui-duration-shape) var(--ui-motion-pane);
-  }
-
-  .ui-rb__digits {
-    display: inline-flex;
-    white-space: nowrap;
   }
 
   @media (pointer: coarse) {
