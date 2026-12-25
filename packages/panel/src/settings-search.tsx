@@ -197,7 +197,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           page: SETTINGS_VIEW.MCP,
           haystack: [
             "Connect an app",
-            "agent mcp server url address claude code codex cursor vs code chatgpt connector external outside",
+            "agent mcp server url address claude code codex grok build cursor vs code chatgpt connector external outside",
           ],
         }
       : undefined,
