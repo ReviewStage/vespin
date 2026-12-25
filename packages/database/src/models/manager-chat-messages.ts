@@ -29,7 +29,9 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, inTransaction, queryBuilder } from "../core/query.js";
+import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
@@ -44,7 +46,6 @@ import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
 import { deleteChatThreadsQuotes } from "./message-quotes.js";
 import { startedTurn } from "./turn-standing.js";
-import { agentReachableBy } from "./workspace-store.js";
 
 export const MANAGER_SAID_EDIT = {
   EDITED: "edited",
@@ -165,35 +166,23 @@ const MESSAGE_COLUMNS = {
   editedAt: chatColumns.editedAt,
 };
 
-const ChatKeySchema = Schema.Struct({ userId: Schema.String, agentId: Schema.String });
+const ChatKeySchema = Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String });
 
-function ofReachedChat(userId: string, agentId: string, ...rest: (SQL | undefined)[]) {
-  return and(
-    eq(chatColumns.agentId, agentId),
-    eq(agentTable.kind, AGENT_KIND.MANAGER),
-    agentReachableBy(userId),
-    ...rest,
-  );
+function ofChat(agentId: string, ...rest: (SQL | undefined)[]) {
+  return and(eq(chatColumns.agentId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER), ...rest);
 }
 
 const lockChat = SqlSchema.findOneOption({
   Request: ChatKeySchema,
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .where(
-          and(
-            eq(agentTable.id, agentId),
-            eq(agentTable.kind, AGENT_KIND.MANAGER),
-            agentReachableBy(userId),
-          ),
-        )
-        .limit(1)
-        .for("no key update", { of: agentTable }),
-    ),
+  execute: ({ db, agentId }) =>
+    db
+      .selectAgents(
+        { id: agentTable.id },
+        and(eq(agentTable.id, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+      )
+      .limit(1)
+      .for("no key update", { of: agentTable }),
 });
 
 const ChatOfConversationSchema = Schema.Struct({
@@ -204,47 +193,33 @@ const ChatOfConversationSchema = Schema.Struct({
 });
 
 const lockChatOfConversation = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, conversationId: Schema.String }),
   Result: ChatOfConversationSchema,
-  execute: ({ userId, conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({
+  execute: ({ db, conversationId }) =>
+    db
+      .selectAgents(
+        {
           id: agentTable.id,
           title: agentTable.title,
           model: agentTable.model,
           automationName: agentAutomationNameSql(agentTable),
-        })
-        .from(agentTable)
-        .where(
-          and(
-            eq(agentTable.conversationId, conversationId),
-            eq(agentTable.kind, AGENT_KIND.MANAGER),
-            agentReachableBy(userId),
-          ),
-        )
-        .limit(1)
-        .for("no key update", { of: agentTable }),
-    ),
+        },
+        and(eq(agentTable.conversationId, conversationId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+      )
+      .limit(1)
+      .for("no key update", { of: agentTable }),
 });
 
 const findChatOfConversation = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, conversationId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .where(
-          and(
-            eq(agentTable.conversationId, conversationId),
-            eq(agentTable.kind, AGENT_KIND.MANAGER),
-            agentReachableBy(userId),
-          ),
-        )
-        .limit(1),
-    ),
+  execute: ({ db, conversationId }) =>
+    db
+      .selectAgents(
+        { id: agentTable.id },
+        and(eq(agentTable.conversationId, conversationId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+      )
+      .limit(1),
 });
 
 const findMessages = SqlSchema.findAll({
@@ -259,54 +234,47 @@ const findMessages = SqlSchema.findAll({
     limit: Schema.optionalKey(Schema.Number),
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({ userId, agentId, ids, clientKey, inboxMessageId, lineId, root, before, limit }) =>
-    Database.use((db) => {
-      const query = db
-        .select(MESSAGE_COLUMNS)
-        .from(inboxMessage)
-        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
-        .where(
-          ofReachedChat(
-            userId,
-            agentId,
-            ids === undefined ? undefined : inArray(chatColumns.id, ids),
-            clientKey === undefined ? undefined : eq(chatColumns.clientKey, clientKey),
-            inboxMessageId === undefined ? undefined : eq(inboxMessage.id, inboxMessageId),
-            lineId === undefined ? undefined : eq(chatColumns.lineId, lineId),
-            root === undefined
-              ? undefined
-              : or(
-                  and(eq(chatColumns.id, root), isNull(chatColumns.threadRoot)),
-                  eq(chatColumns.threadRoot, root),
-                ),
-            before === undefined ? undefined : lt(chatColumns.seq, before),
-          ),
-        )
-        .orderBy(root === undefined ? desc(chatColumns.seq) : asc(chatColumns.seq));
+  execute: ({ db, agentId, ids, clientKey, inboxMessageId, lineId, root, before, limit }) => {
+    const query = db
+      .selectAgents(
+        MESSAGE_COLUMNS,
+        ofChat(
+          agentId,
+          ids === undefined ? undefined : inArray(chatColumns.id, ids),
+          clientKey === undefined ? undefined : eq(chatColumns.clientKey, clientKey),
+          inboxMessageId === undefined ? undefined : eq(inboxMessage.id, inboxMessageId),
+          lineId === undefined ? undefined : eq(chatColumns.lineId, lineId),
+          root === undefined
+            ? undefined
+            : or(
+                and(eq(chatColumns.id, root), isNull(chatColumns.threadRoot)),
+                eq(chatColumns.threadRoot, root),
+              ),
+          before === undefined ? undefined : lt(chatColumns.seq, before),
+        ),
+      )
+      .innerJoin(inboxMessage, eq(agentTable.id, chatColumns.agentId))
+      .orderBy(root === undefined ? desc(chatColumns.seq) : asc(chatColumns.seq));
 
-      return limit === undefined ? query : query.limit(limit);
-    }),
+    return limit === undefined ? query : query.limit(limit);
+  },
 });
 
 const findPictureThread = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...ChatKeySchema.fields, pictureId: Schema.String }),
   Result: Schema.Struct({ thread: Schema.String }),
-  execute: ({ userId, agentId, pictureId }) =>
-    Database.use((db) =>
-      db
-        .select({ thread: sql<string>`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})` })
-        .from(inboxMessage)
-        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
-        .where(
-          ofReachedChat(
-            userId,
-            agentId,
-            sql`${chatColumns.attachments} @> ${JSON.stringify([{ id: pictureId }])}::jsonb`,
-          ),
-        )
-        .orderBy(asc(chatColumns.seq))
-        .limit(1),
-    ),
+  execute: ({ db, agentId, pictureId }) =>
+    db
+      .selectAgents(
+        { thread: sql<string>`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})` },
+        ofChat(
+          agentId,
+          sql`${chatColumns.attachments} @> ${JSON.stringify([{ id: pictureId }])}::jsonb`,
+        ),
+      )
+      .innerJoin(inboxMessage, eq(agentTable.id, chatColumns.agentId))
+      .orderBy(asc(chatColumns.seq))
+      .limit(1),
 });
 
 function keptAttachment(attachment: ManagerChatAttachment): ManagerChatAttachment {
@@ -452,24 +420,18 @@ const findCallOn = SqlSchema.findAll({
 const findRunningTurnOpener = SqlSchema.findAll({
   Request: ChatKeySchema,
   Result: Schema.Struct({ callId: Schema.NullOr(Schema.String) }),
-  execute: ({ userId, agentId }) =>
-    Database.use((db) => {
+  execute: ({ db, agentId }) =>
+    Database.use((store) => {
       const running = db
-        .select({ id: turns.id })
-        .from(turns)
-        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
-        .where(
-          and(
-            eq(agentTable.id, agentId),
-            eq(agentTable.kind, AGENT_KIND.MANAGER),
-            agentReachableBy(userId),
-            startedTurn(),
-          ),
+        .selectAgents(
+          { id: turns.id },
+          and(eq(agentTable.id, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER), startedTurn()),
         )
+        .innerJoin(turns, eq(agentTable.conversationId, turns.conversationId))
         .orderBy(desc(turns.startedAt))
         .limit(1);
 
-      return db
+      return store
         .select({
           callId: sql<
             string | null
@@ -490,35 +452,31 @@ const findRunningTurnOpener = SqlSchema.findAll({
 const findCallRoot = SqlSchema.findAll({
   Request: Schema.Struct({ ...ChatKeySchema.fields, callId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId, callId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: sql<string>`${chatColumns.id}` })
-        .from(inboxMessage)
-        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
-        .innerJoin(
-          messages,
-          and(
-            eq(messages.conversationId, agentTable.conversationId),
-            sql`${messages.metadata}->>'line_key' = ${chatColumns.clientKey}`,
-          ),
-        )
-        .where(
-          ofReachedChat(
-            userId,
-            agentId,
-            isNull(chatColumns.threadRoot),
-            sql`${messages.metadata}->>'voice_session_id' = ${callId}`,
-            sql`${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE}`,
-          ),
-        )
-        .orderBy(asc(chatColumns.seq))
-        .limit(1),
-    ),
+  execute: ({ db, agentId, callId }) =>
+    db
+      .selectAgents(
+        { id: sql<string>`${chatColumns.id}` },
+        ofChat(
+          agentId,
+          isNull(chatColumns.threadRoot),
+          sql`${messages.metadata}->>'voice_session_id' = ${callId}`,
+          sql`${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE}`,
+        ),
+      )
+      .innerJoin(inboxMessage, eq(agentTable.id, chatColumns.agentId))
+      .innerJoin(
+        messages,
+        and(
+          eq(messages.conversationId, agentTable.conversationId),
+          sql`${messages.metadata}->>'line_key' = ${chatColumns.clientKey}`,
+        ),
+      )
+      .orderBy(asc(chatColumns.seq))
+      .limit(1),
 });
 
-const callRootOf = (userId: string, agentId: string, callId: string) =>
-  Effect.map(findCallRoot({ userId, agentId, callId }), ([root]) => root?.id ?? null);
+const callRootOf = (db: MemberDatabase, agentId: string, callId: string) =>
+  Effect.map(findCallRoot({ db, agentId, callId }), ([root]) => root?.id ?? null);
 
 const saidSpokenSql = exists(
   queryBuilder
@@ -640,23 +598,17 @@ const editOwnText = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({ userId, agentId, id, text, now }) => {
+  execute: ({ db, agentId, id, text, now }) => {
     const where = and(
       eq(chatColumns.agentId, agentId),
       eq(chatColumns.id, id),
       eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
-      eq(chatColumns.authorUserId, userId),
+      eq(chatColumns.authorUserId, db.userId),
       exists(
-        queryBuilder
-          .select({ one: agentTable.id })
-          .from(agentTable)
-          .where(
-            and(
-              eq(agentTable.id, chatColumns.agentId),
-              eq(agentTable.kind, AGENT_KIND.MANAGER),
-              agentReachableBy(userId),
-            ),
-          ),
+        db.selectAgents(
+          { one: agentTable.id },
+          and(eq(agentTable.id, chatColumns.agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+        ),
       ),
     );
 
@@ -665,7 +617,7 @@ const editOwnText = SqlSchema.findAll({
 });
 
 function droppedOf(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   { turnIds, lineIds, lineKeys }: ManagerChatDropped,
 ) {
@@ -683,16 +635,10 @@ function droppedOf(
           ),
     ),
     exists(
-      queryBuilder
-        .select({ one: agentTable.id })
-        .from(agentTable)
-        .where(
-          and(
-            eq(agentTable.id, chatColumns.agentId),
-            eq(agentTable.kind, AGENT_KIND.MANAGER),
-            agentReachableBy(userId),
-          ),
-        ),
+      db.selectAgents(
+        { one: agentTable.id },
+        and(eq(agentTable.id, chatColumns.agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)),
+      ),
     ),
   );
 }
@@ -707,12 +653,12 @@ const DroppedSchema = Schema.Struct({
 const findDropped = SqlSchema.findAll({
   Request: DroppedSchema,
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId, ...dropped }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, agentId, ...dropped }) =>
+    Database.use((store) =>
+      store
         .select({ id: sql<string>`${chatColumns.id}` })
         .from(inboxMessage)
-        .where(droppedOf(userId, agentId, dropped)),
+        .where(droppedOf(db, agentId, dropped)),
     ),
 });
 
@@ -881,25 +827,21 @@ const findThreadItemKeys = SqlSchema.findAll({
 const findOwnThread = SqlSchema.findAll({
   Request: Schema.Struct({ ...ChatKeySchema.fields, root: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId, root }) =>
-    Database.use((db) =>
-      db
-        .select({ id: sql<string>`${chatColumns.id}` })
-        .from(inboxMessage)
-        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
-        .where(
-          ofReachedChat(
-            userId,
-            agentId,
-            eq(chatColumns.id, root),
-            isNull(chatColumns.threadRoot),
-            isNull(inboxMessage.itemId),
-            eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
-            eq(chatColumns.authorUserId, userId),
-          ),
-        )
-        .for("update", { of: inboxMessage }),
-    ),
+  execute: ({ db, agentId, root }) =>
+    db
+      .selectAgents(
+        { id: sql<string>`${chatColumns.id}` },
+        ofChat(
+          agentId,
+          eq(chatColumns.id, root),
+          isNull(chatColumns.threadRoot),
+          isNull(inboxMessage.itemId),
+          eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
+          eq(chatColumns.authorUserId, db.userId),
+        ),
+      )
+      .innerJoin(inboxMessage, eq(agentTable.id, chatColumns.agentId))
+      .for("update", { of: inboxMessage }),
 });
 
 function repeatOf(standing: string, given: string): boolean {
@@ -907,12 +849,12 @@ function repeatOf(standing: string, given: string): boolean {
 }
 
 const insertedLine = Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   manager: typeof ChatOfConversationSchema.Type,
   line: ManagerChatLineWrite,
 ) {
   const { clientKey, callerId, text, now } = line;
-  const threadRoot = yield* callRootOf(userId, manager.id, line.callId);
+  const threadRoot = yield* callRootOf(db, manager.id, line.callId);
 
   const authorName =
     callerId === null
@@ -986,7 +928,7 @@ const pinsChatKeyed = SqlSchema.void({
 });
 
 export function writeManagerChatMessage(
-  userId: string,
+  db: MemberDatabase,
   write: ManagerChatWrite,
 ): AgentStoreEffect<ManagerChatOutcome> {
   const { agentId, inReplyTo, inboxMessageId = null, intent = null, now, ...row } = write;
@@ -994,14 +936,14 @@ export function writeManagerChatMessage(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        if (Option.isNone(yield* lockChat({ userId, agentId }))) {
+        if (Option.isNone(yield* lockChat({ db, agentId }))) {
           return { status: MANAGER_CHAT_OUTCOME.NO_CHAT } as const;
         }
 
         const landed = yield* findMessages(
           inboxMessageId === null
-            ? { userId, agentId, clientKey: write.clientKey }
-            : { userId, agentId, inboxMessageId },
+            ? { db, agentId, clientKey: write.clientKey }
+            : { db, agentId, inboxMessageId },
         );
 
         if (landed[0] !== undefined) {
@@ -1011,7 +953,7 @@ export function writeManagerChatMessage(
         let threadRoot: string | null = null;
 
         if (inReplyTo !== null) {
-          const [parent] = yield* findMessages({ userId, agentId, ids: [inReplyTo] });
+          const [parent] = yield* findMessages({ db, agentId, ids: [inReplyTo] });
 
           if (parent === undefined) return { status: MANAGER_CHAT_OUTCOME.NO_THREAD } as const;
           threadRoot = parent.threadRoot ?? parent.id;
@@ -1049,12 +991,12 @@ export function managerChatIdsOf(clientKey: string): readonly string[] {
 }
 
 const lineWritten = Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   manager: typeof ChatOfConversationSchema.Type,
   line: ManagerChatLineWrite,
 ) {
   const { clientKey, text } = line;
-  const [standing] = yield* findMessages({ userId, agentId: manager.id, clientKey });
+  const [standing] = yield* findMessages({ db, agentId: manager.id, clientKey });
 
   if (standing !== undefined) {
     if (repeatOf(standing.text, text)) {
@@ -1068,11 +1010,11 @@ const lineWritten = Effect.fnUntraced(function* (
 
   yield* settleGrowing(manager.id);
 
-  return yield* insertedLine(userId, manager, line);
+  return yield* insertedLine(db, manager, line);
 });
 
 export function growManagerChatLine(
-  userId: string,
+  db: MemberDatabase,
   line: ManagerChatLineWrite,
 ): AgentStoreEffect<ManagerChatOutcome> {
   const { conversationId } = line;
@@ -1081,11 +1023,11 @@ export function growManagerChatLine(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const chat = yield* lockChatOfConversation({ userId, conversationId });
+        const chat = yield* lockChatOfConversation({ db, conversationId });
 
         if (Option.isNone(chat)) return { status: MANAGER_CHAT_OUTCOME.NO_CHAT } as const;
         const manager = chat.value;
-        const outcome = yield* lineWritten(userId, manager, { ...line, text });
+        const outcome = yield* lineWritten(db, manager, { ...line, text });
         const calls = yield* findCallOn(manager.id);
 
         if (calls.length === 0) yield* settleGrowing(manager.id);
@@ -1101,11 +1043,11 @@ export function settleManagerChatLines(agentId: string): AgentStoreEffect<void> 
 }
 
 export function readManagerChatMessage(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   id: string,
 ): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
-  return Effect.map(findMessages({ userId, agentId, ids: [id] }), (rows) =>
+  return Effect.map(findMessages({ db, agentId, ids: [id] }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
 }
@@ -1118,13 +1060,13 @@ export interface ManagerChatEdit {
 }
 
 export function editManagerChatMessage(
-  userId: string,
+  db: MemberDatabase,
   edit: ManagerChatEdit,
 ): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
   const { agentId, messageId, text, now } = edit;
 
   return inTransaction(
-    Effect.map(editOwnText({ userId, agentId, id: messageId, text, now }), (rows) =>
+    Effect.map(editOwnText({ db, agentId, id: messageId, text, now }), (rows) =>
       Option.fromNullishOr(rows[0]),
     ),
   );
@@ -1157,7 +1099,7 @@ export function editManagerSaid(edit: ManagerSaidEditWrite): AgentStoreEffect<Ma
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        if (Option.isNone(yield* lockChat({ userId, agentId: managerId }))) {
+        if (Option.isNone(yield* lockChat({ db: yield* memberDb(userId), agentId: managerId }))) {
           return { status: MANAGER_SAID_EDIT.NO_MESSAGE } as const;
         }
 
@@ -1174,55 +1116,53 @@ export function editManagerSaid(edit: ManagerSaidEditWrite): AgentStoreEffect<Ma
 }
 
 export function readPictureChatThread(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   pictureId: string,
 ): AgentStoreEffect<Option.Option<string>> {
   return Effect.map(
-    findPictureThread({ userId, agentId, pictureId }),
+    findPictureThread({ db, agentId, pictureId }),
     Option.map(({ thread }) => thread),
   );
 }
 
 export function readManagerChatMessageByKey(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   clientKey: string,
 ): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
-  return Effect.map(findMessages({ userId, agentId, clientKey }), (rows) =>
+  return Effect.map(findMessages({ db, agentId, clientKey }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
 }
 
 export function readRunningTurnCallThread(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
 ): AgentStoreEffect<Option.Option<string>> {
   return Effect.gen(function* () {
-    const [opener] = yield* findRunningTurnOpener({ userId, agentId });
+    const [opener] = yield* findRunningTurnOpener({ db, agentId });
 
     if (opener === undefined || opener.callId === null) return Option.none();
 
-    return Option.fromNullishOr(yield* callRootOf(userId, agentId, opener.callId));
+    return Option.fromNullishOr(yield* callRootOf(db, agentId, opener.callId));
   });
 }
 
 export function readManagerChatMessageOfLine(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   lineId: string,
 ): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
-  return Effect.map(findMessages({ userId, agentId, lineId }), (rows) =>
-    Option.fromNullishOr(rows[0]),
-  );
+  return Effect.map(findMessages({ db, agentId, lineId }), (rows) => Option.fromNullishOr(rows[0]));
 }
 
 export function readManagerChatPage(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   page: ManagerChatPage,
 ): AgentStoreEffect<readonly ManagerChatMessage[]> {
-  return findMessages({ userId, agentId, limit: page.limit, before: page.before });
+  return findMessages({ db, agentId, limit: page.limit, before: page.before });
 }
 
 export interface ManagerChatQuery {
@@ -1260,74 +1200,69 @@ const findQueried = SqlSchema.findAll({
     limit: Schema.Number,
   }),
   Result: ManagerChatMessageSchema,
-  execute: (query) =>
-    Database.use((db) => {
-      const { userId, agentId } = query;
+  execute: (query) => {
+    const { db, agentId } = query;
 
-      const atTop = isNull(chatColumns.threadRoot);
+    const atTop = isNull(chatColumns.threadRoot);
 
-      return db
-        .select(MESSAGE_COLUMNS)
-        .from(inboxMessage)
-        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
-        .where(
-          ofReachedChat(
-            userId,
-            agentId,
-            query.top === undefined
-              ? undefined
-              : query.top
-                ? atTop
-                : sql`${chatColumns.threadRoot} is not null`,
-            query.threadRoot === undefined
-              ? undefined
-              : eq(chatColumns.threadRoot, query.threadRoot),
-            query.manager === undefined
-              ? undefined
-              : eq(
-                  chatColumns.authorKind,
-                  query.manager ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
-                ),
-            query.name === undefined
-              ? undefined
-              : sql`${chatColumns.authorName} ilike ${containing(query.name)}`,
-            ...query.words.map((word) => sql`${chatColumns.text} ilike ${containing(word)}`),
-            query.takenBy === undefined
-              ? undefined
-              : exists(
-                  queryBuilder
-                    .select({ one: messages.id })
-                    .from(messages)
-                    .where(
-                      and(eq(messages.id, chatColumns.lineId), eq(messages.turnId, query.takenBy)),
-                    ),
-                ),
-            query.writtenIn === undefined ? undefined : eq(chatColumns.turnId, query.writtenIn),
-            query.sentAfter === undefined
-              ? undefined
-              : sql`${chatColumns.createdAt} >= ${query.sentAfter.toISOString()}::timestamptz`,
-            query.sentBefore === undefined
-              ? undefined
-              : sql`${chatColumns.createdAt} <= ${query.sentBefore.toISOString()}::timestamptz`,
-            query.beforeSeq === undefined ? undefined : lt(chatColumns.seq, query.beforeSeq),
-            query.afterSeq === undefined ? undefined : sql`${chatColumns.seq} > ${query.afterSeq}`,
-          ),
-        )
-        .orderBy(query.oldestFirst ? asc(chatColumns.seq) : desc(chatColumns.seq))
-        .limit(query.limit)
-        .offset(query.offset ?? 0);
-    }),
+    return db
+      .selectAgents(
+        MESSAGE_COLUMNS,
+        ofChat(
+          agentId,
+          query.top === undefined
+            ? undefined
+            : query.top
+              ? atTop
+              : sql`${chatColumns.threadRoot} is not null`,
+          query.threadRoot === undefined ? undefined : eq(chatColumns.threadRoot, query.threadRoot),
+          query.manager === undefined
+            ? undefined
+            : eq(
+                chatColumns.authorKind,
+                query.manager ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+              ),
+          query.name === undefined
+            ? undefined
+            : sql`${chatColumns.authorName} ilike ${containing(query.name)}`,
+          ...query.words.map((word) => sql`${chatColumns.text} ilike ${containing(word)}`),
+          query.takenBy === undefined
+            ? undefined
+            : exists(
+                queryBuilder
+                  .select({ one: messages.id })
+                  .from(messages)
+                  .where(
+                    and(eq(messages.id, chatColumns.lineId), eq(messages.turnId, query.takenBy)),
+                  ),
+              ),
+          query.writtenIn === undefined ? undefined : eq(chatColumns.turnId, query.writtenIn),
+          query.sentAfter === undefined
+            ? undefined
+            : sql`${chatColumns.createdAt} >= ${query.sentAfter.toISOString()}::timestamptz`,
+          query.sentBefore === undefined
+            ? undefined
+            : sql`${chatColumns.createdAt} <= ${query.sentBefore.toISOString()}::timestamptz`,
+          query.beforeSeq === undefined ? undefined : lt(chatColumns.seq, query.beforeSeq),
+          query.afterSeq === undefined ? undefined : sql`${chatColumns.seq} > ${query.afterSeq}`,
+        ),
+      )
+      .innerJoin(inboxMessage, eq(agentTable.id, chatColumns.agentId))
+      .orderBy(query.oldestFirst ? asc(chatColumns.seq) : desc(chatColumns.seq))
+      .limit(query.limit)
+      .offset(query.offset ?? 0);
+  },
 });
 
 export function queryManagerChat(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   query: ManagerChatQuery,
 ): AgentStoreEffect<readonly ManagerChatMessage[]> {
   const { from, words, oldestFirst, ...rest } = query;
 
   return findQueried({
-    userId,
+    db,
     agentId,
     ...rest,
     ...(from === undefined
@@ -1352,44 +1287,43 @@ const findReplyCounts = SqlSchema.findAll({
     count: Schema.Number,
     latestAt: InstantColumnSchema,
   }),
-  execute: ({ userId, agentId, roots }) =>
-    Database.use((db) =>
-      db
-        .select({
+  execute: ({ db, agentId, roots }) =>
+    db
+      .selectAgents(
+        {
           root: sql<string>`${chatColumns.threadRoot}`,
           count: sql<number>`count(*)::int`,
           latestAt: sql<Date>`max(${chatColumns.createdAt})`,
-        })
-        .from(inboxMessage)
-        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
-        .where(ofReachedChat(userId, agentId, inArray(chatColumns.threadRoot, [...roots])))
-        .groupBy(chatColumns.threadRoot),
-    ),
+        },
+        ofChat(agentId, inArray(chatColumns.threadRoot, [...roots])),
+      )
+      .innerJoin(inboxMessage, eq(agentTable.id, chatColumns.agentId))
+      .groupBy(chatColumns.threadRoot),
 });
 
 export function readManagerChatReplies(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   roots: readonly string[],
 ): AgentStoreEffect<ReadonlyMap<string, ManagerChatReplies>> {
   if (roots.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(
-    findReplyCounts({ userId, agentId, roots }),
+    findReplyCounts({ db, agentId, roots }),
     (rows) => new Map(rows.map((row) => [row.root, { count: row.count, latestAt: row.latestAt }])),
   );
 }
 
 export function readManagerChatThread(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   root: string,
 ): AgentStoreEffect<readonly ManagerChatMessage[]> {
-  return findMessages({ userId, agentId, root });
+  return findMessages({ db, agentId, root });
 }
 
 export function deleteDroppedManagerChat(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   dropped: ManagerChatDropped,
 ): AgentStoreEffect<void> {
@@ -1397,18 +1331,18 @@ export function deleteDroppedManagerChat(
 
   if (turnIds.length === 0 && lineIds.length === 0 && lineKeys.length === 0) return Effect.void;
 
-  return deleteDropped({ userId, agentId, ...dropped });
+  return deleteDropped({ db, agentId, ...dropped });
 }
 
 export function deleteRewoundManagerChat(
-  userId: string,
+  db: MemberDatabase,
   conversationId: string,
   dropped: ManagerChatDropped,
 ): AgentStoreEffect<void> {
-  return Effect.flatMap(findChatOfConversation({ userId, conversationId }), (chat) =>
+  return Effect.flatMap(findChatOfConversation({ db, conversationId }), (chat) =>
     Option.match(chat, {
       onNone: () => Effect.void,
-      onSome: ({ id }) => deleteDroppedManagerChat(userId, id, dropped),
+      onSome: ({ id }) => deleteDroppedManagerChat(db, id, dropped),
     }),
   );
 }
@@ -1418,14 +1352,14 @@ export interface ManagerChatThreadDeleted {
 }
 
 export function deleteOwnManagerChatThread(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   root: string,
 ): AgentStoreEffect<Option.Option<ManagerChatThreadDeleted>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const ids = (yield* findOwnThread({ userId, agentId, root })).map((row) => row.id);
+        const ids = (yield* findOwnThread({ db, agentId, root })).map((row) => row.id);
 
         if (ids.length === 0) return Option.none();
         const items = yield* findThreadItemKeys({ agentId, ids });

@@ -253,27 +253,59 @@ test("a field asked to is left out of the system's autofill, and is the browser'
   assert.equal(fieldNamed(page, "Note").getAttribute("autocomplete"), null);
 });
 
-test("inside a field, a text entry is named, described, and marked invalid by the field's words", () => {
-  const page = render(
+test("inside a field, a text entry is named by the label and described by the hint, or by the error in its place", () => {
+  const drawn = (error: string | undefined) =>
     createElement(FormField, {
       label: "Workspace name",
       description: "Everyone sees it.",
-      error: inputProblem("Give it a name."),
+      error: inputProblem(error),
+      children: (field) =>
+        createElement(TextField, { field, value: "", onChange: () => undefined }),
+    });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  const reads = (error: string | undefined) => {
+    act(() => root.render(drawn(error)));
+    const field = container.querySelector("input") ?? assert.fail("no field");
+    const describedBy = field.getAttribute("aria-describedby") ?? assert.fail("not described");
+
+    return {
+      label: container.querySelector(`label[for="${field.id}"]`)?.textContent,
+      described: document.getElementById(describedBy)?.textContent,
+      invalid: field.getAttribute("aria-invalid"),
+    };
+  };
+
+  const hinted = { label: "Workspace name", described: "Everyone sees it.", invalid: null };
+  assert.deepEqual(reads(undefined), hinted);
+  assert.deepEqual(reads("Give it a name."), {
+    label: "Workspace name",
+    described: "Give it a name.",
+    invalid: "true",
+  });
+  assert.deepEqual(reads(undefined), hinted);
+});
+
+test("a counted field is described by its hint and its count", () => {
+  const page = render(
+    createElement(FormField, {
+      label: "Name",
+      description: "Everyone sees it.",
+      count: { length: 23, limit: 24 },
       children: (field) =>
         createElement(TextField, { field, value: "", onChange: () => undefined }),
     }),
   );
 
-  const field = page.querySelector("input") ?? assert.fail("no field");
-  assert.equal(page.querySelector(`label[for="${field.id}"]`)?.textContent, "Workspace name");
+  const describedBy = page.querySelector("input")?.getAttribute("aria-describedby") ?? "";
 
-  const described = (field.getAttribute("aria-describedby") ?? "")
-    .split(" ")
-    .map((id) => document.getElementById(id)?.textContent)
-    .join(" ");
-
-  assert.equal(described, "Everyone sees it. Give it a name.");
-  assert.equal(field.getAttribute("aria-invalid"), "true");
+  assert.deepEqual(
+    describedBy.split(" ").map((id) => document.getElementById(id)?.textContent),
+    ["Everyone sees it.", "23/24"],
+  );
 });
 
 test("a text entry standing alone in a settings row is described by the row's description", () => {
@@ -538,6 +570,122 @@ test("a field with a unit shows it beside the value, and leaves it out of the va
     shown: page.textContent,
     value: field.value,
     changes,
-    unitHidden: [...page.querySelectorAll('[aria-hidden="true"]')].map((one) => one.textContent),
-  }).toEqual({ shown: "%", value: "80", changes: ["75"], unitHidden: ["%"] });
+  }).toEqual({ shown: "%", value: "80", changes: ["75"] });
+});
+
+function buttonNamed(page: HTMLElement, name: string): HTMLButtonElement | null {
+  return page.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+}
+
+function Held({
+  start,
+  secret = false,
+  ...props
+}: { start: string; secret?: boolean } & Partial<
+  React.ComponentProps<typeof TextField>
+>): React.JSX.Element {
+  const [value, setValue] = useState(start);
+
+  return createElement(TextField, {
+    clearable: props.clearable,
+    copy: props.copy,
+    readOnly: props.readOnly,
+    onEscape: props.onEscape,
+    type: secret ? TEXT_FIELD_TYPE.PASSWORD : TEXT_FIELD_TYPE.TEXT,
+    label: "Name",
+    value,
+    onChange: setValue,
+  });
+}
+
+test("a field's clear empties it and lands the caret back in it, and stands only while there is something to clear", () => {
+  const page = render(createElement(Held, { start: "Ada", clearable: true }));
+  const field = fieldNamed(page, "Name");
+  act(() => buttonNamed(page, "Clear")?.click());
+  assert.equal(field.value, "");
+  assert.equal(document.activeElement, field);
+  assert.equal(buttonNamed(page, "Clear"), null);
+  type(field, "Grace");
+  assert.notEqual(buttonNamed(page, "Clear"), null);
+  assert.equal(fieldNamed(page, "Name"), field);
+
+  const held = render(createElement(Held, { start: "Ada", clearable: true, readOnly: true }));
+  assert.equal(buttonNamed(held, "Clear"), null);
+});
+
+test("a revealed password is left out of the system's spell check, and is masked again once it is emptied", () => {
+  const page = render(createElement(Held, { start: "example", secret: true, clearable: true }));
+  const field = fieldNamed(page, "Name");
+  assert.equal(field.type, "password");
+  act(() => buttonNamed(page, "Show")?.click());
+  assert.equal(field.type, "text");
+  assert.equal(field.getAttribute("spellcheck"), "false");
+  assert.equal(field.getAttribute("autocorrect"), "off");
+  act(() => buttonNamed(page, "Clear")?.click());
+  type(field, "another");
+  assert.equal(field.type, "password");
+});
+
+test("Escape empties a clearable field first, and answers onEscape once it is empty", () => {
+  let escapes = 0;
+
+  const page = render(
+    createElement(Held, {
+      start: "Ada",
+      clearable: true,
+      onEscape: () => {
+        escapes += 1;
+      },
+    }),
+  );
+
+  const field = fieldNamed(page, "Name");
+  press(field, { key: "Escape" });
+  assert.equal(field.value, "");
+  assert.equal(escapes, 0);
+  press(field, { key: "Escape" });
+  assert.equal(escapes, 1);
+});
+
+test("a field's copy hands over what it holds and says so, or selects the words where the copy is refused", async () => {
+  const copied: string[] = [];
+  let refused = false;
+
+  const page = render(
+    createElement(Held, {
+      start: "Ada",
+      copy: async (text: string) => {
+        if (refused) throw new Error("no clipboard");
+        copied.push(text);
+      },
+    }),
+  );
+
+  const field = fieldNamed(page, "Name");
+  type(field, "Grace");
+  refused = true;
+  await act(async () => buttonNamed(page, "Copy")?.click());
+  assert.equal(field.selectionEnd, "Grace".length);
+  assert.equal(page.querySelector('[role="status"]')?.textContent, "");
+  refused = false;
+  await act(async () => buttonNamed(page, "Copy")?.click());
+  assert.deepEqual(copied, ["Grace"]);
+  assert.equal(page.querySelector('[role="status"]')?.textContent, "Copied");
+});
+
+test("a counted field shows its length against its limit and is described by it", () => {
+  const page = render(
+    createElement(TextField, {
+      label: "Name",
+      counter: true,
+      maxLength: 10,
+      value: "Ada",
+      onChange: () => undefined,
+    }),
+  );
+
+  const describedBy =
+    fieldNamed(page, "Name").getAttribute("aria-describedby") ?? assert.fail("not described");
+
+  assert.equal(document.getElementById(describedBy)?.textContent, "3/10");
 });

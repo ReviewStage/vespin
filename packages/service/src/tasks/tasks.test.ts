@@ -2,20 +2,23 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { DescriptionWriter } from "@repo/database/models/description-revisions";
+import { listTasks, readTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { user } from "@repo/database/schemas/auth";
 import {
   deleteTask,
-  listTasks,
-  readTask,
-  saveDescriptionText,
+  getTestDB,
+  joinWorkspace,
+  startTask,
+  type TestTask,
   updateTask,
-} from "@repo/database/models/task-store";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, startTask, type TestTask } from "@repo/database/testing";
+} from "@repo/database/testing";
 import type { DescriptionNote } from "@repo/features/description-notes";
 import { DESCRIPTION_ACTOR, type Description, TASK_STATUS } from "@repo/features/task-wire";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { added } from "../testing/task-contents.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
@@ -24,6 +27,14 @@ import {
   type DescriptionSaveResult,
   saveNotes,
 } from "./description-notes.js";
+import {
+  addTaskFollowerAsked,
+  followerMachinesAsked,
+  followTaskAsked,
+  removeTaskFollowerAsked,
+  setFollowerMachinesAsked,
+  unfollowTaskAsked,
+} from "./task-following.js";
 
 const RELAY_TASK: TestTask = {
   name: "Teammate invitations",
@@ -76,11 +87,13 @@ function savedDocument(result: DescriptionSaveResult): Description {
 }
 
 const resumedDocument = (userId: string, taskId: string) =>
-  Effect.map(readTask(userId, taskId), (stored) =>
-    Option.match(stored, {
-      onNone: () => assert.fail("the plan did not read"),
-      onSome: (found) => found.task.description,
-    }),
+  Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => readTask(db, taskId)),
+    (stored) =>
+      Option.match(stored, {
+        onNone: () => assert.fail("the plan did not read"),
+        onSome: (found) => found.task.description,
+      }),
   );
 
 it.layer(getTestDB())("named plans and the notes that write them", (it) => {
@@ -96,10 +109,10 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
         yield* startTask(other, RELAY_TASK);
         yield* TestClock.adjust("1 minute");
 
-        yield* readTask(userId, relay.id);
+        yield* readTask(yield* memberDb(userId), relay.id);
         yield* saveNotes(bound(userId, relay.id), INVITATIONS_NOTES, DEVELOPER);
 
-        const listed = yield* listTasks(userId);
+        const listed = yield* listTasks(yield* memberDb(userId));
         assert.deepEqual(
           listed.map((summary) => summary.id),
           [ledger.id, relay.id],
@@ -118,7 +131,7 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
         yield* joinWorkspace(started.workspaceId, teammate);
 
         assert.deepEqual(
-          (yield* listTasks(teammate)).map((task) => task.id),
+          (yield* listTasks(yield* memberDb(teammate))).map((task) => task.id),
           [started.id],
         );
         assert.deepEqual(yield* resumedDocument(teammate, started.id), started.description);
@@ -134,16 +147,22 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
 
         assert.deepEqual(yield* resumedDocument(starter, started.id), saved);
         const edited = `${saved.body}\n## Rollout\n\nBehind a flag first.\n`;
-        assert.equal(Option.isNone(yield* saveDescriptionText(stranger, started.id, edited)), true);
-        assert.equal(Option.isSome(yield* saveDescriptionText(teammate, started.id, edited)), true);
+        assert.equal(
+          Option.isNone(yield* saveDescriptionText(yield* memberDb(stranger), started.id, edited)),
+          true,
+        );
+        assert.equal(
+          Option.isSome(yield* saveDescriptionText(yield* memberDb(teammate), started.id, edited)),
+          true,
+        );
         assert.equal((yield* resumedDocument(starter, started.id)).body, edited);
 
-        assert.deepEqual(yield* listTasks(stranger), []);
-        assert.equal(Option.isNone(yield* readTask(stranger, started.id)), true);
+        assert.deepEqual(yield* listTasks(yield* memberDb(stranger)), []);
+        assert.equal(Option.isNone(yield* readTask(yield* memberDb(stranger), started.id)), true);
         assert.equal(yield* deleteTask(stranger, started.id), false);
 
         assert.equal(yield* deleteTask(teammate, started.id), true);
-        assert.equal(Option.isNone(yield* readTask(starter, started.id)), true);
+        assert.equal(Option.isNone(yield* readTask(yield* memberDb(starter), started.id)), true);
       }),
   );
 
@@ -161,9 +180,9 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
         status: DESCRIPTION_SAVE_STATUS.NOT_SAVED,
         reason: DESCRIPTION_SAVE_REFUSAL.NO_TASK,
       });
-      assert.equal(Option.isNone(yield* readTask(intruder, taskId)), true);
+      assert.equal(Option.isNone(yield* readTask(yield* memberDb(intruder), taskId)), true);
       assert.equal(yield* deleteTask(intruder, taskId), false);
-      assert.deepEqual(yield* listTasks(intruder), []);
+      assert.deepEqual(yield* listTasks(yield* memberDb(intruder)), []);
       assert.deepEqual(yield* resumedDocument(owner, taskId), saved);
     }),
   );
@@ -173,14 +192,14 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
       const owner = yield* openUser;
       const intruder = yield* openUser;
       const { id: taskId } = yield* startTask(owner, RELAY_TASK);
-      const before = yield* readTask(owner, taskId);
+      const before = yield* readTask(yield* memberDb(owner), taskId);
 
       assert.equal(Option.isNone(yield* updateTask(intruder, taskId, { name: "Mine now" })), true);
       assert.equal(
         Option.isNone(yield* updateTask(owner, randomUUID(), { name: "Nothing" })),
         true,
       );
-      assert.deepEqual(yield* readTask(owner, taskId), before);
+      assert.deepEqual(yield* readTask(yield* memberDb(owner), taskId), before);
     }),
   );
 
@@ -189,18 +208,41 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
       const owner = yield* openUser;
       const intruder = yield* openUser;
       const { id: taskId } = yield* startTask(owner, RELAY_TASK);
-      const before = yield* readTask(owner, taskId);
+      const before = yield* readTask(yield* memberDb(owner), taskId);
 
       assert.equal(Option.isNone(yield* updateTask(intruder, taskId, { pinned: true })), true);
       assert.equal(
         Option.isNone(yield* updateTask(intruder, taskId, { status: TASK_STATUS.DONE })),
         true,
       );
-      assert.deepEqual(yield* readTask(owner, taskId), before);
+      assert.deepEqual(yield* readTask(yield* memberDb(owner), taskId), before);
       assert.deepEqual(
-        (yield* listTasks(owner)).map(({ id }) => id),
+        (yield* listTasks(yield* memberDb(owner))).map(({ id }) => id),
         [taskId],
       );
+    }),
+  );
+
+  it.effect("a second account's follower reads and writes on another's plan are not found", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const intruder = yield* openUser;
+      const { id: taskId } = yield* startTask(owner, RELAY_TASK);
+      const db = yield* memberDb(intruder);
+
+      const refused = yield* Effect.all([
+        Effect.flip(followerMachinesAsked(db, taskId)),
+        Effect.flip(followTaskAsked(db, taskId)),
+        Effect.flip(unfollowTaskAsked(db, taskId)),
+        Effect.flip(addTaskFollowerAsked(db, taskId, intruder)),
+        Effect.flip(removeTaskFollowerAsked(db, taskId, owner)),
+        Effect.flip(setFollowerMachinesAsked(db, taskId, true)),
+      ]);
+
+      for (const refusal of refused) assert.deepEqual(refusal, HOSTED_REFUSAL.NOT_FOUND);
+      assert.deepEqual(yield* followerMachinesAsked(yield* memberDb(owner), taskId), {
+        machines: [],
+      });
     }),
   );
 });

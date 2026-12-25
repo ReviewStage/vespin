@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import {
@@ -120,7 +121,11 @@ const chatLineOf = (
 ) =>
   Effect.gen(function* () {
     for (const readerId of new Set(readers)) {
-      const line = yield* readManagerChatMessage(readerId, source.managerId, source.chatId);
+      const line = yield* readManagerChatMessage(
+        yield* memberDb(readerId),
+        source.managerId,
+        source.chatId,
+      );
 
       if (Option.isSome(line)) return Option.some({ readerId, line: line.value });
     }

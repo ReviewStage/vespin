@@ -13,7 +13,6 @@ import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import {
   LATER_SUBJECT,
   type LaterChangeRequest,
-  type LaterRow,
   type LaterSubject,
   type LaterSubjectKind,
   type LaterWritten,
@@ -26,7 +25,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
-import { reachedMessageId, readLaterRow, readLaterRowOf, readLaterRows } from "./later-store.js";
+import { reachedMessageId, readLaterRow, readLaterRowOf } from "./later-store.js";
 
 type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterSubject, { readonly kind: Kind }>;
 
@@ -148,9 +147,3 @@ export const laterRowOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return yield* hostedStoreOrUnavailable(readLaterRowOf(userId, stored));
 });
-
-export function laterRows(
-  userId: string,
-): Effect.Effect<readonly LaterRow[], HostedRefusal, DatabaseServices> {
-  return hostedStoreOrUnavailable(readLaterRows(userId));
-}

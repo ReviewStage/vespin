@@ -1,5 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { memberQueries } from "@repo/database/core/scoped-db";
 import {
   agentReadableBy,
   agentVisibleTo,
@@ -156,10 +157,12 @@ export interface TaskSubject {
   readonly agents: SQL;
 }
 
-export function subjectStatements(userId: string, reached: SQL, subject: TaskSubject) {
+export function subjectStatements(userId: string, subject: TaskSubject) {
+  const db = memberQueries(userId);
+
   return {
-    tasks: tasksStatement(userId, reached, subject.tasks),
-    agents: agentsStatement(userId, subject.agents),
+    tasks: tasksStatement(db, userId, subject.tasks),
+    agents: agentsStatement(db, userId, subject.agents),
   };
 }
 
@@ -229,7 +232,7 @@ export function subjectDelta<Params extends { readonly userId: string }>(
     withheld: ({ userId }: Params, moved: SyncMoved, reached: SQL) =>
       unseenSubject(userId, reached, moved),
     statements: (params: Params, moved: SyncMoved, reached: SQL) =>
-      subjectStatements(params.userId, reached, movedSubject(movingOf(params, reached), moved)),
+      subjectStatements(params.userId, movedSubject(movingOf(params, reached), moved)),
   };
 }
 

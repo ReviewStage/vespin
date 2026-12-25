@@ -348,6 +348,20 @@ test("a kept store's size travels as megabytes on a rung and its evictions as a 
   );
 });
 
+test("a held client switch travels only a rung of how many writes were queued", () => {
+  const held = {
+    name: PRODUCT_EVENT.CLIENT_SWITCH_HELD,
+    at: AT,
+    properties: { [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: 2 },
+  };
+
+  assert.deepEqual(productEventFromWire(held), held);
+  assert.equal(
+    productEventFromWire({ ...held, properties: { [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: 3 } }),
+    undefined,
+  );
+});
+
 test("a launch's load travels its held thread and its one-by-one reads as counts and times on rungs, never raw, and nothing else", () => {
   assert.equal(productLoadCount(0), 0);
   assert.equal(productLoadCount(2), 1);

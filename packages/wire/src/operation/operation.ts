@@ -1,4 +1,5 @@
 import type { Schema } from "effect";
+import type { HostedApiError } from "../hosted-api-error.js";
 import type { HttpMethod } from "../json.js";
 
 export const OPERATION_KIND = {
@@ -19,6 +20,12 @@ export const OPERATION_SCOPE = {
 } as const;
 
 type OperationScope = (typeof OPERATION_SCOPE)[keyof typeof OPERATION_SCOPE];
+
+export const OPERATION_STRUCTURE = {
+  DETAILED: "detailed",
+} as const;
+
+type OperationStructure = (typeof OPERATION_STRUCTURE)[keyof typeof OPERATION_STRUCTURE];
 
 type OperationSchema = Schema.Codec<unknown, unknown>;
 
@@ -50,6 +57,11 @@ interface OperationDeclaration {
   readonly path: `/${string}`;
   readonly input: OperationSchema;
   readonly output: OperationSchema;
+  readonly inputStructure?: OperationStructure;
+  readonly outputStructure?: OperationStructure;
+  readonly successStatus?: number;
+  readonly bodyCapBytes?: number;
+  readonly refuses?: readonly HostedApiError[];
   readonly expose?: OperationExposure;
 }
 

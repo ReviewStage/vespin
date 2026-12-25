@@ -27,7 +27,7 @@
     display: none;
   }
 
-  .ui-collection-page-filters > [data-slot="input"],
+  .ui-collection-page-filters > .ui-tf,
   .ui-collection-page-filters > .ui-search-field {
     flex: 0 1 240px;
     min-width: 0;

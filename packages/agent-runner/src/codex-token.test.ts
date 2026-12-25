@@ -16,11 +16,11 @@ const asked = (answer: (tries: number) => Response) =>
       return answer(tries);
     });
 
-    const asking = yield* askPlanTokens("https://app.test/token", Redacted.make("bearer")).pipe(
-      Effect.provide(http),
-      Effect.result,
-      Effect.forkScoped,
-    );
+    const asking = yield* askPlanTokens(
+      "https://app.test/token",
+      Redacted.make("bearer"),
+      false,
+    ).pipe(Effect.provide(http), Effect.result, Effect.forkScoped);
 
     for (let second = 0; second < 15; second += 1) yield* TestClock.adjust("1 second");
 
