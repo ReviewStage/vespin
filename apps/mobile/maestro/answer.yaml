@@ -187,6 +187,8 @@ env:
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - assertVisible: "Select all"
+- tapOn: "Copy code"
+- assertNotVisible: ".*your registrar\\., ticked"
 - tapOn: ".*Add the three DNS records.*"
 - assertVisible: ".*your registrar\\., ticked"
 - waitForAnimationToEnd

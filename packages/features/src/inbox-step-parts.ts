@@ -1,35 +1,41 @@
 import { markdownTree } from "./markdown-tree.js";
 
-interface StepFence {
-  readonly code: string;
-  readonly lang: string | undefined;
-}
+export const STEP_PART = { WORDS: "words", FENCE: "fence" } as const;
+
+export type StepPart =
+  | { readonly kind: typeof STEP_PART.WORDS; readonly words: string }
+  | {
+      readonly kind: typeof STEP_PART.FENCE;
+      readonly code: string;
+      readonly lang: string | undefined;
+    };
 
 type StepPartsResult = {
-  readonly say: string;
-  readonly fences: readonly StepFence[];
+  readonly lead: string | undefined;
+  readonly rest: readonly StepPart[];
 };
 
+function wordsPart(run: string): readonly StepPart[] {
+  const words = run.trim();
+
+  return words === "" ? [] : [{ kind: STEP_PART.WORDS, words }];
+}
+
 export function stepParts(step: string): StepPartsResult {
-  const fences = markdownTree(step).children.filter(
-    (node): node is Extract<typeof node, { type: "code" }> => node.type === "code",
-  );
+  const parts: StepPart[] = [];
+  let read = 0;
 
-  const ends = [
-    0,
-    ...fences.flatMap((fence) => [
-      fence.position?.start.offset ?? 0,
-      fence.position?.end.offset ?? 0,
-    ]),
-    step.length,
-  ];
+  for (const node of markdownTree(step).children) {
+    if (node.type !== "code") continue;
+    parts.push(...wordsPart(step.slice(read, node.position?.start.offset)));
+    parts.push({ kind: STEP_PART.FENCE, code: node.value, lang: node.lang ?? undefined });
+    read = node.position?.end.offset ?? step.length;
+  }
 
-  const runs = Array.from({ length: ends.length / 2 }, (_, at) =>
-    step.slice(ends[2 * at], ends[2 * at + 1]).trim(),
-  );
+  parts.push(...wordsPart(step.slice(read)));
+  const [first, ...rest] = parts;
 
-  return {
-    say: runs.filter((run) => run !== "").join("\n\n"),
-    fences: fences.map((fence) => ({ code: fence.value, lang: fence.lang ?? undefined })),
-  };
+  return first?.kind === STEP_PART.WORDS
+    ? { lead: first.words, rest }
+    : { lead: undefined, rest: parts };
 }

@@ -140,12 +140,6 @@ export function cardChoice(option: InboxOption, doors: OptionMediaDoors): Choice
   return { label: option.label, detail: option.detail, media };
 }
 
-export function stepOf(step: string, at: number): AskStep {
-  const { say, fences } = stepParts(step);
-
-  return { words: say === "" ? unnamedStep(at) : say, code: fences.map((fence) => fence.code) };
-}
-
 export function cardFields(
   fields: readonly InboxField[],
   draft: InboxDraft,
@@ -165,8 +159,14 @@ export function cardFields(
   });
 }
 
-function doSteps(ask: InboxDoAsk, title: string): readonly AskStep[] {
-  return ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf);
+function stepOf(step: string, at: number): AskStep {
+  const { lead, rest } = stepParts(step);
+
+  return { words: lead ?? unnamedStep(at), rest };
+}
+
+export function doSteps(ask: InboxDoAsk, title: string): readonly AskStep[] {
+  return ask.steps.length === 0 ? [{ words: title, rest: [] }] : ask.steps.map(stepOf);
 }
 
 const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;

@@ -28,11 +28,11 @@ import {
   onGeometryChange,
   padding,
   textFieldStyle,
-  textSelection,
 } from "@expo/ui/swift-ui/modifiers";
 import { stepsDoneWords } from "@repo/features/inbox-ask-words";
 import { ALL_STEPS, type AllSteps } from "@repo/features/inbox-draft";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
+import { STEP_PART, type StepPart } from "@repo/features/inbox-step-parts";
 import {
   answerOfBoolean,
   BOOLEAN_ANSWER,
@@ -51,7 +51,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
 import { RecommendedTag } from "./ask-recommended-tag.js";
@@ -62,7 +62,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { heldValue, useHeldValue } from "./held-value.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
-import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
+import { FenceCard, MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
 import { replayPrivate } from "./replay-private.js";
 import { useSteppedBack } from "./stepped-back.js";
@@ -76,6 +76,8 @@ const ROW_SIDE = { BARE: 0, CARDED: CARD_SIZE.PADDING } as const;
 const ROW_VERTICAL = ROW_INSET.VERTICAL;
 
 const OPEN_ASK_CARD_ID = "open-ask-card";
+
+const styles = StyleSheet.create({ stepParts: { gap: SPACE.S3 } });
 
 const OPENS_THREAD_HINT = "Opens the thread";
 
@@ -118,12 +120,6 @@ export function useRowMarkWidth(mark: RowMark, fallback: number) {
   );
 
   return { width, measure };
-}
-
-function useWordsInset() {
-  const side = useContext(AskRowSide);
-
-  return { BARE: side, MARKED: side + MARK_SIZE.LEAD + GLYPH_GAP.ROW };
 }
 
 function CardDivider({ inset }: { readonly inset: number }) {
@@ -176,7 +172,7 @@ export type AskAct = {
 
 export type AskStep = {
   readonly words: string;
-  readonly code: readonly string[];
+  readonly rest: readonly StepPart[];
 };
 
 export function AskRows({
@@ -406,26 +402,6 @@ export function HeadedAsk({
   );
 }
 
-function StepCode({ code }: { readonly code: string }) {
-  const rowPadding = useAskRowPadding();
-  const wordsInset = useWordsInset();
-  const colors = useColors();
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
-        foregroundStyle(colors.TEXT_BODY),
-        textSelection(true),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        padding({ leading: wordsInset.MARKED, bottom: rowPadding.vertical }),
-      ]}
-    >
-      {code}
-    </Text>
-  );
-}
-
 function TickMark({ all }: { readonly all: AllSteps }) {
   const colors = useColors();
 
@@ -493,14 +469,14 @@ function StepRow({
   repository,
   onOpenLink,
 }: {
-  readonly step: string;
+  readonly step: AskStep;
   readonly ticked: boolean;
   readonly onPress: (() => void) | undefined;
   readonly repository: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
 }) {
   const rowPadding = useAskRowPadding();
-  const heard = linkLabels(step);
+  const heard = linkLabels(step.words);
   const stepped = useSteppedBack();
   const heardAs = accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard);
   const tick = useRowMarkWidth(ROW_MARK.TICK, MARK_SIZE.LEAD);
@@ -525,14 +501,22 @@ function StepRow({
       )}
       <HostedRoomInset inset={rowPadding.horizontal * 2 + GLYPH_GAP.ROW + tick.width}>
         <HostedViews matchContents={{ vertical: true }}>
-          <Pressable accessible={false} onPress={onPress}>
-            <Markdown
-              words={step}
-              look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
-              repository={repository}
-              onOpenLink={onOpenLink}
-            />
-          </Pressable>
+          <View style={styles.stepParts}>
+            {[{ kind: STEP_PART.WORDS, words: step.words }, ...step.rest].map((part, at) =>
+              part.kind === STEP_PART.WORDS ? (
+                <Pressable key={at} accessible={false} onPress={onPress}>
+                  <Markdown
+                    words={part.words}
+                    look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
+                    repository={repository}
+                    onOpenLink={onOpenLink}
+                  />
+                </Pressable>
+              ) : (
+                <FenceCard key={at} language={part.lang} code={part.code} onOpenLink={onOpenLink} />
+              ),
+            )}
+          </View>
         </HostedViews>
       </HostedRoomInset>
     </HStack>
@@ -583,18 +567,14 @@ export function StepList({
           }
         >
           {steps.map((step, index) => (
-            <VStack key={index} alignment="leading" spacing={0}>
-              <StepRow
-                step={step.words}
-                ticked={ticked.includes(index)}
-                onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
-                repository={repository}
-                onOpenLink={onOpenLink}
-              />
-              {step.code.map((code, at) => (
-                <StepCode key={at} code={code} />
-              ))}
-            </VStack>
+            <StepRow
+              key={index}
+              step={step}
+              ticked={ticked.includes(index)}
+              onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
+              repository={repository}
+              onOpenLink={onOpenLink}
+            />
           ))}
         </AskRows>
       )}
@@ -738,7 +718,7 @@ function OptionRows({
   readonly picked: string | undefined;
   readonly onPick: (option: string | undefined) => void;
 }) {
-  const wordsInset = useWordsInset();
+  const wordsInset = useContext(AskRowSide);
   const rowPadding = useAskRowPadding();
   const colors = useColors();
 
@@ -754,7 +734,7 @@ function OptionRows({
       </VStack>
       {options.map((option, index) => (
         <Fragment key={option}>
-          {index === 0 ? null : <CardDivider inset={wordsInset.BARE} />}
+          {index === 0 ? null : <CardDivider inset={wordsInset} />}
           <SelectOptionRow
             option={option}
             recommended={option === field.recommended}

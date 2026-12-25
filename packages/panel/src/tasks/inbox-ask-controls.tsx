@@ -32,7 +32,7 @@ import {
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
-import { stepParts } from "@repo/features/inbox-step-parts";
+import { STEP_PART, stepParts } from "@repo/features/inbox-step-parts";
 import {
   answeredAsk,
   answerOfBoolean,
@@ -636,21 +636,29 @@ function StepBox({
 }): React.JSX.Element {
   const openLink = useOpenLink();
   const link = useMentionLink();
-  const { say, fences } = stepParts(step);
+  const { lead, rest } = stepParts(step);
+
+  const said = (words: string) => (
+    <ReplayPrivate>
+      <MarkdownMessage words={words} inline link={link} openLink={openLink} />
+    </ReplayPrivate>
+  );
 
   const detail =
-    fences.length === 0 ? undefined : (
+    rest.length === 0 ? undefined : (
       <Stack gap={GAP.CONTROL}>
-        {fences.map((fence, place) => (
+        {rest.map((part, place) => (
           <Fragment key={place}>
-            {draftKindOf(fence.lang ?? "") === undefined ? (
+            {part.kind === STEP_PART.WORDS ? (
+              said(part.words)
+            ) : draftKindOf(part.lang ?? "") === undefined ? (
               <CodeCard
-                title={fence.lang ?? STEP_CODE_TITLE}
-                code={fence.code}
+                title={part.lang ?? STEP_CODE_TITLE}
+                code={part.code}
                 copy={copyThroughShell}
               />
             ) : (
-              <DraftFence language={fence.lang} code={fence.code} />
+              <DraftFence language={part.lang} code={part.code} />
             )}
           </Fragment>
         ))}
@@ -665,13 +673,7 @@ function StepBox({
       onChange={() => onChange?.()}
       detail={detail}
     >
-      {say === "" ? (
-        unnamedStep(at)
-      ) : (
-        <ReplayPrivate>
-          <MarkdownMessage words={say} inline link={link} openLink={openLink} />
-        </ReplayPrivate>
-      )}
+      {lead === undefined ? unnamedStep(at) : said(lead)}
     </Checkbox>
   );
 }

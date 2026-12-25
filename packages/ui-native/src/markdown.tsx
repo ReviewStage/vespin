@@ -1,6 +1,7 @@
 import { CHIP_REACH, type ChipReach, reachedChipName } from "@repo/features/chip-reach";
-import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
+import { CODE_ROW, type CodeRow, type FenceRow, fenceTitle } from "@repo/features/code-fence";
 import { readerZone } from "@repo/features/date-mention";
+import { draftKindOf, readDraft } from "@repo/features/draft-text";
 import { entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
@@ -44,6 +45,7 @@ import { chipStanding } from "./chip-standing-model.js";
 import { type ChipWithin, chipWithin } from "./chip-within-model.js";
 import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
+import { COPY_BAR_PADDING, CopyPress } from "./copy-press.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { type ExcerptRow, excerptGutter, excerptRowHeard } from "./diff-excerpt-model.js";
 import { DraftCard } from "./draft-card.js";
@@ -53,6 +55,7 @@ import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
 import {
   HeldMenu,
   PictureSetProvider,
+  useCopyWords,
   useKeptActs,
   useLeadActs,
   usePicturesView,
@@ -186,6 +189,20 @@ const styles = StyleSheet.create({
   },
   wellLines: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
   wellTitle: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingBottom: SPACE.S1 },
+  codeCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS_OFF_GRID.BLOCK,
+    overflow: "hidden",
+  },
+  codeBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: SPACE_OFF_GRID.S2_5,
+    paddingVertical: COPY_BAR_PADDING,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  codeBarTitle: { flex: 1 },
+  codeCardLines: { padding: SPACE_OFF_GRID.S2_5 },
   rows: { alignSelf: "flex-start", minWidth: "100%" },
   codeRow: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
   excerptRow: { flexDirection: "row", borderLeftWidth: MARK_SIZE.CHANGE_BAR },
@@ -1234,6 +1251,53 @@ function CodeView({
         </SidewaysScroll>
       )}
     </View>
+  );
+}
+
+const COPY_CODE = "code";
+
+function CodeCard({ language, code }: { readonly language: string; readonly code: string }) {
+  const colors = useColors();
+  const copyWords = useCopyWords();
+  const edge = { borderColor: colors.CHIP_EDGE };
+
+  return (
+    <View style={[styles.codeCard, edge, { backgroundColor: colors.WELL }]}>
+      <View style={[styles.codeBar, edge]}>
+        <Text style={[styles.codeBarTitle, { fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }]}>
+          {fenceTitle(language)}
+        </Text>
+        {copyWords === undefined ? null : (
+          <CopyPress what={COPY_CODE} onCopy={(onCopied) => copyWords(code, onCopied)} />
+        )}
+      </View>
+      <SidewaysScroll ground={colors.WELL} lines={styles.codeCardLines}>
+        <Text
+          selectable
+          style={{ fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.TIME, color: colors.TEXT }}
+        >
+          {code}
+        </Text>
+      </SidewaysScroll>
+    </View>
+  );
+}
+
+export function FenceCard({
+  language = "",
+  code,
+  onOpenLink,
+}: {
+  readonly language?: string | undefined;
+  readonly code: string;
+  readonly onOpenLink: (address: string) => void;
+}) {
+  const kind = draftKindOf(language);
+
+  return kind === undefined ? (
+    <CodeCard language={language} code={code} />
+  ) : (
+    <DraftCard draft={readDraft(kind, code)} onOpenLink={onOpenLink} />
   );
 }
 

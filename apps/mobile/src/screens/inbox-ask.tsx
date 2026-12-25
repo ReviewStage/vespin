@@ -84,6 +84,7 @@ import {
   DICTATION_PHASE,
   DockChips,
   type DroppedPictures,
+  doSteps,
   GLYPH,
   HeadedAsk,
   HeldAsk,
@@ -93,7 +94,6 @@ import {
   SettledAskCard,
   StepList,
   SteppedBack,
-  stepOf,
   type ThreadAsking,
   type ThreadMessage,
   UndeliveredReply as UndeliveredAnswer,
@@ -356,7 +356,7 @@ function AskControls({
   if (ask.type === INBOX_ASK.DO) {
     return (
       <StepList
-        steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
+        steps={doSteps(ask, title)}
         ticked={shownTicks(ask, draft)}
         all={allStepsTicked(ask, draft)}
         onToggle={(at) => onDraft(withTick(ask, draft, at))}
