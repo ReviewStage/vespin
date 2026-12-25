@@ -588,26 +588,23 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "servers are allowed by its current owner alone, and start empty for the next one",
+        "servers are allowed by its current owner alone, and the next one starts with none chosen",
         () =>
           Effect.gen(function* () {
             const { manager, creator, invited, others } = yield* openTeam;
+            const allowed = readManagerServers(manager.id);
 
-            const allowed = Effect.map(readManagerServers(manager.id), (servers) =>
-              Option.getOrThrow(servers),
-            );
-
-            expect(yield* allowed).toEqual([]);
+            expect(yield* allowed).toEqual(Option.none());
 
             for (const userId of [invited, ...others]) {
               expect(yield* allowManagerServers(userId, manager.id, ["linear"])).toBe(false);
             }
 
             expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(true);
-            expect(yield* allowed).toEqual(["linear"]);
+            expect(yield* allowed).toEqual(Option.some(["linear"]));
 
             yield* removeManagerMember(creator, manager.id, creator);
-            expect(yield* allowed).toEqual([]);
+            expect(yield* allowed).toEqual(Option.none());
             expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(false);
             expect(yield* allowManagerServers(invited, manager.id, ["linear"])).toBe(true);
           }),
@@ -813,6 +810,10 @@ it.layer(getTestDB())(
           yield* savedBy(creator, manager.id);
           yield* allowManagerServers(creator, manager.id, ["linear"]);
 
+          const started = { id: coder, kind: AGENT_KIND.CODER, taskId: under.id };
+          expect(yield* readServersOverAgent(creator, started)).toEqual(Option.some(["linear"]));
+          expect(yield* readServersOverAgent(invited, started)).toEqual(Option.none());
+
           const refused = yield* Effect.flip(makeManagerPublic(teammate, manager.id));
           expect(refused._tag).toBe("ManagerNotMadePublic");
           yield* makeManagerPublic(invited, manager.id);
@@ -857,20 +858,23 @@ it.layer(getTestDB())(
             }),
           ).toEqual(Option.some(["linear"]));
 
-          const started = { id: coder, kind: AGENT_KIND.CODER, taskId: under.id };
           expect(yield* readServersOverAgent(creator, started)).toEqual(Option.some(["linear"]));
           expect(yield* readServersOverAgent(teammate, started)).toEqual(Option.none());
         }),
       );
 
-      it.effect("allows none of its owner's servers where none was chosen", () =>
+      it.effect("holds no list where its owner chose none, public, private, or handed over", () =>
         Effect.gen(function* () {
-          const { manager, creator, workspace } = yield* openTeam;
-          const shared = yield* openManagerAgent(creator, workspace);
-          yield* makeManagerPublic(creator, manager.id);
+          const { manager, creator, invited } = yield* openTeam;
 
-          expect(yield* readManagerServers(manager.id)).toEqual(Option.some([]));
-          expect(yield* readManagerServers(shared.id)).toEqual(Option.none());
+          yield* makeManagerPublic(creator, manager.id);
+          expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
+
+          yield* makeManagerPrivate(creator, manager.id);
+          expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
+
+          expect(Option.isSome(yield* handOverManager(creator, manager.id, invited))).toBe(true);
+          expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
         }),
       );
 

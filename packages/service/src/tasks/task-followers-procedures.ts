@@ -1,5 +1,7 @@
+import { hostedOperations } from "@repo/features/contract";
 import { pathUuid, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   addTaskFollowerAsked,
   followerMachinesAsked,
@@ -16,28 +18,28 @@ export interface TaskFollowersProcedureSeams {
 export function taskFollowersProcedures(seams: TaskFollowersProcedureSeams) {
   const followers = hosted.taskFollowers.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    follow: followers.follow.effect(function* ({ input, context }) {
-      return yield* followTaskAsked(context.db, yield* pathUuid(input.id));
+  return followers.router({
+    follow: handle(hostedOperations["taskFollowers.follow"], function* ({ input, db }) {
+      return yield* followTaskAsked(db, yield* pathUuid(input.id));
     }),
-    unfollow: followers.unfollow.effect(function* ({ input, context }) {
-      return yield* unfollowTaskAsked(context.db, yield* pathUuid(input.id));
+    unfollow: handle(hostedOperations["taskFollowers.unfollow"], function* ({ input, db }) {
+      return yield* unfollowTaskAsked(db, yield* pathUuid(input.id));
     }),
-    setMachines: followers.setMachines.effect(function* ({ input, context }) {
+    setMachines: handle(hostedOperations["taskFollowers.setMachines"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.params.id);
 
-      return yield* setFollowerMachinesAsked(context.db, taskId, input.body.machines);
+      return yield* setFollowerMachinesAsked(db, taskId, input.body.machines);
     }),
-    add: followers.add.effect(function* ({ input, context }) {
+    add: handle(hostedOperations["taskFollowers.add"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.params.id);
 
-      return yield* addTaskFollowerAsked(context.db, taskId, input.body.userId);
+      return yield* addTaskFollowerAsked(db, taskId, input.body.userId);
     }),
-    machines: followers.machines.effect(function* ({ input, context }) {
-      return yield* followerMachinesAsked(context.db, yield* pathUuid(input.id));
+    machines: handle(hostedOperations["taskFollowers.machines"], function* ({ input, db }) {
+      return yield* followerMachinesAsked(db, yield* pathUuid(input.id));
     }),
-    remove: followers.remove.effect(function* ({ input, context }) {
-      return yield* removeTaskFollowerAsked(context.db, yield* pathUuid(input.id), input.userId);
+    remove: handle(hostedOperations["taskFollowers.remove"], function* ({ input, db }) {
+      return yield* removeTaskFollowerAsked(db, yield* pathUuid(input.id), input.userId);
     }),
-  };
+  });
 }

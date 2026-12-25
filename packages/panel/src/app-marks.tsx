@@ -29,7 +29,7 @@ export const CONNECT_APP: Readonly<Record<ConnectAgent, ConnectApp>> = {
   },
   [CONNECT_AGENT.CURSOR]: {
     name: CONNECT_APP_NAME[CONNECT_AGENT.CURSOR],
-    mark: <ProviderMark provider={MARK_PROVIDER.CURSOR} />,
+    mark: <HarnessMark provider={MODEL_PROVIDER.CURSOR} />,
   },
   [CONNECT_AGENT.VS_CODE]: {
     name: CONNECT_APP_NAME[CONNECT_AGENT.VS_CODE],

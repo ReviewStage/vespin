@@ -145,7 +145,7 @@ const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
       organizationId: workspaceId,
       value: [`${mark} group`],
     });
-    yield* enrollOwnDevice(userId, {
+    yield* enrollOwnDevice(yield* memberDb(userId), {
       id: deviceId,
       version: "0.5.0",
       secretHash: `${mark} secret`,
@@ -175,8 +175,14 @@ const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
       },
       deviceId,
     );
-    yield* claimMachineCommand(userId, askedId, now, [MACHINE_COMMAND_KIND.SHELL], deviceId);
-    yield* postMachineAsk(userId, {
+    yield* claimMachineCommand(
+      yield* memberDb(userId),
+      askedId,
+      now,
+      [MACHINE_COMMAND_KIND.SHELL],
+      deviceId,
+    );
+    yield* postMachineAsk(yield* memberDb(userId), {
       id: askedId,
       deviceId,
       subject: { command: `echo ${mark}` },

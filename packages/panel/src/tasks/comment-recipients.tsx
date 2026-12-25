@@ -1,8 +1,7 @@
 import { type AddressedComment, commentRecipients } from "@repo/features/description-comment-model";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { cn, INLINE_REF_LOOK, InlineRef } from "@repo/ui";
+import { cn } from "@repo/ui";
 import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
-import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -127,13 +126,5 @@ export function ReviewTo({
         { words: summary },
       ]}
     />
-  );
-}
-
-export function ToGitHub(): React.JSX.Element {
-  return (
-    <ToLine>
-      <InlineRef look={INLINE_REF_LOOK.PILL} glyph={<GLYPH.OPEN_ON_GITHUB />} label="GitHub" />
-    </ToLine>
   );
 }

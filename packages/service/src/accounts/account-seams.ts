@@ -10,7 +10,7 @@ import {
 import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { Effect } from "effect";
-import { accountOffer } from "../agents/coder-host/agent-runtime-choice.js";
+import { accountFastOffer } from "../agents/coder-host/agent-runtime-choice.js";
 import { resolveHostedUserId } from "../auth/bearer.js";
 import type { AccountProcedureSeams } from "./account-procedures.js";
 
@@ -27,7 +27,7 @@ export function accountProcedureSeams(): AccountProcedureSeams {
     isWorkspaceMember,
     readCreatedAt: readAccountCreatedAt,
     readAccess: readAccountAccess,
-    accountOffer,
+    accountFastOffer,
     writePreferences: (userId, workspaceId, write) => {
       if (workspaceId !== undefined) return writeMemberPreferences(userId, workspaceId, write);
       const accountWide = accountWideWrite(write);

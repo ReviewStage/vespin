@@ -71,7 +71,6 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.SANDBOX_INSTABOX]: "experiment-sandbox-instabox",
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: "experiment-chief-of-staff-rounds",
   [EXPERIMENT.SUGGESTED_REPLIES]: "experiment-suggested-replies",
-  [EXPERIMENT.GROK_BUILD]: "experiment-grok-build",
   ...bySyncSwitch((family) => family.anchor),
 } as const satisfies Record<Experiment, string>;
 
@@ -160,7 +159,7 @@ export const ANCHORED_SETTING = {
     tier: SETTING_TIER.CLICK_ELSEWHERE,
   },
   [SETTINGS_SEARCH_ROW.API_KEY_CURSOR]: {
-    label: "Cursor key",
+    label: "Grok Build key",
     page: SETTINGS_PAGE.AGENTS,
     tier: SETTING_TIER.CLICK_ELSEWHERE,
   },

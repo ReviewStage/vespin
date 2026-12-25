@@ -30,7 +30,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import {
@@ -334,7 +334,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
             assert.ok(row !== undefined);
 
             const claimed = Option.getOrThrow(
-              yield* claimedDeviceAgentLine(userId, deviceId, row.id).pipe(
+              yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), row.id).pipe(
                 Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
               ),
             );

@@ -1,0 +1,90 @@
+import { Schema as EffectSchema } from "effect";
+import { HOSTED_API_ERROR } from "../hosted-api-error.js";
+import { HTTP_METHOD } from "../json.js";
+import { exactInput } from "../operation/exact-input.js";
+import { mutation, OPERATION_SCOPE, query } from "../operation/operation.js";
+import { workspaceIdSchema } from "../tasks/task-wire.js";
+import { WORKSPACE_INVITATION_PATH } from "./paths.js";
+import {
+  invitationOfferAnswerSchema,
+  invitationOfferQuerySchema,
+  WORKSPACE_INVITATIONS_QUERY,
+  workspaceInvitationAnswerSchema,
+  workspaceInvitationCancelSchema,
+  workspaceInvitationsAnswerSchema,
+  workspaceInviteBatchAnswerSchema,
+  workspaceInviteBatchRequestSchema,
+  workspaceInviteRequestSchema,
+} from "./workspace-invitations-wire.js";
+
+const CREATED_STATUS = 201;
+
+const BODY_BYTES = 1_024;
+const BATCH_BODY_BYTES = 32_768;
+
+const invitationsQuerySchema = EffectSchema.Struct({
+  [WORKSPACE_INVITATIONS_QUERY.WORKSPACE_ID]: workspaceIdSchema,
+});
+
+const SINCE = 36;
+
+export const workspaceInvitationOperations = [
+  query({
+    name: "workspaceInvitations.list",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: WORKSPACE_INVITATION_PATH.ALL,
+    input: invitationsQuerySchema,
+    output: workspaceInvitationsAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaceInvitations.invite",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_INVITATION_PATH.ALL,
+    input: exactInput(workspaceInviteRequestSchema),
+    output: workspaceInvitationAnswerSchema,
+    successStatus: CREATED_STATUS,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [
+      HOSTED_API_ERROR.NOT_FOUND,
+      HOSTED_API_ERROR.NOT_PERMITTED,
+      HOSTED_API_ERROR.ALREADY_INVITED,
+    ],
+  }),
+  mutation({
+    name: "workspaceInvitations.inviteBatch",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_INVITATION_PATH.BATCH,
+    input: exactInput(workspaceInviteBatchRequestSchema),
+    output: workspaceInviteBatchAnswerSchema,
+    successStatus: CREATED_STATUS,
+    bodyCapBytes: BATCH_BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaceInvitations.cancel",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_INVITATION_PATH.CANCEL,
+    input: exactInput(workspaceInvitationCancelSchema),
+    output: workspaceInvitationsAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  query({
+    name: "workspaceInvitations.offer",
+    scope: OPERATION_SCOPE.ACCOUNT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: WORKSPACE_INVITATION_PATH.OFFER,
+    input: invitationOfferQuerySchema,
+    output: invitationOfferAnswerSchema,
+  }),
+] as const;

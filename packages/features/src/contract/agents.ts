@@ -1,5 +1,6 @@
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
+import { STOP_REFUSALS } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import {
   agentPermissionModeRequestSchema,
@@ -76,16 +77,6 @@ const sandboxProcedure = declaredProcedure.errors(refuses(...SANDBOX_REFUSALS));
 const shellProcedure = sandboxProcedure.errors(
   refuses(HOSTED_API_ERROR.AGENT_NOT_READY, HOSTED_API_ERROR.SANDBOX_STOPPED),
 );
-
-export const STOP_REFUSALS = [
-  HOSTED_API_ERROR.NOT_FOUND,
-  HOSTED_API_ERROR.NOT_PERMITTED,
-  HOSTED_API_ERROR.AGENT_NOT_READY,
-  HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE,
-  HOSTED_API_ERROR.AGENT_RETIRED,
-  HOSTED_API_ERROR.DEVICE_REMOVED,
-  HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
-] as const;
 
 const AGENT_STOP_REFUSALS = [
   HOSTED_API_ERROR.NOT_FOUND,

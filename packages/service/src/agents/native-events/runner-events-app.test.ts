@@ -1377,12 +1377,17 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a runner launched before an API key is replaced cannot mark the replacement key invalid when its turn opens after the replacement",
+    "a runner launched before an API key is replaced cannot mark the replacement key invalid when its turn opens after the replacement, and a later turn finished on the key verifies it",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
         yield* TestClock.setTime(1_000);
-        const agent = yield* agentOn(HARNESS.CLAUDE_CODE, ["Run the probe.", "Try again."]);
+
+        const agent = yield* agentOn(HARNESS.CLAUDE_CODE, [
+          "Run the probe.",
+          "Try again.",
+          "Once more.",
+        ]);
 
         const key = yield* saveProviderKey({
           userId: agent.userId,
@@ -1473,6 +1478,32 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         expect(afterFresh.map((row) => [row.sealedKey, row.status])).toEqual([
           ["sealed-new-key", PROVIDER_KEY_STATUS.INVALID],
+        ]);
+
+        yield* TestClock.setTime(6_000);
+        yield* post(
+          relaunched,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineIds[2] ?? "" },
+              { type: "result", subtype: "success", is_error: false },
+              { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one Claude Code or the runner emits, written in its JSON shape.
+            (message, index) => ({ sequence: 8 + index, message }) as RunnerEvent,
+          ),
+          RECORDED_LAUNCH + 1,
+        );
+
+        const afterFinished = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
+
+        expect(afterFinished.map((row) => [row.sealedKey, row.status])).toEqual([
+          ["sealed-new-key", PROVIDER_KEY_STATUS.VERIFIED],
         ]);
       }),
   );

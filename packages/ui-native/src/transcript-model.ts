@@ -26,6 +26,7 @@ import {
   callUsageLimit,
   computerAppsOf,
   cutPartText,
+  holdsOnlyNotices,
   isDelegation,
   isTodos,
   messageWords,
@@ -2451,7 +2452,7 @@ export function transcriptItems(
     const { startedAt, finishedAt } = message;
 
     const foot: readonly TranscriptItem[] =
-      moving || startedAt === undefined || finishedAt === undefined
+      moving || startedAt === undefined || finishedAt === undefined || holdsOnlyNotices(message)
         ? []
         : [
             {

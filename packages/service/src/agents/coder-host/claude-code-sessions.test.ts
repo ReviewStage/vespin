@@ -62,6 +62,7 @@ import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
+  deviceDb,
   getTestDB,
   joinManager,
   joinWorkspace,
@@ -1399,11 +1400,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           (yield* deliveredOpen(sessions, yield* writtenLine(agent, "Go."))).outcome,
           SESSION_SEND_OUTCOME.ACCEPTED,
         );
-        const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const [launch] = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
         assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
         const claimed = Option.getOrThrow(
-          yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+          yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), launch.id).pipe(
             Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
           ),
         );
@@ -1432,9 +1433,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED,
         });
 
-        const launchesWaiting = (yield* deviceAgentLinesWaiting(userId, deviceId)).filter(
-          (line) => line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
-        );
+        const launchesWaiting = (yield* deviceAgentLinesWaiting(
+          yield* deviceDb(userId, deviceId),
+        )).filter((line) => line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
         assert.deepEqual(launchesWaiting, []);
         yield* registerDevice(userId, {
@@ -1444,11 +1445,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           capabilities: [DEVICE_CAPABILITY.PERMISSION_MODES],
         });
         assert.equal((yield* asked()).outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        const relaunch = (yield* deviceAgentLinesWaiting(userId, deviceId)).at(-1);
+        const relaunch = (yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId))).at(-1);
         assert.ok(relaunch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH && relaunch.id !== launch.id);
 
         const reclaimed = Option.getOrThrow(
-          yield* claimedDeviceAgentLine(userId, deviceId, relaunch.id).pipe(
+          yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), relaunch.id).pipe(
             Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
           ),
         );
@@ -1523,11 +1524,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
 
-        const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const [launch] = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
         assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
         const claimed = Option.getOrThrow(
-          yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+          yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), launch.id).pipe(
             Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
           ),
         );
@@ -1589,11 +1590,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
             const sent = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Go."));
             assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-            const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+            const [launch] = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
             assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
             const claimed = Option.getOrThrow(
-              yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+              yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), launch.id).pipe(
                 Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
               ),
             );
@@ -1751,11 +1752,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
             if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) return { refused: sent.keyRefusal };
 
-            const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+            const [launch] = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
             assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
             const claimed = Option.getOrThrow(
-              yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+              yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), launch.id).pipe(
                 Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
               ),
             );
@@ -2711,7 +2712,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
 
-        const waiting = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const waiting = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
         expect(waiting.some((line) => line.kind === DEVICE_AGENT_LINE_KIND.FILES)).toBe(true);
         expect(blobs.objects.size).toBe(0);
       }),
@@ -4543,7 +4544,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
               userId,
               deviceId,
               () => Effect.void,
-              beatDevice(userId, deviceId),
+              beatDevice(yield* deviceDb(userId, deviceId)),
             );
             yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
           }).pipe(

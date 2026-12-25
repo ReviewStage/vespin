@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
-import { newestRuns, threadRuns } from "./thread-group-model.js";
+import { newestRuns, newLineFrom, threadRuns } from "./thread-group-model.js";
 
 const MINUTE = 60_000;
 
@@ -86,4 +86,15 @@ test("the first runs drawn reach back to the run holding the message a card open
     newestRuns(runs, 1, "a").map((run) => run.map(({ id }) => id)),
     [["a"], ["b"], ["c"]],
   );
+});
+
+test.each([
+  { newFrom: "opened", gap: false, drawn: undefined, where: "nothing stands above it" },
+  { newFrom: "second", gap: false, drawn: "second", where: "the thread is whole" },
+  { newFrom: "second", gap: true, drawn: undefined, where: "the first new may not be loaded" },
+  { newFrom: "third", gap: true, drawn: "third", where: "a loaded message stands above it" },
+])("the New line from $newFrom is drawn from $drawn where $where", ({ newFrom, gap, drawn }) => {
+  const messages = [{ id: "opened" }, { id: "second" }, { id: "third" }];
+
+  expect(newLineFrom(messages, newFrom, gap)).toBe(drawn);
 });

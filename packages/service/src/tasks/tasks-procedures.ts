@@ -38,7 +38,7 @@ import {
   AGENT_MACHINE,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
-import { TASK_START_STATUS } from "@repo/features/contract";
+import { hostedOperations, TASK_START_STATUS } from "@repo/features/contract";
 import { DESCRIPTION_EDIT_REFUSAL } from "@repo/features/description-edit";
 import {
   startRelationsOf,
@@ -75,6 +75,7 @@ import {
   savedReceiptMiddleware,
   writeReceiptMiddleware,
 } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
   DESCRIPTION_SAVE_STATUS,
@@ -345,8 +346,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
   return tasks.router({
     list: tasksServed.first,
 
-    create: tasks.create.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-      const { db, userId } = context;
+    create: handle(hostedOperations["tasks.create"], function* ({ input, db, userId }) {
       const { agent } = input;
       const organizationId = yield* startingWorkspace(seams, db, input.workspaceId);
 
@@ -412,11 +412,11 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
         status: TASK_START_STATUS.CREATED,
         body: committed === undefined ? answer : { ...answer, txid: committed },
       };
-    }),
+    }).use(writeReceiptMiddleware),
 
-    find: tasks.find.effect(function* ({ input, context }) {
+    find: handle(hostedOperations["tasks.find"], function* ({ input, db }) {
       const found = yield* hostedStoreOrUnavailable(
-        taskIdOfNumber(context.db, input.workspace, input.number),
+        taskIdOfNumber(db, input.workspace, input.number),
       );
 
       if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -424,9 +424,9 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       return { taskId: found.value };
     }),
 
-    open: tasks.open.effect(function* ({ input, context }) {
+    open: handle(hostedOperations["tasks.open"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
-      const opened = yield* hostedStoreOrUnavailable(readTask(context.db, taskId));
+      const opened = yield* hostedStoreOrUnavailable(readTask(db, taskId));
 
       if (Option.isNone(opened)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const { task, brief } = opened.value;
@@ -434,8 +434,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       return { task, ...(brief === undefined ? undefined : { brief }) };
     }),
 
-    update: tasks.update.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-      const { db, userId } = context;
+    update: handle(hostedOperations["tasks.update"], function* ({ input, db, userId }) {
       const taskId = yield* pathUuid(input.params.id);
       const { runsOn: _runsOn, ...asked } = input.body;
       const confirmed = yield* taskChangeAsked(db, taskId, asked);
@@ -450,10 +449,9 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       const { task: changed, txid } = task.value;
 
       return txid === undefined ? { task: changed } : { task: changed, txid };
-    }),
+    }).use(writeReceiptMiddleware),
 
-    block: tasks.block.effect(function* ({ input, context }) {
-      const { db } = context;
+    block: handle(hostedOperations["tasks.block"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.params.id);
       const written = yield* blockWritten(db, taskId, input.body);
 
@@ -466,8 +464,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       return txid === undefined ? { task: opened.value } : { task: opened.value, txid };
     }),
 
-    parent: tasks.parent.effect(function* ({ input, context }) {
-      const { db } = context;
+    parent: handle(hostedOperations["tasks.parent"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.params.id);
 
       const written = yield* Effect.catch(
@@ -481,8 +478,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       return txid === undefined ? { task: changed } : { task: changed, txid };
     }),
 
-    relation: tasks.relation.effect(function* ({ input, context }) {
-      const { db } = context;
+    relation: handle(hostedOperations["tasks.relation"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.params.id);
 
       const written = yield* Effect.catch(
@@ -499,19 +495,16 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       return txid === undefined ? { task: opened.value } : { task: opened.value, txid };
     }),
 
-    delete: tasks.delete.effect(function* ({ input, context }) {
+    delete: handle(hostedOperations["tasks.delete"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
-      const { txid } = yield* deleteTaskStoppingAgents(writer, context.db, taskId);
+      const { txid } = yield* deleteTaskStoppingAgents(writer, db, taskId);
 
       return { deleted: true as const, txid };
     }),
 
-    editDescription: tasks.editDescription.use(savedReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
+    editDescription: handle(hostedOperations["tasks.editDescription"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.params.id);
-      const saved = yield* saveDeveloperEdit(context.db, taskId, input.body);
+      const saved = yield* saveDeveloperEdit(db, taskId, input.body);
 
       switch (saved.status) {
         case DESCRIPTION_SAVE_STATUS.SAVED:
@@ -533,37 +526,40 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
 
           return yield* Effect.fail(EDIT_REFUSAL.get(saved.reason) ?? HOSTED_REFUSAL.UNAVAILABLE);
       }
-    }),
+    }).use(savedReceiptMiddleware),
 
     descriptionRevisions: taskHistoryServed.first,
 
-    descriptionRevision: tasks.descriptionRevision.effect(function* ({ input, context }) {
-      const taskId = yield* pathUuid(input.id);
+    descriptionRevision: handle(
+      hostedOperations["tasks.descriptionRevision"],
+      function* ({ input, db }) {
+        const taskId = yield* pathUuid(input.id);
 
-      const revision = yield* hostedStoreOrUnavailable(readRevision(context.db, taskId, input.seq));
+        const revision = yield* hostedStoreOrUnavailable(readRevision(db, taskId, input.seq));
 
-      if (Option.isNone(revision)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        if (Option.isNone(revision)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      return { revision: revision.value };
-    }),
+        return { revision: revision.value };
+      },
+    ),
 
-    restoreDescription: tasks.restoreDescription.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
-      const taskId = yield* pathUuid(input.id);
-      const restored = yield* restoreRevision(context.db, taskId, input.seq);
+    restoreDescription: handle(
+      hostedOperations["tasks.restoreDescription"],
+      function* ({ input, db }) {
+        const taskId = yield* pathUuid(input.id);
+        const restored = yield* restoreRevision(db, taskId, input.seq);
 
-      if (restored.status !== DESCRIPTION_SAVE_STATUS.SAVED) {
-        return yield* Effect.fail(
-          RESTORE_REFUSAL.get(restored.reason) ?? HOSTED_REFUSAL.UNAVAILABLE,
-        );
-      }
+        if (restored.status !== DESCRIPTION_SAVE_STATUS.SAVED) {
+          return yield* Effect.fail(
+            RESTORE_REFUSAL.get(restored.reason) ?? HOSTED_REFUSAL.UNAVAILABLE,
+          );
+        }
 
-      return {
-        task: restored.task,
-        ...(restored.txid === undefined ? undefined : { txid: restored.txid }),
-      };
-    }),
+        return {
+          task: restored.task,
+          ...(restored.txid === undefined ? undefined : { txid: restored.txid }),
+        };
+      },
+    ).use(writeReceiptMiddleware),
   });
 }

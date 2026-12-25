@@ -1,8 +1,10 @@
-import type {
-  AgentMovedMark,
-  CompactedNotice,
-  ConnectionLostNotice,
-  FolderFallbackNotice,
+import {
+  type AgentMovedMark,
+  CONNECTION_LOST_PROVIDER,
+  type CompactedNotice,
+  type ConnectionLostNotice,
+  type ConnectionLostProvider,
+  type FolderFallbackNotice,
 } from "@repo/wire/ui-messages";
 import { Schema } from "effect";
 import { DEVICE_VMS_UNAVAILABLE_WHY, deviceVmsUnavailableSchema } from "./device-agent-wire.js";
@@ -14,6 +16,13 @@ const AGENTS_MACHINE = "the agent's machine";
 const RUNNING_IN_A_FOLDER = "Running in a folder there.";
 
 const isVmsUnavailable = Schema.is(deviceVmsUnavailableSchema);
+
+const PROVIDER_NAME = {
+  [CONNECTION_LOST_PROVIDER.ANTHROPIC]: "Anthropic",
+  [CONNECTION_LOST_PROVIDER.OPENAI]: "OpenAI",
+  [CONNECTION_LOST_PROVIDER.CURSOR]: "Grok Build",
+  [CONNECTION_LOST_PROVIDER.GOOGLE]: "Google",
+} as const satisfies Record<ConnectionLostProvider, string>;
 
 const TOKENS = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
 
@@ -38,7 +47,7 @@ export function movedWords(to: string | undefined): string {
 }
 
 export function connectionLostWords(notice: ConnectionLostNotice): string {
-  return `Lost the connection to ${notice.provider}`;
+  return `Lost the connection to ${PROVIDER_NAME[notice.provider]}`;
 }
 
 export function connectionLostCaption(notice: ConnectionLostNotice, now: number): string {

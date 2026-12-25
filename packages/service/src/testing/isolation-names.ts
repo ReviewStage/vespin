@@ -1,6 +1,8 @@
 import { INBOX_APPROVAL_OPTION } from "@repo/features/inbox-wire";
 import { WORKSPACE_EXPERIMENT_LIST } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
+import { mp4Bytes } from "@repo/wire/testing";
+import { Base64 } from "effect/encoding";
 
 type Source = readonly [table: string, column: string];
 
@@ -218,6 +220,7 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["live.before", []],
   ["tasks.find.number", ["1"]],
   ["account.addSound.clip", ["data:audio/wav;base64,UklGRgQAAABXQVZF"]],
+  ["machineCommands.recording.mp4", [Base64.encode(mp4Bytes(4, 3))]],
   ["messages.chatReact.kind", ["+1"]],
   ["hosts.code", ["BCDF-GHJK"]],
   ["poll", []],

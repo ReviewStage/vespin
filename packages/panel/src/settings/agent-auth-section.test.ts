@@ -120,14 +120,14 @@ async function openCursorSettings() {
 
   const add = await vi.waitFor(() =>
     requireElement(
-      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Cursor"]'),
-      "Add to Cursor button",
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Grok Build"]'),
+      "Add to Grok Build button",
     ),
   );
 
   const cursor = requireElement(
     add.closest<HTMLElement>(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${SETTINGS_SECTION.CURSOR}"]`),
-    "Cursor settings",
+    "Grok Build settings",
   );
 
   cursor.checkVisibility = () => cursor.closest("[hidden]") === null;
@@ -952,7 +952,7 @@ test.each([
     await act(async () => button("Create").click());
     await vi.waitFor(() =>
       expect(container.textContent).toMatch(
-        /Claude.*Engineering.*Codex.*Builds.*…1234.*Gemini.*alice@example\.com.*Cursor/,
+        /Claude.*Engineering.*Codex.*Builds.*…1234.*Gemini.*alice@example\.com.*Grok Build/,
       ),
     );
     expect(button("Skip").disabled).toBe(false);
@@ -973,8 +973,8 @@ test.each([
     expect(onClose).not.toHaveBeenCalled();
 
     const cursor = requireElement(
-      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Cursor"]'),
-      "Add to Cursor",
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Grok Build"]'),
+      "Add to Grok Build",
     );
 
     act(() => cursor.click());
@@ -1015,7 +1015,7 @@ test.each([
       act(() => button("Cancel").click());
     }
 
-    expect(container.querySelector('[aria-label="Add to Cursor"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Add to Grok Build"]')).not.toBeNull();
     expect(button(complete ? "Continue" : "Skip").disabled).toBe(false);
   },
 );

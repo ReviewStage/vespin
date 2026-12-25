@@ -12,11 +12,23 @@
     "./effect": "./src/effect/index.js",
     "./host-ids": "./src/host-ids.js",
     "./later": "./src/later/index.js",
+    "./manager-members": "./src/manager-members/index.js",
+    "./media": "./src/media/index.js",
     "./operation": "./src/operation/index.js",
+    "./repository-pins": "./src/repository-pins/index.js",
+    "./task-files": "./src/task-files/index.js",
+    "./task-followers": "./src/task-followers/index.js",
+    "./task-sections": "./src/task-sections/index.js",
+    "./tasks": "./src/tasks/index.js",
     "./testing": "./src/testing/index.js",
     "./well-formed": "./src/well-formed.js",
     "./ui-messages": "./src/ui-messages/index.js",
-    "./wire-guard": "./src/wire-guard.js"
+    "./wire-guard": "./src/wire-guard.js",
+    "./workspace-environment": "./src/workspace-environment/index.js",
+    "./workspace-invitations": "./src/workspace-invitations/index.js",
+    "./workspace-sandbox-setup": "./src/workspace-sandbox-setup/index.js",
+    "./workspace-sandbox-size": "./src/workspace-sandbox-size/index.js",
+    "./workspaces": "./src/workspaces/index.js"
   },
   "types": "./src/index.ts",
   "scripts": {
@@ -29,7 +41,8 @@
     "@orpc/experimental-effect": "catalog:",
     "@orpc/openapi": "catalog:",
     "ai": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "fractional-indexing": "3.4.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",

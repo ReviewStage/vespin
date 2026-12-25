@@ -107,3 +107,14 @@ export function newestRuns<Message extends { readonly id: string }>(
 
   return start === 0 ? runs : runs.slice(start);
 }
+
+export function newLineFrom(
+  messages: readonly { readonly id: string }[],
+  newFrom: string | undefined,
+  gapAfterFirst: boolean,
+): string | undefined {
+  const [first, second] = messages;
+  const unplaced = newFrom === first?.id || (gapAfterFirst && newFrom === second?.id);
+
+  return unplaced ? undefined : newFrom;
+}

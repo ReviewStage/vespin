@@ -14,6 +14,7 @@ import { Schema, Struct } from "effect";
 import type { HostedApiError } from "../hosted-api-error.js";
 import { bodyCap } from "./body-cap.js";
 import type { OperationTable } from "./define-operations.js";
+import { type Navigable, navigableMeta } from "./navigable.js";
 import { type AnsweredOnce, isAnsweredOnce, type Operation } from "./operation.js";
 
 export type OperationInput<Entry extends Operation> = Entry extends {
@@ -30,14 +31,21 @@ type RefusedBy<Entry extends Operation> = Entry extends {
   ? Slug
   : never;
 
+type NavigatedAs<Entry extends Operation, Procedure> = Entry extends { readonly navigable: true }
+  ? Navigable<Procedure>
+  : Procedure;
+
 export type OperationProcedure<
   Entry extends Operation,
   Errors extends ErrorMap,
   Refusals extends HostedErrorMap,
-> = ProcedureContract<
-  OperationInput<Entry>,
-  StandardSchema<Entry["output"]["Type"], Entry["output"]["Encoded"]>,
-  MergedErrorMap<Errors, Pick<Refusals, RefusedBy<Entry>>>
+> = NavigatedAs<
+  Entry,
+  ProcedureContract<
+    OperationInput<Entry>,
+    StandardSchema<Entry["output"]["Type"], Entry["output"]["Encoded"]>,
+    MergedErrorMap<Errors, Pick<Refusals, RefusedBy<Entry>>>
+  >
 >;
 
 type ResourceOf<Name> = Name extends `${infer Resource}.${string}` ? Resource : never;
@@ -81,7 +89,8 @@ export function toProcedure<
   );
 
   const capped = bodyCapBytes === undefined ? routed : routed.meta(bodyCap(bodyCapBytes));
-  const answering = capped.output(Schema.flip(output));
+  const navigated = operation.navigable === true ? capped.meta(navigableMeta(true)) : capped;
+  const answering = navigated.output(Schema.flip(output));
 
   const procedure: AnyProcedureContract = input === undefined ? answering : answering.input(input);
 

@@ -438,10 +438,7 @@ const updateManagerPublic = SqlSchema.void({
         [
           db
             .update(agentTable)
-            .set({
-              visibility: VISIBILITY.PUBLIC,
-              allowedServers: sql`coalesce(${agentTable.allowedServers}, '[]'::jsonb)`,
-            })
+            .set({ visibility: VISIBILITY.PUBLIC })
             .where(eq(agentTable.id, managerId)),
           db
             .update(task)
@@ -486,7 +483,6 @@ const departed = Effect.fnUntraced(function* (
 
 const SERVERS_RESULT = Schema.Struct({
   allowedServers: Schema.NullOr(Schema.Array(Schema.String)),
-  visibility: Schema.Literals(Object.values(VISIBILITY)),
   ownerId: Schema.String,
 });
 
@@ -498,7 +494,6 @@ const findManagerServers = SqlSchema.findOneOption({
       db
         .select({
           allowedServers: agentTable.allowedServers,
-          visibility: agentTable.visibility,
           ownerId: agentTable.userId,
         })
         .from(agentTable)
@@ -514,7 +509,6 @@ const findTaskManagerServers = SqlSchema.findOneOption({
       db
         .select({
           allowedServers: agentTable.allowedServers,
-          visibility: agentTable.visibility,
           ownerId: agentTable.userId,
         })
         .from(task)
@@ -525,11 +519,8 @@ const findTaskManagerServers = SqlSchema.findOneOption({
 
 const serversChosen = ({
   allowedServers,
-  visibility,
 }: typeof SERVERS_RESULT.Type): Option.Option<readonly string[]> =>
-  visibility === VISIBILITY.PRIVATE
-    ? Option.some(allowedServers ?? [])
-    : Option.fromNullishOr(allowedServers);
+  Option.fromNullishOr(allowedServers);
 
 const updateAllowedServers = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -574,9 +565,7 @@ export function readServersOverAgent(
 
   return Effect.map(findTaskManagerServers(agent.taskId), (found) =>
     found.pipe(
-      Option.filter(
-        ({ visibility, ownerId }) => visibility === VISIBILITY.PRIVATE || ownerId === callerId,
-      ),
+      Option.filter(({ ownerId }) => ownerId === callerId),
       Option.flatMap(serversChosen),
     ),
   );

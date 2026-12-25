@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { readAgent, readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
@@ -12,7 +13,6 @@ import {
   claimRuntimeSession,
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
@@ -45,7 +45,6 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -64,7 +63,7 @@ import {
   localAgentRefused,
   repositoryNotReachable,
 } from "../../http/http-effect.js";
-import { ModelChoiceRefused, modelCatalogOf } from "../../providers/model-catalog.js";
+import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { agentUserAsk } from "../../testing/agent-user-command.js";
 import {
@@ -184,12 +183,6 @@ const withGemini = Layer.mergeAll(
     },
   ]),
 );
-
-const GROK = { model: "xai/grok-build", effort: "default" } as const;
-
-const withGrok = modelCatalogOf([
-  { id: GROK.model, name: "Grok Build", provider: MODEL_PROVIDER.XAI, efforts: [GROK.effort] },
-]);
 
 const ULTRAFAST = "openai/gpt-6.2-astra-ultrafast";
 
@@ -543,7 +536,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         yield* joinWorkspace(workspaceId, teammate);
         const studio = randomUUID();
         yield* registerDevice(teammate, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
-        yield* saveCommandDeviceSettings(teammate, studio, {
+        yield* saveCommandDeviceSettings(yield* memberDb(teammate), studio, {
           commandMode: MACHINE_COMMAND_MODE.ASK,
           alwaysAllowedApps: [],
         });
@@ -1083,31 +1076,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           [AGENT_DEFAULT_CHOICE.model, studio],
         );
       }),
-  );
-
-  it.effect("a Grok model is taken only in a workspace with Grok Build on", () =>
-    Effect.gen(function* () {
-      const owner = yield* openGithubUser();
-      const workspaceId = yield* openWorkspace(owner);
-      yield* connectAgentApiKeys(owner);
-
-      const accepted = Effect.result(
-        acceptedAgentChoice(owner, workspaceId, GROK).pipe(Effect.provide(withGrok)),
-      );
-
-      const off = yield* accepted;
-      yield* setWorkspaceExperiment({
-        organizationId: workspaceId,
-        experiment: EXPERIMENT.GROK_BUILD,
-        on: true,
-        by: owner,
-      });
-      const on = yield* accepted;
-
-      assert.ok(Result.isFailure(off));
-      assert.ok(off.failure instanceof ModelChoiceRefused);
-      assert.deepEqual(on, Result.succeed(GROK));
-    }),
   );
 
   it.effect(

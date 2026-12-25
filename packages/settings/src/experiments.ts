@@ -8,7 +8,6 @@ export const EXPERIMENT = {
   SANDBOX_INSTABOX: "sandbox-instabox",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
-  GROK_BUILD: "grok-build",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -133,15 +132,6 @@ export const EXPERIMENTS = [
       "After a Manager replies in a thread, suggest your likely next reply as gray text in the reply box. Press Tab to accept it.",
     owner: "Charles",
     since: "2026-12-20",
-  },
-  {
-    key: EXPERIMENT.GROK_BUILD,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: false,
-    name: "Grok Build",
-    detail: "Run agents on xAI's Grok models, with your own xAI API key.",
-    owner: "Dean",
-    since: "2026-12-25",
   },
 ] as const satisfies readonly ExperimentEntry[];
 

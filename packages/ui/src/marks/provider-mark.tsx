@@ -13,7 +13,6 @@ export const MARK_PROVIDER = {
   GOOGLE: "google",
   LINKEDIN: "linkedin",
   CLAUDE: "claude",
-  CURSOR: "cursor",
   GEMINI: "gemini",
   VS_CODE: "vsCode",
 } as const;
@@ -725,20 +724,6 @@ function ClaudeMark({ className }: MarkProps): React.JSX.Element {
   );
 }
 
-function CursorMark({ className }: MarkProps): React.JSX.Element {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 466.73 532.09"
-      fill="currentColor"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M457.43 125.94 244.42 2.96a22.13 22.13 0 0 0-22.12 0L9.3 125.94A18.6 18.6 0 0 0 0 142.05v247.99a18.6 18.6 0 0 0 9.3 16.11l213.01 122.98a22.13 22.13 0 0 0 22.12 0l213.01-122.98a18.6 18.6 0 0 0 9.3-16.11V142.05a18.6 18.6 0 0 0-9.3-16.11h-.01m-13.38 26.05L238.42 508.15c-1.39 2.4-5.06 1.42-5.06-1.36V273.58c0-4.66-2.49-8.97-6.53-11.31L24.87 145.67c-2.4-1.39-1.42-5.06 1.36-5.06h411.26a7.6 7.6 0 0 1 6.57 11.39h-.01Z" />
-    </svg>
-  );
-}
-
 function VsCodeMark({ className }: MarkProps): React.JSX.Element {
   const id = useId();
 
@@ -790,8 +775,6 @@ export function ProviderMark({
       return <GoogleMark className={className} />;
     case MARK_PROVIDER.CLAUDE:
       return <ClaudeMark className={className} />;
-    case MARK_PROVIDER.CURSOR:
-      return <CursorMark className={className} />;
     case MARK_PROVIDER.GEMINI:
       return <GeminiSpark className={className} />;
     case MARK_PROVIDER.VS_CODE:

@@ -157,7 +157,7 @@ import {
   type AccountKeyRows,
   AgentApiKeyUnreadable,
   AgentCredentialMissing,
-  accountOffer,
+  accountFastOffer,
   agentMachineChoice,
   LocalAgentRefused,
   localAgentRuntimeChoice,
@@ -309,7 +309,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     { concurrency: READ_CONCURRENCY },
   );
 
-  const accountOffered = yield* hostedStoreOrUnavailable(accountOffer(userId, workspaceId, keys));
+  const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, workspaceId, keys));
 
   const cursorRead = cursorWanted(preferences?.agent);
 
@@ -317,7 +317,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     ? yield* (yield* CursorModelCatalog).forAccount(userId, workspaceId)
     : [];
 
-  const accountListed = withCursorModels(offeredToAccount(read, accountOffered), cursorModels);
+  const accountListed = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
   const listed = persistent ? accountListed : withoutPersistent(accountListed);
 
   const offered = yield* hostedStoreOrUnavailable(
@@ -942,7 +942,7 @@ const ownDeviceOf = Effect.fnUntraced(function* (
     );
   }
 
-  if (yield* hostedStoreOrUnavailable(hostRemoved(userId, device.id))) {
+  if (yield* hostedStoreOrUnavailable(hostRemoved(yield* memberDb(userId), device.id))) {
     return yield* Effect.fail(HOSTED_REFUSAL.DEVICE_REMOVED);
   }
 

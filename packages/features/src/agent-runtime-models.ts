@@ -262,7 +262,7 @@ function providerName(provider: ModelProvider | undefined): string {
 
   if (provider === MODEL_PROVIDER.OPENAI) return "GPT";
 
-  if (provider === MODEL_PROVIDER.CURSOR) return "Cursor";
+  if (provider === MODEL_PROVIDER.CURSOR) return "Grok Build";
 
   return "its provider's";
 }

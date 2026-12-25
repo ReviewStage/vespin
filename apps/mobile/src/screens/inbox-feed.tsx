@@ -955,7 +955,7 @@ function chatPictureMedia(
       };
 }
 
-function chatPictures(
+export function chatPictures(
   placed: ReturnType<typeof chatCardPictures>,
   refOf: ReturnType<typeof usePictures>["refOf"],
   retry: ReturnType<typeof usePictures>["retry"],

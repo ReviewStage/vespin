@@ -61,6 +61,7 @@ interface OperationDeclaration {
   readonly outputStructure?: OperationStructure;
   readonly successStatus?: number;
   readonly bodyCapBytes?: number;
+  readonly navigable?: true;
   readonly refuses?: readonly HostedApiError[];
   readonly expose?: OperationExposure;
 }

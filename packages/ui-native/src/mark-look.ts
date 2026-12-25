@@ -20,9 +20,8 @@ export type AgentTileLook = (typeof AGENT_TILE_LOOK)[keyof typeof AGENT_TILE_LOO
 export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.ANTHROPIC]: "ClaudeMark",
   [MODEL_PROVIDER.OPENAI]: "OpenAIMark",
-  [MODEL_PROVIDER.CURSOR]: "CursorMark",
+  [MODEL_PROVIDER.CURSOR]: "GrokMark",
   [MODEL_PROVIDER.GOOGLE]: "GeminiMark",
-  [MODEL_PROVIDER.XAI]: "ClaudeMark",
 } as const satisfies Record<ModelProvider, string>;
 
 export const HARNESS_MARK_TEMPLATE = {
@@ -30,7 +29,6 @@ export const HARNESS_MARK_TEMPLATE = {
   [MODEL_PROVIDER.OPENAI]: true,
   [MODEL_PROVIDER.CURSOR]: true,
   [MODEL_PROVIDER.GOOGLE]: false,
-  [MODEL_PROVIDER.XAI]: false,
 } as const satisfies Record<ModelProvider, boolean>;
 
 export function harnessMarkInk(harness: ModelProvider, ink: string): string | undefined {
