@@ -54,7 +54,7 @@ const SUDO_LOG_CLEAR: CommandAsk = {
 
 const CLEAR_STDERR_CHARS = 500;
 
-const NOT_CLEARED = "the sandbox's credentials were not cleared before its snapshot";
+const NOT_CLEARED = "the sandbox's credentials and system log were not cleared before its snapshot";
 
 const BARRIER_HELD = "a credential write in the sandbox held its lock past the clear's wait";
 
