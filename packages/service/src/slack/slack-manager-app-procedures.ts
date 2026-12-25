@@ -24,6 +24,7 @@ import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect
 import type { HttpClient } from "effect/http";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { listMembers } from "../accounts/workspace-members.js";
+import { agentLink } from "../agents/written-mentions.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -170,23 +171,33 @@ function createFromManifest(
   });
 }
 
+interface ManagerNaming {
+  readonly title: string;
+  readonly memberNames: readonly string[];
+  readonly creatorName: string | undefined;
+}
+
 const managerNaming = Effect.fn("web/slackManagerNaming")(function* (agent: Agent) {
   const members = yield* hostedStoreOrUnavailable(listMembers(agent.organizationId));
 
   return {
     title: slackManagerTitle(agent, members),
     memberNames: members.map((member) => member.name),
-  };
+    creatorName: members.find((member) => member.userId === agent.userId)?.name,
+  } satisfies ManagerNaming;
 });
 
 const managerManifest = Effect.fn("web/slackManagerManifest")(function* (
   agent: Agent,
+  naming: ManagerNaming,
   handle: string | null,
   origin: string,
 ) {
-  const naming = yield* managerNaming(agent);
+  const pageLink = yield* hostedStoreOrUnavailable(
+    agentLink(agent.userId, agent.organizationId, agent.id),
+  );
 
-  return slackManagerAppManifest({ agentId: agent.id, ...naming, handle, origin });
+  return slackManagerAppManifest({ agentId: agent.id, ...naming, pageLink, handle, origin });
 });
 
 const memberConfigToken = Effect.fn("web/slackManagerConfigToken")(function* (
@@ -257,7 +268,7 @@ const syncManagerSlackApp = Effect.fn("web/syncManagerSlackApp")(function* (
       )
     : actingToken;
 
-  const manifest = yield* managerManifest(agent, app.handle, origin);
+  const manifest = yield* managerManifest(agent, yield* managerNaming(agent), app.handle, origin);
 
   yield* manifestCall(
     SLACK_METHOD.APPS_MANIFEST_UPDATE,
@@ -290,7 +301,7 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
 
   const created = yield* createFromManifest(
     token,
-    slackManagerAppManifest({ agentId: agent.id, ...naming, handle: named, origin }),
+    yield* managerManifest(agent, naming, named, origin),
   );
 
   yield* hostedStoreOrUnavailable(
