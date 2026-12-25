@@ -11,7 +11,7 @@ import {
 import { TUNNEL_CLOSE, TUNNEL_FRAME } from "@repo/features/sandbox-tunnel-wire";
 import { GATEWAY_CLIENT_ROLE, GATEWAY_METHOD } from "@repo/gateway";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Deferred, Duration, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Deferred, Duration, Effect, Fiber, FileSystem, Path, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { composeMirrors } from "./compose-mirrors.js";
 import { mirrorMatchInProcess } from "./mirror-match-remote.js";
@@ -200,59 +200,101 @@ it.effect("a closed mirror's hashes are dropped, and its root matches again from
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("a reset closes an open mirror's tunnel", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const folder = yield* fileSystem.makeTempDirectoryScoped();
-    const agentId = randomUUID();
-    yield* fileSystem.makeDirectory(path.join(folder, agentId, "repository", ".git"), {
-      recursive: true,
-    });
-    const opened = yield* Deferred.make<void>();
-    let open = false;
+const standingMirror = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = yield* fileSystem.makeTempDirectoryScoped();
+  const agentId = randomUUID();
+  yield* fileSystem.makeDirectory(path.join(folder, agentId, "repository", ".git"), {
+    recursive: true,
+  });
+  const opened = yield* Deferred.make<void>();
+  const checking = yield* Deferred.make<void>();
+  const checked = yield* Deferred.make<void>();
+  let open = false;
 
-    const mirrors = yield* composeMirrors({
-      kernel: {
-        hostedServiceBaseUrl: "https://app.test",
-        emit: () => undefined,
-        runMode: { sendsNetwork: true },
-      },
-      account: { credential: fixedBearer("token-fixture") },
-      openSocket: () =>
-        Effect.gen(function* () {
-          open = true;
-          yield* Effect.addFinalizer(() =>
-            Effect.sync(() => {
-              open = false;
-            }),
-          );
-          yield* Deferred.succeed(opened, undefined);
+  const mirrors = yield* composeMirrors({
+    kernel: {
+      hostedServiceBaseUrl: "https://app.test",
+      emit: () => undefined,
+      runMode: { sendsNetwork: true },
+    },
+    account: { credential: fixedBearer("token-fixture") },
+    openSocket: () =>
+      Effect.gen(function* () {
+        open = true;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            open = false;
+          }),
+        );
+        yield* Deferred.succeed(opened, undefined);
 
-          return { socket: { arrivals: Stream.never, send: () => Effect.void } };
-        }),
-      platform: {
-        folder,
-        prefetchScript: SCRIPT_FAILS,
-        worktreeScript: SCRIPT_FAILS,
-        listScript: SCRIPT_FAILS,
-        removeScript: SCRIPT_FAILS,
-      },
-      agentListed: () => ({ repository: null }),
-      listDrawn: () => true,
-      listings: Effect.succeed(Stream.never),
-      recordProductEvent: () => undefined,
-    });
+        return { socket: { arrivals: Stream.never, send: () => Effect.void } };
+      }),
+    platform: {
+      folder,
+      prefetchScript: SCRIPT_FAILS,
+      worktreeScript: SCRIPT_FAILS,
+      listScript: SCRIPT_FAILS,
+      removeScript: SCRIPT_FAILS,
+    },
+    agentListed: () => ({ repository: null }),
+    listDrawn: () => true,
+    listings: Effect.succeed(Stream.never),
+    recordProductEvent: () => undefined,
+  }).pipe(
+    Effect.provideService(FileSystem.FileSystem, {
+      ...fileSystem,
+      exists: (file) =>
+        Deferred.succeed(checking, undefined).pipe(
+          Effect.andThen(Deferred.await(checked)),
+          Effect.andThen(fileSystem.exists(file)),
+        ),
+    }),
+  );
 
-    yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE](
+  return {
+    opened,
+    checking,
+    checked,
+    isOpen: () => open,
+    reset: mirrors.reset,
+    ensured: mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE](
       { agentId },
       { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
-    );
-    yield* Deferred.await(opened);
-    expect(open).toBe(true);
+    ),
+  };
+});
 
-    yield* mirrors.reset;
+it.effect("a reset closes an open mirror's tunnel", () =>
+  Effect.gen(function* () {
+    const mirror = yield* standingMirror;
+    yield* Deferred.succeed(mirror.checked, undefined);
+    yield* mirror.ensured;
+    yield* Deferred.await(mirror.opened);
+    expect(mirror.isOpen()).toBe(true);
 
-    expect(open).toBe(false);
+    yield* mirror.reset;
+
+    expect(mirror.isOpen()).toBe(false);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a reset ends a mirror still starting", () =>
+  Effect.gen(function* () {
+    const mirror = yield* standingMirror;
+    const ensuring = yield* Effect.forkScoped(mirror.ensured);
+    yield* Deferred.await(mirror.checking);
+    const resetting = yield* Effect.forkScoped(mirror.reset);
+
+    for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow;
+    yield* Deferred.succeed(mirror.checked, undefined);
+    yield* Fiber.await(ensuring);
+    yield* Fiber.join(resetting);
+
+    for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow;
+
+    expect(mirror.isOpen()).toBe(false);
   }).pipe(Effect.provide(NodeServices.layer)),
 );

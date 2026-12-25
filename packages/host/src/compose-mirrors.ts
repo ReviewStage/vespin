@@ -851,14 +851,16 @@ export function composeMirrors(
       yield* Effect.forkScoped(leftoversChecked);
     });
 
-    const reset = Effect.gen(function* () {
-      const ended = [...mirrors.values()];
-      mirrors.clear();
-      yield* FiberMap.clear(fibers);
+    const reset = starting.withPermit(
+      Effect.gen(function* () {
+        const ended = [...mirrors.values()];
+        mirrors.clear();
+        yield* FiberMap.clear(fibers);
 
-      for (const mirror of ended) yield* Deferred.fail(mirror.made, new MirrorGone());
-      yield* told;
-    });
+        for (const mirror of ended) yield* Deferred.fail(mirror.made, new MirrorGone());
+        yield* told;
+      }),
+    );
 
     return { methods, lifetime, reset };
   });
