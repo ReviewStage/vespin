@@ -49,7 +49,6 @@ import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
-import { useAgentSandboxReset } from "./agent-sandbox-reset.js";
 import { RecentManagerFaceMenuPanel } from "./manager-face-recent.js";
 import {
   type ManagerSettingsSubject,
@@ -83,7 +82,6 @@ export interface AgentMenuDoors {
   run?: MenuSubmenu | undefined;
   onOpenInTask?: (() => void) | undefined;
   onOpenInSlack?: (() => void) | undefined;
-  resetSandbox?: MenuAction | undefined;
   archive?: MenuAction | undefined;
   deletion?: MenuAction | undefined;
 }
@@ -92,7 +90,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
   const { links, onCopy, onRename, changeFace, onSettings, onOpenTerminal, onOpenLocal } = doors;
   const { onOpenInTask } = doors;
   const { onOpenBrowser, onOpenInSlack, run } = doors;
-  const { resetSandbox, archive, deletion, subject } = doors;
+  const { archive, deletion, subject } = doors;
 
   const copies: MenuEntry[] = [
     ...(links ?? []),
@@ -155,7 +153,7 @@ export function agentMenuGroups(doors: AgentMenuDoors): MenuEntry[][] {
     copies,
     named,
     opened,
-    [resetSandbox, archive].filter((action) => action !== undefined),
+    archive === undefined ? [] : [archive],
     deletion === undefined ? [] : [subject === undefined ? deletion : { ...deletion, subject }],
   ].filter((group) => group.length > 0);
 }
@@ -171,7 +169,6 @@ export type AgentDoors = Pick<
   | "onOpenBrowser"
   | "run"
   | "onOpenInSlack"
-  | "resetSandbox"
   | "archive"
   | "deletion"
   | "links"
@@ -204,7 +201,7 @@ export function agentRowMenuGroups(
 ): MenuEntry[][] {
   const { subject, pin, section, work = [] } = row;
   const { links, onRename, changeFace, onSettings, onOpenInSlack } = doors;
-  const { resetSandbox, archive, deletion } = doors;
+  const { archive, deletion } = doors;
 
   const sections =
     section === undefined ? [] : "items" in section ? [{ ...section, label: MOVE_TO }] : [section];
@@ -218,7 +215,7 @@ export function agentRowMenuGroups(
         ? []
         : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
     ],
-    standing: [resetSandbox, archive].filter((action) => action !== undefined),
+    standing: archive === undefined ? [] : [archive],
     relations:
       onOpenInSlack === undefined
         ? []
@@ -339,7 +336,6 @@ export function useAgentActions(
   const archive = useAgentArchive(agent, agents, shown);
   const unarchive = useAgentUnarchive(agent.id, agents);
   const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
-  const sandboxReset = useAgentSandboxReset(agent, shown);
   const manager = agent.kind === AGENT_KIND.MANAGER;
   const lasting = isChiefOfStaff(agent);
   const renamable = !lasting;
@@ -455,8 +451,6 @@ export function useAgentActions(
           : () => onOpenBrowser(agent.id),
       run: agent.archivedAt !== undefined ? undefined : run,
       onOpenInSlack: slackUrl === undefined ? undefined : () => appPlatform().openWeb(slackUrl),
-      resetSandbox:
-        agent.archivedAt !== undefined || local || demo ? undefined : sandboxReset.action,
       archive: archiving,
       deletion: deleting,
       links,
@@ -467,7 +461,6 @@ export function useAgentActions(
     face,
     dialog: (
       <>
-        {sandboxReset.dialog}
         {archive.dialog}
         {deletion.dialog}
         {manager ? settings.dialog : null}

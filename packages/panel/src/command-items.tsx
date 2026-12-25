@@ -108,7 +108,6 @@ export const PANEL_COMMAND = {
     <GLYPH.COPY />,
   ),
   COPY_FULL_TRANSCRIPT: keyed(APP_COMMAND.COPY_FULL_TRANSCRIPT, <ScrollTextIcon />),
-  RESET_SANDBOX: unkeyed("Reset sandbox", <GLYPH.GO_BACK />),
   ARCHIVE_AGENT: unkeyed("Archive", <GLYPH.ARCHIVE />, NOUN.AGENT),
   UNARCHIVE_AGENT: unkeyed("Unarchive", <GLYPH.UNARCHIVE />, NOUN.AGENT),
   DELETE_AGENT: keyedAs(APP_COMMAND.DELETE, "Permanently delete", <GLYPH.DELETE />, NOUN.AGENT),
