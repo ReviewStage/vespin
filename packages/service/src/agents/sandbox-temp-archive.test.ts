@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -158,5 +158,39 @@ linuxOnly("an archive that does not unpack is kept, and a dropped one is never u
     assert.ok(Exit.isFailure(unpacked));
     assert.equal(kept, "not an archive");
     assert.deepEqual(listing(temp), []);
+  }),
+);
+
+for (const { how, dropped } of [
+  { how: "unpacked", dropped: tempUnpacked },
+  { how: "dropped", dropped: tempDropped },
+]) {
+  linuxOnly(`a /tmp archive is overwritten once ${how}`, (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "temp-archive-"));
+      const { service, place, temp } = yield* boxIn(root);
+      yield* written(temp, KEPT_PATHS, "kept");
+      yield* tempPacked(service, place);
+      const sameBlocks = join(root, "same-blocks");
+      yield* Effect.promise(() => link(join(root, ARCHIVE), sameBlocks));
+
+      yield* dropped(service, place);
+
+      const left = yield* Effect.promise(() => readFile(sameBlocks));
+      assert.equal(left.includes("kept"), false);
+    }),
+  );
+}
+
+linuxOnly("an archive that cannot be overwritten is not dropped", (t) =>
+  Effect.gen(function* () {
+    const root = yield* Effect.promise(() => temporaryDirectory(t, "temp-archive-"));
+    const { service, place } = yield* boxIn(root);
+    yield* written(root, [ARCHIVE], "an archive");
+    yield* Effect.promise(() =>
+      writeFile(join(root, "bin/shred"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }),
+    );
+
+    assert.ok(Exit.isFailure(yield* Effect.exit(tempDropped(service, place))));
   }),
 );
