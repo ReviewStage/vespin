@@ -973,8 +973,10 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
     const all = Layer.mergeAll(real, machineOver(real), GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(real)), Layer.succeed(HostedEnvironment, NO_KEYS), image) as any;
 
     const cleaned = Effect.gen(function* () {
-      for (const name of mine.machines) yield* Effect.ignore(inner.cloud(SANDBOX_PROVIDER.INSTABOX).pipe(Effect.flatMap((api) => api.delete(name))));
-      for (const id of mine.snapshots) yield* Effect.ignore(inner.cloud(SANDBOX_PROVIDER.INSTABOX).pipe(Effect.flatMap((api) => api.deleteSnapshot(id))));
+      const cloud = yield* inner.cloud(SANDBOX_PROVIDER.INSTABOX);
+      if (process.env.LIVE_SCENARIO === "nodisk") mine.snapshots.add("sn_agrku5brd2542evj7emdf42gqq");
+      for (const name of mine.machines) say("cleaned machine", { name, ok: Exit.isSuccess(yield* Effect.exit(cloud.delete(name))) });
+      for (const id of mine.snapshots) say("cleaned snapshot", { id, ok: Exit.isSuccess(yield* Effect.exit(cloud.deleteSnapshot(id))) });
       say("cleaned", { machines: [...mine.machines], snapshots: [...mine.snapshots] });
     });
 
