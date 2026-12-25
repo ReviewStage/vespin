@@ -1815,10 +1815,12 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
     );
 
   await database.run(
-    saveCommandDeviceSettings(owner, deviceId, {
-      commandMode: MACHINE_COMMAND_MODE.NEVER,
-      alwaysAllowedApps: [],
-    }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      saveCommandDeviceSettings(db, deviceId, {
+        commandMode: MACHINE_COMMAND_MODE.NEVER,
+        alwaysAllowedApps: [],
+      }),
+    ),
   );
   const onTheirMac = await storedStart(owner, await start("call-never"));
 

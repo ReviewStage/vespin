@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   beatDevice,
   commandsAwayDue,
@@ -12,7 +13,7 @@ import {
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { enrollOwnDevice } from "@repo/database/models/host-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
-import { DEVICE_LAYOUT, getTestDB, openAccounts } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB, openAccounts } from "@repo/database/testing";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -62,14 +63,14 @@ it.layer(getTestDB())("a device's away timer", (it) => {
           assert.deepEqual(armed, [first]);
 
           yield* TestClock.adjust(Duration.seconds(30));
-          yield* beatDevice(owner, id);
+          yield* beatDevice(yield* deviceDb(owner, id));
           assert.equal(armed.length, 1);
 
           assert.deepEqual(yield* delivered(first), dueCheckMoved(start + 90_000));
           assert.deepEqual(yield* delivered({ ...first, dueAt: start + 90_000 }), DUE_CHECK_ACTED);
           assert.ok(Option.isNone(yield* hostAwayDue(id)));
 
-          yield* beatDevice(owner, id);
+          yield* beatDevice(yield* deviceDb(owner, id));
           assert.deepEqual(armed[1], { ...first, dueAt: start + 150_000 });
         }),
       ),
@@ -118,7 +119,7 @@ it.layer(getTestDB())("a device's away timer", (it) => {
         const { owner } = yield* openAccounts;
         const id = randomUUID();
         const start = yield* onBeat;
-        yield* joinCommandDevice(owner, command(id));
+        yield* joinCommandDevice(yield* memberDb(owner), command(id));
         yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
 
         assert.deepEqual(armed, [{ kind: DUE_CHECK_KIND.HOST_AWAY, id, dueAt: start + 60_000 }]);
@@ -141,9 +142,21 @@ it.layer(getTestDB())("a device's away timer", (it) => {
   };
 
   it.effect.each([
-    ["its key alone", (owner: string, id: string) => enrollOwnDevice(owner, key(id))],
-    ["its machine", (owner: string, id: string) => enrollOwnDevice(owner, { ...key(id), machine })],
-    ["its commands", (owner: string, id: string) => joinCommandDevice(owner, command(id))],
+    [
+      "its key alone",
+      (owner: string, id: string) =>
+        Effect.flatMap(memberDb(owner), (db) => enrollOwnDevice(db, key(id))),
+    ],
+    [
+      "its machine",
+      (owner: string, id: string) =>
+        Effect.flatMap(memberDb(owner), (db) => enrollOwnDevice(db, { ...key(id), machine })),
+    ],
+    [
+      "its commands",
+      (owner: string, id: string) =>
+        Effect.flatMap(memberDb(owner), (db) => joinCommandDevice(db, command(id))),
+    ],
   ] as const)("arms a removed host that comes back with %s", ([, comeBack]) =>
     withArmed((armed) =>
       Effect.gen(function* () {
@@ -152,7 +165,7 @@ it.layer(getTestDB())("a device's away timer", (it) => {
         const start = yield* onBeat;
         const studio = { id, name: "Studio", ...DEVICE_LAYOUT };
         yield* registerDevice(owner, studio);
-        yield* removeMachine(owner, id);
+        yield* removeMachine(yield* memberDb(owner), id);
         yield* delivered({ kind: DUE_CHECK_KIND.HOST_AWAY, id, dueAt: start + 60_000 });
         yield* comeBack(owner, id);
         yield* registerDevice(owner, studio);
@@ -174,11 +187,11 @@ it.layer(getTestDB())("a device's away timer", (it) => {
           const deviceId = randomUUID();
           const start = yield* onBeat;
 
-          yield* joinCommandDevice(owner, command(deviceId));
+          yield* joinCommandDevice(yield* memberDb(owner), command(deviceId));
 
-          yield* markMachineListening(owner, deviceId);
+          yield* markMachineListening(yield* memberDb(owner), deviceId);
           yield* TestClock.adjust(Duration.seconds(30));
-          yield* markMachineListening(owner, deviceId);
+          yield* markMachineListening(yield* memberDb(owner), deviceId);
           const first = { kind: DUE_CHECK_KIND.COMMANDS_AWAY, id: deviceId, dueAt: start + 45_000 };
           assert.deepEqual(armed, [first]);
 
@@ -196,8 +209,8 @@ it.layer(getTestDB())("a device's away timer", (it) => {
         const id = randomUUID();
         const start = yield* onBeat;
         yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
-        yield* markMachineListening(owner, id);
-        yield* markMachineListening(owner, id);
+        yield* markMachineListening(yield* memberDb(owner), id);
+        yield* markMachineListening(yield* memberDb(owner), id);
 
         assert.deepEqual(
           armed.filter((check) => check.kind === DUE_CHECK_KIND.COMMANDS_AWAY),

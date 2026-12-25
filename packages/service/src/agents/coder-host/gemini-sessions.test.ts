@@ -39,7 +39,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import {
@@ -711,7 +711,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         const opened = yield* sessions.open(yield* writtenLine(agent, "First device turn."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        const waitingFirst = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const waitingFirst = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
 
         const firstLaunch = waitingFirst.find(
           (line) => line.agentId === agent.id && line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
@@ -721,13 +721,17 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         assert.ok(
           Option.isSome(
-            yield* claimedDeviceAgentLine(userId, deviceId, firstLaunch.id).pipe(
+            yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), firstLaunch.id).pipe(
               Effect.provide(deviceServices),
             ),
           ),
         );
 
-        assert.ok(Option.isSome(yield* settleDeviceAgentLine(userId, deviceId, firstLaunch.id, 0)));
+        assert.ok(
+          Option.isSome(
+            yield* settleDeviceAgentLine(yield* deviceDb(userId, deviceId), firstLaunch.id, 0),
+          ),
+        );
         yield* turnsSettled(agent.conversationId);
         assert.equal(yield* recordAgentNativeSession(userId, agent.id, AGY_SESSION), true);
 
@@ -752,7 +756,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         });
 
         assert.equal(beforeDiscard.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        const waitingSecond = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const waitingSecond = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
 
         const secondLaunch = waitingSecond.find(
           (line) => line.agentId === agent.id && line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
@@ -761,7 +765,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.ok(secondLaunch !== undefined);
 
         const claimedSecond = Option.getOrThrow(
-          yield* claimedDeviceAgentLine(userId, deviceId, secondLaunch.id).pipe(
+          yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), secondLaunch.id).pipe(
             Effect.provide(deviceServices),
           ),
         );
@@ -778,7 +782,9 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         );
 
         assert.ok(
-          Option.isSome(yield* settleDeviceAgentLine(userId, deviceId, secondLaunch.id, 0)),
+          Option.isSome(
+            yield* settleDeviceAgentLine(yield* deviceDb(userId, deviceId), secondLaunch.id, 0),
+          ),
         );
 
         const followUpTurn = yield* latestTurnOf(userId, agent.conversationId);
@@ -795,7 +801,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         yield* archiveAgent(userId, agent.id, true);
         assert.equal(yield* discardedOrLogged(agent), true);
 
-        const waitingDiscard = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const waitingDiscard = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
 
         const discardLine = waitingDiscard.find(
           (line) => line.agentId === agent.id && line.kind === DEVICE_AGENT_LINE_KIND.DISCARD,
@@ -805,13 +811,17 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         assert.ok(
           Option.isSome(
-            yield* claimedDeviceAgentLine(userId, deviceId, discardLine.id).pipe(
+            yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), discardLine.id).pipe(
               Effect.provide(deviceServices),
             ),
           ),
         );
 
-        assert.ok(Option.isSome(yield* settleDeviceAgentLine(userId, deviceId, discardLine.id, 0)));
+        assert.ok(
+          Option.isSome(
+            yield* settleDeviceAgentLine(yield* deviceDb(userId, deviceId), discardLine.id, 0),
+          ),
+        );
 
         yield* archiveAgent(userId, agent.id, false);
 
@@ -822,7 +832,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
 
-        const waitingAfter = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const waitingAfter = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
 
         const relaunch = waitingAfter.find(
           (line) => line.agentId === agent.id && line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
@@ -832,7 +842,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.notEqual(relaunch.id, secondLaunch.id);
 
         const claimed = Option.getOrThrow(
-          yield* claimedDeviceAgentLine(userId, deviceId, relaunch.id).pipe(
+          yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), relaunch.id).pipe(
             Effect.provide(deviceServices),
           ),
         );

@@ -45,7 +45,13 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import {
+  AccountDatabaseSchema,
+  DeviceDatabaseSchema,
+  MemberDatabaseSchema,
+} from "../core/member-database.js";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import type { AccountDatabase, DeviceDatabase, MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
@@ -59,6 +65,8 @@ export const MACHINE_LISTENER_FRESH_MS = 45_000;
 type DeviceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const DeviceKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
+
+const OwnDeviceKeySchema = Schema.Struct({ db: MemberDatabaseSchema, id: Schema.String });
 
 const StoredSettingsSchema = Schema.Struct({
   commandMode: machineCommandModeSchema,
@@ -91,6 +99,31 @@ const DeviceSchema = Schema.Struct({
 });
 
 export type Device = typeof DeviceSchema.Type;
+
+const DEVICE_COLUMNS = {
+  id: device.id,
+  userId: device.userId,
+  name: device.name,
+  platform: device.platform,
+  machineId: device.machineId,
+  model: device.model,
+  lastSeenAt: device.lastSeenAt,
+  codexExecutable: device.codexExecutable,
+  cursorSdk: device.cursorSdk,
+  agyExecutable: device.agyExecutable,
+  setup: device.setup,
+  setupFailure: device.setupFailure,
+  agentsPausedAt: device.agentsPausedAt,
+};
+
+const seenAsHost = (since: Date) =>
+  and(
+    gte(device.lastSeenAt, since),
+    isNotNull(device.home),
+    isNotNull(device.tempFolder),
+    isNotNull(device.attachmentsFolder),
+    isNull(device.removedAt),
+  );
 
 const DeviceLayoutSchema = Schema.Struct({
   home: Schema.String,
@@ -262,7 +295,7 @@ const upsertDevice = SqlSchema.findAll({
 
 const touchDevice = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...DeviceKeySchema.fields,
+    db: DeviceDatabaseSchema,
     now: Schema.Date,
     updating: Schema.UndefinedOr(
       Schema.Struct({
@@ -272,20 +305,18 @@ const touchDevice = SqlSchema.findAll({
     ),
   }),
   Result: Schema.Struct({ id: Schema.String, wasAway: Schema.Boolean }),
-  execute: ({ userId, id, now, updating }) =>
-    Database.use((db) => {
-      const prior = db.$with("prior").as(
+  execute: ({ db, now, updating }) =>
+    Database.use((all) => {
+      const prior = all.$with("prior").as(
         db
-          .select({
+          .selectOwnDevices({
             id: device.id,
             wasAway: sql<boolean>`${device.awayAt} is not null`.as("was_away"),
           })
-          .from(device)
-          .where(and(eq(device.id, id), eq(device.userId, userId)))
           .for("update"),
       );
 
-      return db
+      return all
         .with(prior)
         .update(device)
         .set({
@@ -341,39 +372,10 @@ const findOverdueAway = SqlSchema.findAll({
 });
 
 const findSeen = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, since: Schema.Date }),
   Result: DeviceSchema,
-  execute: ({ userId, since }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: device.id,
-          userId: device.userId,
-          name: device.name,
-          platform: device.platform,
-          machineId: device.machineId,
-          model: device.model,
-          lastSeenAt: device.lastSeenAt,
-          codexExecutable: device.codexExecutable,
-          cursorSdk: device.cursorSdk,
-          agyExecutable: device.agyExecutable,
-          setup: device.setup,
-          setupFailure: device.setupFailure,
-          agentsPausedAt: device.agentsPausedAt,
-        })
-        .from(device)
-        .where(
-          and(
-            eq(device.userId, userId),
-            gte(device.lastSeenAt, since),
-            isNotNull(device.home),
-            isNotNull(device.tempFolder),
-            isNotNull(device.attachmentsFolder),
-            isNull(device.removedAt),
-          ),
-        )
-        .orderBy(desc(device.lastSeenAt)),
-    ),
+  execute: ({ db, since }) =>
+    db.selectOwnDevices(DEVICE_COLUMNS, seenAsHost(since)).orderBy(desc(device.lastSeenAt)),
 });
 
 const findNamed = SqlSchema.findAll({
@@ -382,56 +384,37 @@ const findNamed = SqlSchema.findAll({
   execute: ({ ids }) =>
     Database.use((db) =>
       db
-        .select({
-          id: device.id,
-          userId: device.userId,
-          name: device.name,
-          platform: device.platform,
-          machineId: device.machineId,
-          model: device.model,
-          lastSeenAt: device.lastSeenAt,
-          codexExecutable: device.codexExecutable,
-          cursorSdk: device.cursorSdk,
-          agyExecutable: device.agyExecutable,
-          setup: device.setup,
-          setupFailure: device.setupFailure,
-          agentsPausedAt: device.agentsPausedAt,
-        })
+        .select(DEVICE_COLUMNS)
         .from(device)
         .where(inArray(device.id, [...ids])),
     ),
 });
 
 const findLayout = SqlSchema.findOneOption({
-  Request: DeviceKeySchema,
+  Request: Schema.Struct({ db: AccountDatabaseSchema, id: Schema.String }),
   Result: DeviceLaidOutSchema,
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .select({
-          home: device.home,
-          agentsFolder: device.agentsFolder,
-          tempFolder: device.tempFolder,
-          attachmentsFolder: device.attachmentsFolder,
-          claudeExecutable: device.claudeExecutable,
-          codexExecutable: device.codexExecutable,
-          cursorSdk: device.cursorSdk,
-          agyExecutable: device.agyExecutable,
-          capabilities: device.capabilities,
-          version: device.version,
-        })
-        .from(device)
-        .where(
-          and(
-            eq(device.id, id),
-            eq(device.userId, userId),
-            isNotNull(device.home),
-            isNotNull(device.claudeExecutable),
-            isNotNull(device.tempFolder),
-            isNotNull(device.attachmentsFolder),
-            isNull(device.removedAt),
-          ),
-        ),
+  execute: ({ db, id }) =>
+    db.selectOwnDevices(
+      {
+        home: device.home,
+        agentsFolder: device.agentsFolder,
+        tempFolder: device.tempFolder,
+        attachmentsFolder: device.attachmentsFolder,
+        claudeExecutable: device.claudeExecutable,
+        codexExecutable: device.codexExecutable,
+        cursorSdk: device.cursorSdk,
+        agyExecutable: device.agyExecutable,
+        capabilities: device.capabilities,
+        version: device.version,
+      },
+      and(
+        eq(device.id, id),
+        isNotNull(device.home),
+        isNotNull(device.claudeExecutable),
+        isNotNull(device.tempFolder),
+        isNotNull(device.attachmentsFolder),
+        isNull(device.removedAt),
+      ),
     ),
 });
 
@@ -501,56 +484,48 @@ const joinDevice = SqlSchema.findAll({
 
 const writeAppLooks = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...DeviceKeySchema.fields,
+    ...OwnDeviceKeySchema.fields,
     looks: Schema.Array(allowedAppLookSchema),
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, id, looks }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ allowedAppLooks: looks })
-        .where(and(eq(device.id, id), eq(device.userId, userId)))
-        .returning({ id: device.id }),
-    ),
+  execute: ({ db, id, looks }) =>
+    db.updateOwnDevices({ allowedAppLooks: looks }, eq(device.id, id)).returning({ id: device.id }),
 });
 
 const writeSettings = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...DeviceKeySchema.fields,
+    ...OwnDeviceKeySchema.fields,
     commandMode: machineCommandModeSchema,
     alwaysAllowedApps: Schema.Array(Schema.String),
     computerUse: Schema.UndefinedOr(Schema.Boolean),
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, id, commandMode, alwaysAllowedApps, computerUse }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({
+  execute: ({ db, id, commandMode, alwaysAllowedApps, computerUse }) =>
+    db
+      .updateOwnDevices(
+        {
           commandMode,
           alwaysAllowedApps,
           ...(computerUse === undefined ? undefined : { computerUse }),
-        })
-        .where(and(eq(device.id, id), eq(device.userId, userId)))
-        .returning({ id: device.id }),
-    ),
+        },
+        eq(device.id, id),
+      )
+      .returning({ id: device.id }),
 });
 
 const changeSettings = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...DeviceKeySchema.fields,
+    ...OwnDeviceKeySchema.fields,
     commandMode: Schema.UndefinedOr(machineCommandModeSchema),
     computerUse: Schema.UndefinedOr(Schema.Boolean),
     removeApp: Schema.UndefinedOr(Schema.String),
     addApp: Schema.UndefinedOr(Schema.String),
   }),
   Result: TxidRowSchema,
-  execute: ({ userId, id, commandMode, computerUse, removeApp, addApp }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({
+  execute: ({ db, id, commandMode, computerUse, removeApp, addApp }) =>
+    db
+      .updateOwnDevices(
+        {
           commandMode: commandMode ?? sql`${device.commandMode}`,
           ...(computerUse === undefined ? undefined : { computerUse }),
           ...(removeApp === undefined
@@ -561,30 +536,22 @@ const changeSettings = SqlSchema.findAll({
             : {
                 alwaysAllowedApps: sql`(coalesce(${device.alwaysAllowedApps}, '[]'::jsonb) - ${addApp}::text) || jsonb_build_array(${addApp}::text)`,
               }),
-        })
-        .where(
-          and(
-            eq(device.id, id),
-            eq(device.userId, userId),
-            isNull(device.removedAt),
-            isNotNull(device.commandMode),
-          ),
-        )
-        .returning(TXID_RETURNING),
-    ),
+        },
+        and(eq(device.id, id), isNull(device.removedAt), isNotNull(device.commandMode)),
+      )
+      .returning(TXID_RETURNING),
 });
 
 const writeAgentsPaused = SqlSchema.findAll({
-  Request: Schema.Struct({ ...DeviceKeySchema.fields, pausedAt: Schema.NullOr(Schema.Date) }),
+  Request: Schema.Struct({ ...OwnDeviceKeySchema.fields, pausedAt: Schema.NullOr(Schema.Date) }),
   Result: TxidRowSchema,
-  execute: ({ userId, id, pausedAt }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ agentsPausedAt: pausedAt })
-        .where(and(eq(device.id, id), eq(device.userId, userId), isNull(device.removedAt)))
-        .returning(TXID_RETURNING),
-    ),
+  execute: ({ db, id, pausedAt }) =>
+    db
+      .updateOwnDevices(
+        { agentsPausedAt: pausedAt },
+        and(eq(device.id, id), isNull(device.removedAt)),
+      )
+      .returning(TXID_RETURNING),
 });
 
 const accountMachine = alias(device, "account_machine");
@@ -603,38 +570,26 @@ export const isDefaultMachine: SQL<boolean> = sql<boolean>`coalesce(${device.id}
   .limit(1)}), false)`;
 
 const clearDefault = SqlSchema.void({
-  Request: DeviceKeySchema,
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ isDefault: false })
-        .where(and(eq(device.userId, userId), eq(device.isDefault, true), ne(device.id, id))),
-    ),
+  Request: OwnDeviceKeySchema,
+  execute: ({ db, id }) =>
+    db.updateOwnDevices({ isDefault: false }, and(eq(device.isDefault, true), ne(device.id, id))),
 });
 
 const markDefault = SqlSchema.void({
-  Request: DeviceKeySchema,
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ isDefault: true })
-        .where(and(eq(device.id, id), eq(device.userId, userId))),
-    ),
+  Request: OwnDeviceKeySchema,
+  execute: ({ db, id }) => db.updateOwnDevices({ isDefault: true }, eq(device.id, id)),
 });
 
 const stampMachineRemoved = SqlSchema.findAll({
-  Request: Schema.Struct({ ...DeviceKeySchema.fields, now: Schema.Date }),
+  Request: Schema.Struct({ ...OwnDeviceKeySchema.fields, now: Schema.Date }),
   Result: TxidRowSchema,
-  execute: ({ userId, id, now }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ removedAt: now, secretHash: null })
-        .where(and(eq(device.id, id), eq(device.userId, userId), isNull(device.removedAt)))
-        .returning(TXID_RETURNING),
-    ),
+  execute: ({ db, id, now }) =>
+    db
+      .updateOwnDevices(
+        { removedAt: now, secretHash: null },
+        and(eq(device.id, id), isNull(device.removedAt)),
+      )
+      .returning(TXID_RETURNING),
 });
 
 const listenerStandsOnline: SQL | undefined = and(
@@ -706,32 +661,25 @@ const findOverdueCommandsAway = SqlSchema.findAll({
 });
 
 const findAllowedApps = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema }),
   Result: Schema.Struct({
     id: Schema.String,
     name: Schema.String,
     alwaysAllowedApps: Schema.Array(Schema.String),
     allowedAppLooks: Schema.NullOr(Schema.Array(allowedAppLookSchema)),
   }),
-  execute: ({ userId }) =>
-    Database.use((db) =>
-      db
-        .select({
+  execute: ({ db }) =>
+    db
+      .selectOwnDevices(
+        {
           id: device.id,
           name: device.name,
           alwaysAllowedApps: sql<readonly string[]>`${device.alwaysAllowedApps}`,
           allowedAppLooks: device.allowedAppLooks,
-        })
-        .from(device)
-        .where(
-          and(
-            eq(device.userId, userId),
-            isNotNull(device.alwaysAllowedApps),
-            isNull(device.removedAt),
-          ),
-        )
-        .orderBy(device.name, device.id),
-    ),
+        },
+        and(isNotNull(device.alwaysAllowedApps), isNull(device.removedAt)),
+      )
+      .orderBy(device.name, device.id),
 });
 
 function machineOnline(listenedSince: Date) {
@@ -858,10 +806,10 @@ export function registerDevice(
 }
 
 export function deviceLayout(
-  userId: string,
+  db: AccountDatabase,
   id: string,
 ): DeviceEffect<Option.Option<DeviceLaidOut>> {
-  return findLayout({ userId, id });
+  return findLayout({ db, id });
 }
 
 export interface DeviceUpdating {
@@ -869,11 +817,7 @@ export interface DeviceUpdating {
   readonly updateFailure?: string | undefined;
 }
 
-export function beatDevice(
-  userId: string,
-  id: string,
-  updating?: DeviceUpdating,
-): DeviceEffect<boolean> {
+export function beatDevice(db: DeviceDatabase, updating?: DeviceUpdating): DeviceEffect<boolean> {
   const update = updating?.update ?? null;
 
   const said =
@@ -885,10 +829,10 @@ export function beatDevice(
         };
 
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.flatMap(touchDevice({ userId, id, now, updating: said }), ([touched]) =>
+    Effect.flatMap(touchDevice({ db, now, updating: said }), ([touched]) =>
       touched === undefined
         ? Effect.succeed(false)
-        : Effect.as(touched.wasAway ? armHostAway(id, now) : Effect.void, true),
+        : Effect.as(touched.wasAway ? armHostAway(db.deviceId, now) : Effect.void, true),
     ),
   );
 }
@@ -919,57 +863,31 @@ export function hostsOverdueAway(
 const sharer = alias(member, "sharer");
 
 const findTeammatesSeen = SqlSchema.findAll({
-  Request: Schema.Struct({ readerId: Schema.String, since: Schema.Date }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, since: Schema.Date }),
   Result: Schema.Struct({ ...DeviceSchema.fields, workspaceId: Schema.String }),
-  execute: ({ readerId, since }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: device.id,
-          userId: device.userId,
-          name: device.name,
-          platform: device.platform,
-          machineId: device.machineId,
-          model: device.model,
-          lastSeenAt: device.lastSeenAt,
-          codexExecutable: device.codexExecutable,
-          cursorSdk: device.cursorSdk,
-          agyExecutable: device.agyExecutable,
-          setup: device.setup,
-          setupFailure: device.setupFailure,
-          agentsPausedAt: device.agentsPausedAt,
-          workspaceId: member.organizationId,
-        })
-        .from(device)
-        .innerJoin(member, eq(member.userId, device.userId))
-        .innerJoin(
-          sharer,
-          and(eq(sharer.organizationId, member.organizationId), eq(sharer.userId, readerId)),
-        )
-        .where(
-          and(
-            ne(device.userId, readerId),
-            gte(device.lastSeenAt, since),
-            isNotNull(device.home),
-            isNotNull(device.tempFolder),
-            isNotNull(device.attachmentsFolder),
-            isNull(device.removedAt),
-            isNull(device.agentsPausedAt),
-          ),
-        )
-        .orderBy(asc(device.name), asc(device.id), asc(member.organizationId)),
-    ),
+  execute: ({ db, since }) =>
+    db
+      .selectDevices(
+        { ...DEVICE_COLUMNS, workspaceId: member.organizationId },
+        and(ne(device.userId, db.userId), seenAsHost(since)),
+      )
+      .innerJoin(member, eq(member.userId, device.userId))
+      .innerJoin(
+        sharer,
+        and(eq(sharer.organizationId, member.organizationId), eq(sharer.userId, db.userId)),
+      )
+      .orderBy(asc(device.name), asc(device.id), asc(member.organizationId)),
 });
 
 export function teammateDevicesSeenSince(
-  readerId: string,
+  db: MemberDatabase,
   since: Date,
 ): DeviceEffect<readonly (Device & { readonly workspaceId: string })[]> {
-  return findTeammatesSeen({ readerId, since });
+  return findTeammatesSeen({ db, since });
 }
 
-export function devicesSeenSince(userId: string, since: Date): DeviceEffect<readonly Device[]> {
-  return findSeen({ userId, since });
+export function devicesSeenSince(db: MemberDatabase, since: Date): DeviceEffect<readonly Device[]> {
+  return findSeen({ db, since });
 }
 
 export function devicesNamed(ids: readonly string[]): DeviceEffect<ReadonlyMap<string, Device>> {
@@ -987,21 +905,7 @@ const findReachable = SqlSchema.findOneOption({
   execute: ({ readerId, id }) =>
     Database.use((db) =>
       db
-        .select({
-          id: device.id,
-          userId: device.userId,
-          name: device.name,
-          platform: device.platform,
-          machineId: device.machineId,
-          model: device.model,
-          lastSeenAt: device.lastSeenAt,
-          codexExecutable: device.codexExecutable,
-          cursorSdk: device.cursorSdk,
-          agyExecutable: device.agyExecutable,
-          setup: device.setup,
-          setupFailure: device.setupFailure,
-          agentsPausedAt: device.agentsPausedAt,
-        })
+        .select(DEVICE_COLUMNS)
         .from(device)
         .where(
           and(
@@ -1026,13 +930,13 @@ export function deviceReachedBy(readerId: string, id: string): DeviceEffect<Opti
 }
 
 export function joinCommandDevice(
-  userId: string,
+  db: MemberDatabase,
   joining: MachineDeviceJoinRequest,
 ): DeviceEffect<Option.Option<MachineDeviceSettings>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(
       joinDevice({
-        userId,
+        userId: db.userId,
         id: joining.deviceId,
         name: joining.name,
         platform: joining.platform,
@@ -1055,8 +959,8 @@ export interface MachineAllowedApps {
   readonly looks: readonly AllowedAppLook[];
 }
 
-export function allowedAppsOf(userId: string): DeviceEffect<readonly MachineAllowedApps[]> {
-  return Effect.map(findAllowedApps({ userId }), (rows) =>
+export function allowedAppsOf(db: MemberDatabase): DeviceEffect<readonly MachineAllowedApps[]> {
+  return Effect.map(findAllowedApps({ db }), (rows) =>
     rows.flatMap((row) =>
       row.alwaysAllowedApps.length === 0
         ? []
@@ -1075,21 +979,21 @@ export function allowedAppsOf(userId: string): DeviceEffect<readonly MachineAllo
 }
 
 export function saveDeviceAppLooks(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   looks: readonly AllowedAppLook[],
 ): DeviceEffect<boolean> {
-  return Effect.map(writeAppLooks({ userId, id, looks }), (rows) => rows.length > 0);
+  return Effect.map(writeAppLooks({ db, id, looks }), (rows) => rows.length > 0);
 }
 
 export function saveCommandDeviceSettings(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   settings: MachineDeviceSettings,
 ): DeviceEffect<boolean> {
   return Effect.map(
     writeSettings({
-      userId,
+      db,
       id,
       commandMode: settings.commandMode,
       alwaysAllowedApps: settings.alwaysAllowedApps,
@@ -1109,32 +1013,32 @@ export interface MachineChange {
 }
 
 function changeAgentsPaused(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   runsAgents: boolean,
 ): DeviceEffect<string | undefined> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(
-      writeAgentsPaused({ userId, id, pausedAt: runsAgents ? null : now }),
+      writeAgentsPaused({ db, id, pausedAt: runsAgents ? null : now }),
       ([paused]) => paused?.txid,
     ),
   );
 }
 
 export function changeMachine(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   change: MachineChange,
 ): DeviceEffect<string | undefined> {
   const { runsAgents, ...settings } = change;
 
   if (runsAgents !== undefined && Object.values(settings).every((each) => each === undefined)) {
-    return changeAgentsPaused(userId, id, runsAgents);
+    return changeAgentsPaused(db, id, runsAgents);
   }
 
   const write = Effect.gen(function* () {
     const [changed] = yield* changeSettings({
-      userId,
+      db,
       id,
       commandMode: change.commandMode,
       computerUse: change.computerUse,
@@ -1145,11 +1049,11 @@ export function changeMachine(
     if (changed === undefined) return undefined;
 
     if (change.makeDefault === true) {
-      yield* clearDefault({ userId, id });
-      yield* markDefault({ userId, id });
+      yield* clearDefault({ db, id });
+      yield* markDefault({ db, id });
     }
 
-    if (runsAgents !== undefined) yield* changeAgentsPaused(userId, id, runsAgents);
+    if (runsAgents !== undefined) yield* changeAgentsPaused(db, id, runsAgents);
 
     return changed.txid;
   });
@@ -1157,13 +1061,13 @@ export function changeMachine(
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
 }
 
-export function removeMachine(userId: string, id: string): DeviceEffect<string | undefined> {
+export function removeMachine(db: MemberDatabase, id: string): DeviceEffect<string | undefined> {
   const write = Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const [removed] = yield* stampMachineRemoved({ userId, id, now });
+    const [removed] = yield* stampMachineRemoved({ db, id, now });
 
     if (removed === undefined) return undefined;
-    yield* markHostSandboxesOnDeviceDeleted(userId, id);
+    yield* markHostSandboxesOnDeviceDeleted(db.userId, id);
 
     return removed.txid;
   });

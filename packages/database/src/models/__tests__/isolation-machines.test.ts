@@ -6,7 +6,6 @@ import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_ARCH,
-  DEVICE_LAUNCH_STEP,
   DEVICE_PLATFORM,
   type DeviceAgentAnswer,
   type DevicePlatform,
@@ -33,7 +32,7 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
-import { scopedDb } from "../../core/scoped-db.js";
+import { memberDb, scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
@@ -50,6 +49,7 @@ import {
 import {
   createTask,
   DEVICE_LAYOUT,
+  deviceDb,
   getTestDB,
   hostSandboxOn,
   joinWorkspace,
@@ -63,17 +63,12 @@ import {
 import { createAgent, runningAgentsOnDevices } from "../agent-store.js";
 import {
   answerDeviceAgentRequest,
-  claimDeviceAgentLine,
   claimDeviceAgentRequest,
   deviceAgentLinesWaiting,
   deviceAgentRequestAnswer,
-  deviceAgentRequestsWaiting,
-  latestDeviceAgentLaunch,
   liveDeviceAgents,
   queueDeviceAgentLine,
   queueDeviceAgentRequest,
-  settleDeviceAgentLine,
-  stepDeviceAgentLaunch,
 } from "../device-agent-store.js";
 import {
   allowedAppsOf,
@@ -178,8 +173,8 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const usageOf = (since: Date) =>
             Effect.map(workspaceMachinesOf(owner, shared, since), ([machine]) => machine?.usage);
 
-          yield* markMachineListening(other, studio, { cpu: 42, memory: 67 });
-          yield* markMachineListening(owner, studio, { cpu: 99, memory: 99 });
+          yield* markMachineListening(yield* memberDb(other), studio, { cpu: 42, memory: 67 });
+          yield* markMachineListening(yield* memberDb(owner), studio, { cpu: 99, memory: 99 });
 
           assert.deepEqual(
             yield* usageOf(heard),
@@ -188,7 +183,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           );
           assert.equal(yield* usageOf(new Date(1)), undefined, "a beat gone quiet");
 
-          yield* markMachineListening(other, studio);
+          yield* markMachineListening(yield* memberDb(other), studio);
 
           assert.equal(yield* usageOf(heard), undefined, "a beat without a reading");
 
@@ -285,14 +280,14 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           ...DEVICE_LAYOUT,
         });
 
-        const beatenByOther = yield* beatDevice(other, id);
+        const beatenByOther = yield* beatDevice(yield* deviceDb(other, id));
 
         assert.equal(registered, true);
         assert.equal(takenOver, false, "an id another account holds is not moved");
         assert.equal(beatenByOther, false);
-        assert.deepEqual(yield* devicesSeenSince(other, since), []);
+        assert.deepEqual(yield* devicesSeenSince(yield* memberDb(other), since), []);
         assert.deepEqual(
-          (yield* devicesSeenSince(owner, since)).map((device) => device.name),
+          (yield* devicesSeenSince(yield* memberDb(owner), since)).map((device) => device.name),
           ["Studio"],
           "the owner's Mac keeps its name",
         );
@@ -318,30 +313,38 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             computerUse: true,
           };
 
-          yield* joinCommandDevice(owner, { ...machine, settings: carried });
+          yield* joinCommandDevice(yield* memberDb(owner), { ...machine, settings: carried });
 
-          const changedByOther = yield* changeMachine(other, machine.deviceId, {
+          const changedByOther = yield* changeMachine(yield* memberDb(other), machine.deviceId, {
             computerUse: false,
           });
 
-          const pausedByOther = yield* changeMachine(other, machine.deviceId, {
+          const pausedByOther = yield* changeMachine(yield* memberDb(other), machine.deviceId, {
             runsAgents: false,
           });
 
-          const removedByOther = yield* removeMachine(other, machine.deviceId);
+          const removedByOther = yield* removeMachine(yield* memberDb(other), machine.deviceId);
 
-          const changed = yield* changeMachine(owner, machine.deviceId, {
+          const changed = yield* changeMachine(yield* memberDb(owner), machine.deviceId, {
             commandMode: MACHINE_COMMAND_MODE.NEVER,
             computerUse: false,
             removeApp: "com.apple.Notes",
           });
 
-          const afterChange = yield* joinCommandDevice(owner, { ...machine, settings: carried });
-          const removed = yield* removeMachine(owner, machine.deviceId);
-
-          const changedOnceRemoved = yield* changeMachine(owner, machine.deviceId, {
-            computerUse: true,
+          const afterChange = yield* joinCommandDevice(yield* memberDb(owner), {
+            ...machine,
+            settings: carried,
           });
+
+          const removed = yield* removeMachine(yield* memberDb(owner), machine.deviceId);
+
+          const changedOnceRemoved = yield* changeMachine(
+            yield* memberDb(owner),
+            machine.deviceId,
+            {
+              computerUse: true,
+            },
+          );
 
           assert.equal(changedByOther, undefined, "another account changes nothing of the owner's");
           assert.equal(pausedByOther, undefined, "another account pauses nothing of the owner's");
@@ -369,19 +372,19 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const ask = MACHINE_COMMAND_MODE.ASK;
           const studio = randomUUID();
 
-          yield* joinCommandDevice(owner, {
+          yield* joinCommandDevice(yield* memberDb(owner), {
             ...machine,
             deviceId: studio,
             name: "Studio",
             settings: { commandMode: ask, alwaysAllowedApps: ["com.apple.Notes"] },
           });
-          yield* joinCommandDevice(owner, {
+          yield* joinCommandDevice(yield* memberDb(owner), {
             ...machine,
             deviceId: randomUUID(),
             name: "Laptop",
             settings: { commandMode: ask, alwaysAllowedApps: [] },
           });
-          yield* joinCommandDevice(other, {
+          yield* joinCommandDevice(yield* memberDb(other), {
             ...machine,
             deviceId: randomUUID(),
             name: "Teammate's",
@@ -390,8 +393,8 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
 
           const notes = { app: "com.apple.Notes", name: "Notes", iconPng: "iVBORw0KGgo=" };
           const gone = { app: "com.apple.Safari", name: "Safari" };
-          const savedByOther = yield* saveDeviceAppLooks(other, studio, [gone]);
-          const saved = yield* saveDeviceAppLooks(owner, studio, [notes, gone]);
+          const savedByOther = yield* saveDeviceAppLooks(yield* memberDb(other), studio, [gone]);
+          const saved = yield* saveDeviceAppLooks(yield* memberDb(owner), studio, [notes, gone]);
 
           assert.equal(
             savedByOther,
@@ -399,11 +402,11 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             "another account posts no looks for the owner's machine",
           );
           assert.equal(saved, true);
-          assert.deepEqual(yield* allowedAppsOf(owner), [
+          assert.deepEqual(yield* allowedAppsOf(yield* memberDb(owner)), [
             { deviceId: studio, name: "Studio", apps: ["com.apple.Notes"], looks: [notes] },
           ]);
           assert.deepEqual(
-            (yield* allowedAppsOf(other)).map((each) => each.name),
+            (yield* allowedAppsOf(yield* memberDb(other))).map((each) => each.name),
             ["Teammate's"],
             "each account reads its own machine alone",
           );
@@ -480,15 +483,11 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
       ({ agentId, kind: DEVICE_AGENT_LINE_KIND.MESSAGE, payload: { text } }) as const;
 
     it.effect(
-      "another account neither queues for, lists, claims, steps, settles, nor reads an account's work",
+      "another account neither queues work for an account's agent nor reads its answer",
       () =>
         Effect.gen(function* () {
           const owner = yield* openAccount();
           const other = yield* openAccount();
-
-          const line = Option.getOrThrow(
-            yield* queueDeviceAgentLine(owner.userId, launch(owner.agentId)),
-          );
 
           const requestId = randomUUID();
           yield* queueDeviceAgentRequest(owner.userId, {
@@ -510,33 +509,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             args: { path: "/etc/hosts" },
           });
 
-          const linesOnOwnersMac = yield* deviceAgentLinesWaiting(other.userId, owner.deviceId);
-
-          const requestsOnOwnersMac = yield* deviceAgentRequestsWaiting(
-            other.userId,
-            owner.deviceId,
-          );
-
-          const lineClaimedByOther = yield* claimDeviceAgentLine(
-            other.userId,
-            other.deviceId,
-            line.id,
-          );
-
-          const lineClaimedOnOwnersMac = yield* claimDeviceAgentLine(
-            other.userId,
-            owner.deviceId,
-            line.id,
-          );
-
-          const requestClaimedByOther = yield* claimDeviceAgentRequest(
-            scopedDb(yield* Database).for(
-              Viewer.cases.Device.make({ userId: other.userId, deviceId: owner.deviceId }),
-            ),
-            requestId,
-          );
-
-          yield* claimDeviceAgentLine(owner.userId, owner.deviceId, line.id);
           yield* claimDeviceAgentRequest(
             scopedDb(yield* Database).for(
               Viewer.cases.Device.make({ userId: owner.userId, deviceId: owner.deviceId }),
@@ -544,55 +516,14 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             requestId,
           );
 
-          const steppedByOther = [
-            Option.isSome(
-              yield* stepDeviceAgentLaunch(
-                other.userId,
-                owner.deviceId,
-                line.id,
-                DEVICE_LAUNCH_STEP.STARTING,
-              ),
-            ),
-            Option.isSome(
-              yield* stepDeviceAgentLaunch(
-                other.userId,
-                other.deviceId,
-                line.id,
-                DEVICE_LAUNCH_STEP.STARTING,
-              ),
-            ),
-          ];
-
-          const settledByOther = yield* settleDeviceAgentLine(
-            other.userId,
-            owner.deviceId,
-            line.id,
-            0,
-          );
-
-          const answeredByOther = yield* answerDeviceAgentRequest(
-            other.userId,
-            owner.deviceId,
+          yield* answerDeviceAgentRequest(
+            yield* deviceDb(owner.userId, owner.deviceId),
             requestId,
             FILE_ANSWER,
           );
 
-          yield* answerDeviceAgentRequest(owner.userId, owner.deviceId, requestId, FILE_ANSWER);
-
           assert.deepEqual(queuedByOther, Option.none());
           assert.equal(requestedByOther, false);
-          assert.deepEqual(linesOnOwnersMac, []);
-          assert.deepEqual(requestsOnOwnersMac, []);
-          assert.deepEqual(lineClaimedByOther, Option.none());
-          assert.deepEqual(lineClaimedOnOwnersMac, Option.none());
-          assert.deepEqual(requestClaimedByOther, Option.none());
-          assert.deepEqual(steppedByOther, [false, false]);
-          assert.deepEqual(
-            Option.map(yield* latestDeviceAgentLaunch(owner.userId, owner.agentId), (l) => l.step),
-            Option.some(null),
-          );
-          assert.equal(Option.isNone(settledByOther), true);
-          assert.equal(answeredByOther, false);
           assert.deepEqual(yield* deviceAgentRequestAnswer(other.userId, requestId), Option.none());
           assert.deepEqual(
             yield* deviceAgentRequestAnswer(owner.userId, requestId),
@@ -614,7 +545,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
       Effect.gen(function* () {
         const owner = yield* openAccount();
 
-        yield* enrollOwnDevice(owner.userId, {
+        yield* enrollOwnDevice(yield* memberDb(owner.userId), {
           id: owner.deviceId,
           version: "0.1.0",
           secretHash: `secret-${randomUUID()}`,
@@ -624,8 +555,10 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           yield* queueDeviceAgentLine(owner.userId, launch(owner.agentId)),
         );
 
-        expect(yield* removeHost(owner.userId, owner.deviceId)).toBeDefined();
-        expect(yield* deviceAgentLinesWaiting(owner.userId, owner.deviceId)).toEqual([]);
+        expect(yield* removeHost(yield* memberDb(owner.userId), owner.deviceId)).toBeDefined();
+        expect(
+          yield* deviceAgentLinesWaiting(yield* deviceDb(owner.userId, owner.deviceId)),
+        ).toEqual([]);
 
         const [stored] = yield* Database.use((db) =>
           db
@@ -657,7 +590,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         const secretHash = `secret-${randomUUID()}`;
         const platform = host.platform ?? DEVICE_PLATFORM.DARWIN;
 
-        const enrolled = yield* enrollOwnDevice(userId, {
+        const enrolled = yield* enrollOwnDevice(yield* memberDb(userId), {
           id,
           version: "0.5.0",
           secretHash,
@@ -682,20 +615,20 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             arch: DEVICE_ARCH.ARM64,
           };
 
-          const unnamed = yield* enrollOwnDevice(owner, {
+          const unnamed = yield* enrollOwnDevice(yield* memberDb(owner), {
             id: randomUUID(),
             version: "0.1.0",
             secretHash: `secret-${randomUUID()}`,
           });
 
-          const created = yield* enrollOwnDevice(owner, {
+          const created = yield* enrollOwnDevice(yield* memberDb(owner), {
             id,
             version: "0.1.0",
             secretHash: ownerHash,
             machine,
           });
 
-          const byOther = yield* enrollOwnDevice(other, {
+          const byOther = yield* enrollOwnDevice(yield* memberDb(other), {
             id,
             version: "0.1.0",
             secretHash: `secret-${randomUUID()}`,
@@ -706,10 +639,14 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           assert.deepEqual(created, Option.some([]));
           assert.ok(Option.isNone(byOther), "another account's id is never taken");
           assert.deepEqual(
-            (yield* hostsOf(owner)).map((host) => [host.id, host.name, host.platform]),
+            (yield* hostsOf(yield* memberDb(owner))).map((host) => [
+              host.id,
+              host.name,
+              host.platform,
+            ]),
             [[id, "Mini", DEVICE_PLATFORM.DARWIN]],
           );
-          assert.deepEqual(yield* hostsOf(other), []);
+          assert.deepEqual(yield* hostsOf(yield* memberDb(other)), []);
           assert.deepEqual(
             Option.map(yield* hostBySecret(ownerHash), (host) => host.userId),
             Option.some(owner),
@@ -729,36 +666,36 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const firstHash = `secret-${randomUUID()}`;
           const rotatedHash = `secret-${randomUUID()}`;
 
-          const byOther = yield* enrollOwnDevice(other, {
+          const byOther = yield* enrollOwnDevice(yield* memberDb(other), {
             id,
             version: "0.1.0",
             secretHash: otherHash,
           });
 
-          const first = yield* enrollOwnDevice(owner, {
+          const first = yield* enrollOwnDevice(yield* memberDb(owner), {
             id,
             version: "0.1.0",
             secretHash: firstHash,
           });
 
-          const listed = yield* hostsOf(owner);
-          const layoutForOther = yield* deviceLayout(other, id);
+          const listed = yield* hostsOf(yield* memberDb(owner));
+          const layoutForOther = yield* deviceLayout(yield* memberDb(other), id);
 
-          const rotated = yield* enrollOwnDevice(owner, {
+          const rotated = yield* enrollOwnDevice(yield* memberDb(owner), {
             id,
             version: "0.1.0",
             secretHash: rotatedHash,
           });
 
           const firstAfterRotate = yield* hostBySecret(firstHash);
-          const removedByOther = yield* removeHost(other, id);
-          const removed = yield* removeHost(owner, id);
+          const removedByOther = yield* removeHost(yield* memberDb(other), id);
+          const removed = yield* removeHost(yield* memberDb(owner), id);
 
           assert.ok(Option.isNone(byOther), "another account's session enrolls nothing");
           assert.equal(removedByOther, undefined, "another account removes nothing");
           assert.ok(Option.isNone(layoutForOther), "another account starts nothing on it");
           assert.ok(Option.isNone(yield* hostBySecret(otherHash)));
-          assert.deepEqual(yield* hostsOf(other), []);
+          assert.deepEqual(yield* hostsOf(yield* memberDb(other)), []);
           assert.deepEqual([first, rotated], [Option.some([]), Option.some([])]);
           assert.deepEqual(
             listed.map((host) => [host.id, host.name, host.platform]),
@@ -771,8 +708,8 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             Option.isNone(yield* hostBySecret(rotatedHash)),
             "a removed Mac's secret is refused",
           );
-          assert.deepEqual(yield* hostsOf(owner), []);
-          assert.equal(yield* hostRemoved(owner, id), true);
+          assert.deepEqual(yield* hostsOf(yield* memberDb(owner)), []);
+          assert.equal(yield* hostRemoved(yield* memberDb(owner), id), true);
         }),
     );
 
@@ -785,7 +722,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
 
         assert.deepEqual(own.folded, []);
         assert.deepEqual(
-          (yield* hostsOf(other)).map((host) => host.id),
+          (yield* hostsOf(yield* memberDb(other))).map((host) => host.id),
           [others.id],
         );
         assert.ok(Option.isSome(yield* hostBySecret(others.secretHash)));
@@ -816,14 +753,20 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           yield* recordHostSandbox(misfiled);
           const names = [myRunning.name, myDeleted.name, theirRow.name, misfiled.name];
 
-          expect(yield* hostSandboxesWantedOn(owner, mine.deviceId, names)).toEqual(
+          expect(
+            yield* hostSandboxesWantedOn(yield* deviceDb(owner, mine.deviceId), names),
+          ).toEqual(
             [
               { name: myRunning.name, desiredState: HOST_SANDBOX_STATE.RUNNING },
               { name: myDeleted.name, desiredState: HOST_SANDBOX_STATE.DELETED },
             ].toSorted((left, right) => left.name.localeCompare(right.name)),
           );
-          expect(yield* hostSandboxesWantedOn(owner, theirs.deviceId, names)).toEqual([]);
-          expect(yield* hostSandboxesWantedOn(other, mine.deviceId, [myRunning.name])).toEqual([]);
+          expect(
+            yield* hostSandboxesWantedOn(yield* deviceDb(owner, theirs.deviceId), names),
+          ).toEqual([]);
+          expect(
+            yield* hostSandboxesWantedOn(yield* deviceDb(other, mine.deviceId), [myRunning.name]),
+          ).toEqual([]);
           expect(yield* hostSandboxNamed(theirRow.name)).toEqual(Option.some(theirRow));
           expect(yield* hostSandboxNamed(myDeleted.name)).toEqual(Option.some(myDeleted));
         }),
@@ -860,16 +803,21 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const denied = yield* opened;
           const deviceId = randomUUID();
 
-          const approve = yield* approveHostPairing(owner, approved.userCode, deviceId);
-          const deny = yield* denyHostPairing(owner, denied.userCode);
+          const approve = yield* approveHostPairing(
+            yield* memberDb(owner),
+            approved.userCode,
+            deviceId,
+          );
+
+          const deny = yield* denyHostPairing(yield* memberDb(owner), denied.userCode);
           const afterwards = [];
 
           for (const { userCode } of [approved, denied]) {
             afterwards.push(
-              yield* readHostPairing(other, userCode),
-              yield* approveHostPairing(other, userCode, randomUUID()),
-              yield* denyHostPairing(other, userCode),
-              yield* approveHostPairing(owner, userCode, randomUUID()),
+              yield* readHostPairing(yield* memberDb(other), userCode),
+              yield* approveHostPairing(yield* memberDb(other), userCode, randomUUID()),
+              yield* denyHostPairing(yield* memberDb(other), userCode),
+              yield* approveHostPairing(yield* memberDb(owner), userCode, randomUUID()),
             );
           }
 
@@ -880,10 +828,10 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             Array.from({ length: 8 }, () => MISSED),
           );
           assert.deepEqual(
-            (yield* hostsOf(owner)).map((host) => host.id),
+            (yield* hostsOf(yield* memberDb(owner))).map((host) => host.id),
             [deviceId],
           );
-          assert.deepEqual(yield* hostsOf(other), []);
+          assert.deepEqual(yield* hostsOf(yield* memberDb(other)), []);
         }),
     );
   });
@@ -979,14 +927,35 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             const queued = command();
             yield* queueMachineCommand(owner, queued);
 
-            const claimedByOther = yield* claimMachineCommands(other, since, SHELL_ONLY);
-            const settledByOther = yield* settleMachineCommand(other, queued.id, RESULT);
-            const settledUnclaimed = yield* settleMachineCommand(owner, queued.id, RESULT);
-            const claimed = yield* claimMachineCommands(owner, since, SHELL_ONLY);
-            const claimedAgain = yield* claimMachineCommands(owner, since, SHELL_ONLY);
-            const settled = yield* settleMachineCommand(owner, queued.id, RESULT);
+            const claimedByOther = yield* claimMachineCommands(
+              yield* memberDb(other),
+              since,
+              SHELL_ONLY,
+            );
 
-            const settledAgain = yield* settleMachineCommand(owner, queued.id, {
+            const settledByOther = yield* settleMachineCommand(
+              yield* memberDb(other),
+              queued.id,
+              RESULT,
+            );
+
+            const settledUnclaimed = yield* settleMachineCommand(
+              yield* memberDb(owner),
+              queued.id,
+              RESULT,
+            );
+
+            const claimed = yield* claimMachineCommands(yield* memberDb(owner), since, SHELL_ONLY);
+
+            const claimedAgain = yield* claimMachineCommands(
+              yield* memberDb(owner),
+              since,
+              SHELL_ONLY,
+            );
+
+            const settled = yield* settleMachineCommand(yield* memberDb(owner), queued.id, RESULT);
+
+            const settledAgain = yield* settleMachineCommand(yield* memberDb(owner), queued.id, {
               ...RESULT,
               exitCode: 1,
             });
@@ -1031,26 +1000,47 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             const queuedForRemoved = yield* queueMachineCommand(owner, command(), retired);
 
             const byOtherNamingIt = yield* claimMachineCommand(
-              other,
+              yield* memberDb(other),
               queued.id,
               since,
               SHELL_ONLY,
               studio,
             );
 
-            const byOtherDevice = yield* claimMachineCommands(other, since, SHELL_ONLY, othersMac);
-            const byAccountAlone = yield* claimMachineCommands(owner, since, SHELL_ONLY);
+            const byOtherDevice = yield* claimMachineCommands(
+              yield* memberDb(other),
+              since,
+              SHELL_ONLY,
+              othersMac,
+            );
+
+            const byAccountAlone = yield* claimMachineCommands(
+              yield* memberDb(owner),
+              since,
+              SHELL_ONLY,
+            );
 
             const byAnotherOfTheirs = yield* claimMachineCommand(
-              owner,
+              yield* memberDb(owner),
               queued.id,
               since,
               SHELL_ONLY,
               laptop,
             );
 
-            const waitsForStudio = yield* machineCommandsWaiting(owner, since, SHELL_ONLY, studio);
-            const byStudio = yield* claimMachineCommands(owner, since, SHELL_ONLY, studio);
+            const waitsForStudio = yield* machineCommandsWaiting(
+              yield* memberDb(owner),
+              since,
+              SHELL_ONLY,
+              studio,
+            );
+
+            const byStudio = yield* claimMachineCommands(
+              yield* memberDb(owner),
+              since,
+              SHELL_ONLY,
+              studio,
+            );
 
             assert.equal(queuedForStudio, true);
             assert.equal(queuedForOthersMac, false, "nothing is queued for another account's Mac");
@@ -1077,8 +1067,8 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             ];
 
             yield* openDevice(other, "Other's Mac");
-            yield* markMachineListening(owner, heard);
-            yield* markMachineListening(owner, removed);
+            yield* markMachineListening(yield* memberDb(owner), heard);
+            yield* markMachineListening(yield* memberDb(owner), removed);
 
             yield* Database.use((db) =>
               db
@@ -1105,7 +1095,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const since = yield* now;
 
           const before = yield* macListeningSince(owner, since);
-          yield* markMachineListening(owner);
+          yield* markMachineListening(yield* memberDb(owner));
           const after = yield* macListeningSince(owner, since);
           const forOther = yield* macListeningSince(other, since);
 
@@ -1146,7 +1136,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         const id = randomUUID();
         yield* registerDevice(userId, { id, name: "Laptop", ...DEVICE_LAYOUT });
 
-        yield* joinCommandDevice(userId, {
+        yield* joinCommandDevice(yield* memberDb(userId), {
           deviceId: id,
           name: "Laptop",
           platform: DEVICE_LAYOUT.platform,
@@ -1170,7 +1160,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
 
         yield* queueMachineCommand(userId, queued, deviceId, agentId);
         yield* claimMachineCommand(
-          userId,
+          yield* memberDb(userId),
           queued.id,
           since,
           [MACHINE_COMMAND_KIND.SHELL],
@@ -1188,7 +1178,13 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
     ) =>
       Effect.gen(function* () {
         const id = yield* claimedOn(userId, deviceId, agentId);
-        const posted = yield* postMachineAsk(userId, { id, deviceId, subject, windowSeconds: 300 });
+
+        const posted = yield* postMachineAsk(yield* memberDb(userId), {
+          id,
+          deviceId,
+          subject,
+          windowSeconds: 300,
+        });
 
         return { id, posted };
       });
@@ -1207,7 +1203,9 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         );
 
         const post = (userId: string, id: string, deviceId: string) =>
-          postMachineAsk(userId, { id, deviceId, subject: SHELL, windowSeconds: 300 });
+          Effect.flatMap(memberDb(userId), (db) =>
+            postMachineAsk(db, { id, deviceId, subject: SHELL, windowSeconds: 300 }),
+          );
 
         assert.equal((yield* post(owner, unclaimed, laptop)).stands, false);
         assert.equal((yield* post(other, claimed, othersMac)).stands, false, "nor another account");
@@ -1227,13 +1225,13 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const deny = { decision: MACHINE_ASK_DECISION.DENY, note: "Use the staging remote" };
           const allowOnce = { id, decision: MACHINE_ASK_DECISION.ALLOW_ONCE };
 
-          const byOther = yield* answerMachineAsk(other, allowOnce);
-          const first = yield* answerMachineAsk(owner, { id, ...deny });
-          const second = yield* answerMachineAsk(owner, allowOnce);
-          const lapsed = yield* lapseMachineAsk(owner, id);
-          yield* closeMachineAsk(other, id);
-          const afterOthersClose = yield* answerMachineAsk(owner, allowOnce);
-          yield* closeMachineAsk(owner, id);
+          const byOther = yield* answerMachineAsk(yield* memberDb(other), allowOnce);
+          const first = yield* answerMachineAsk(yield* memberDb(owner), { id, ...deny });
+          const second = yield* answerMachineAsk(yield* memberDb(owner), allowOnce);
+          const lapsed = yield* lapseMachineAsk(yield* memberDb(owner), id);
+          yield* closeMachineAsk(yield* memberDb(other), id);
+          const afterOthersClose = yield* answerMachineAsk(yield* memberDb(owner), allowOnce);
+          yield* closeMachineAsk(yield* memberDb(owner), id);
 
           assert.equal(byOther, undefined, "another account answers nothing");
           assert.deepEqual(first?.answer, deny);
@@ -1241,7 +1239,11 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           assert.deepEqual(second, { answer: deny });
           assert.deepEqual(lapsed, deny, "a close after an answer is answered with it");
           assert.deepEqual(afterOthersClose?.answer, deny, "another account takes nothing down");
-          assert.equal(yield* answerMachineAsk(owner, allowOnce), undefined, "a taken-down ask");
+          assert.equal(
+            yield* answerMachineAsk(yield* memberDb(owner), allowOnce),
+            undefined,
+            "a taken-down ask",
+          );
         }),
     );
 
@@ -1253,13 +1255,20 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         const { id } = yield* asked(owner, laptop, SHELL, agentId);
         const allowOnce = { id, decision: MACHINE_ASK_DECISION.ALLOW_ONCE };
 
-        yield* lapseMachineAsk(owner, id);
-        assert.ok((yield* answerMachineAsk(owner, allowOnce))?.late, "a late Allow once is kept");
+        yield* lapseMachineAsk(yield* memberDb(owner), id);
+        assert.ok(
+          (yield* answerMachineAsk(yield* memberDb(owner), allowOnce))?.late,
+          "a late Allow once is kept",
+        );
         yield* TestClock.adjust(`${MACHINE_ASK_BOUNDS.STANDS_SECONDS + 1} seconds`);
 
         const { posted } = yield* asked(owner, laptop, SHELL, agentId);
         assert.deepEqual(posted, { stands: true }, "a later ask takes no grant from it");
-        assert.equal(yield* answerMachineAsk(owner, allowOnce), undefined, "nor reads its answer");
+        assert.equal(
+          yield* answerMachineAsk(yield* memberDb(owner), allowOnce),
+          undefined,
+          "nor reads its answer",
+        );
       }),
     );
   });

@@ -11,12 +11,16 @@ import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
-import { deviceAgentRequest } from "../schemas/device-agent.js";
+import { device } from "../schemas/device.js";
+import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
+import { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { installedSkill } from "../schemas/installed-skill.js";
 import { laterItem } from "../schemas/later-item.js";
+import { machineCommand } from "../schemas/machine-command.js";
+import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { memory } from "../schemas/memory.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
@@ -28,8 +32,10 @@ import { Database, type DatabaseClient, queryBuilder } from "./query.js";
 import {
   agentScope,
   automationScope,
-  deviceRequestScope,
+  deviceScope,
+  deviceWorkScope,
   itemScope,
+  ownDeviceScope,
   pageReadScope,
   pageScope,
   selfScope,
@@ -154,6 +160,51 @@ function scopedParentReads(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
+function scopedDeviceReads(db: DatabaseClient, viewer: Viewer) {
+  return {
+    selectDevices: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(device)
+        .where(and(deviceScope(viewer), where)),
+    selectOwnDevices: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(device)
+        .where(and(ownDeviceScope(viewer), where)),
+    selectDeviceLines: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(deviceAgentLine)
+        .where(and(deviceWorkScope(viewer, deviceAgentLine), where)),
+    selectDeviceRequests: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(deviceAgentRequest)
+        .where(and(deviceWorkScope(viewer, deviceAgentRequest), where)),
+    selectSandboxRequests: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(sandboxRequest)
+        .where(and(deviceWorkScope(viewer, sandboxRequest), where)),
+    selectHostSandboxes: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(hostSandboxTable)
+        .where(and(deviceWorkScope(viewer, hostSandboxTable), where)),
+    selectMachineCommands: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(machineCommand)
+        .where(and(selfScope(viewer, machineCommand.userId), where)),
+    selectMachineAsks: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(machineCommandAsk)
+        .where(and(selfScope(viewer, machineCommandAsk.userId), where)),
+  };
+}
+
 function scopedCollectionReads(db: DatabaseClient, viewer: Viewer) {
   return {
     selectAutomations: <F extends SelectedFields>(fields: F, where?: SQL) =>
@@ -182,11 +233,38 @@ function scopedCollectionReads(db: DatabaseClient, viewer: Viewer) {
 
 function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   return {
+    updateOwnDevices: (set: PgUpdateSetSource<typeof device>, where?: SQL) =>
+      db
+        .update(device)
+        .set(set)
+        .where(and(ownDeviceScope(viewer), where)),
+    updateDeviceLines: (set: PgUpdateSetSource<typeof deviceAgentLine>, where?: SQL) =>
+      db
+        .update(deviceAgentLine)
+        .set(set)
+        .where(and(deviceWorkScope(viewer, deviceAgentLine), where)),
     updateDeviceRequests: (set: PgUpdateSetSource<typeof deviceAgentRequest>, where?: SQL) =>
       db
         .update(deviceAgentRequest)
         .set(set)
-        .where(and(deviceRequestScope(viewer), where)),
+        .where(and(deviceWorkScope(viewer, deviceAgentRequest), where)),
+    updateSandboxRequests: (set: PgUpdateSetSource<typeof sandboxRequest>, where?: SQL) =>
+      db
+        .update(sandboxRequest)
+        .set(set)
+        .where(and(deviceWorkScope(viewer, sandboxRequest), where)),
+    updateMachineCommands: (set: PgUpdateSetSource<typeof machineCommand>, where?: SQL) =>
+      db
+        .update(machineCommand)
+        .set(set)
+        .where(and(selfScope(viewer, machineCommand.userId), where)),
+    updateMachineAsks: (set: PgUpdateSetSource<typeof machineCommandAsk>, where?: SQL) =>
+      db
+        .update(machineCommandAsk)
+        .set(set)
+        .where(and(selfScope(viewer, machineCommandAsk.userId), where)),
+    deleteMachineAsks: (where: SQL) =>
+      db.delete(machineCommandAsk).where(and(selfScope(viewer, machineCommandAsk.userId), where)),
     updateInboxItems: (set: PgUpdateSetSource<typeof inboxItem>, where?: SQL) =>
       db
         .update(inboxItem)
@@ -203,11 +281,21 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
 
 export type ScopedDatabase = ReturnType<typeof scopedReads> &
   ReturnType<typeof scopedParentReads> &
+  ReturnType<typeof scopedDeviceReads> &
   ReturnType<typeof scopedCollectionReads> &
   ReturnType<typeof scopedWrites>;
 
-export interface MemberDatabase extends ScopedDatabase {
+export interface AccountDatabase extends ScopedDatabase {
   readonly userId: string;
+  readonly deviceId?: string;
+}
+
+export interface MemberDatabase extends AccountDatabase {
+  readonly deviceId?: never;
+}
+
+export interface DeviceDatabase extends AccountDatabase {
+  readonly deviceId: string;
 }
 
 export type SystemDatabase = DatabaseClient & { readonly job: string };
@@ -222,6 +310,7 @@ export function scopedDb(db: DatabaseClient) {
   const scoped = (viewer: Viewer): ScopedDatabase => ({
     ...scopedReads(db, viewer),
     ...scopedParentReads(db, viewer),
+    ...scopedDeviceReads(db, viewer),
     ...scopedCollectionReads(db, viewer),
     ...scopedWrites(db, viewer),
   });
@@ -232,6 +321,11 @@ export function scopedDb(db: DatabaseClient) {
       ...scoped(Viewer.cases.Member.make({ userId })),
       userId,
     }),
+    forDevice: (caller: { readonly userId: string; readonly deviceId: string }): DeviceDatabase => {
+      const { userId, deviceId } = caller;
+
+      return { ...scoped(Viewer.cases.Device.make({ userId, deviceId })), userId, deviceId };
+    },
     forSystem: (job: string) => unscopedFor(db, job),
   };
 }

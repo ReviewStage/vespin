@@ -1,5 +1,6 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   AGENT_PLACE,
   type AgentMachinePlace,
@@ -453,7 +454,7 @@ function offerOf(device: Device): MacOffer {
 export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
 ): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
-  return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
+  return (yield* devicesSeenSince(yield* memberDb(userId), new Date(0))).map(offerOf);
 });
 
 export const macProvidersOf = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -470,7 +471,7 @@ export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<readonly TeammateMac[], StoreFailure, DatabaseServices> {
   const now = yield* Clock.currentTimeMillis;
   const since = new Date(now - Duration.toMillis(THIS_MAC.FRESH));
-  const rows = yield* teammateDevicesSeenSince(readerId, since);
+  const rows = yield* teammateDevicesSeenSince(yield* memberDb(readerId), since);
 
   if (rows.length === 0) return [];
   const names = yield* readAccountNames([...new Set(rows.map((row) => row.userId))]);
@@ -514,7 +515,9 @@ const freshDevice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const now = yield* Clock.currentTimeMillis;
   const since = new Date(now - Duration.toMillis(THIS_MAC.FRESH));
 
-  return (yield* devicesSeenSince(userId, since)).find((each) => each.id === place.deviceId);
+  return (yield* devicesSeenSince(yield* memberDb(userId), since)).find(
+    (each) => each.id === place.deviceId,
+  );
 });
 
 export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -575,15 +578,18 @@ export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* 
   return MISSING_HARNESS_REFUSAL[runtime];
 });
 
+const ownLayoutOf = (userId: string, deviceId: string) =>
+  Effect.flatMap(memberDb(userId), (db) => deviceLayout(db, deviceId));
+
 const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCapability) =>
-  Effect.map(deviceLayout(userId, deviceId), (standing) =>
+  Effect.map(ownLayoutOf(userId, deviceId), (standing) =>
     Option.exists(standing, (device) => device.capabilities.includes(capability)),
   );
 
 export const hostMeets = (userId: string, place: AgentMachinePlace, floor: string) => {
   if (place.kind !== AGENT_PLACE.DEVICE) return Effect.succeed(false);
 
-  return Effect.map(deviceLayout(userId, place.deviceId), (standing) => {
+  return Effect.map(ownLayoutOf(userId, place.deviceId), (standing) => {
     const version = Option.getOrUndefined(standing)?.version;
 
     return version !== null && version !== undefined && hostVersionMeets(version, floor);

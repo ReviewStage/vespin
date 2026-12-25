@@ -84,7 +84,7 @@ import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation, Str
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
-import type { ScopedDatabase } from "../core/scoped-db.js";
+import type { MemberDatabase, ScopedDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import {
   agentDelegationTable,
@@ -3232,6 +3232,13 @@ export function readVisibleAgent(
   agentId: string,
 ): AgentStoreEffect<Option.Option<Agent>> {
   return findVisibleAgent({ userId, agentId });
+}
+
+export function readReachedAgent(
+  db: MemberDatabase,
+  id: string,
+): AgentStoreEffect<Option.Option<Agent>> {
+  return findVisibleAgent({ userId: db.userId, agentId: id });
 }
 
 export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Option<string>> {

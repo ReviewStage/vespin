@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { APPROVAL_DECISION, INPUT_LINE } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAgent,
   readAgent,
@@ -933,12 +934,12 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.ok(Result.isSuccess(retried));
           assert.equal(retried.success.agent.id, owned.success.agent.id);
 
-          yield* enrollOwnDevice(owner, {
+          yield* enrollOwnDevice(yield* memberDb(owner), {
             id: deviceId,
             version: "0.1.0",
             secretHash: `secret-${randomUUID()}`,
           });
-          assert.notEqual(yield* removeHost(owner, deviceId), undefined);
+          assert.notEqual(yield* removeHost(yield* memberDb(owner), deviceId), undefined);
 
           const fromRemoved = {
             taskId: task.id,
@@ -1080,7 +1081,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
 
           yield* registerDevice(teammate, { id: studio, name: "Studio", ...HOST_LAYOUT });
           yield* registerDevice(teammate, { id: garage, name: "Garage", ...HOST_LAYOUT });
-          yield* changeMachine(teammate, garage, { runsAgents: false });
+          yield* changeMachine(yield* memberDb(teammate), garage, { runsAgents: false });
           yield* registerDevice(outsider, { id: attic, name: "Attic", ...HOST_LAYOUT });
           yield* registerDevice(owner, { id: den, name: "Den", ...HOST_LAYOUT });
 
@@ -1167,7 +1168,10 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             studio,
           ]);
 
-          assert.notEqual(yield* changeMachine(owner, studio, { runsAgents: false }), undefined);
+          assert.notEqual(
+            yield* changeMachine(yield* memberDb(owner), studio, { runsAgents: false }),
+            undefined,
+          );
           const named = { ...startOn(task.id, model), runsOn: onStudio };
           assert.deepEqual(
             yield* start(named),
@@ -1177,7 +1181,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(yield* offered, [[studio, true]]);
           assert.deepEqual(yield* runsAt(startOn(task.id, model)), [AGENT_MACHINE.VERCEL, null]);
 
-          yield* changeMachine(owner, studio, { runsAgents: true });
+          yield* changeMachine(yield* memberDb(owner), studio, { runsAgents: true });
           assert.deepEqual(yield* offered, [[studio, false]]);
           assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
             AGENT_MACHINE.DEVICE,

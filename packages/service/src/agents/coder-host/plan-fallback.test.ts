@@ -23,7 +23,13 @@ import { accountProviderKey } from "@repo/database/schemas/account-provider-key"
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  deviceDb,
+  getTestDB,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
@@ -364,7 +370,7 @@ type Harness = keyof typeof HARNESS;
 const macLaunch = (userId: string, deviceId: string, lineId: string) =>
   Effect.gen(function* () {
     const claimed = Option.getOrThrow(
-      yield* claimedDeviceAgentLine(userId, deviceId, lineId).pipe(
+      yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), lineId).pipe(
         Effect.provide(Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT)),
       ),
     );
@@ -508,7 +514,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const launches = onMac
       ? Effect.gen(function* () {
-          const waiting = yield* deviceAgentLinesWaiting(userId, deviceId);
+          const waiting = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
           const after: string[][] = claimed.map(() => []);
 
           for (const line of waiting) {
@@ -539,7 +545,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
             : Effect.succeed(read);
         });
 
-    const beat = onMac ? Effect.asVoid(beatDevice(userId, deviceId)) : Effect.void;
+    const beat = onMac ? Effect.asVoid(beatDevice(yield* deviceDb(userId, deviceId))) : Effect.void;
 
     return { userId, workspaceId, agent, api, sessions, sequence, launches, beat };
   });

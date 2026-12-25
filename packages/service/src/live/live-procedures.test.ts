@@ -2642,7 +2642,7 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         const enrolled = (userId: string, name: string) =>
           Effect.gen(function* () {
             const id = randomUUID();
-            yield* enrollOwnDevice(userId, {
+            yield* enrollOwnDevice(yield* memberDb(userId), {
               id,
               version: "0.5.0",
               secretHash: `secret-${randomUUID()}`,
@@ -2655,7 +2655,7 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         yield* enrolled(owner, "fra-03");
         const removed = yield* enrolled(owner, "ams-01");
         const teammateBox = yield* enrolled(teammate, "teammate-box");
-        yield* removeHost(owner, removed);
+        yield* removeHost(yield* memberDb(owner), removed);
         const userCode = randomUUID();
         const pollSecretHash = `poll-${randomUUID()}`;
         yield* openHostPairing({
@@ -2667,7 +2667,7 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
           version: "0.5.0",
           ip: null,
         });
-        yield* approveHostPairing(owner, userCode, randomUUID());
+        yield* approveHostPairing(yield* memberDb(owner), userCode, randomUUID());
 
         const polled = yield* ask({ bearer: owner, path: "/api/live/hosts" });
         assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
@@ -6233,16 +6233,30 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* queueMachineCommand(eli, theirs, eliMac);
         yield* queueMachineCommand(dana, shell("ls"), danaPhone);
         const since = new Date(0);
-        yield* claimMachineCommand(dana, first.id, since, [MACHINE_COMMAND_KIND.SHELL], danaMac);
-        yield* claimMachineCommand(eli, theirs.id, since, [MACHINE_COMMAND_KIND.SHELL], eliMac);
+        yield* claimMachineCommand(
+          yield* memberDb(dana),
+          first.id,
+          since,
+          [MACHINE_COMMAND_KIND.SHELL],
+          danaMac,
+        );
+        yield* claimMachineCommand(
+          yield* memberDb(eli),
+          theirs.id,
+          since,
+          [MACHINE_COMMAND_KIND.SHELL],
+          eliMac,
+        );
 
         const ask = (userId: string, id: string, deviceId: string) =>
-          postMachineAsk(userId, {
-            id,
-            deviceId,
-            subject: { command: "git push" },
-            windowSeconds: 300,
-          });
+          Effect.flatMap(memberDb(userId), (db) =>
+            postMachineAsk(db, {
+              id,
+              deviceId,
+              subject: { command: "git push" },
+              windowSeconds: 300,
+            }),
+          );
 
         yield* ask(dana, first.id, danaMac);
         yield* ask(eli, theirs.id, eliMac);

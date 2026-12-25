@@ -1,4 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { teammateDevicesSeenSince } from "@repo/database/models/device-store";
 import { fakeWorkspaceSeams, getTestDB } from "@repo/database/testing";
 import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
@@ -143,8 +144,9 @@ it.layer(TENANTS_SEEDED)("a live read asked by a member of tenant one", (it) => 
         const { one, two, settledBeforeTwo } = yield* Tenants;
 
         const lent = (readerId: string) =>
-          Effect.map(teammateDevicesSeenSince(readerId, new Date(0)), (devices) =>
-            devices.map(({ id }) => id),
+          Effect.map(
+            Effect.flatMap(memberDb(readerId), (db) => teammateDevicesSeenSince(db, new Date(0))),
+            (devices) => devices.map(({ id }) => id),
           );
 
         expect(yield* lent(two.teammateId)).toEqual([two.deviceId]);

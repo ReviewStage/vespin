@@ -942,7 +942,7 @@ const ownDeviceOf = Effect.fnUntraced(function* (
     );
   }
 
-  if (yield* hostedStoreOrUnavailable(hostRemoved(userId, device.id))) {
+  if (yield* hostedStoreOrUnavailable(hostRemoved(yield* memberDb(userId), device.id))) {
     return yield* Effect.fail(HOSTED_REFUSAL.DEVICE_REMOVED);
   }
 

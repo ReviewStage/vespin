@@ -27,15 +27,17 @@ import {
   isNull,
   lt,
   lte,
+  notExists,
   or,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Array as Arr, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { DeviceDatabaseSchema } from "../core/member-database.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
-import type { ScopedDatabase } from "../core/scoped-db.js";
+import type { DeviceDatabase, ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
@@ -47,11 +49,7 @@ const LineKindSchema = Schema.Literals(Object.values(DEVICE_AGENT_LINE_KIND));
 
 const RequestKindSchema = Schema.Literals(Object.values(DEVICE_AGENT_REQUEST_KIND));
 
-const DeviceRowKeySchema = Schema.Struct({
-  userId: Schema.String,
-  deviceId: Schema.String,
-  id: Schema.String,
-});
+const DeviceRowKeySchema = Schema.Struct({ db: DeviceDatabaseSchema, id: Schema.String });
 
 const WaitingLineSchema = Schema.Struct({
   id: Schema.String,
@@ -464,36 +462,30 @@ const insertGoneDiscard = SqlSchema.findAll({
 });
 
 const findWaitingLines = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Request: Schema.Struct({ db: DeviceDatabaseSchema }),
   Result: WaitingLineSchema,
-  execute: ({ userId, deviceId }) =>
-    Database.use((db) => {
+  execute: ({ db }) =>
+    Database.use((all) => {
       const inOrder = sql`over (order by ${deviceAgentLine.seq})`;
 
       const waiting = db
-        .select({
-          id: deviceAgentLine.id,
-          agentId: deviceAgentLine.agentId,
-          seq: deviceAgentLine.seq,
-          kind: deviceAgentLine.kind,
-          payload: deviceAgentLine.payload,
-          place: sql<number>`row_number() ${inOrder}`.as("place"),
-          through: sql<number>`sum(octet_length(${deviceAgentLine.payload}::text)) ${inOrder}`.as(
-            "through",
-          ),
-        })
-        .from(deviceAgentLine)
-        .where(
-          and(
-            eq(deviceAgentLine.userId, userId),
-            eq(deviceAgentLine.deviceId, deviceId),
-            isNull(deviceAgentLine.claimedAt),
-            lineTakeable,
-          ),
+        .selectDeviceLines(
+          {
+            id: deviceAgentLine.id,
+            agentId: deviceAgentLine.agentId,
+            seq: deviceAgentLine.seq,
+            kind: deviceAgentLine.kind,
+            payload: deviceAgentLine.payload,
+            place: sql<number>`row_number() ${inOrder}`.as("place"),
+            through: sql<number>`sum(octet_length(${deviceAgentLine.payload}::text)) ${inOrder}`.as(
+              "through",
+            ),
+          },
+          and(isNull(deviceAgentLine.claimedAt), lineTakeable),
         )
         .as("waiting");
 
-      return db
+      return all
         .select({
           id: waiting.id,
           agentId: waiting.agentId,
@@ -516,57 +508,46 @@ const claimLine = SqlSchema.findOneOption({
     now: Schema.Date,
   }),
   Result: ClaimedLineSchema,
-  execute: ({ userId, deviceId, id, claimToken, now }) =>
-    Database.use((db) =>
-      db
-        .update(deviceAgentLine)
-        .set({ claimedAt: now, claimToken, sealedSecrets: null })
-        .from(lineBefore)
-        .where(
-          and(
-            eq(lineBefore.id, deviceAgentLine.id),
-            eq(deviceAgentLine.id, id),
-            eq(deviceAgentLine.userId, userId),
-            eq(deviceAgentLine.deviceId, deviceId),
-            isNull(deviceAgentLine.claimedAt),
-            lineTakeable,
-          ),
-        )
-        .returning({
-          id: deviceAgentLine.id,
-          agentId: deviceAgentLine.agentId,
-          seq: deviceAgentLine.seq,
-          kind: deviceAgentLine.kind,
-          payload: deviceAgentLine.payload,
-          sealedSecrets: lineBefore.sealedSecrets,
-        }),
-    ),
+  execute: ({ db, id, claimToken, now }) =>
+    db
+      .updateDeviceLines(
+        { claimedAt: now, claimToken, sealedSecrets: null },
+        and(
+          eq(lineBefore.id, deviceAgentLine.id),
+          eq(deviceAgentLine.id, id),
+          isNull(deviceAgentLine.claimedAt),
+          lineTakeable,
+        ),
+      )
+      .from(lineBefore)
+      .returning({
+        id: deviceAgentLine.id,
+        agentId: deviceAgentLine.agentId,
+        seq: deviceAgentLine.seq,
+        kind: deviceAgentLine.kind,
+        payload: deviceAgentLine.payload,
+        sealedSecrets: lineBefore.sealedSecrets,
+      }),
 });
 
 const findClaimedUnder = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...DeviceRowKeySchema.fields, claimToken: Schema.String }),
   Result: WaitingLineSchema,
-  execute: ({ userId, deviceId, id, claimToken }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: deviceAgentLine.id,
-          agentId: deviceAgentLine.agentId,
-          seq: deviceAgentLine.seq,
-          kind: deviceAgentLine.kind,
-          payload: deviceAgentLine.payload,
-        })
-        .from(deviceAgentLine)
-        .where(
-          and(
-            eq(deviceAgentLine.id, id),
-            eq(deviceAgentLine.userId, userId),
-            eq(deviceAgentLine.deviceId, deviceId),
-            eq(deviceAgentLine.claimToken, claimToken),
-            isNotNull(deviceAgentLine.claimedAt),
-            isNull(deviceAgentLine.settledAt),
-          ),
-        ),
+  execute: ({ db, id, claimToken }) =>
+    db.selectDeviceLines(
+      {
+        id: deviceAgentLine.id,
+        agentId: deviceAgentLine.agentId,
+        seq: deviceAgentLine.seq,
+        kind: deviceAgentLine.kind,
+        payload: deviceAgentLine.payload,
+      },
+      and(
+        eq(deviceAgentLine.id, id),
+        eq(deviceAgentLine.claimToken, claimToken),
+        isNotNull(deviceAgentLine.claimedAt),
+        isNull(deviceAgentLine.settledAt),
+      ),
     ),
 });
 
@@ -575,11 +556,9 @@ const LAUNCH_STEP_ORDER = sql`array[${sql.join(
   sql`, `,
 )}]::text[]`;
 
-const launchHeld = ({ userId, deviceId, id }: typeof DeviceRowKeySchema.Type) =>
+const launchHeld = (id: string) =>
   and(
     eq(deviceAgentLine.id, id),
-    eq(deviceAgentLine.userId, userId),
-    eq(deviceAgentLine.deviceId, deviceId),
     eq(deviceAgentLine.kind, DEVICE_AGENT_LINE_KIND.LAUNCH),
     isNotNull(deviceAgentLine.claimedAt),
     isNull(deviceAgentLine.settledAt),
@@ -591,31 +570,26 @@ const advanceLaunchStep = SqlSchema.findAll({
     step: Schema.Literals(DEVICE_LAUNCH_STEPS),
   }),
   Result: Schema.Struct({ agentId: Schema.String }),
-  execute: ({ step, ...key }) =>
-    Database.use((db) =>
-      db
-        .update(deviceAgentLine)
-        .set({ launchStep: step })
-        .where(
-          and(
-            launchHeld(key),
-            or(
-              isNull(deviceAgentLine.launchStep),
-              sql`array_position(${LAUNCH_STEP_ORDER}, ${deviceAgentLine.launchStep}) < array_position(${LAUNCH_STEP_ORDER}, ${step}::text)`,
-            ),
+  execute: ({ db, id, step }) =>
+    db
+      .updateDeviceLines(
+        { launchStep: step },
+        and(
+          launchHeld(id),
+          or(
+            isNull(deviceAgentLine.launchStep),
+            sql`array_position(${LAUNCH_STEP_ORDER}, ${deviceAgentLine.launchStep}) < array_position(${LAUNCH_STEP_ORDER}, ${step}::text)`,
           ),
-        )
-        .returning({ agentId: deviceAgentLine.agentId }),
-    ),
+        ),
+      )
+      .returning({ agentId: deviceAgentLine.agentId }),
 });
 
 const findLaunchHeld = SqlSchema.findAll({
   Request: DeviceRowKeySchema,
   Result: Schema.Struct({ agentId: Schema.String }),
-  execute: (key) =>
-    Database.use((db) =>
-      db.select({ agentId: deviceAgentLine.agentId }).from(deviceAgentLine).where(launchHeld(key)),
-    ),
+  execute: ({ db, id }) =>
+    db.selectDeviceLines({ agentId: deviceAgentLine.agentId }, launchHeld(id)),
 });
 
 const writeLineSettled = SqlSchema.findAll({
@@ -625,22 +599,17 @@ const writeLineSettled = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: DeviceAgentSettledLineSchema,
-  execute: ({ userId, deviceId, id, exitCode, now }) =>
-    Database.use((db) =>
-      db
-        .update(deviceAgentLine)
-        .set({ settledAt: now, exitCode })
-        .where(
-          and(
-            eq(deviceAgentLine.id, id),
-            eq(deviceAgentLine.userId, userId),
-            eq(deviceAgentLine.deviceId, deviceId),
-            isNotNull(deviceAgentLine.claimedAt),
-            isNull(deviceAgentLine.settledAt),
-          ),
-        )
-        .returning({ agentId: deviceAgentLine.agentId, kind: deviceAgentLine.kind }),
-    ),
+  execute: ({ db, id, exitCode, now }) =>
+    db
+      .updateDeviceLines(
+        { settledAt: now, exitCode },
+        and(
+          eq(deviceAgentLine.id, id),
+          isNotNull(deviceAgentLine.claimedAt),
+          isNull(deviceAgentLine.settledAt),
+        ),
+      )
+      .returning({ agentId: deviceAgentLine.agentId, kind: deviceAgentLine.kind }),
 });
 
 const insertRequest = SqlSchema.findAll({
@@ -681,30 +650,21 @@ const REQUEST_WAITING = and(
   inArray(deviceAgentRequest.kind, Object.values(DEVICE_AGENT_REQUEST_KIND)),
 );
 
-function requestWaiting(userId: string, deviceId: string) {
-  return and(
-    eq(deviceAgentRequest.userId, userId),
-    eq(deviceAgentRequest.deviceId, deviceId),
-    REQUEST_WAITING,
-  );
-}
-
 const findWaitingRequests = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Request: Schema.Struct({ db: DeviceDatabaseSchema }),
   Result: WaitingRequestSchema,
-  execute: ({ userId, deviceId }) =>
-    Database.use((db) =>
-      db
-        .select({
+  execute: ({ db }) =>
+    db
+      .selectDeviceRequests(
+        {
           id: deviceAgentRequest.id,
           agentId: deviceAgentRequest.agentId,
           kind: deviceAgentRequest.kind,
           args: deviceAgentRequest.args,
-        })
-        .from(deviceAgentRequest)
-        .where(requestWaiting(userId, deviceId))
-        .orderBy(asc(deviceAgentRequest.createdAt)),
-    ),
+        },
+        REQUEST_WAITING,
+      )
+      .orderBy(asc(deviceAgentRequest.createdAt)),
 });
 
 const decodeWaitingRequests = Schema.decodeUnknownEffect(Schema.Array(WaitingRequestSchema));
@@ -716,22 +676,17 @@ const writeAnswer = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, deviceId, id, answer, now }) =>
-    Database.use((db) =>
-      db
-        .update(deviceAgentRequest)
-        .set({ settledAt: now, bytes: answerBytes(answer) })
-        .where(
-          and(
-            eq(deviceAgentRequest.id, id),
-            eq(deviceAgentRequest.userId, userId),
-            eq(deviceAgentRequest.deviceId, deviceId),
-            isNotNull(deviceAgentRequest.claimedAt),
-            isNull(deviceAgentRequest.settledAt),
-          ),
-        )
-        .returning({ id: deviceAgentRequest.id }),
-    ),
+  execute: ({ db, id, answer, now }) =>
+    db
+      .updateDeviceRequests(
+        { settledAt: now, bytes: answerBytes(answer) },
+        and(
+          eq(deviceAgentRequest.id, id),
+          isNotNull(deviceAgentRequest.claimedAt),
+          isNull(deviceAgentRequest.settledAt),
+        ),
+      )
+      .returning({ id: deviceAgentRequest.id }),
 });
 
 const findAnswer = findRowOption({
@@ -817,21 +772,18 @@ const deleteExpiredLines = SqlSchema.void({
 });
 
 const findOpenLaunches = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Request: Schema.Struct({ db: DeviceDatabaseSchema }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, deviceId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: deviceAgentLine.id })
-        .from(deviceAgentLine)
-        .where(
-          and(
-            eq(deviceAgentLine.userId, userId),
-            eq(deviceAgentLine.deviceId, deviceId),
-            eq(deviceAgentLine.kind, DEVICE_AGENT_LINE_KIND.LAUNCH),
-            isNull(deviceAgentLine.settledAt),
-            lineAgentStands,
-            sql`not exists (${db
+  execute: ({ db }) =>
+    db
+      .selectDeviceLines(
+        { id: deviceAgentLine.id },
+        and(
+          eq(deviceAgentLine.kind, DEVICE_AGENT_LINE_KIND.LAUNCH),
+          isNull(deviceAgentLine.settledAt),
+          lineAgentStands,
+          notExists(
+            queryBuilder
               .select({ one: sql`1` })
               .from(stopLine)
               .where(
@@ -840,11 +792,11 @@ const findOpenLaunches = SqlSchema.findAll({
                   eq(stopLine.kind, DEVICE_AGENT_LINE_KIND.STOP),
                   gt(stopLine.seq, deviceAgentLine.seq),
                 ),
-              )})`,
+              ),
           ),
-        )
-        .orderBy(asc(deviceAgentLine.seq)),
-    ),
+        ),
+      )
+      .orderBy(asc(deviceAgentLine.seq)),
 });
 
 const findLiveAgents = SqlSchema.findAll({
@@ -1026,27 +978,25 @@ export function deviceAgentLineStanding(
 }
 
 export function deviceAgentLinesWaiting(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
 ): DeviceAgentEffect<readonly DeviceAgentWaitingLine[]> {
-  return findWaitingLines({ userId, deviceId });
+  return findWaitingLines({ db });
 }
 
 export function claimDeviceAgentLine(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   id: string,
   claimToken?: string,
 ): DeviceAgentEffect<Option.Option<DeviceAgentClaimedLine>> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const claimed = yield* claimLine({ userId, deviceId, id, claimToken: claimToken ?? null, now });
+    const claimed = yield* claimLine({ db, id, claimToken: claimToken ?? null, now });
 
     if (Option.isSome(claimed) || claimToken === undefined) {
       return Option.map(claimed, (line) => ({ ...line, secretsGone: false }));
     }
 
-    const again = yield* findClaimedUnder({ userId, deviceId, id, claimToken });
+    const again = yield* findClaimedUnder({ db, id, claimToken });
 
     return Option.map(again, (line) => ({
       ...line,
@@ -1062,16 +1012,15 @@ export interface SteppedLaunch {
 }
 
 export function stepDeviceAgentLaunch(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   id: string,
   step: DeviceLaunchStep,
 ): DeviceAgentEffect<Option.Option<SteppedLaunch>> {
   return Effect.gen(function* () {
-    const [advanced] = yield* advanceLaunchStep({ userId, deviceId, id, step });
+    const [advanced] = yield* advanceLaunchStep({ db, id, step });
 
     if (advanced !== undefined) return Option.some({ agentId: advanced.agentId, advanced: true });
-    const [held] = yield* findLaunchHeld({ userId, deviceId, id });
+    const [held] = yield* findLaunchHeld({ db, id });
 
     return Option.map(Option.fromNullishOr(held), (line) => ({
       agentId: line.agentId,
@@ -1081,24 +1030,19 @@ export function stepDeviceAgentLaunch(
 }
 
 export function settleDeviceAgentLine(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   id: string,
   exitCode?: number,
 ): DeviceAgentEffect<Option.Option<DeviceAgentSettledLine>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(
-      writeLineSettled({ userId, deviceId, id, exitCode: exitCode ?? null, now }),
-      (rows) => Option.fromNullishOr(rows[0]),
+    Effect.map(writeLineSettled({ db, id, exitCode: exitCode ?? null, now }), (rows) =>
+      Option.fromNullishOr(rows[0]),
     ),
   );
 }
 
-export function openDeviceAgentLaunches(
-  userId: string,
-  deviceId: string,
-): DeviceAgentEffect<readonly string[]> {
-  return Effect.map(findOpenLaunches({ userId, deviceId }), (rows) => rows.map((row) => row.id));
+export function openDeviceAgentLaunches(db: DeviceDatabase): DeviceAgentEffect<readonly string[]> {
+  return Effect.map(findOpenLaunches({ db }), (rows) => rows.map((row) => row.id));
 }
 
 export function liveDeviceAgents(
@@ -1142,10 +1086,9 @@ export function queueDeviceAgentRequest(
 }
 
 export function deviceAgentRequestsWaiting(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
 ): DeviceAgentEffect<readonly DeviceAgentWaitingRequest[]> {
-  return findWaitingRequests({ userId, deviceId });
+  return findWaitingRequests({ db });
 }
 
 export function claimDeviceAgentRequest(
@@ -1170,13 +1113,12 @@ export function claimDeviceAgentRequest(
 }
 
 export function answerDeviceAgentRequest(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   id: string,
   answer: DeviceAgentAnswer,
 ): DeviceAgentEffect<boolean> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(writeAnswer({ userId, deviceId, id, answer, now }), (rows) => rows.length > 0),
+    Effect.map(writeAnswer({ db, id, answer, now }), (rows) => rows.length > 0),
   );
 }
 

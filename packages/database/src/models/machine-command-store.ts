@@ -37,7 +37,9 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, queryBuilder } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { member, user } from "../schemas/auth.js";
 import { automationRun } from "../schemas/automation.js";
@@ -57,6 +59,8 @@ import { firstTaskReader, taskReadableBy } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
 
 const CommandKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
+
+const OwnCommandKeySchema = Schema.Struct({ db: MemberDatabaseSchema, id: Schema.String });
 
 const KindSchema = Schema.Literals(Object.values(MACHINE_COMMAND_KIND));
 
@@ -84,27 +88,27 @@ const upsertListener = SqlSchema.void({
 
 const upsertDeviceListener = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     deviceId: Schema.String,
     now: Schema.Date,
     cpuPercent: Schema.NullOr(Schema.Number),
     memoryPercent: Schema.NullOr(Schema.Number),
   }),
   Result: Schema.Struct({ inserted: Schema.Boolean }),
-  execute: ({ userId, deviceId, now, cpuPercent, memoryPercent }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, deviceId, now, cpuPercent, memoryPercent }) =>
+    Database.use((all) =>
+      all
         .insert(machineCommandDeviceListener)
-        .select((qb) =>
-          qb
-            .select({
+        .select(
+          db.selectOwnDevices(
+            {
               deviceId: sql<string>`${device.id}`.as("device_id"),
               seenAt: sql<Date>`${now}::timestamptz`.as("seen_at"),
               cpuPercent: sql<number | null>`${cpuPercent}::integer`.as("cpu_percent"),
               memoryPercent: sql<number | null>`${memoryPercent}::integer`.as("memory_percent"),
-            })
-            .from(device)
-            .where(and(eq(device.id, deviceId), eq(device.userId, userId))),
+            },
+            eq(device.id, deviceId),
+          ),
         )
         .onConflictDoUpdate({
           target: machineCommandDeviceListener.deviceId,
@@ -115,18 +119,15 @@ const upsertDeviceListener = SqlSchema.findAll({
 });
 
 const clearCommandsAway = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, deviceId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, deviceId }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ commandsAwayAt: null })
-        .where(
-          and(eq(device.id, deviceId), eq(device.userId, userId), isNotNull(device.commandsAwayAt)),
-        )
-        .returning({ id: device.id }),
-    ),
+  execute: ({ db, deviceId }) =>
+    db
+      .updateOwnDevices(
+        { commandsAwayAt: null },
+        and(eq(device.id, deviceId), isNotNull(device.commandsAwayAt)),
+      )
+      .returning({ id: device.id }),
 });
 
 const findListener = SqlSchema.findOneOption({
@@ -202,13 +203,11 @@ const insertDeviceCommand = SqlSchema.findAll({
 });
 
 function waiting(
-  userId: string,
   deviceId: string | null,
   queuedSince: Date,
   kinds: readonly MachineCommandKind[],
 ): SQL | undefined {
   return and(
-    eq(machineCommand.userId, userId),
     deviceId === null
       ? isNull(machineCommand.deviceId)
       : or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, deviceId)),
@@ -220,109 +219,90 @@ function waiting(
 
 const claimWaiting = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     deviceId: ClaimingDeviceSchema,
     queuedSince: Schema.Date,
     kinds: KindsSchema,
     now: Schema.Date,
   }),
   Result: ClaimedSchema,
-  execute: ({ userId, deviceId, queuedSince, kinds, now }) =>
-    Database.use((db) =>
-      db
-        .update(machineCommand)
-        .set({ claimedAt: now })
-        .where(waiting(userId, deviceId, queuedSince, kinds))
-        .returning({
-          id: machineCommand.id,
-          kind: machineCommand.kind,
-          command: machineCommand.command,
-          timeoutSeconds: machineCommand.timeoutSeconds,
-        }),
-    ),
+  execute: ({ db, deviceId, queuedSince, kinds, now }) =>
+    db.updateMachineCommands({ claimedAt: now }, waiting(deviceId, queuedSince, kinds)).returning({
+      id: machineCommand.id,
+      kind: machineCommand.kind,
+      command: machineCommand.command,
+      timeoutSeconds: machineCommand.timeoutSeconds,
+    }),
 });
 
 const claimOne = SqlSchema.findOneOption({
   Request: Schema.Struct({
-    ...CommandKeySchema.fields,
+    ...OwnCommandKeySchema.fields,
     deviceId: ClaimingDeviceSchema,
     queuedSince: Schema.Date,
     kinds: KindsSchema,
     now: Schema.Date,
   }),
   Result: ClaimedSchema,
-  execute: ({ userId, id, deviceId, queuedSince, kinds, now }) =>
-    Database.use((db) =>
-      db
-        .update(machineCommand)
-        .set({ claimedAt: now })
-        .where(and(eq(machineCommand.id, id), waiting(userId, deviceId, queuedSince, kinds)))
-        .returning({
-          id: machineCommand.id,
-          kind: machineCommand.kind,
-          command: machineCommand.command,
-          timeoutSeconds: machineCommand.timeoutSeconds,
-        }),
-    ),
+  execute: ({ db, id, deviceId, queuedSince, kinds, now }) =>
+    db
+      .updateMachineCommands(
+        { claimedAt: now },
+        and(eq(machineCommand.id, id), waiting(deviceId, queuedSince, kinds)),
+      )
+      .returning({
+        id: machineCommand.id,
+        kind: machineCommand.kind,
+        command: machineCommand.command,
+        timeoutSeconds: machineCommand.timeoutSeconds,
+      }),
 });
 
 const findWaiting = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     deviceId: ClaimingDeviceSchema,
     queuedSince: Schema.Date,
     kinds: KindsSchema,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, deviceId, queuedSince, kinds }) =>
-    Database.use((db) =>
-      db
-        .select({ id: machineCommand.id })
-        .from(machineCommand)
-        .where(waiting(userId, deviceId, queuedSince, kinds))
-        .orderBy(asc(machineCommand.queuedAt)),
-    ),
+  execute: ({ db, deviceId, queuedSince, kinds }) =>
+    db
+      .selectMachineCommands({ id: machineCommand.id }, waiting(deviceId, queuedSince, kinds))
+      .orderBy(asc(machineCommand.queuedAt)),
 });
 
 const writeResult = SqlSchema.findAll({
-  Request: Schema.Struct({ ...CommandKeySchema.fields, result: machineCommandResultSchema }),
+  Request: Schema.Struct({ ...OwnCommandKeySchema.fields, result: machineCommandResultSchema }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, id, result }) =>
-    Database.use((db) =>
-      db
-        .update(machineCommand)
-        .set({ result })
-        .where(
-          and(
-            eq(machineCommand.id, id),
-            eq(machineCommand.userId, userId),
-            isNotNull(machineCommand.claimedAt),
-            isNull(machineCommand.result),
-          ),
-        )
-        .returning({ id: machineCommand.id }),
-    ),
+  execute: ({ db, id, result }) =>
+    db
+      .updateMachineCommands(
+        { result },
+        and(
+          eq(machineCommand.id, id),
+          isNotNull(machineCommand.claimedAt),
+          isNull(machineCommand.result),
+        ),
+      )
+      .returning({ id: machineCommand.id }),
 });
 
 const writeRecording = SqlSchema.findAll({
-  Request: Schema.Struct({ ...CommandKeySchema.fields, recording: Schema.Uint8Array }),
+  Request: Schema.Struct({ ...OwnCommandKeySchema.fields, recording: Schema.Uint8Array }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, id, recording }) =>
-    Database.use((db) =>
-      db
-        .update(machineCommand)
-        .set({ recording })
-        .where(
-          and(
-            eq(machineCommand.id, id),
-            eq(machineCommand.userId, userId),
-            eq(machineCommand.kind, MACHINE_COMMAND_KIND.COMPUTER),
-            isNotNull(machineCommand.claimedAt),
-            isNull(machineCommand.result),
-          ),
-        )
-        .returning({ id: machineCommand.id }),
-    ),
+  execute: ({ db, id, recording }) =>
+    db
+      .updateMachineCommands(
+        { recording },
+        and(
+          eq(machineCommand.id, id),
+          eq(machineCommand.kind, MACHINE_COMMAND_KIND.COMPUTER),
+          isNotNull(machineCommand.claimedAt),
+          isNull(machineCommand.result),
+        ),
+      )
+      .returning({ id: machineCommand.id }),
 });
 
 const findRecording = SqlSchema.findOneOption({
@@ -593,25 +573,25 @@ const deleteCommand = SqlSchema.void({
 });
 
 export function markMachineListening(
-  userId: string,
+  db: MemberDatabase,
   deviceId?: string,
   usage?: MachineUsage,
 ): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.andThen(
-      upsertListener({ userId, now }),
+      upsertListener({ userId: db.userId, now }),
       deviceId === undefined
         ? Effect.void
         : Effect.gen(function* () {
             const [listener] = yield* upsertDeviceListener({
-              userId,
+              db,
               deviceId,
               now,
               cpuPercent: usage?.cpu ?? null,
               memoryPercent: usage?.memory ?? null,
             });
 
-            const cleared = yield* clearCommandsAway({ userId, deviceId });
+            const cleared = yield* clearCommandsAway({ db, deviceId });
 
             if (listener?.inserted === true || cleared.length > 0) {
               yield* armCommandsAway(deviceId, now);
@@ -702,38 +682,36 @@ export function queueMachineCommand(
 }
 
 export function machineCommandsWaiting(
-  userId: string,
+  db: MemberDatabase,
   queuedSince: Date,
   kinds: readonly MachineCommandKind[],
   deviceId?: string,
 ): TaskStoreEffect<boolean> {
   return Effect.map(
-    findWaiting({ userId, deviceId: deviceId ?? null, queuedSince, kinds }),
+    findWaiting({ db, deviceId: deviceId ?? null, queuedSince, kinds }),
     (rows) => rows.length > 0,
   );
 }
 
 export function claimMachineCommands(
-  userId: string,
+  db: MemberDatabase,
   queuedSince: Date,
   kinds: readonly MachineCommandKind[],
   deviceId?: string,
 ): TaskStoreEffect<readonly MachineCommand[]> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(
-      claimWaiting({ userId, deviceId: deviceId ?? null, queuedSince, kinds, now }),
-      (rows) =>
-        rows.flatMap((row) => {
-          const command = machineCommandOfStored(row);
+    Effect.map(claimWaiting({ db, deviceId: deviceId ?? null, queuedSince, kinds, now }), (rows) =>
+      rows.flatMap((row) => {
+        const command = machineCommandOfStored(row);
 
-          return command === undefined ? [] : [command];
-        }),
+        return command === undefined ? [] : [command];
+      }),
     ),
   );
 }
 
 export function claimMachineCommand(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   queuedSince: Date,
   kinds: readonly MachineCommandKind[],
@@ -741,26 +719,26 @@ export function claimMachineCommand(
 ): TaskStoreEffect<Option.Option<MachineCommand>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(
-      claimOne({ userId, id, deviceId: deviceId ?? null, queuedSince, kinds, now }),
+      claimOne({ db, id, deviceId: deviceId ?? null, queuedSince, kinds, now }),
       Option.flatMap((row) => Option.fromUndefinedOr(machineCommandOfStored(row))),
     ),
   );
 }
 
 export function settleMachineCommand(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   result: MachineCommandResult,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(writeResult({ userId, id, result }), (rows) => rows.length > 0);
+  return Effect.map(writeResult({ db, id, result }), (rows) => rows.length > 0);
 }
 
 export function keepMachineCommandRecording(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   recording: Uint8Array,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(writeRecording({ userId, id, recording }), (rows) => rows.length > 0);
+  return Effect.map(writeRecording({ db, id, recording }), (rows) => rows.length > 0);
 }
 
 export function machineCommandRecording(

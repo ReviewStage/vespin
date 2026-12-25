@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
@@ -467,13 +468,13 @@ export function runOnMacTool(
 }
 
 export function claimedMachineCommand(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   deviceId?: string,
 ): TaskStoreEffect<Option.Option<MachineCommand>> {
   return Effect.flatMap(Clock.currentTimeMillis, (now) =>
     claimMachineCommand(
-      userId,
+      db,
       id,
       new Date(now - Duration.toMillis(MACHINE_COMMAND_SERVICE.CLAIM_WINDOW)),
       Object.values(MACHINE_COMMAND_KIND),
@@ -483,7 +484,7 @@ export function claimedMachineCommand(
 }
 
 export function machineCommandsFor(
-  userId: string,
+  db: MemberDatabase,
   kinds: readonly MachineCommandKind[],
 ): TaskStoreEffect<readonly MachineCommand[]> {
   const queuedSince = Effect.map(
@@ -491,18 +492,16 @@ export function machineCommandsFor(
     (now) => new Date(now - Duration.toMillis(MACHINE_COMMAND_SERVICE.CLAIM_WINDOW)),
   );
 
-  return markMachineListening(userId).pipe(
+  return markMachineListening(db).pipe(
     Effect.andThen(
       heldUntil(
-        Effect.flatMap(queuedSince, (since) => machineCommandsWaiting(userId, since, kinds)),
+        Effect.flatMap(queuedSince, (since) => machineCommandsWaiting(db, since, kinds)),
         (any) => any,
-        commandTopics(userId),
+        commandTopics(db.userId),
         MACHINE_COMMAND_SERVICE.POLL,
         MACHINE_COMMAND_SERVICE.HOLD,
       ),
     ),
-    Effect.andThen(
-      Effect.flatMap(queuedSince, (since) => claimMachineCommands(userId, since, kinds)),
-    ),
+    Effect.andThen(Effect.flatMap(queuedSince, (since) => claimMachineCommands(db, since, kinds))),
   );
 }

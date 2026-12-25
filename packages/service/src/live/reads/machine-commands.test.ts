@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   claimMachineCommand,
   queueMachineCommand,
@@ -104,15 +105,15 @@ it.layer(getTestDB())("the account's Mac commands' live read", (it) => {
         );
 
         assert.deepEqual(
-          yield* claimMachineCommand(other, second.id, since, SHELL_ONLY),
+          yield* claimMachineCommand(yield* memberDb(other), second.id, since, SHELL_ONLY),
           Option.none(),
         );
         assert.deepEqual(
-          yield* claimMachineCommand(owner, second.id, since, SHELL_ONLY),
+          yield* claimMachineCommand(yield* memberDb(owner), second.id, since, SHELL_ONLY),
           Option.some(second),
         );
         assert.deepEqual(
-          yield* claimMachineCommand(owner, second.id, since, SHELL_ONLY),
+          yield* claimMachineCommand(yield* memberDb(owner), second.id, since, SHELL_ONLY),
           Option.none(),
         );
         assert.deepEqual(yield* liveCommandsOf(owner, SHELL_ONLY), [first]);
