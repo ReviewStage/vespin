@@ -1,4 +1,5 @@
 import { type DatabaseServices, inTransaction } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   claimedRedPullRequestNotice,
@@ -105,9 +106,11 @@ const readThroughAny = (group: readonly RedPullRequestCandidate[]) =>
 
 const visibleToManager = (batch: ManagerRedPullRequests) =>
   Effect.map(
-    readTaskHeaders(
-      batch.managerUserId,
-      batch.pullRequests.map((red) => red.taskId),
+    Effect.flatMap(memberDb(batch.managerUserId), (db) =>
+      readTaskHeaders(
+        db,
+        batch.pullRequests.map((red) => red.taskId),
+      ),
     ),
     (visible) => batch.pullRequests.filter((red) => visible.has(red.taskId)),
   );

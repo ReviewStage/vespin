@@ -18,6 +18,7 @@ import { accountPreference } from "../schemas/preferences.js";
 import { runningTurnIds } from "./abandoned-turns.js";
 import { settleGoneDeviceAgentLaunches } from "./device-agent-store.js";
 import {
+  awayOnceReturned,
   type DeviceRegistration,
   MachineColumnsSchema,
   machineColumns,
@@ -90,6 +91,7 @@ const insertOwnDevice = SqlSchema.findAll({
             version,
             secretHash,
             removedAt: null,
+            awayAt: awayOnceReturned(now),
           },
           setWhere: sql`${device.userId} = ${userId}`,
         })
@@ -104,9 +106,10 @@ const keyOwnDevice = SqlSchema.findAll({
     ...MachineColumnsSchema.fields,
     version: Schema.String,
     secretHash: Schema.String,
+    now: Schema.Date,
   }),
   Result: KeptSchema,
-  execute: ({ userId, id, machineId, model, version, secretHash }) =>
+  execute: ({ userId, id, machineId, model, version, secretHash, now }) =>
     Database.use((db) =>
       db
         .update(device)
@@ -115,6 +118,7 @@ const keyOwnDevice = SqlSchema.findAll({
           version,
           secretHash,
           removedAt: null,
+          awayAt: awayOnceReturned(now),
         })
         .where(and(eq(device.id, id), eq(device.userId, userId)))
         .returning({ id: device.id }),
@@ -366,10 +370,12 @@ export function enrollOwnDevice(
   return underJoinLock(
     userId,
     Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+
       const kept =
         machine === undefined
-          ? yield* keyOwnDevice({ userId, ...key })
-          : yield* insertOwnDevice({ userId, ...key, ...machine, now: yield* DateTime.nowAsDate });
+          ? yield* keyOwnDevice({ userId, ...key, now })
+          : yield* insertOwnDevice({ userId, ...key, ...machine, now });
 
       if (kept.length === 0) return Option.none();
 

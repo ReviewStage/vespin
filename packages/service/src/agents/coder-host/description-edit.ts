@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_ATTACHMENT_KEEP,
   type DescriptionAttachmentToKeep,
@@ -282,7 +283,7 @@ function picturesInSandbox(
   if (pictures.length === 0) return Effect.succeed(Result.succeed(NO_PICTURES));
 
   return Effect.gen(function* () {
-    const stored = yield* readTaskHeader(binding.userId, binding.taskId);
+    const stored = yield* readTaskHeader(yield* memberDb(binding.userId), binding.taskId);
 
     if (Option.isNone(stored)) return Result.fail(DESCRIPTION_SAVE_REFUSAL.NO_TASK);
     const task = stored.value;
@@ -304,7 +305,11 @@ function keptAsNotes(
     const notes: DescriptionNote[] = [];
 
     for (const { picture, file, name } of read.files) {
-      const kept = yield* keepDescriptionAttachment(binding.userId, binding.taskId, file);
+      const kept = yield* keepDescriptionAttachment(
+        yield* memberDb(binding.userId),
+        binding.taskId,
+        file,
+      );
 
       if (kept.status === DESCRIPTION_ATTACHMENT_KEEP.TOO_MANY) {
         return yield* new EditRefused({

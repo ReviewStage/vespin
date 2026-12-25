@@ -17,7 +17,7 @@ import {
   inboxFormValueSchema,
 } from "@repo/features/inbox-wire";
 import { literalsReadingUnknown } from "@repo/wire";
-import { and, asc, desc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
+import { and, eq, lt, lte, notInArray, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -64,7 +64,7 @@ const COMPOSER_DRAFT_ROW_DECODERS = {
   files: Schema.NullOr(Schema.Array(composerDraftFileSchema)),
 };
 
-export type StoredComposerDraft = RowOf<typeof findDrafts>;
+export type StoredComposerDraft = RowOf<typeof findOneDraft>;
 
 export interface ComposerDraftToKeep {
   readonly organizationId: string;
@@ -111,28 +111,6 @@ const COMPOSER_DRAFT_COLUMNS = {
   files: composerDraft.files,
   updatedAt: composerDraft.updatedAt,
 };
-
-const findDrafts = findRows({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    organizationId: Schema.NullOr(Schema.String),
-  }),
-  decode: COMPOSER_DRAFT_ROW_DECODERS,
-  execute: ({ userId, organizationId }) =>
-    Database.use((db) =>
-      db
-        .select(COMPOSER_DRAFT_COLUMNS)
-        .from(composerDraft)
-        .where(
-          and(
-            eq(composerDraft.userId, userId),
-            workspaceReachableBy(userId, composerDraft.organizationId),
-            organizationId === null ? undefined : eq(composerDraft.organizationId, organizationId),
-          ),
-        )
-        .orderBy(desc(composerDraft.updatedAt), asc(composerDraft.id)),
-    ),
-});
 
 const findOneDraft = findRowOption({
   Request: Schema.Struct({
@@ -544,13 +522,6 @@ export function readComposerDraftFile(
       body: attachmentBodyOf(row),
     })),
   );
-}
-
-export function listComposerDrafts(
-  userId: string,
-  organizationId?: string,
-): ComposerDraftEffect<readonly StoredComposerDraft[]> {
-  return findDrafts({ userId, organizationId: organizationId ?? null });
 }
 
 export function upsertComposerDraft(

@@ -594,9 +594,10 @@ interface ThreadSeen {
 const planTokens = (
   tokenUrl: string,
   { bearer, sink }: Pick<LaunchContext<CodexConfig>, "bearer" | "sink">,
+  renew: boolean,
 ): Effect.Effect<ChatgptAuthTokensRefreshResponse, CodexTokenFailed, HttpClient.HttpClient> =>
   Effect.map(
-    askPlanTokens(tokenUrl, bearer).pipe(
+    askPlanTokens(tokenUrl, bearer, renew).pipe(
       Effect.tap(({ accessToken }) => sink.withhold(Redacted.make(accessToken))),
     ),
     // SAFETY: the workspace goes to app-server as the service named it; where it named none, app-server refuses the request.
@@ -839,12 +840,14 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
   const serverScope = yield* Scope.make();
   const client = yield* HttpClient.HttpClient;
 
-  const tokens =
+  const tokensOf = (renew: boolean) =>
     auth.kind === CODEX_AUTH.CHATGPT_TOKENS
-      ? planTokens(auth.tokenUrl, launch.context).pipe(
+      ? planTokens(auth.tokenUrl, launch.context, renew).pipe(
           Effect.provideService(HttpClient.HttpClient, client),
         )
       : undefined;
+
+  const tokens = tokensOf(false);
 
   const { permissions } = launch;
 
@@ -873,7 +876,7 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       },
       inRunnerGroup: runsOnHost(env),
     },
-    listenerFor(seen, tokens),
+    listenerFor(seen, tokensOf(true)),
   ).pipe(Scope.provide(serverScope), (spawned) =>
     launch.context.trace.step(RUNNER_SPAN.CLI, spawned),
   );

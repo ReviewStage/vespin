@@ -8,7 +8,6 @@ import {
   liveRead,
   liveRows,
   ORDER,
-  orderedLiveRows,
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { MEMORY_QUERY, type MemorySummary, memoryIdSchema } from "./memory-wire.js";
@@ -83,8 +82,8 @@ function sourcesOf(row: MemoryLiveRow): Pick<MemorySummary, "source" | "managerS
     : { source: null, managerSource: { agentId, messageId, name } };
 }
 
-export function memoriesOfLiveRows(rows: readonly MemoryLiveRow[]): readonly MemorySummary[] {
-  return orderedLiveRows(WORKSPACE_MEMORIES_READ.parts.memories, rows).map((row) => ({
+export function memorySummaryOf(row: MemoryLiveRow): MemorySummary {
+  return {
     id: row.id,
     text: row.text,
     keptBy: keeperOf(row),
@@ -95,5 +94,5 @@ export function memoriesOfLiveRows(rows: readonly MemoryLiveRow[]): readonly Mem
     recalls30d: row.recalls30d,
     lastRecalledAt: row.lastRecalledAt,
     pinned: row.pinned === true,
-  }));
+  };
 }

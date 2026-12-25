@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, latestTurnsOfReached } from "@repo/database/models/agent-store";
 import {
   type ArchivableRunAgent,
@@ -117,7 +118,7 @@ const archiveRunAsRead = Effect.fnUntraced(function* (
   );
 
   if (finishedWell && first.runTaskId !== null)
-    yield* markRunTaskDone(first.userId, first.runTaskId);
+    yield* markRunTaskDone(yield* memberDb(first.userId), first.runTaskId);
   yield* settleRunArchive(first.runId);
 });
 

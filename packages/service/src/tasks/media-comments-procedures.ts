@@ -65,7 +65,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
       const attachmentId = yield* pathUuid(input.id);
 
       const read = yield* hostedStoreOrUnavailable(
-        readMediaCommentThreads(context.userId, attachmentId),
+        readMediaCommentThreads(context.db, attachmentId),
       );
 
       if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -73,9 +73,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
       return { threads: read.value };
     }),
     counts: member.counts.effect(function* ({ input, context }) {
-      const counts = yield* hostedStoreOrUnavailable(
-        readMediaCommentCounts(context.userId, input.ids),
-      );
+      const counts = yield* hostedStoreOrUnavailable(readMediaCommentCounts(context.db, input.ids));
 
       return { counts };
     }),
@@ -87,9 +85,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: context.userId } as const;
 
-      const picture = yield* hostedStoreOrUnavailable(
-        readCommentPicture(context.userId, attachmentId),
-      );
+      const picture = yield* hostedStoreOrUnavailable(readCommentPicture(context.db, attachmentId));
 
       if (Option.isNone(picture)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -116,7 +112,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
       const threadId = yield* pathUuid(input.thread);
 
       const versions = yield* hostedStoreOrUnavailable(
-        readCommentVersions(context.userId, threadId, input.entry),
+        readCommentVersions(context.db, threadId, input.entry),
       );
 
       if (Option.isNone(versions)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -133,7 +129,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
       const threadId = yield* pathUuid(input.params.thread);
 
       const marked = yield* hostedStoreOrUnavailable(
-        markCommentThread(context.userId, threadId, input.body.readMark),
+        markCommentThread(context.db, threadId, input.body.readMark),
       );
 
       if (Option.isNone(marked)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -145,7 +141,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
       const threadId = yield* pathUuid(input.params.thread);
       const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: context.userId } as const;
 
-      const home = yield* hostedStoreOrUnavailable(readCommentThreadHome(context.userId, threadId));
+      const home = yield* hostedStoreOrUnavailable(readCommentThreadHome(context.db, threadId));
 
       if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -153,7 +149,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
         action.action === DESCRIPTION_COMMENT_ACTION.REPLY &&
         (action.held === true || action.along !== undefined)
       ) {
-        const read = yield* hostedStoreOrUnavailable(readCommentThread(context.userId, threadId));
+        const read = yield* hostedStoreOrUnavailable(readCommentThread(context.db, threadId));
 
         if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
