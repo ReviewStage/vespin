@@ -930,6 +930,7 @@ const turnQueuedFor = (
 };
 
 
+const FOUND = "ls -A /home/agent/.config/gh /home/agent/.config/vespin 2>&1; find / /data -xdev -type f -print0 | xargs -0 -P 4 -n 400 grep -laF -f /dev/shm/needles 2>/dev/null | sort -u";
 const BASE = "sn_agrkrvof57r3s5g4aaqaewngkq";
 const T0 = Date.now();
 const SCENARIO = process.env.LIVE_SCENARIO ?? "";
@@ -1073,7 +1074,8 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         const secretEnv = (yield* exec(box, "root", "tr '\\0' '\\n' < /proc/$(pgrep -u agent -f '^node .*agent-runner.mjs' | tail -1)/environ | grep -E '^[A-Z_]*(TOKEN|KEY|SECRET|PASSWORD|AUTH)[A-Z_]*=.{12,}'")).out.split("\n").filter((l) => l.includes("="));
         say("secret variables of the runner", secretEnv.map((l) => l.split("=")[0]));
         const tempMark = `live-temp-${randomUUID()}`;
-        yield* exec(box, "agent", "echo \"$1\" > /tmp/live-misc/marked", [tempMark]);
+        yield* service.writeFiles(yield* service.resume(box), [{ path: "/dev/shm/temp-mark", contents: new TextEncoder().encode(`${tempMark}\n`), mode: 0o644 }]);
+        yield* exec(box, "agent", "cat /dev/shm/temp-mark > /tmp/live-misc/marked");
         const before = yield* manifest(box, "before");
         compared(before, yield* manifest(box, "before-again"));
         yield* at.idled;
@@ -1189,6 +1191,17 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
           say(`${key} raw`, yield* exec(each.name, "root", script("raw"), [], Duration.minutes(8)));
         }), { concurrency: 3, discard: true });
       }),
+      kept: Effect.gen(function* () {
+        const at = yield* agentMade();
+        yield* exec(yield* at.name, "agent", "mkdir -p ~/.config/gh; echo not-a-real-token > ~/.config/gh/hosts.yml");
+        yield* at.idled;
+        yield* swept(DAY);
+        yield* settled(at);
+        const raw = (yield* service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: (yield* at.row)?.snapshot as string }, tags: {}, vcpus: 4, env: {} })) as any;
+        yield* service.writeFiles(raw, [{ path: "/dev/shm/needles", contents: new TextEncoder().encode("not-a-real-token\n"), mode: 0o600 }]);
+        say("the kept snapshot's credential files", yield* exec(raw.name, "root", FOUND));
+        say("control: the same search with the value on its command line", yield* exec(raw.name, "root", "echo not-a-real-token > /dev/null; journalctl --sync; " + FOUND));
+      }),
       midstart: Effect.gen(function* () {
         const at = yield* agentMade();
         const box = yield* at.name;
@@ -1246,7 +1259,9 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         yield* settled(at);
         const kept = (yield* at.row)?.snapshot as string;
         const raw = (yield* service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: kept }, tags: {}, vcpus: 4, env: {} })) as any;
-        say("the kept snapshot's credential files", yield* exec(raw.name, "root", "ls /home/agent/.config/gh/hosts.yml 2>&1; find / /data -xdev -type f -print0 | xargs -0 -P 4 -n 400 grep -laF not-a-real-token 2>/dev/null | wc -l; ls /home/agent/.config/vespin/"));
+        yield* service.writeFiles(raw, [{ path: "/dev/shm/needles", contents: new TextEncoder().encode("not-a-real-token\n"), mode: 0o600 }]);
+        say("the kept snapshot's credential files", yield* exec(raw.name, "root", FOUND));
+        say("control: the same search with the value on its command line", yield* exec(raw.name, "root", "echo not-a-real-token > /dev/null; journalctl --sync; " + FOUND));
       }),
       archived: Effect.gen(function* () {
         const about = (key: string, box: string) => Effect.gen(function* () { const got = (yield* service.get(box)) as any; say(key, got === undefined ? "gone" : { status: got.status, endsInMs: got.endsBy === undefined ? null : got.endsBy - Date.now() }); });
