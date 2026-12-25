@@ -424,7 +424,9 @@ const updatePlanStatus = SqlSchema.void({
             ...(write.status === PROVIDER_KEY_STATUS.VERIFIED
               ? [
                   ne(accountProviderKey.status, PROVIDER_KEY_STATUS.VERIFIED),
-                  ne(accountProviderKey.status, PROVIDER_KEY_STATUS.INVALID),
+                  ...(write.kind === PROVIDER_KEY_KIND.API_KEY
+                    ? []
+                    : [ne(accountProviderKey.status, PROVIDER_KEY_STATUS.INVALID)]),
                   lte(accountProviderKey.statusAt, write.statusBy),
                 ]
               : []),

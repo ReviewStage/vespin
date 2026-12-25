@@ -15,6 +15,7 @@ import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import {
   listProviderKeyRows,
   saveProviderKey,
+  setPlanStatus,
   setPlanUsage,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
@@ -679,6 +680,72 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         );
 
         assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
+      }),
+  );
+
+  it.effect(
+    "waits on a plan's reset beside a refused API key, and goes on with the key once a later turn finished on it",
+    () =>
+      Effect.gen(function* () {
+        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+
+        const launchesAfterLimit = (finishedSince: boolean) =>
+          Effect.gen(function* () {
+            const run = yield* accountWith(
+              CONVERSATION_RUNTIME.CLAUDE_CODE,
+              false,
+              FALLBACK.API_KEY,
+            );
+
+            const [key] = yield* listProviderKeyRows(
+              run.userId,
+              run.workspaceId,
+              PROVIDER_KEY_KIND.API_KEY,
+            );
+
+            assert.ok(key !== undefined);
+
+            const keyFound = (
+              status: typeof PROVIDER_KEY_STATUS.INVALID | typeof PROVIDER_KEY_STATUS.VERIFIED,
+            ) =>
+              Effect.gen(function* () {
+                yield* TestClock.adjust(Duration.minutes(1));
+                const now = yield* DateTime.nowAsDate;
+
+                yield* setPlanStatus({
+                  userId: run.userId,
+                  provider: spec.keyProvider,
+                  kind: PROVIDER_KEY_KIND.API_KEY,
+                  status,
+                  limitResetsAt: undefined,
+                  savedBy: now,
+                  now,
+                  subscriptionId: key.id,
+                });
+              });
+
+            yield* keyFound(PROVIDER_KEY_STATUS.INVALID);
+
+            if (finishedSince) yield* keyFound(PROVIDER_KEY_STATUS.VERIFIED);
+
+            const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+            const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+            const opened = yield* run.sessions.open(sent);
+            assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+            yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+            const [first] = yield* run.launches;
+            assert.ok(first !== undefined);
+            const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+            const limited = numbered(first.firstSequence, spec.limited(sent.lineId, resetsAt));
+            run.sequence.next = first.firstSequence + limited.length;
+            assert.equal(yield* post(first, limited), 200);
+            const routing = Option.getOrThrow(yield* readAgentRouting(run.userId, run.agent.id));
+
+            return [(yield* run.launches).length, routing.payer];
+          });
+
+        assert.deepEqual(yield* launchesAfterLimit(false), [1, spec.planPayer]);
+        assert.deepEqual(yield* launchesAfterLimit(true), [2, AGENT_PAYER.API_KEY]);
       }),
   );
 
