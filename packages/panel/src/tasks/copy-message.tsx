@@ -1,6 +1,6 @@
 import { REWIND_ACTION, type RewindAction } from "@repo/features/agent-rewind-model";
 import { fileMarkers } from "@repo/features/file-marker";
-import { BUTTON_SIZE, CopyButton, HeldMessageAction, MessageActions } from "@repo/ui";
+import { CopyMessageButton, HeldMessageAction, MessageActions } from "@repo/ui";
 import { LinkIcon } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { MessageAction } from "../ai-elements/message.js";
@@ -13,8 +13,6 @@ import { type WordFiles, WordFilesContext } from "./file-chips.js";
 import { ForkMessageAction } from "./fork-action.js";
 import { useMessagePlace } from "./message-links.js";
 import { EditMessageAction, RevertMessageAction } from "./rewind-action.js";
-
-const COPY_WHAT = "message";
 
 function carriedFiles(
   words: string,
@@ -62,15 +60,11 @@ export function CopyMessageAction({
       {lead}
       {copyable ? (
         <HeldMessageAction>
-          <CopyButton text={words} what={COPY_WHAT} copy={copy} size={BUTTON_SIZE.COMPACT} />
+          <CopyMessageButton text={words} copy={copy} />
         </HeldMessageAction>
       ) : null}
       {messageId === undefined || place === undefined || copyLink === undefined ? null : (
-        <MessageAction
-          label={LINK_COPY.LABEL}
-          tooltip={LINK_COPY.LABEL}
-          onClick={() => copyLink(place)}
-        >
+        <MessageAction label={LINK_COPY.LABEL} onClick={() => copyLink(place)}>
           <LinkIcon />
         </MessageAction>
       )}

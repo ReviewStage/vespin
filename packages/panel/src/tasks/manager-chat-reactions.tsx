@@ -22,8 +22,6 @@ import {
 import type { ManagerFace } from "@repo/features/manager-face";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  BUTTON_SIZE,
-  HeldMessageAction,
   IconPicker,
   IconPickerEmoji,
   IconPickerMenuPanel,
@@ -32,6 +30,7 @@ import {
   ReactionChip,
   ReactionRow,
   STATUS_TONE,
+  ThumbGlyph,
   useEmojiGroups,
 } from "@repo/ui";
 import {
@@ -177,11 +176,14 @@ function AddReactionAction({
       icon={<SmilePlusIcon aria-hidden="true" />}
       label={CHAT_ADD_REACTION_WORDS}
       title={CHAT_ADD_REACTION_WORDS}
-      hint={CHAT_ADD_REACTION_WORDS}
       open={open}
       onOpenChange={(next) => onOpenChange(next)}
-      size={BUTTON_SIZE.COMPACT}
       initialFocus={search}
+      drawOpener={(props) => (
+        <MessageAction {...props}>
+          <SmilePlusIcon aria-hidden="true" />
+        </MessageAction>
+      )}
     >
       <ReactionEmojiPicker
         search={search}
@@ -217,17 +219,14 @@ export function ReactMessageActions({
           <MessageAction
             key={kind}
             label={face.press}
-            tooltip
             pressed={reacted}
             onClick={() => react({ messageId: message.id, kind, reacted: !reacted })}
           >
-            <span aria-hidden="true">{face.emoji}</span>
+            <ThumbGlyph down={kind === MANAGER_CHAT_REACTION.THUMBS_DOWN} />
           </MessageAction>
         );
       })}
-      <HeldMessageAction>
-        <AddReactionAction open={picking} onOpenChange={onPicking} onEmoji={picked} />
-      </HeldMessageAction>
+      <AddReactionAction open={picking} onOpenChange={onPicking} onEmoji={picked} />
     </>
   );
 }

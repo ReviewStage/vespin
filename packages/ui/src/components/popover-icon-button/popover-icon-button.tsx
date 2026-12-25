@@ -47,6 +47,14 @@ function pressOnButton(
   );
 }
 
+export interface PopoverOpenerProps {
+  ref: RefObject<HTMLButtonElement | null>;
+  label: string;
+  "aria-haspopup": "dialog";
+  "aria-expanded": boolean;
+  onClick: () => void;
+}
+
 export function PopoverIconButton({
   icon,
   label,
@@ -60,6 +68,7 @@ export function PopoverIconButton({
   initialFocus,
   finalFocus,
   ref,
+  drawOpener,
   children,
 }: {
   icon: ReactNode;
@@ -74,29 +83,40 @@ export function PopoverIconButton({
   initialFocus?: RefObject<HTMLElement | null> | undefined;
   finalFocus?: (() => HTMLElement | null | undefined) | undefined;
   ref?: RefObject<HTMLButtonElement | null> | undefined;
+  drawOpener?: ((props: PopoverOpenerProps) => ReactNode) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const own = useRef<HTMLButtonElement | null>(null);
   const button = ref ?? own;
 
+  const opens: PopoverOpenerProps = {
+    ref: button,
+    label,
+    "aria-haspopup": "dialog",
+    "aria-expanded": open,
+    onClick: () => onOpenChange(!open, false),
+  };
+
   const opener = (
     <IconButton
-      ref={button}
+      {...opens}
       icon={icon}
-      label={label}
       {...(size === undefined ? undefined : { size })}
       {...(variant === undefined ? undefined : { variant })}
       disabled={disabled}
       focusableWhenDisabled={hint !== undefined && disabled === true ? true : undefined}
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      onClick={() => onOpenChange(!open, false)}
     />
   );
 
   return (
     <>
-      {hint === undefined ? opener : <Tooltip label={hint}>{opener}</Tooltip>}
+      {drawOpener !== undefined ? (
+        drawOpener(opens)
+      ) : hint === undefined ? (
+        opener
+      ) : (
+        <Tooltip label={hint}>{opener}</Tooltip>
+      )}
       <Popover
         open={open}
         onOpenChange={(next, details) => {

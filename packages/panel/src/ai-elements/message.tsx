@@ -1,4 +1,10 @@
-import { BUTTON_SIZE, cn, HeldMessageAction, IconButton, MessageFrame, Tooltip } from "@repo/ui";
+import {
+  cn,
+  HeldMessageAction,
+  MessageActionButton,
+  type MessageActionButtonProps,
+  MessageFrame,
+} from "@repo/ui";
 import { MARKDOWN_LOOK, Markdown, type MarkdownProps } from "@repo/ui/markdown";
 import { useQuery } from "@tanstack/react-query";
 import type { UIMessage } from "ai";
@@ -58,52 +64,10 @@ export function MessageBeside({
   );
 }
 
-export type MessageActionProps = {
-  label: string;
-  tooltip?: boolean | string;
-  card?: ReactNode;
-  pressed?: boolean | undefined;
-  disabled?: boolean | undefined;
-  onClick: () => void;
-  children: ReactNode;
-};
-
-export function MessageAction({
-  label,
-  tooltip = false,
-  card,
-  pressed,
-  disabled,
-  onClick,
-  children,
-}: MessageActionProps): ReactNode {
-  const button = (
-    <IconButton
-      icon={children}
-      label={label}
-      size={BUTTON_SIZE.COMPACT}
-      pressed={pressed}
-      disabled={disabled}
-      focusableWhenDisabled={disabled}
-      onClick={onClick}
-    />
-  );
-
-  if (card !== undefined) {
-    return (
-      <HeldMessageAction>
-        <Tooltip label={label} card={card}>
-          {button}
-        </Tooltip>
-      </HeldMessageAction>
-    );
-  }
-
-  if (tooltip === false) return <HeldMessageAction>{button}</HeldMessageAction>;
-
+export function MessageAction(props: MessageActionButtonProps): ReactNode {
   return (
     <HeldMessageAction>
-      <Tooltip label={tooltip === true ? label : tooltip}>{button}</Tooltip>
+      <MessageActionButton {...props} />
     </HeldMessageAction>
   );
 }

@@ -188,7 +188,7 @@ export function ForkMessageAction({
     return (
       <MessageAction
         label={FORK_WORDS.ACTION}
-        tooltip={`${FORK_WORDS.ACTION}: ${doors.unavailable}`}
+        tip={`${FORK_WORDS.ACTION}: ${doors.unavailable}`}
         disabled
         onClick={() => undefined}
       >
@@ -198,11 +198,7 @@ export function ForkMessageAction({
   }
 
   return (
-    <MessageAction
-      label={FORK_WORDS.ACTION}
-      tooltip={FORK_WORDS.ACTION}
-      onClick={() => onFork(messageId, words)}
-    >
+    <MessageAction label={FORK_WORDS.ACTION} onClick={() => onFork(messageId, words)}>
       <SplitIcon />
     </MessageAction>
   );

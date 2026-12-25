@@ -59,11 +59,7 @@ export function EditMessageAction({ messageId }: { messageId: string }): ReactNo
   if (doors === undefined || !doors.editable.has(messageId)) return null;
 
   return (
-    <MessageAction
-      label={REWIND_WORDS.EDIT}
-      tooltip={REWIND_WORDS.EDIT}
-      onClick={() => doors.onEdit(messageId)}
-    >
+    <MessageAction label={REWIND_WORDS.EDIT} onClick={() => doors.onEdit(messageId)}>
       <GLYPH.RENAME />
     </MessageAction>
   );
@@ -85,11 +81,7 @@ export function RevertMessageAction({ messageId }: { messageId: string }): React
 
   return (
     <HeldMessageAction>
-      <MessageAction
-        label={REWIND_WORDS.REVERT}
-        tooltip={REWIND_WORDS.REVERT}
-        onClick={() => confirm.ask()}
-      >
+      <MessageAction label={REWIND_WORDS.REVERT} onClick={() => confirm.ask()}>
         <GLYPH.GO_BACK />
       </MessageAction>
       <ConfirmDialog

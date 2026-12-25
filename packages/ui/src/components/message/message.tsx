@@ -16,11 +16,6 @@ const NO_HOVER = "(hover: none)";
 
 const FRAME = "ui-message group/message";
 
-const ACTIONS =
-  "ui-message-actions pointer-events-none flex flex-none items-center gap-ui-2 pointer-coarse:gap-ui-20 opacity-0 transition-opacity duration-(--ui-duration-hover) ease-motion-exit focus-within:pointer-events-auto focus-within:opacity-100 has-[[aria-describedby]]:pointer-events-auto has-[[aria-describedby]]:opacity-100 data-[held]:pointer-events-auto data-[held]:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100 no-hover:group-data-[actions-shown=true]/message:pointer-events-auto no-hover:group-data-[actions-shown=true]/message:opacity-100";
-
-const HELD_ACTION = "ui-message-action-held inline-flex size-6 flex-none";
-
 const ActionsDrawnContext = createContext(true);
 
 interface ActionsDrawn {
@@ -72,6 +67,7 @@ export function MessageFrame({
     <div
       {...props}
       className={className === undefined ? FRAME : `${FRAME} ${className}`}
+      data-ui-message=""
       data-actions-shown={actionsShown ? "true" : undefined}
       onClick={revealActionsOnTap ? tap : undefined}
       onFocus={(event) => {
@@ -89,19 +85,5 @@ export function MessageFrame({
 }
 
 export function HeldMessageAction({ children }: { children: ReactNode }): ReactNode {
-  return useContext(ActionsDrawnContext) ? children : <span className={HELD_ACTION} aria-hidden />;
-}
-
-export function MessageActions({
-  held = false,
-  children,
-}: {
-  held?: boolean | undefined;
-  children?: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className={ACTIONS} data-held={held ? "" : undefined}>
-      {children}
-    </div>
-  );
+  return useContext(ActionsDrawnContext) ? children : <span className="ui-ma__held" aria-hidden />;
 }

@@ -1,6 +1,7 @@
 import { type MouseEvent, memo, type Ref, useCallback, useRef } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { type ButtonLight, type ButtonSize, IconButton } from "../button/button.js";
+import { MessageActionButton, type MessageActionButtonProps } from "../message/message-actions.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export function moreLabel(thing: string): string {
@@ -59,4 +60,18 @@ export function MoreButton({ onClick, ...shown }: MoreButtonProps): React.JSX.El
   const press = useCallback((event: MouseEvent<HTMLButtonElement>) => newest.current?.(event), []);
 
   return <DrawnMoreButton {...shown} onClick={onClick === undefined ? undefined : press} />;
+}
+
+export function MoreMessageActionsButton({
+  thing,
+  ...trigger
+}: { thing: string } & Omit<
+  MessageActionButtonProps,
+  "label" | "tip" | "children"
+>): React.JSX.Element {
+  return (
+    <MessageActionButton label={moreLabel(thing)} {...trigger}>
+      <GLYPH.MORE />
+    </MessageActionButton>
+  );
 }

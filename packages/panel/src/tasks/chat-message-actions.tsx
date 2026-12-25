@@ -9,12 +9,11 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { ContextMenuProps, DialogQuestion, MenuPlacement } from "@repo/ui";
 import {
-  BUTTON_SIZE,
   CONFIRM_LOSS,
   ConfirmDialog,
   CopyIcon,
   HeldMessageAction,
-  MoreButton,
+  MoreMessageActionsButton,
   moreLabel,
   useConfirmDialog,
   useMenu,
@@ -51,7 +50,7 @@ const ACTION_WORDS = {
 
 function BarItem({ item }: { item: MenuAction }): ReactNode {
   return (
-    <MessageAction label={item.label} tooltip onClick={item.onSelect}>
+    <MessageAction label={item.label} onClick={item.onSelect}>
       {item.icon}
     </MessageAction>
   );
@@ -268,7 +267,7 @@ export function useMessageActions({
       ))}
       {moreOffered ? (
         <HeldMessageAction>
-          <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
+          <MoreMessageActionsButton thing={ACTION_WORDS.THING} {...more.trigger()} />
         </HeldMessageAction>
       ) : null}
     </>
