@@ -38,6 +38,7 @@ import {
   type ChipMark,
   type ChipNamed,
   GLYPH,
+  machineChipMark,
   machinePreview,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -48,8 +49,9 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { useMemberMachines } from "../member-machines.js";
-import { useChosenWorkspaceId, useMemberFaces } from "../member-pictures.js";
+import { useMemberFaces } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { useLinkWorkspaceId } from "./link-workspace.js";
 import { useAgentRow, useTaskRow } from "./task-windows.js";
 import { useFoundTask } from "./use-found-task.js";
 
@@ -101,19 +103,19 @@ function useAskedWorkspaceId(
     : workspaceOfSlug(workspaces ?? [], workspace)?.id;
 }
 
-type MachineNamed = Pick<ChipNamed, "owner" | "heardAfter" | "card">;
+type MachineNamed = Pick<ChipNamed, "mark" | "owner" | "heardAfter" | "card">;
 
 const NO_MACHINE: MachineNamed = {};
 
 function useNamedMachine(machineId: string | undefined): MachineNamed {
   const router = useRouter();
-  const chosenId = useChosenWorkspaceId();
-  const machines = useMemberMachines(machineId === undefined ? undefined : chosenId);
-  const member = useMemberFaces();
+  const workspaceId = useLinkWorkspaceId();
+  const machines = useMemberMachines(machineId === undefined ? undefined : workspaceId);
+  const member = useMemberFaces(workspaceId);
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const readerId = account === undefined ? undefined : signedInAccountId(account);
-  const step = linkWorkspaceStep(chosenId, workspaces ?? []);
+  const step = linkWorkspaceStep(workspaceId, workspaces ?? []);
   const machine = machines?.find((each) => each.id === machineId);
   const read = machines !== undefined;
 
@@ -131,6 +133,7 @@ function useNamedMachine(machineId: string | undefined): MachineNamed {
     const online = machineOnlineWords(machine.online);
 
     return {
+      mark: machineChipMark(machine),
       owner: owner === undefined ? undefined : { kind: CHIP_MARK.FACE, ...owner },
       heardAfter: `${owner === undefined ? "" : machineOwnerHeard(owner.name)}, ${online}`,
       card: {
@@ -250,8 +253,9 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const taskName = task?.name;
   const agentNamed = agent === undefined ? undefined : agentName(agent);
   const outside = !numbered && task === undefined ? ids.taskId : undefined;
-  const mark = useAutomationMark(namedAutomationOf(entity), workspace);
+  const automationMark = useAutomationMark(namedAutomationOf(entity), workspace);
   const machine = useNamedMachine(namedMachineOf(entity));
+  const mark = automationMark ?? machine.mark;
   const reach = useEntityReach(entity, workspace);
 
   useEffect(() => {
@@ -263,7 +267,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
     const unnamed = [taskName, agentNamed, person, page].every((name) => name === undefined);
 
     if (unnamed) {
-      return { names: undefined, foundTaskId, mark, reach, ...machine };
+      return { names: undefined, foundTaskId, reach, ...machine, mark };
     }
 
     return {
@@ -277,9 +281,9 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
         automations: NONE,
       },
       foundTaskId,
-      mark,
       reach,
       ...machine,
+      mark,
     };
   }, [
     ids.taskId,

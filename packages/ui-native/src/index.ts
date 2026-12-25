@@ -128,6 +128,7 @@ export {
   type ChipMarksHeld,
   chipMarkOf,
   keptComputerApps,
+  machineChipMark,
   withKeptAppIcons,
 } from "./chip-mark-model.js";
 
