@@ -48,7 +48,7 @@ import { task } from "../schemas/task.js";
 import { searchDocument, searchTrigram, taskSearchDocument } from "../search-expressions.js";
 import { AGENT_SHOWN_NAME } from "./agent-store.js";
 import { MESSAGE_AGENT, messageReachableBy } from "./manager-chat-reactions.js";
-import { agentReachableBy, itemVisibleTo, taskReachableBy } from "./workspace-store.js";
+import { agentVisibleTo, itemVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 export interface MessageSearch {
   readonly userId: string;
@@ -952,7 +952,7 @@ const looksOf = Effect.fnUntraced(function* (userId: string, placed: readonly Pl
               face: agentTable.face,
             })
             .from(agentTable)
-            .where(and(idsIn(agentTable.id, agentIds), agentReachableBy(userId))),
+            .where(and(idsIn(agentTable.id, agentIds), agentVisibleTo(userId))),
         );
 
   const tasks =

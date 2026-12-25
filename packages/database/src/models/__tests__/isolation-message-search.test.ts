@@ -386,6 +386,17 @@ it.layer(getTestDB())("message search", (it) => {
           .set({ status: INBOX_STATUS.CLOSED, closedBy: owner })
           .where(eq(inboxItem.id, resolved.itemId));
 
+        const hiddenCoder = yield* openTaskAgent(owner, workspaceId, hidden.id);
+
+        const taskless = yield* itemSaying(
+          owner,
+          workspaceId,
+          null,
+          hiddenCoder,
+          "Payroll axes",
+          "The quillotine payroll axes are drawn.",
+        );
+
         const byId = (looks: readonly Look[]) =>
           looks.toSorted((one, other) => (one.id < other.id ? -1 : 1));
 
@@ -427,11 +438,28 @@ it.layer(getTestDB())("message search", (it) => {
             ...both,
             { id: hidden.id, ...taskLook, taskStatus: TASK_STATUS.TODO },
             { id: asked.messageId, ...itemLook, itemKind: INBOX_LINE.DECIDE },
+            {
+              id: taskless.messageId,
+              ...itemLook,
+              agentModel: "anthropic/claude-opus-5.5",
+              agentFace: null,
+              itemKind: INBOX_LINE.SAID,
+            },
             { id: linked?.id ?? "", ...itemLook, itemKind: INBOX_LINE.DECIDE },
           ]),
         );
         expect(looksOf(yield* searched(teammate, "quillotine"))).toEqual(
-          byId([...both, { id: linked?.id ?? "", ...chatLook }]),
+          byId([
+            ...both,
+            { id: linked?.id ?? "", ...chatLook },
+            {
+              id: taskless.messageId,
+              ...itemLook,
+              agentModel: null,
+              agentFace: null,
+              itemKind: INBOX_LINE.SAID,
+            },
+          ]),
         );
       }),
   );
