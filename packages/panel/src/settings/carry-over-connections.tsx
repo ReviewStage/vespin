@@ -37,13 +37,19 @@ export function connectionSources(
 }
 
 export function useCopyConnections(workspaceId: string | undefined, onCopied?: () => void) {
-  const mutation = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_COPY));
+  const mutation = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_SAVE));
+
+  const pending =
+    mutation.isPending && "sourceWorkspaceId" in mutation.variables
+      ? mutation.variables
+      : undefined;
+
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
   const failed = () => refusalToast(rejectedWith("Couldn't add your connections. Try again."));
 
   return {
-    copyingFrom: mutation.isPending ? mutation.variables.sourceWorkspaceId : undefined,
-    copyingId: mutation.isPending ? mutation.variables.sourceCredentialId : undefined,
+    copyingFrom: pending?.sourceWorkspaceId,
+    copyingId: pending?.sourceCredentialId,
     copy(source: OtherWorkspaceProviders, sourceCredentialId?: string) {
       if (workspaceId === undefined || mutation.isPending) return;
       mutation.mutate(

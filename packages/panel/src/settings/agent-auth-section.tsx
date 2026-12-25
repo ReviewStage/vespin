@@ -26,6 +26,7 @@ import {
   planStanding as standing,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
+import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -55,7 +56,6 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
-import type { PortActPayload } from "@repo/host/contract";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
@@ -515,7 +515,7 @@ function KeyLead({ provider }: { provider: SettingsProvider }): React.JSX.Elemen
   );
 }
 
-type SavePayload = Omit<PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>, "workspaceId">;
+type SavePayload = Omit<ProviderKeySaveParams, "workspaceId">;
 
 interface PasteKind {
   readonly provider: SettingsProvider;

@@ -746,6 +746,8 @@ function actsOf(
   const keySave = (save: ProviderKeySaveParams) =>
     keysWritten(save, (sent) => asked(client.saveProviderKey(sent)));
 
+  const savePastedKey = instantly(providerKeySaved(keySave, dependencies.kernel), SIGNED_OUT_SINCE);
+
   const keyRemove = (removal: ProviderKeyRemoveParams) =>
     keysWritten(removal, (sent) => asked(client.removeProviderKey(sent)));
 
@@ -780,8 +782,10 @@ function actsOf(
     });
 
   return {
-    PROVIDER_KEYS_SAVE: instantly(providerKeySaved(keySave, dependencies.kernel), SIGNED_OUT_SINCE),
-    PROVIDER_KEYS_COPY: (copy) => keysWritten(copy, (sent) => asked(client.copyProviderKeys(sent))),
+    PROVIDER_KEYS_SAVE: (save) =>
+      "sourceWorkspaceId" in save
+        ? keysWritten(save, (sent) => asked(client.copyProviderKeys(sent)))
+        : savePastedKey(save),
     PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), SIGNED_OUT_SINCE),
     PROVIDER_KEYS_FOR_AGENTS: (change) =>
       keysWritten(change, (sent) => asked(client.setProviderKeyForAgents(sent))),

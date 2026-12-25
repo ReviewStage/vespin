@@ -343,7 +343,7 @@ it.effect(
       );
 
       const pending = yield* Effect.forkChild(
-        acts.PROVIDER_KEYS_COPY({
+        acts.PROVIDER_KEYS_SAVE({
           sourceWorkspaceId: "workspace-source",
           providers: [ANTHROPIC],
           workspaceId: KEYS_WORKSPACE,

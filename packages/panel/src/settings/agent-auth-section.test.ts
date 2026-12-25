@@ -14,12 +14,14 @@ import {
 } from "@repo/features/provider-key-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { revealSettingsRow } from "@repo/ui";
+import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
+import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
+import { landOnSettingsRow } from "../settings-search.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState, signedInAs, writeExperiments } from "../testing/app-state.js";
@@ -121,9 +123,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(
-        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
-      ),
+      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
     ),
   );
 
@@ -134,7 +134,19 @@ test("a key the provider rejects stays open while it is checked, shows the refus
     ),
   );
 
-  act(() => revealSettingsRow(add));
+  const cursor = requireElement(
+    add.closest<HTMLElement>(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${SETTINGS_SECTION.CURSOR}"]`),
+    "Cursor settings",
+  );
+
+  cursor.checkVisibility = () => cursor.closest("[hidden]") === null;
+  cursor.scrollIntoView = vi.fn();
+  expect(cursor.checkVisibility()).toBe(false);
+  act(() => {
+    cleanups.push(landOnSettingsRow(SETTINGS_SECTION.CURSOR));
+  });
+  await vi.waitFor(() => expect(cursor.scrollIntoView).toHaveBeenCalledWith({ block: "start" }));
+  expect(cursor.checkVisibility()).toBe(true);
   act(() => add.click());
 
   const field = requireElement(
@@ -830,7 +842,7 @@ test.each([
         if (request.kind === ACT_KIND.WORKSPACE_CREATE)
           return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { id: SHOWN_WORKSPACE } });
 
-        if (request.kind === ACT_KIND.PROVIDER_KEYS_COPY) {
+        if (request.kind === ACT_KIND.PROVIDER_KEYS_SAVE) {
           const copied = {
             keys,
             subscriptions: complete
@@ -911,7 +923,7 @@ test.each([
     await act(async () => requireElement(addPlan().item(0), "Add shared plan").click());
     await vi.waitFor(() =>
       expect(sent).toContainEqual({
-        kind: ACT_KIND.PROVIDER_KEYS_COPY,
+        kind: ACT_KIND.PROVIDER_KEYS_SAVE,
         payload: {
           sourceWorkspaceId: source.workspaceId,
           workspaceId: SHOWN_WORKSPACE,

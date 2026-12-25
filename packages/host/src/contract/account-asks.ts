@@ -88,17 +88,9 @@ const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 export const ACCOUNT_ASK_ACTS = declaredActs({
   PROVIDER_KEYS_SAVE: hostAct({
-    input: providerKeySaveParamsSchema,
+    input: EffectSchema.Union([providerKeySaveParamsSchema, providerKeysCopyParamsSchema]),
     output: providerKeysAnswerViewSchema,
     refusal: "Couldn't save your API key on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: UNANSWERED,
-  }),
-  PROVIDER_KEYS_COPY: hostAct({
-    input: providerKeysCopyParamsSchema,
-    output: providerKeysAnswerViewSchema,
-    refusal: "Couldn't copy your connections on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,

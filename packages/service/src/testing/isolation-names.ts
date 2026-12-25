@@ -73,6 +73,7 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["media", [PICTURES]],
   ["page", [PAGES]],
   ["subscriptionId", [SUBSCRIPTIONS]],
+  ["sourceCredentialId", [SUBSCRIPTIONS]],
   ["subscriptionIds", [SUBSCRIPTIONS]],
   ["actionId", [RUN_ACTIONS]],
   ["memberTools.workspace", [["organization", "slug"]]],

@@ -89,7 +89,7 @@ test("the composer uses the agent workspace for provider offers, copying and set
       return Promise.resolve({
         status: FAKE_ANSWER.DONE,
         value:
-          request.kind === ACT_KIND.PROVIDER_KEYS_COPY
+          request.kind === ACT_KIND.PROVIDER_KEYS_SAVE
             ? { keys: [], connectedFromSource: [MODEL_PROVIDER.ANTHROPIC] }
             : undefined,
       });
@@ -134,7 +134,7 @@ test("the composer uses the agent workspace for provider offers, copying and set
 
   await vi.waitFor(() =>
     expect(sent).toContainEqual({
-      kind: ACT_KIND.PROVIDER_KEYS_COPY,
+      kind: ACT_KIND.PROVIDER_KEYS_SAVE,
       payload: {
         workspaceId,
         sourceWorkspaceId: "ws-stage",
