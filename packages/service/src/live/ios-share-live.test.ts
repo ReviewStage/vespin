@@ -47,7 +47,9 @@ const seeded = Effect.gen(function* () {
   const agentId = yield* openAgentOnOwnTask(member, workspaceId);
   const agent = Option.getOrThrow(yield* readAgent(member, agentId));
 
-  yield* writeManagerChatMessage(yield* memberDb(member), {
+  const db = yield* memberDb(member);
+
+  yield* writeManagerChatMessage(db, {
     agentId: manager.id,
     id: ROOT,
     clientKey: randomUUID(),
@@ -62,7 +64,7 @@ const seeded = Effect.gen(function* () {
     lineId: null,
     now: new Date("2026-11-24T12:00:00Z"),
   });
-  yield* writeManagerChatMessage(member, {
+  yield* writeManagerChatMessage(db, {
     agentId: manager.id,
     id: "b2c3d4e5",
     clientKey: randomUUID(),
