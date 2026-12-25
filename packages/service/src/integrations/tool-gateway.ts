@@ -270,6 +270,14 @@ function refusedResult(error: string): WireRecord {
   return textResult({ status: "rejected", error }, true);
 }
 
+function callToolRefused(field: PropertyKey | undefined): WireRecord {
+  const named = field === undefined ? "input" : `\`${String(field)}\``;
+
+  return refusedResult(
+    `call_tool's ${named} is missing or invalid. Pass { server, tool, arguments }: server and tool are non-empty strings, as search_tools named them, and arguments is an object matching the tool's input schema.`,
+  );
+}
+
 function unknownServer(server: string, servers: readonly string[]): WireRecord {
   return refusedResult(
     `No connection named "${server}" is available to this agent. Connections: ${servers.join(", ") || "none"}.`,
@@ -323,9 +331,7 @@ export function answerCallTool<R>(
   return Effect.gen(function* () {
     const input = readCallToolInput(params);
 
-    if (Result.isFailure(input)) {
-      return refusedResult("call_tool takes a server, a tool, and the tool's arguments.");
-    }
+    if (Result.isFailure(input)) return callToolRefused(input.failure.path[0]);
 
     const { server, tool } = input.success;
     const names = yield* door.servers;
@@ -333,9 +339,7 @@ export function answerCallTool<R>(
     if (!names.includes(server)) return unknownServer(server, names);
     const given = input.success.arguments ?? {};
 
-    if (!isRecord(given)) {
-      return refusedResult("call_tool's arguments are an object matching the tool's input schema.");
-    }
+    if (!isRecord(given)) return callToolRefused("arguments");
 
     const answered = yield* door.call(server, tool, given, toolUseId);
 
