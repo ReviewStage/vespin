@@ -35,7 +35,15 @@ import {
   openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
-import { cardNewLineOf, splittingReadThrough } from "./new-line-model.js";
+import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
+import {
+  type ThreadRead,
+  threadLineMessage,
+  threadMessagesOf,
+  withThreadReplies,
+} from "./manager-chat-thread-read.js";
+import type { ManagerThreadView } from "./manager-threads-live.js";
+import { cardNewLineOf, newLineBelowWrote, splittingReadThrough } from "./new-line-model.js";
 import { UNSENT_SEND_KIND, type UnsentSendsSummary } from "./unsent-sends.js";
 import { countWords } from "./words.js";
 
@@ -151,20 +159,100 @@ export interface CatchUpFold {
   readonly newFrom: string | undefined;
 }
 
+export interface CatchUpChat {
+  readonly messages: readonly ManagerChatLiveMessage[];
+  readonly askedAt: number | undefined;
+  readonly gap: boolean;
+  readonly missing: number | undefined;
+  readonly unread: boolean;
+  readonly readThrough: number | null;
+}
+
+export function catchUpChat(
+  { key, thread = [], chatThread }: Pick<InboxItem, "key" | "thread" | "chatThread">,
+  listed: ManagerThreadView | undefined,
+  read: ThreadRead | undefined,
+): CatchUpChat | undefined {
+  if (chatThread === undefined) return undefined;
+
+  const held =
+    listed === undefined ? undefined : [listed.root, ...listed.askedEarlier, ...listed.replies];
+
+  const known = withThreadReplies(held, threadMessagesOf(read))
+    .filter(
+      (message) => (message.threadRoot ?? message.id) === chatThread && message.settlesAsk !== true,
+    )
+    .toSorted((one, other) => one.seq - other.seq);
+
+  const own = new Set(thread.flatMap(({ id, clientKey }) => [id, clientKey ?? id]));
+  const whole = read !== undefined && read.before === undefined && (read.gaps ?? []).length === 0;
+
+  const missing = whole
+    ? 0
+    : listed === undefined
+      ? undefined
+      : Math.max(0, listed.replyCount + 1 - known.length);
+
+  return {
+    messages: known.filter(
+      (message) =>
+        message.id !== key &&
+        !own.has(message.inboxMessageId ?? "") &&
+        !own.has(message.clientKey ?? ""),
+    ),
+    askedAt: known.find((message) => message.id === key)?.createdAt,
+    gap: read === undefined ? missing !== 0 : !whole,
+    missing,
+    unread: listed?.unread === true,
+    readThrough: listed?.readThrough ?? null,
+  };
+}
+
+export function catchUpLaid<Message extends { readonly at: number }>(
+  chat: readonly Message[],
+  own: readonly Message[],
+): readonly Message[] {
+  return [...chat, ...own].toSorted((one, other) => one.at - other.at);
+}
+
 export function catchUpFold(
   { thread = [], unread, readThrough }: Pick<InboxItem, "thread" | "unread" | "readThrough">,
   readerId: string | undefined,
   held?: string | undefined,
+  chat?: CatchUpChat | undefined,
 ): CatchUpFold {
-  const lines = thread.map((message) => inboxLineMessage(message, readerId));
+  const own = thread.map((message) => inboxLineMessage(message, readerId));
+
+  const lines = catchUpLaid(
+    (chat?.messages ?? []).map((message) => threadLineMessage(message, readerId)),
+    own.map((line, index) => (index === 0 ? { ...line, at: chat?.askedAt ?? line.at } : line)),
+  );
+
+  const [ownRoot, ...ownReplies] = own;
   const [root, ...replies] = lines;
 
-  const newFrom = cardNewLineOf({
-    root,
-    replies,
-    unread: unread === true,
-    readThrough: readThrough === undefined ? null : splittingReadThrough(lines, readThrough),
-  })?.id;
+  const marks = [
+    cardNewLineOf({
+      root: ownRoot,
+      replies: ownReplies,
+      unread: unread === true,
+      readThrough: readThrough === undefined ? null : splittingReadThrough(own, readThrough),
+    }),
+    chat === undefined
+      ? null
+      : cardNewLineOf({
+          root,
+          replies,
+          replyCount: replies.length + (chat.missing ?? 0),
+          unread: chat.unread,
+          readThrough: chat.readThrough,
+        }),
+  ];
+
+  const newFrom = newLineBelowWrote(
+    lines.find((line) => marks.some((mark) => mark?.id === line.id)) ?? null,
+    { root: undefined, replies: lines, unread: true },
+  )?.id;
 
   const starts = new Set([newFrom ?? lines.at(-1)?.id, openAskOf(thread)?.message.id, held]);
 

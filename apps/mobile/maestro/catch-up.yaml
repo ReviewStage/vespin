@@ -483,6 +483,38 @@ tags: [inbox]
         id: "catch-up-deck"
     timeout: 10000
 
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-asks
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/catch-up?item=81e2a425-6d9f-4ab7-92df-00000000004b"
+- extendedWaitUntil:
+    visible: "5 earlier messages"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "A test digest from each address.*"
+- assertVisible: "Both addresses pass.*"
+- assertNotVisible: "The records for the new address.*"
+- assertNotVisible: "New"
+- takeScreenshot: catch-up-manager-new-messages
+- tapOn: "5 earlier messages"
+- extendedWaitUntil:
+    visible: "The records for the new address.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "New"
+- assertVisible: "A test digest from each address.*"
+- assertNotVisible: "5 earlier messages"
+- takeScreenshot: catch-up-manager-earlier-messages
+
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}

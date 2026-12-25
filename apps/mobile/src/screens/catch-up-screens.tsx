@@ -10,6 +10,7 @@ import {
   catchUpDelivery,
   catchUpDraft,
   catchUpFold,
+  catchUpLaid,
   catchUpLeave,
   catchUpLeftWords,
   catchUpOpenAsks,
@@ -26,6 +27,7 @@ import type { InboxDraft } from "@repo/features/inbox-draft";
 import { agentFeedEntries, earlierMessagesWords } from "@repo/features/inbox-feed-model";
 import {
   holderRepository,
+  INBOX_EARLIER_WORDS,
   INBOX_READ_MARK,
   isUnread,
   knownAsk,
@@ -79,6 +81,7 @@ import {
 } from "react";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useChatEarlier } from "../inbox/use-chat-earlier.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
@@ -275,28 +278,37 @@ function DeckThreadCard({
   const sending = catchUpSend(messages, sentDraft ?? draft);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
-  const fold = catchUpFold(item, readerId, shownFrom);
+  const chat = useChatEarlier(item, thread.agentWriter);
+  const fold = catchUpFold(item, readerId, shownFrom, chat?.thread);
 
   if (listed.reading !== true && fold.from !== shownFrom) setShownFrom(fold.from);
 
-  const hiddenIds = new Set(
-    earlierOpen
-      ? []
-      : messages
-          .slice(
-            0,
-            messages.findIndex((each) => each.id === fold.from),
-          )
-          .map((each) => each.id),
-  );
+  const laid = catchUpLaid(chat?.messages ?? [], thread.messages);
 
-  const shownMessages = thread.messages.filter((message) => !hiddenIds.has(message.id));
-  const hidden = thread.messages.length - shownMessages.length;
+  const hidden = earlierOpen
+    ? 0
+    : Math.max(
+        0,
+        laid.findIndex((each) => each.id === fold.from),
+      );
+
+  const shownMessages = laid.slice(hidden);
   const folded = hidden > 0;
+  const missing = chat === undefined ? 0 : chat.thread.missing;
 
   const earlier: FeedCardEarlier | undefined = folded
-    ? { count: hidden, words: earlierMessagesWords(hidden), onOpen: () => setEarlierOpen(true) }
+    ? {
+        count: hidden + (missing ?? 0),
+        words:
+          missing === undefined
+            ? INBOX_EARLIER_WORDS.EARLIER_MESSAGES
+            : earlierMessagesWords(hidden + missing),
+        onOpen: () => setEarlierOpen(true),
+      }
     : undefined;
+
+  const chatRoot = chat === undefined ? undefined : laid[0]?.id;
+  const older = chat === undefined ? olderLine(thread.older, thread.carried) : chat.older;
 
   if (thread.messages.length === 0) return null;
 
@@ -444,10 +456,10 @@ function DeckThreadCard({
             title={thread.title}
             opening={folded ? undefined : thread.opening}
             messages={shownMessages}
-            replies={thread.replies}
+            replies={chatRoot === undefined ? thread.replies : { root: chatRoot }}
             earlier={earlier}
             newFrom={fold.newFrom}
-            older={folded ? undefined : olderLine(thread.older, thread.carried)}
+            older={folded ? undefined : older}
             foot={
               <DeckComposer
                 id={id}

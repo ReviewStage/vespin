@@ -5,6 +5,7 @@ import {
   CATCH_UP_SEND,
   CATCH_UP_WORDS,
   catchUpBack,
+  catchUpChat,
   catchUpDeck,
   catchUpDelivery,
   catchUpDeliveryWords,
@@ -33,6 +34,8 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
+import type { ManagerThreadView } from "./manager-threads-live.js";
 import { UNSENT_SEND_KIND, unsentSendsOf } from "./unsent-sends.js";
 
 const READER = "reader-1";
@@ -97,6 +100,114 @@ describe("catchUpFold", () => {
     expect(catchUpFold({ thread, unread: false, readThrough: 40 }, READER, "answered").from).toBe(
       "answered",
     );
+  });
+});
+
+describe("catchUpFold in a Manager's chat thread", () => {
+  const AGENT_ID = "manager-1";
+
+  const chatRow = (
+    id: string,
+    seq: number,
+    more: Partial<ManagerChatLiveMessage> = {},
+  ): ManagerChatLiveMessage => ({
+    id,
+    clientKey: `key-${id}`,
+    seq,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release manager",
+    text: id,
+    attachments: [],
+    threadRoot: id === "root" ? null : "root",
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: seq * 10,
+    editedAt: null,
+    ...more,
+  });
+
+  const root = chatRow("root", 1);
+  const read = chatRow("read", 2);
+  const update = chatRow("update", 3);
+  const ask = chatRow("ask", 4);
+
+  const listed = (
+    replies: readonly ManagerChatLiveMessage[],
+    more: Partial<ManagerThreadView> = {},
+  ): ManagerThreadView => ({
+    agentId: AGENT_ID,
+    rootId: "root",
+    rootSeq: 1,
+    latestSeq: 4,
+    replyCount: 3,
+    managerTitle: null,
+    managerFace: null,
+    lastActivityAt: 40,
+    unread: true,
+    readThrough: 20,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    root: { ...root, agentId: AGENT_ID },
+    replies: replies.map((reply) => ({ ...reply, agentId: AGENT_ID })),
+    askedEarlier: [],
+    ...more,
+  });
+
+  const asked: InboxMessage = {
+    ...said("asked", 41),
+    ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+  };
+
+  const item = { key: "ask", chatThread: "root", thread: [asked], unread: true };
+
+  it("starts at the thread's first new message, above the ask", () => {
+    const chat = catchUpChat(item, listed([read, update, ask]), {
+      root,
+      messages: [ask, update, read],
+    });
+
+    expect(chat?.messages.map(({ id }) => id)).toEqual(["root", "read", "update"]);
+    expect(chat).toMatchObject({ gap: false, missing: 0 });
+
+    expect(catchUpFold(item, READER, undefined, chat)).toEqual({
+      from: "update",
+      newFrom: "update",
+    });
+  });
+
+  it("counts the messages not read yet", () => {
+    expect(catchUpChat(item, listed([ask]), undefined)).toMatchObject({ gap: true, missing: 2 });
+
+    expect(
+      catchUpChat(item, undefined, { root, messages: [ask, update], before: 3 }),
+    ).toMatchObject({ gap: true, missing: undefined });
+  });
+
+  it("draws an answer once where the chat holds its twin", () => {
+    const answered = { ...item, thread: [asked, said("mine", 50, READER)] };
+    const twin = chatRow("twin", 5, { inboxMessageId: "mine", authorUserId: READER });
+    const chat = catchUpChat(answered, undefined, { root, messages: [twin, ask] });
+
+    expect(chat?.messages.map(({ id }) => id)).toEqual(["root"]);
+  });
+
+  it("leaves an ask read before a later message above the New line", () => {
+    const later = chatRow("later", 5);
+    const seen = { ...item, unread: false };
+
+    const chat = catchUpChat(seen, listed([update, ask, later], { readThrough: 40 }), {
+      root,
+      messages: [later, ask, update, read],
+    });
+
+    expect(catchUpFold(seen, READER, undefined, chat)).toEqual({ from: "asked", newFrom: "later" });
+  });
+
+  it("reads no thread for an ask posted outside a chat", () => {
+    expect(catchUpChat({ key: "ask", thread: [asked] }, undefined, undefined)).toBeUndefined();
   });
 });
 

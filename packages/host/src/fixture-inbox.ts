@@ -1355,6 +1355,8 @@ const AGENT_INBOXES = {
   ],
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
+const DIGEST_SENDER = { ROOT: "5f1c8a3d", ASK: "5f1c8a44" } as const;
+
 const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
   item(
     70,
@@ -1428,6 +1430,26 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
       ...OPEN,
     }),
   ]),
+  item(
+    75,
+    AGENT.MANAGER,
+    DIGEST_SENDER.ASK,
+    "Which address sends the digest?",
+    [
+      agentSaid(
+        750,
+        4 * HOUR,
+        "Both addresses pass the mail provider's checks. Which one should send the digest?",
+        {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "digest@vespin.dev" }, { label: "hello@vespin.dev" }],
+          recommended: "digest@vespin.dev",
+          ...OPEN,
+        },
+      ),
+    ],
+    { chatThread: DIGEST_SENDER.ROOT },
+  ),
   item(74, AGENT.MANAGER, "digest-send-day", "Which day does the digest go out?", [
     agentSaid(
       740,
@@ -3995,6 +4017,61 @@ const MANAGER_THREADS: ManagerThreadsPageView = {
   ],
 };
 
+const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
+  { by: DEAN, ago: 10 * HOUR, text: "Before the digest goes out, sort out who it comes from." },
+  { ago: 9.5 * HOUR, text: "Looking at what the provider allows for a new sender." },
+  { ago: 9 * HOUR, text: "A new address needs its own DNS records. The one we have does not." },
+  { by: DEAN, ago: 8 * HOUR, text: "Set both up, then we can pick." },
+  { ago: 7 * HOUR, text: "The records for the new address are in. They take an hour to settle." },
+  { ago: 5 * HOUR, text: "A test digest from each address reached the inbox, not spam." },
+  {
+    ago: 4 * HOUR,
+    text: "Both addresses pass the mail provider's checks. Which one should send the digest?",
+  },
+].map(({ by, ago, text }, index, { length }) => {
+  const id =
+    index === 0 ? DIGEST_SENDER.ROOT : index === length - 1 ? DIGEST_SENDER.ASK : `5f1c8a3${index}`;
+
+  return {
+    agentId: AGENT.MANAGER,
+    id,
+    clientKey: `fixture-manager-chat-${id}`,
+    seq: 200 + index,
+    authorKind: by === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: by?.userId ?? null,
+    authorName: by?.name ?? "Release manager",
+    text,
+    attachments: [],
+    threadRoot: index === 0 ? null : DIGEST_SENDER.ROOT,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: LANDED - ago,
+    editedAt: null,
+  };
+});
+
+function digestSenderThread(): ManagerThreadView {
+  const [root, ...replies] = DIGEST_SENDER_MESSAGES;
+  const [staged] = MANAGER_THREADS.threads;
+
+  if (root === undefined || staged === undefined) throw new Error("No thread is staged.");
+
+  return {
+    ...staged,
+    rootId: root.id,
+    rootSeq: root.seq,
+    latestSeq: root.seq + replies.length,
+    replyCount: replies.length,
+    lastActivityAt: LANDED - 4 * HOUR,
+    unread: true,
+    readThrough: LANDED - 6 * HOUR,
+    root,
+    replies: replies.slice(-3),
+    askedEarlier: [],
+  };
+}
+
 const LARGE_MANAGER_THREADS = 50;
 
 function largeManagerThread(n: number): ManagerThreadView {
@@ -5008,9 +5085,23 @@ function stagedInboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_LARGE
             ? LARGE_MANAGER_THREADS_PAGE
-            : reactedManagerThreads(),
+            : state.run.profile === RUN_PROFILE.INBOX_ASKS
+              ? { threads: [...reactedManagerThreads().threads, digestSenderThread()] }
+              : reactedManagerThreads(),
       },
     },
+    ...(state.run.profile === RUN_PROFILE.INBOX_ASKS
+      ? {
+          [LIVE_READ.MANAGER_CHAT_THREAD]: {
+            ...state[LIVE_READ.MANAGER_CHAT_THREAD],
+            [AGENT.MANAGER]: {
+              [DIGEST_SENDER.ROOT]: {
+                rows: { messages: DIGEST_SENDER_MESSAGES.toReversed() },
+              },
+            },
+          },
+        }
+      : undefined),
     [LIVE_READ.MODELS]: {
       [DEAN.userId]: Object.fromEntries(
         FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
