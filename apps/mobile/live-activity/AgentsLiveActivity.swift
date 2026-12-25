@@ -305,6 +305,7 @@ struct AgentTileMark: View {
     "openai": "OpenAIMark",
     "cursor": "CursorMark",
     "google": "GeminiMark",
+    "xai": "GrokMark",
   ]
 
   let harness: String?

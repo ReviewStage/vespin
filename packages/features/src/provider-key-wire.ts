@@ -5,7 +5,7 @@ import {
   optionalReadingUnknown,
 } from "@repo/wire";
 import { Schema as EffectSchema, Option, Predicate, SchemaTransformation } from "effect";
-import { MODEL_PROVIDER, type OfferedProvider } from "./models-wire.js";
+import { MODEL_PROVIDER } from "./models-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
@@ -339,7 +339,7 @@ export type PastedKeyKind =
   | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
 
 export interface DetectedPastedKey {
-  readonly provider: OfferedProvider;
+  readonly provider: ProviderKeyProvider;
   readonly kind: PastedKeyKind;
 }
 
@@ -358,6 +358,7 @@ const KEY_PREFIX = {
   CURSOR_API: "grok_",
   CURSOR_API_LEGACY: "crsr_",
   GOOGLE_API: "AIza",
+  XAI_API: "xai-",
 } as const;
 
 const TOKEN_CHAR = /[A-Za-z0-9_-]/u;
@@ -505,6 +506,13 @@ function detectPastedKeyKind(key: string): DetectedPastedKey | undefined {
     };
   }
 
+  if (key.startsWith(KEY_PREFIX.XAI_API)) {
+    return {
+      provider: PROVIDER_KEY_PROVIDER.XAI,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+    };
+  }
+
   return undefined;
 }
 
@@ -580,7 +588,7 @@ export function pastedKeyFits(pasted: string): boolean {
   return Option.isSome(readPastedKey(pasted));
 }
 
-const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|grok_|crsr_)/u;
+const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|grok_|crsr_|xai-)/u;
 const HINT_TAIL_CHARS = 4;
 
 export function pastedKeyHint(revealed: string): string {

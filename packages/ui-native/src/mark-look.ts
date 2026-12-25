@@ -22,7 +22,7 @@ export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.OPENAI]: "OpenAIMark",
   [MODEL_PROVIDER.CURSOR]: "CursorMark",
   [MODEL_PROVIDER.GOOGLE]: "GeminiMark",
-  [MODEL_PROVIDER.XAI]: "ClaudeMark",
+  [MODEL_PROVIDER.XAI]: "GrokMark",
 } as const satisfies Record<ModelProvider, string>;
 
 export const HARNESS_MARK_TEMPLATE = {
@@ -30,7 +30,7 @@ export const HARNESS_MARK_TEMPLATE = {
   [MODEL_PROVIDER.OPENAI]: true,
   [MODEL_PROVIDER.CURSOR]: true,
   [MODEL_PROVIDER.GOOGLE]: false,
-  [MODEL_PROVIDER.XAI]: false,
+  [MODEL_PROVIDER.XAI]: true,
 } as const satisfies Record<ModelProvider, boolean>;
 
 export function harnessMarkInk(harness: ModelProvider, ink: string): string | undefined {

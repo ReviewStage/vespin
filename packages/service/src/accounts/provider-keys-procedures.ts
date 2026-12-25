@@ -15,8 +15,11 @@ import {
   setSubscriptionLabel,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
+import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { presentedClient } from "@repo/features/client-identity";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
+import { XAI_API_VERSION } from "@repo/features/models-wire";
 import {
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
@@ -43,6 +46,7 @@ import {
   type SubscriptionKeySummary,
   takesGatewayBaseUrl,
 } from "@repo/features/provider-key-wire";
+import { EXPERIMENT } from "@repo/settings";
 import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted, Result } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
@@ -344,6 +348,12 @@ const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
   return polled.loginUrl === undefined ? answered : { ...answered, loginUrl: polled.loginUrl };
 });
 
+const xaiTaken = /* @__PURE__ */ Effect.fnUntraced(function* (workspaceId: string, apiVersion = 0) {
+  if (apiVersion < XAI_API_VERSION) return false;
+
+  return yield* hostedStoreOrUnavailable(workspaceExperimentOn(workspaceId, EXPERIMENT.GROK_BUILD));
+});
+
 export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
   const brake = createRateBrake(SAVE_BRAKE);
   const pollBrake = createRateBrake(DEVICE_POLL_BRAKE);
@@ -365,7 +375,10 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const kind = input.kind ?? PROVIDER_KEY_KIND.API_KEY;
       const key = Redacted.make(input.key);
 
-      if (provider === PROVIDER_KEY_PROVIDER.XAI) {
+      if (
+        provider === PROVIDER_KEY_PROVIDER.XAI &&
+        !(yield* xaiTaken(workspaceId, presentedClient(context.request.headers)?.apiVersion))
+      ) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 

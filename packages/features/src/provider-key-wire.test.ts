@@ -21,6 +21,8 @@ const SYNTHETIC_CURSOR_API_KEY = "grok_fixture-api-key-00000000000000000000000mn
 const SYNTHETIC_LEGACY_CURSOR_API_KEY = "crsr_fixture-api-key-00000000000000000000000mnop";
 const SYNTHETIC_GOOGLE_API_KEY = "AIzaFixtureKey00000000001";
 
+const SYNTHETIC_XAI_API_KEY = "xai-fixture-api-key-000000000000000000000000qrst";
+
 const ESC = String.fromCharCode(0x1b);
 const BEL = String.fromCharCode(0x07);
 
@@ -182,6 +184,21 @@ it("classifies too_short, too_long, client_format_check, and wrong_kind mix-ups"
       },
     });
   }
+});
+
+it("detects an xAI key pasted elsewhere, and points no one at Grok Build", () => {
+  const target = { provider: PROVIDER_KEY_PROVIDER.OPENAI, kind: PROVIDER_KEY_KIND.API_KEY };
+  const checked = validatePastedKey(SYNTHETIC_XAI_API_KEY, target);
+
+  expect(checked).toEqual({
+    ok: false,
+    reason: PASTED_KEY_REJECTION.WRONG_KIND,
+    detected: { provider: PROVIDER_KEY_PROVIDER.XAI, kind: PROVIDER_KEY_KIND.API_KEY },
+  });
+  expect(!checked.ok && pastedKeyRejectionWords(target, checked)).toBe(
+    "This isn't an OpenAI key. Paste it under the provider it's for.",
+  );
+  expect(pastedKeyHint(SYNTHETIC_XAI_API_KEY)).toBe("xai-…qrst");
 });
 
 it("hints a Cursor key by its prefix and last four characters", () => {

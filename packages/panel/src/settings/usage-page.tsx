@@ -1,5 +1,5 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelProvider, offeredProviders } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -24,6 +24,7 @@ import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useLiveRead, workspaceMembersQuery } from "../live-reads.js";
+import { useGrokBuildIn } from "../workspace-experiments.js";
 import { ReadFailed } from "./marks.js";
 import { Picker } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -114,12 +115,16 @@ function UsageMemberPicker({
 }
 
 function UsageProviderPicker({
+  workspaceId,
   provider,
   onProvider,
 }: {
+  workspaceId: string;
   provider: ModelProvider | undefined;
   onProvider: (provider: ModelProvider | undefined) => void;
 }): React.JSX.Element {
+  const providers = offeredProviders(useGrokBuildIn(workspaceId));
+
   return (
     <Picker
       label={WORDS.PROVIDER}
@@ -137,14 +142,14 @@ function UsageProviderPicker({
           id: ALL_PROVIDERS,
           label: WORDS.ALL_PROVIDERS,
         },
-        ...MODEL_PROVIDERS.map((each) => ({
+        ...providers.map((each) => ({
           id: each,
           label: PROVIDER_LABEL[each],
           icon: <HarnessMark provider={each} />,
         })),
       ]}
       onPick={(id) =>
-        onProvider(id === ALL_PROVIDERS ? undefined : MODEL_PROVIDERS.find((each) => each === id))
+        onProvider(id === ALL_PROVIDERS ? undefined : providers.find((each) => each === id))
       }
     />
   );
@@ -185,7 +190,7 @@ function TokenSections({
       {manages && members !== undefined && members.length > 0 ? (
         <UsageMemberPicker members={members} member={activeMember} onMember={setMember} />
       ) : null}
-      <UsageProviderPicker provider={provider} onProvider={setProvider} />
+      <UsageProviderPicker workspaceId={workspaceId} provider={provider} onProvider={setProvider} />
     </>
   );
 

@@ -10,6 +10,8 @@ import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   describedSettings,
+  EXPERIMENT,
+  experimentOn,
   GITHUB_WAKES_LABEL,
   HOST_CAPABILITY,
   LISTED_EXPERIMENTS,
@@ -298,6 +300,14 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           label: "Gemini",
           page: SETTINGS_VIEW.AGENTS,
           haystack: ["Gemini", "gemini google api key byok own key ai studio provider credential"],
+        }
+      : undefined,
+    input.accountDrawn && experimentOn(input.settings.experiments, EXPERIMENT.GROK_BUILD)
+      ? {
+          id: SETTINGS_SEARCH_ROW.API_KEY_XAI,
+          label: "Grok Build",
+          page: SETTINGS_VIEW.AGENTS,
+          haystack: ["Grok Build", "xai grok api key byok own key billing provider credential"],
         }
       : undefined,
     input.workspace !== undefined && managesWorkspace(input.workspace)

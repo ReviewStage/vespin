@@ -2,6 +2,8 @@ import {
   CLAUDE_PATH,
   CLAUDE_VIEW_BOX,
   CURSOR_PATH,
+  GROK_PATH,
+  GROK_VIEW_BOX,
   OPENAI_PATH,
   OPENAI_VIEW_BOX,
 } from "@repo/brand/provider-marks";
@@ -36,6 +38,20 @@ export function HarnessMark({ provider }: { readonly provider: ModelProvider }):
         focusable="false"
       >
         <path fill="currentColor" d={CURSOR_PATH} />
+      </svg>
+    );
+  }
+
+  if (provider === MODEL_PROVIDER.XAI) {
+    return (
+      <svg
+        className="ui-harness-mark"
+        data-provider={provider}
+        viewBox={GROK_VIEW_BOX}
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path fill="currentColor" d={GROK_PATH} />
       </svg>
     );
   }

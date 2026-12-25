@@ -4,7 +4,8 @@
   }
 
   .ui-harness-mark[data-provider="openai"],
-  .ui-harness-mark[data-provider="cursor"] {
+  .ui-harness-mark[data-provider="cursor"],
+  .ui-harness-mark[data-provider="xai"] {
     color: var(--ui-color-text);
   }
 }

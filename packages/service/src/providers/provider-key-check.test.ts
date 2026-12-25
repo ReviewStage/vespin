@@ -4,11 +4,12 @@ import {
   PROVIDER_KEY_STATUS,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
-import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
+
+import { type JsonValue, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
-import { checkProviderKey } from "./provider-key-check.js";
+import { checkProviderKey, type ProviderKeyChecked } from "./provider-key-check.js";
 
 const KEY = "test-key-0000000000000000000000000000abcd";
 
@@ -35,6 +36,11 @@ const geminiInvalid = {
   },
 };
 
+const xaiIncorrect = {
+  code: "invalid-argument",
+  error: "Incorrect API key provided. You can obtain an API key from https://console.x.ai.",
+};
+
 const scopeMissing = {
   error: {
     message:
@@ -42,7 +48,20 @@ const scopeMissing = {
   },
 };
 
-describe.each([
+interface ProviderCheck {
+  readonly provider: ProviderKeyProvider;
+  readonly url: string;
+  readonly header: string;
+  readonly sent: string;
+  readonly answers: readonly {
+    readonly said: string;
+    readonly status: number;
+    readonly body: JsonValue;
+    readonly reads: ProviderKeyChecked;
+  }[];
+}
+
+describe.each<ProviderCheck>([
   {
     provider: PROVIDER_KEY_PROVIDER.OPENAI,
     url: "https://api.openai.com/v1/models",
@@ -74,6 +93,31 @@ describe.each([
       },
       { said: "no credential", status: 401, body: {}, reads: INVALID },
       { said: "a refusal", status: 403, body: { error: { message: "Leaked" } }, reads: INVALID },
+      { said: "a rate limit", status: 429, body: {}, reads: {} },
+      { said: "an outage", status: 503, body: {}, reads: {} },
+    ],
+  },
+  {
+    provider: PROVIDER_KEY_PROVIDER.XAI,
+    url: "https://api.x.ai/v1/models",
+    header: "authorization",
+    sent: `Bearer ${KEY}`,
+    answers: [
+      { said: "a model list", status: 200, body: { data: [] }, reads: {} },
+      { said: "an incorrect key", status: 400, body: xaiIncorrect, reads: INVALID },
+      {
+        said: "another bad request",
+        status: 400,
+        body: { code: "invalid-argument", error: "Malformed request." },
+        reads: {},
+      },
+      {
+        said: "no credential",
+        status: 401,
+        body: { code: "unauthenticated:no-credentials", error: "No credentials presented." },
+        reads: INVALID,
+      },
+      { said: "a refusal", status: 403, body: {}, reads: INVALID },
       { said: "a rate limit", status: 429, body: {}, reads: {} },
       { said: "an outage", status: 503, body: {}, reads: {} },
     ],

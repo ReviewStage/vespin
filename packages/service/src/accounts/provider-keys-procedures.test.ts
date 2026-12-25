@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
+import { XAI_API_VERSION } from "@repo/features/models-wire";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
@@ -20,6 +24,7 @@ import {
   type ProviderKeysAnswer,
   providerKeysAnswerSchema,
 } from "@repo/features/provider-key-wire";
+import { EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -56,6 +61,7 @@ const KEY = {
   OPENAI: "sk-proj-test-key-00000000000000000000abcd",
   CURSOR: "grok_test-key-0000000000000000000000000mnop",
   CURSOR_LEGACY: "crsr_test-key-0000000000000000000000000mnop",
+  XAI: "xai-test-key-0000000000000000000000000qrst",
 } as const;
 
 const AUTH_ORIGIN = "https://auth.openai.com";
@@ -232,6 +238,7 @@ function request(
     body?: WireBoundaryInput;
     query?: string;
     path?: string;
+    apiVersion?: number;
   } = {},
 ) {
   const url = new URL(init.path ?? KEYS_PATH, ORIGIN);
@@ -243,6 +250,8 @@ function request(
     headers: {
       ...(userId === undefined ? undefined : { authorization: `Bearer ${userId}` }),
       ...(init.body === undefined ? undefined : { "content-type": "application/json" }),
+      [CLIENT_HEADER.CLIENT]: `${CLIENT_PLATFORM.DESKTOP}/1.0.0`,
+      [CLIENT_HEADER.API_VERSION]: String(init.apiVersion ?? HOSTED_API_VERSION),
     },
     ...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
   });
@@ -801,6 +810,65 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
+    "an xAI key is taken only where Grok Build is on and the client knows xAI, and is checked with xAI",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, checks } = yield* openAccounts({
+          ring: KEK.ONE,
+          provider: new Map([[KEY.XAI, HTTP_STATUS.OK]]),
+        });
+
+        const saveXai = (key: string, apiVersion?: number) =>
+          request(owner, {
+            method: "PUT",
+            body: { provider: PROVIDER_KEY_PROVIDER.XAI, key },
+            ...(apiVersion === undefined ? undefined : { apiVersion }),
+          });
+
+        const off = yield* ask(saveXai(KEY.XAI));
+        const organizationId = yield* homeWorkspaceOf(owner);
+
+        assert.ok(organizationId !== undefined);
+        yield* setWorkspaceExperiment({
+          organizationId,
+          experiment: EXPERIMENT.GROK_BUILD,
+          on: true,
+          by: owner,
+        });
+        const old = yield* ask(saveXai(KEY.XAI, XAI_API_VERSION - 1));
+
+        assert.deepEqual([off.status, old.status], [400, 400]);
+        assert.equal(checks.length, 0);
+        assert.equal(
+          keysOf(yield* ask(saveXai(KEY.OPENAI))).rejected,
+          PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
+        );
+        assert.equal(
+          keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.XAI))).rejected,
+          PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
+        );
+        assert.deepEqual(
+          keysOf(yield* ask(saveXai(KEY.XAI))).keys.map(({ provider, hint, status }) => ({
+            provider,
+            hint,
+            status,
+          })),
+          [
+            {
+              provider: PROVIDER_KEY_PROVIDER.XAI,
+              hint: "xai-…qrst",
+              status: PROVIDER_KEY_STATUS.UNVERIFIED,
+            },
+          ],
+        );
+        assert.deepEqual(
+          checks.map((check) => check.url),
+          ["https://api.x.ai/v1/models"],
+        );
+      }),
+  );
+
+  it.effect(
     "a body that is no save, a removal naming no provider, a bearer that names no account, and a method the path does not answer are refused",
     () =>
       Effect.gen(function* () {
@@ -818,10 +886,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         );
         assert.deepEqual(
           ofAnswer(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, "sk-short"))),
-          invalid,
-        );
-        assert.deepEqual(
-          ofAnswer(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.XAI, KEY.OPENAI))),
           invalid,
         );
         assert.deepEqual(ofAnswer(yield* ask(remove(owner, "mistral"))), invalid);

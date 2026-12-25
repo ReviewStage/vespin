@@ -2,12 +2,7 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
-import {
-  MODEL_PROVIDER,
-  MODEL_PROVIDERS,
-  type ModelProvider,
-  type OfferedProvider,
-} from "./models-wire.js";
+import { MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   apiKeyName,
@@ -33,7 +28,7 @@ import {
 import { dueText } from "./time-format.js";
 import { SIGNED_OUT_WORDS, VERB } from "./words.js";
 
-export type CredentialProvider = OfferedProvider;
+export type CredentialProvider = ModelProvider;
 
 export type PlanProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
@@ -92,6 +87,16 @@ export const HARNESS_INFO = {
     keyExample: "AIza…",
     keyLoss: "Gemini agents won't start without a Gemini API key.",
   },
+  [PROVIDER_KEY_PROVIDER.XAI]: {
+    name: HARNESS_SPEC[RUNNER_HARNESS.GROK_BUILD].shortName,
+    mark: MODEL_PROVIDER.XAI,
+    keyName: "xAI",
+    keyNoun: "an xAI key",
+    keyUrl: "https://console.x.ai",
+    keySite: "xAI Console",
+    keyExample: "xai-…",
+    keyLoss: "Grok Build agents won't start without an xAI API key.",
+  },
 } as const satisfies Record<CredentialProvider, HarnessInfo>;
 
 export interface HarnessPlan {
@@ -122,8 +127,6 @@ export const HARNESSES: readonly CredentialProvider[] = [
   PROVIDER_KEY_PROVIDER.ANTHROPIC,
   PROVIDER_KEY_PROVIDER.OPENAI,
 ];
-
-export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Couldn't load your keys.",
@@ -447,6 +450,12 @@ export function pastedKeyRejectionWords(
 ): string {
   if (problem.reason === PASTED_KEY_REJECTION.WRONG_KIND && problem.detected !== undefined) {
     const { detected } = problem;
+
+    if (detected.provider === PROVIDER_KEY_PROVIDER.XAI) {
+      return target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
+        ? tokenRejectionWords(PROVIDER_KEY_REJECTION.INVALID)
+        : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.WRONG_PROVIDER);
+    }
 
     if (target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) {
       if (detected.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC) {

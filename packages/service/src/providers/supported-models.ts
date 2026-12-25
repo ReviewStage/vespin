@@ -43,8 +43,12 @@ const GPT_PERSISTENT_EFFORTS = ["low", "medium", "high", "xhigh", PERSISTENT_EFF
 export const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"];
 const GEMINI_THREE_EFFORTS = GEMINI_EFFORTS.slice(0, 3);
 
+const GROK_EFFORTS = ["low", "medium", "high", "xhigh"];
+const GROK_FOUR_FIVE_EFFORTS = GROK_EFFORTS.slice(0, 3);
+
 const CLAUDE_WINDOW = 1_000_000;
 const GPT_WINDOW = 1_050_000;
+const GROK_WINDOW = 500_000;
 
 const CLAUDE_HAIKU_WINDOWS: ContextWindows = {
   standardTokens: 100_000,
@@ -366,6 +370,33 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
       outputUsd: 0.00002,
       cachedInputUsd: 0.0000002,
     },
+  },
+  {
+    id: "xai/grok-4.7",
+    name: "Grok 4.7",
+    provider: MODEL_PROVIDER.XAI,
+    efforts: GROK_EFFORTS,
+    credentials: API_KEY_ALONE,
+    contextWindow: GROK_WINDOW,
+    pricing: { inputUsd: 0.000002, outputUsd: 0.000006, cachedInputUsd: 0.0000005 },
+  },
+  {
+    id: "xai/grok-4.6",
+    name: "Grok 4.6",
+    provider: MODEL_PROVIDER.XAI,
+    efforts: GROK_EFFORTS,
+    credentials: API_KEY_ALONE,
+    contextWindow: GROK_WINDOW,
+    pricing: { inputUsd: 0.000002, outputUsd: 0.000006, cachedInputUsd: 0.0000005 },
+  },
+  {
+    id: "xai/grok-4.5",
+    name: "Grok 4.5",
+    provider: MODEL_PROVIDER.XAI,
+    efforts: GROK_FOUR_FIVE_EFFORTS,
+    credentials: API_KEY_ALONE,
+    contextWindow: GROK_WINDOW,
+    pricing: { inputUsd: 0.000002, outputUsd: 0.000006, cachedInputUsd: 0.0000003 },
   },
 ];
 

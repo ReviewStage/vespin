@@ -7,7 +7,7 @@ import {
   type ProviderKeyStatus,
   pastedKeyHint,
 } from "@repo/features/provider-key-wire";
-import { Duration, Effect, Redacted, Schema } from "effect";
+import { Duration, Effect, Predicate, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -46,22 +46,28 @@ const OPENAI_MODELS_URL = `${HOSTED_OPENAI_DEFAULTS.BASE_URL}/models`;
 
 const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
+const XAI_MODELS_URL = "https://api.x.ai/v1/models";
+
+const XAI_KEY_INCORRECT = /incorrect api key/iu;
+
 const GEMINI_KEY_HEADER = "x-goog-api-key";
 
 const GEMINI_KEY_INVALID = "API_KEY_INVALID";
 
 const OPENAI_SCOPE_MISSING = /missing scopes/iu;
 
-const ModelListRefusalSchema = Schema.Struct({
-  error: Schema.Struct({
-    message: Schema.optionalKey(Schema.String),
-    details: Schema.optionalKey(
-      Schema.Array(Schema.Struct({ reason: Schema.optionalKey(Schema.String) })),
-    ),
-  }),
+const modelListErrorSchema = Schema.Struct({
+  message: Schema.optionalKey(Schema.String),
+  details: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ reason: Schema.optionalKey(Schema.String) })),
+  ),
 });
 
-type ModelListError = (typeof ModelListRefusalSchema.Type)["error"];
+type ModelListError = typeof modelListErrorSchema.Type;
+
+const ModelListRefusalSchema = Schema.Struct({
+  error: Schema.Union([modelListErrorSchema, Schema.String]),
+});
 
 export interface ProviderKeyChecked {
   readonly fastAccess?: FastAccess;
@@ -73,6 +79,7 @@ const OPENAI_KEY_PREFIX = "sk-";
 const CURSOR_KEY_PREFIX = "grok_";
 const CURSOR_LEGACY_KEY_PREFIX = "crsr_";
 const GOOGLE_KEY_PREFIX = "AIza";
+const XAI_KEY_PREFIX = "xai-";
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -90,16 +97,17 @@ export function spelledForOther(
     revealed.startsWith(CURSOR_KEY_PREFIX) || revealed.startsWith(CURSOR_LEGACY_KEY_PREFIX);
 
   const google = revealed.startsWith(GOOGLE_KEY_PREFIX);
+  const xai = revealed.startsWith(XAI_KEY_PREFIX);
 
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return openai || cursor || google;
+      return openai || cursor || google || xai;
     case PROVIDER_KEY_PROVIDER.OPENAI:
-      return anthropic || cursor || google;
+      return anthropic || cursor || google || xai;
     case PROVIDER_KEY_PROVIDER.CURSOR:
-      return anthropic || openai || google;
+      return anthropic || openai || google || xai;
     case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return anthropic || openai || cursor;
+      return anthropic || openai || cursor || xai;
     case PROVIDER_KEY_PROVIDER.XAI:
       return anthropic || openai || cursor || google;
   }
@@ -159,7 +167,7 @@ const checkByModelList = /* @__PURE__ */ Effect.fnUntraced(function* (
       response.status === HTTP_OK
         ? Effect.succeed(false)
         : HttpClientResponse.schemaBodyJson(ModelListRefusalSchema)(response).pipe(
-            Effect.map(({ error }) => error),
+            Effect.map(({ error }) => (Predicate.isString(error) ? { message: error } : error)),
             Effect.orElseSucceed((): ModelListError => ({})),
             Effect.map((error) => refuses(response.status, error)),
           ),
@@ -190,6 +198,14 @@ const checkGeminiKey = (key: Redacted.Redacted<string>) =>
       (status === HTTP_BAD_REQUEST && details.some(({ reason }) => reason === GEMINI_KEY_INVALID)),
   );
 
+const checkXaiKey = (key: Redacted.Redacted<string>) =>
+  checkByModelList(
+    HttpClientRequest.get(XAI_MODELS_URL).pipe(HttpClientRequest.bearerToken(key)),
+    (status, { message = "" }) =>
+      KEY_REFUSED_STATUSES.has(status) ||
+      (status === HTTP_BAD_REQUEST && XAI_KEY_INCORRECT.test(message)),
+  );
+
 export function checkProviderKey(
   provider: ProviderKeyProvider,
   key: Redacted.Redacted<string>,
@@ -201,8 +217,9 @@ export function checkProviderKey(
       return checkOpenAiKey(key);
     case PROVIDER_KEY_PROVIDER.GOOGLE:
       return checkGeminiKey(key);
-    case PROVIDER_KEY_PROVIDER.CURSOR:
     case PROVIDER_KEY_PROVIDER.XAI:
+      return checkXaiKey(key);
+    case PROVIDER_KEY_PROVIDER.CURSOR:
       return Effect.succeed({});
   }
 }

@@ -32,6 +32,7 @@ export const SETTINGS_SEARCH_ROW = {
   API_KEY_OPENAI: "api-key-openai",
   API_KEY_CURSOR: "api-key-cursor",
   API_KEY_GOOGLE: "api-key-google",
+  API_KEY_XAI: "api-key-xai",
   ADD_SKILL: "add-skill",
   MCP_CLIENTS: "mcp-clients",
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
@@ -166,6 +167,11 @@ export const ANCHORED_SETTING = {
   },
   [SETTINGS_SEARCH_ROW.API_KEY_GOOGLE]: {
     label: "Gemini key or plan",
+    page: SETTINGS_PAGE.AGENTS,
+    tier: SETTING_TIER.CLICK_ELSEWHERE,
+  },
+  [SETTINGS_SEARCH_ROW.API_KEY_XAI]: {
+    label: "Grok Build key",
     page: SETTINGS_PAGE.AGENTS,
     tier: SETTING_TIER.CLICK_ELSEWHERE,
   },

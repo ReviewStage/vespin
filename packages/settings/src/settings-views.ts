@@ -241,6 +241,7 @@ export const SETTINGS_SECTION = {
   CODEX: SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
   CURSOR: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
   GEMINI: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
+  GROK_BUILD: SETTINGS_SEARCH_ROW.API_KEY_XAI,
   GITHUB_TOKEN: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
   ENVIRONMENT_INSTALL: SETTINGS_SEARCH_ROW.ENVIRONMENT_INSTALL,
   ENVIRONMENT_REPOSITORIES: "environment-repositories",
@@ -262,8 +263,8 @@ const HARNESS_SECTION = {
   [MODEL_PROVIDER.OPENAI]: SETTINGS_SECTION.CODEX,
   [MODEL_PROVIDER.CURSOR]: SETTINGS_SECTION.CURSOR,
   [MODEL_PROVIDER.GOOGLE]: SETTINGS_SECTION.GEMINI,
-  [MODEL_PROVIDER.XAI]: undefined,
-} as const satisfies Record<ModelProvider, SettingsSection | undefined>;
+  [MODEL_PROVIDER.XAI]: SETTINGS_SECTION.GROK_BUILD,
+} as const satisfies Record<ModelProvider, SettingsSection>;
 
 export function agentKeyLink(provider: ModelProvider | undefined): SettingsLink {
   const section = provider === undefined ? undefined : HARNESS_SECTION[provider];

@@ -5,7 +5,6 @@ import {
   credentialsLine,
   HARNESS_INFO,
   HARNESS_PLAN,
-  HARNESSES_DRAWN,
   type HarnessInfo,
   harnessReady,
   keepsPlan,
@@ -28,7 +27,7 @@ import {
 } from "@repo/features/agent-credentials-model";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, offeredProviders } from "@repo/features/models-wire";
 import {
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
@@ -138,6 +137,7 @@ import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { useGrokBuildIn } from "../workspace-experiments.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
@@ -192,6 +192,16 @@ const HARNESS = {
       </SettingsRowMark>
     ),
     anchor: SETTINGS_SECTION.GEMINI,
+  },
+  [PROVIDER_KEY_PROVIDER.XAI]: {
+    ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.XAI],
+    createKeyIn: "Create a key in the ",
+    rowMark: (
+      <SettingsRowMark>
+        <HarnessMark provider={MODEL_PROVIDER.XAI} />
+      </SettingsRowMark>
+    ),
+    anchor: SETTINGS_SECTION.GROK_BUILD,
   },
 } as const satisfies Record<SettingsProvider, Harness>;
 
@@ -1928,9 +1938,11 @@ function CredentialLists({
   onKeys?: ((keys: readonly ProviderKeySummary[]) => void) | undefined;
   onConnected?: ((connected: boolean) => void) | undefined;
 }): React.JSX.Element {
+  const harnesses = offeredProviders(useGrokBuildIn(usePreferencesWorkspace()));
+
   const { answer, workspaceId, readFailed, readError, retry } = useCredentials({
     signedIn,
-    harnesses: HARNESSES_DRAWN,
+    harnesses,
     onKeys,
     onConnected,
   });
@@ -1958,7 +1970,7 @@ function CredentialLists({
     ) : (
       <SettingsSectionsSkeleton
         label={loadingWords("your keys")}
-        sections={HARNESSES_DRAWN.map(() => ({
+        sections={harnesses.map(() => ({
           headed: false,
           rows: Array.from({ length: SECTION_ROWS }, () => CREDENTIAL_ROW_SKELETON),
         }))}
@@ -1966,13 +1978,13 @@ function CredentialLists({
     );
   }
 
-  const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
+  const aligned = pageAlignment(answer, harnesses, Date.now());
 
   return (
     <KeysWorkspaceProvider value={workspaceId}>
       <ReplayPrivate>
         <Stack gap={gap}>
-          {HARNESSES_DRAWN.map((provider) => (
+          {harnesses.map((provider) => (
             <HarnessCredentials
               key={provider}
               provider={provider}

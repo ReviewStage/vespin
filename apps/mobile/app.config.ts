@@ -23,6 +23,8 @@ import {
   GEMINI_VIEW_BOX,
   GITHUB_PATH,
   GOOGLE_MARK_LAYERS,
+  GROK_PATH,
+  GROK_VIEW_BOX,
   OPENAI_PATH,
   OPENAI_VIEW_BOX,
 } from "@repo/brand/provider-marks";
@@ -136,6 +138,13 @@ const IMAGE_SETS = [
     NAME: "CursorMark",
     LIGHT: {
       SVG: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="${CURSOR_PATH}"/></svg>`,
+    },
+    TEMPLATE: true,
+  },
+  {
+    NAME: "GrokMark",
+    LIGHT: {
+      SVG: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${GROK_VIEW_BOX}"><path fill="#000" d="${GROK_PATH}"/></svg>`,
     },
     TEMPLATE: true,
   },
@@ -316,7 +325,7 @@ const LIVE_ACTIVITY: AppExtension = {
   ],
   MANAGER_FACES: true,
   EVERY_LUCIDE: true,
-  IMAGES: ["ClaudeMark", "OpenAIMark", "CursorMark", "GeminiMark"],
+  IMAGES: ["ClaudeMark", "OpenAIMark", "CursorMark", "GeminiMark", "GrokMark"],
   ENTITLEMENTS: APP_GROUP_ENTITLEMENTS,
 };
 
