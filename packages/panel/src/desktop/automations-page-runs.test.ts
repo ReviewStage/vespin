@@ -25,6 +25,7 @@ import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import {
   automation,
   button,
+  layIntegrations,
   MADE_SECRET,
   mountPages,
   pick,
@@ -33,6 +34,7 @@ import {
   SWEEP,
   settle,
   type,
+  WORKSPACE,
   world,
   writePrompt,
 } from "../testing/automations-page.js";
@@ -457,7 +459,7 @@ test("an automation that runs once saves the day picked from the calendar, which
 });
 
 const slackOption = () =>
-  [...document.querySelectorAll<HTMLButtonElement>("[role=option]")].find((each) =>
+  [...document.querySelectorAll<HTMLElement>("[role=option]")].find((each) =>
     each.textContent?.startsWith("Slack"),
   );
 
@@ -468,7 +470,7 @@ test("picking Slack while the workspace hasn't connected it starts the install, 
   );
 
   await settle();
-  act(() => button("Type: Schedule").click());
+  act(() => button("Type").click());
   expect(slackOption()?.textContent).toBe("SlackConnect");
   act(() => slackOption()?.click());
   await settle();
@@ -484,7 +486,7 @@ test("picking Slack while the workspace hasn't connected it starts the install, 
   await settle();
   expect(page.textContent).not.toContain("Slack isn't connected.");
 
-  act(() => button("Type: Slack").click());
+  act(() => button("Type").click());
   expect(slackOption()?.textContent).toBe("Slack");
   act(() => slackOption()?.click());
   await settle();
@@ -495,7 +497,7 @@ test("a member who can't connect Slack is told who can, and picking it installs 
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
   await settle();
 
-  act(() => button("Type: Schedule").click());
+  act(() => button("Type").click());
   expect(slackOption()?.textContent).toBe("Slack");
   act(() => slackOption()?.click());
   await settle();

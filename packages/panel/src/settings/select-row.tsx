@@ -113,6 +113,7 @@ export function SelectRow<Value extends string | number>({
                 description: option.disabled ?? option.hint,
                 disabled: option.disabled !== undefined,
                 masked: option.masked,
+                act: option.tag,
               }))}
               onChange={pick}
             />

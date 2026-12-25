@@ -119,3 +119,20 @@ test("a member's own words are masked in the field and in its option", () => {
   assert.equal(box.querySelectorAll(".ph-mask").length, 2);
   assert.equal(box.querySelector("[title]"), null);
 });
+
+test("an option that acts opens from a typed letter without running, and runs again when picked while selected", () => {
+  const { picked, press, open } = drawn({
+    options: [
+      { value: "apple", label: "Apple" },
+      { value: "slack", label: "Slack", act: "Connect" },
+    ],
+  });
+
+  press("s");
+  assert.equal(open(), true);
+  assert.deepEqual(picked, []);
+  press("Enter");
+  press("ArrowDown");
+  press("Enter");
+  assert.deepEqual(picked, ["slack", "slack"]);
+});
