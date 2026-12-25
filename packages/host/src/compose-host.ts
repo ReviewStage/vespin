@@ -1011,7 +1011,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           listings: tasks.pullRequestListings,
           recordProductEvent: settings.recordProductEvent,
         })
-      : unavailableConcern(HOST_PLATFORM_CONCERN.MIRRORS);
+      : { ...unavailableConcern(HOST_PLATFORM_CONCERN.MIRRORS), reset: Effect.void };
 
     const portForwards: PortForwardsComposer = platform.has(HOST_PLATFORM_CONCERN.PORT_FORWARDS)
       ? yield* served(
@@ -1217,6 +1217,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* automations.reset;
       yield* installedSkills.reset;
       yield* terminals.reset;
+      yield* mirrors.reset;
       yield* portForwards.reset;
       yield* settings.emitSettings();
     });
