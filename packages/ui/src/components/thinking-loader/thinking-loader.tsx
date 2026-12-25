@@ -206,6 +206,8 @@ export function ThinkingLoader({
     <span
       ref={root}
       className="ui-thinking-loader"
+      role="status"
+      aria-live="polite"
       data-size={size}
       data-variant={variant}
       data-done={done || undefined}

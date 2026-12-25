@@ -94,7 +94,7 @@ export function WorkingLine({
   waiting?: boolean;
   marked?: boolean;
 }): ReactNode {
-  useAnnounce(ANNOUNCE.POLITE, heard ?? words);
+  useAnnounce(ANNOUNCE.POLITE, waiting ? (heard ?? words) : "");
 
   const end =
     after === undefined && startedAt === undefined ? undefined : (

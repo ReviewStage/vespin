@@ -28,6 +28,8 @@ test("a loader walks its phases, holds the last, and says how long it took once 
 
   draw(false);
   expect(spoken()).toBe("Thinking");
+  const status = container.querySelector('[role="status"]');
+  expect(status?.getAttribute("aria-live")).toBe("polite");
 
   act(() => vi.advanceTimersByTime(1000));
   expect(spoken()).toBe("Reading");
