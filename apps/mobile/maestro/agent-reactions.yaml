@@ -14,15 +14,19 @@ env:
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Reacted to Message from Triage manager.*"
+      ELEMENT: "Charles's report says an expired invite fails.*"
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
+- tapOn: "2 tool calls"
+- extendedWaitUntil:
+    visible: "Reacted to Message from Triage manager.*"
+    timeout: 10000
 - assertVisible: "Build teammate invitations reacted with thumbs up"
-- assertVisible: "Triage manager reacted with eyes"
+- assertVisible: "Triage manager reacted with :eyes:"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-reactions-transcript
-- tapOn: "Triage manager reacted with eyes"
+- tapOn: "Triage manager reacted with :eyes:"
 - extendedWaitUntil:
     visible: "reacted with :eyes:"
     timeout: 10000
