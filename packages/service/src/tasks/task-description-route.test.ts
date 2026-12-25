@@ -4,7 +4,6 @@ import { Database } from "@repo/database/core/query";
 import {
   DESCRIPTION_REVISION,
   type DescriptionWriter,
-  listRevisions,
 } from "@repo/database/models/description-revisions";
 import { fakeWorkspaceSeams, getTestDB, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
@@ -14,6 +13,7 @@ import { Clock, type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import type { WebServices } from "../runtime.js";
 import { fakeGitHub, GITHUB_APP_WITH_TOKENS, openTokenMember } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
@@ -99,7 +99,11 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
       const first = yield* send(restore, "restore-once");
       yield* TestClock.adjust(Duration.millis(DESCRIPTION_REVISION.JOIN_WITHIN_MS + 1));
       const again = yield* send(restore, "restore-once");
-      const { revisions } = yield* listRevisions(userId, taskId);
+
+      const { revisions } = yield* taskHistoryServed.read({
+        userId,
+        input: { id: taskId },
+      });
 
       assert.equal(first.status, 200);
       assert.deepEqual(again, { status: 409, body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN } });

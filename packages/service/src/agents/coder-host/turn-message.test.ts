@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences, writeMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
@@ -188,7 +189,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const { agent } = opened;
         const now = new Date(yield* Clock.currentTimeMillis);
 
-        yield* writeManagerChatMessage(opened.userId, {
+        yield* writeManagerChatMessage(yield* memberDb(opened.userId), {
           agentId: agent.id,
           id: "p1",
           clientKey: randomUUID(),

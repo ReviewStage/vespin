@@ -12,14 +12,12 @@ import * as FileSystem from "effect/FileSystem";
 import { keptCollectionsOver, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
   KEPT_STORE_CALL,
-  type KeptStoreAnswer,
-  type KeptStoreRequest,
   portedKeptStore,
   type SpawnKeptStoreProcess,
 } from "./kept-sqlite-remote.js";
-import { serveKeptStore } from "./kept-sqlite-worker.js";
 import { keptWordsIn } from "./kept-words.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
+import { inProcessOver } from "./testing/in-process-kept-store.js";
 
 interface Row {
   readonly id: string;
@@ -34,44 +32,12 @@ const ROWS = new Map<string, Row>(
   Array.from({ length: 300 }, (_, n) => [`row-${n}`, { id: `row-${n}`, text: `Row ${n}` }]),
 );
 
-function cloned(message: KeptStoreAnswer | KeptStoreRequest): WireBoundaryInput {
-  // SAFETY: what crosses a process's port is a structured clone of what was posted, as here.
-  return structuredClone(message) as WireBoundaryInput;
-}
-
 const decodeRowsAnswer = Schema.decodeUnknownOption(
   Schema.Struct({ value: Schema.Array(Schema.Unknown) }),
 );
 
 const rowsAnswered = (message: WireBoundaryInput) =>
   Option.match(decodeRowsAnswer(message), { onNone: () => 0, onSome: ({ value }) => value.length });
-
-const inProcessOver =
-  (open: (file: string) => SqlitePrimitives): SpawnKeptStoreProcess =>
-  (parent) => {
-    let heard: ((message: WireBoundaryInput) => void) | undefined;
-    let killed = false;
-
-    serveKeptStore(
-      {
-        onMessage: (listener) => {
-          heard = listener;
-        },
-        postMessage: (message) => queueMicrotask(() => parent.onMessage(cloned(message))),
-      },
-      open,
-    );
-
-    return {
-      send: (message) => {
-        if (!killed) queueMicrotask(() => heard?.(cloned(message)));
-      },
-      kill: () => {
-        killed = true;
-        parent.onExit();
-      },
-    };
-  };
 
 const inThisProcess = inProcessOver((file) => nodeSqlitePrimitives(file));
 

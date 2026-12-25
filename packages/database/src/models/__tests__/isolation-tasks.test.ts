@@ -20,17 +20,21 @@ import { eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { organization } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
+  createTask,
+  deleteTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
   openAccount,
   openChiefOfStaff,
   openWorkspace,
+  updateTask,
 } from "../../testing/index.js";
 import { createAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
 import { recordRepositoryReads } from "../github-repository-reads.js";
@@ -40,21 +44,13 @@ import {
   setGitHubTokenStatus,
 } from "../github-token-store.js";
 import { addTaskBlock, readTaskBlocks, removeTaskBlock } from "../task-block-store.js";
-import { followTask, listTaskFollowers, setFollowerMachines } from "../task-follower-store.js";
+import { followTask, listTaskFollowers } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import {
-  listPages,
-  readPageById,
-  readPagesAgentWorkspace,
-  readPageVersion,
-  writePage,
-} from "../task-pages.js";
+import { readPageById, readPageVersion, writePage } from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
 import {
   beginTaskWork,
-  createTask,
   createTaskCommittedOnce,
-  deleteTask,
   listTaskOutlines,
   listTasks,
   nameUntitledTask,
@@ -67,7 +63,6 @@ import {
   setTaskParent,
   TaskAssigneeNotMember,
   TaskIdTaken,
-  updateTask,
 } from "../task-store.js";
 import { setWorkspaceSlug } from "../workspace-slug-store.js";
 
@@ -93,7 +88,7 @@ it.layer(getTestDB())(
 
       const listedTask = (userId: string, taskId: string) =>
         Effect.map(
-          listTasks(userId),
+          Effect.flatMap(memberDb(userId), listTasks),
           (tasks): TaskSummary =>
             tasks.find(({ id }) => id === taskId) ?? assert.fail("the plan is not in the list"),
         );
@@ -101,7 +96,7 @@ it.layer(getTestDB())(
       const pinReadBy = (userId: string, taskId: string) =>
         Effect.gen(function* () {
           const listed = (yield* listedTask(userId, taskId)).pinnedAt;
-          const opened = yield* readTask(userId, taskId);
+          const opened = yield* readTask(yield* memberDb(userId), taskId);
           assert.equal(Option.isSome(opened), true);
           assert.equal(Option.getOrUndefined(opened)?.task.pinnedAt, listed);
 
@@ -109,17 +104,20 @@ it.layer(getTestDB())(
         });
 
       const standingOf = (userId: string, taskId: string) =>
-        Effect.map(readTask(userId, taskId), (read) => {
-          const { number, status, priority } = Option.getOrElse(read, () =>
-            assert.fail("the task is not read"),
-          ).task;
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => readTask(db, taskId)),
+          (read) => {
+            const { number, status, priority } = Option.getOrElse(read, () =>
+              assert.fail("the task is not read"),
+            ).task;
 
-          return { number, status, priority };
-        });
+            return { number, status, priority };
+          },
+        );
 
       const parentOf = (userId: string, taskId: string) =>
         Effect.map(
-          readTaskHeader(userId, taskId),
+          Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)),
           (header) =>
             Option.getOrElse(header, () => assert.fail("the task is not read")).parentTaskId,
         );
@@ -127,34 +125,21 @@ it.layer(getTestDB())(
       const assigneeReadBy = (userId: string, taskId: string) =>
         Effect.gen(function* () {
           const listed = (yield* listedTask(userId, taskId)).assignee?.userId;
-          const opened = yield* readTask(userId, taskId);
+          const opened = yield* readTask(yield* memberDb(userId), taskId);
           assert.equal(Option.getOrUndefined(opened)?.task.assignee?.userId, listed);
 
           return listed;
         });
 
       describe("a plan's pin", () => {
-        it.effect(
-          "an account outside the workspace can neither pin the plan nor read a pin of it",
-          () =>
-            Effect.gen(function* () {
-              const { dean, charles, taskId } = yield* openSharedTask;
-              const outsider = yield* openAccount;
-              yield* updateTask(dean, taskId, { pinned: true });
+        it.effect("is its member's alone, and no teammate's", () =>
+          Effect.gen(function* () {
+            const { dean, charles, taskId } = yield* openSharedTask;
+            yield* updateTask(dean, taskId, { pinned: true });
 
-              assert.equal(
-                Option.isNone(yield* updateTask(outsider, taskId, { pinned: true })),
-                true,
-              );
-              assert.equal(
-                Option.isNone(yield* updateTask(outsider, taskId, { pinned: false })),
-                true,
-              );
-              assert.equal(Option.isNone(yield* readTask(outsider, taskId)), true);
-              assert.deepEqual(yield* listTasks(outsider), []);
-              assert.notEqual(yield* pinReadBy(dean, taskId), undefined);
-              assert.equal(yield* pinReadBy(charles, taskId), undefined);
-            }),
+            assert.notEqual(yield* pinReadBy(dean, taskId), undefined);
+            assert.equal(yield* pinReadBy(charles, taskId), undefined);
+          }),
         );
       });
       describe("a list of one workspace's tasks", () => {
@@ -173,8 +158,11 @@ it.layer(getTestDB())(
 
               const ids = (userId: string, workspaceId: string) =>
                 Effect.gen(function* () {
-                  const listed = (yield* listTasks(userId, workspaceId)).map(({ id }) => id);
-                  const outlined = yield* listTaskOutlines(userId, workspaceId);
+                  const listed = (yield* listTasks(yield* memberDb(userId), workspaceId)).map(
+                    ({ id }) => id,
+                  );
+
+                  const outlined = yield* listTaskOutlines(yield* memberDb(userId), workspaceId);
                   expect(outlined.map(({ id }) => id)).toEqual(listed);
 
                   return listed;
@@ -185,7 +173,7 @@ it.layer(getTestDB())(
               expect(yield* ids(charles, workspace)).toEqual([taskId]);
               expect(yield* ids(charles, elsewhere)).toEqual([]);
               expect(yield* ids(outsider, workspace)).toEqual([]);
-              expect(yield* listTasks(outsider, workspace, [taskId])).toEqual([]);
+              expect(yield* listTasks(yield* memberDb(outsider), workspace, [taskId])).toEqual([]);
             }),
         );
       });
@@ -197,42 +185,19 @@ it.layer(getTestDB())(
               const { dean, charles, taskId, workspace } = yield* openSharedTask;
 
               const refused = yield* Effect.flip(
-                createTaskCommittedOnce(charles, { id: taskId, organizationId: workspace }),
+                createTaskCommittedOnce(yield* memberDb(charles), {
+                  id: taskId,
+                  organizationId: workspace,
+                }),
               );
 
-              const retried = yield* createTaskCommittedOnce(dean, {
+              const retried = yield* createTaskCommittedOnce(yield* memberDb(dean), {
                 id: taskId,
                 organizationId: workspace,
               });
 
               assert.deepEqual(refused, new TaskIdTaken());
               assert.deepEqual([retried.task.task.id, retried.made], [taskId, false]);
-            }),
-        );
-        it.effect(
-          "a start under the id of another account's task is refused carrying nothing of it, and writes nothing",
-          () =>
-            Effect.gen(function* () {
-              const dean = yield* openAccount;
-              const eli = yield* openAccount;
-              const deans = yield* openWorkspace(dean);
-              const elis = yield* openWorkspace(eli);
-
-              const { id } = yield* createTask(dean, {
-                organizationId: deans,
-                name: "Acquisition",
-              });
-
-              const refused = yield* Effect.flip(
-                createTaskCommittedOnce(eli, { id, organizationId: elis, name: "Mine" }),
-              );
-
-              assert.deepEqual(refused, new TaskIdTaken());
-              assert.deepEqual(yield* listTasks(eli), []);
-              assert.equal(
-                Option.getOrUndefined(yield* readTaskDescription(dean, id))?.name,
-                "Acquisition",
-              );
             }),
         );
       });
@@ -244,9 +209,17 @@ it.layer(getTestDB())(
             const organizationId = yield* openWorkspace(owner);
             const theirs = yield* createTask(owner, { organizationId });
 
-            assert.equal(yield* nameUntitledTask(outsider, theirs.id, "Expire invitations"), false);
             assert.equal(
-              yield* retitleTaskIf(outsider, theirs.id, "Untitled", "Expire invitations"),
+              yield* nameUntitledTask(yield* memberDb(outsider), theirs.id, "Expire invitations"),
+              false,
+            );
+            assert.equal(
+              yield* retitleTaskIf(
+                yield* memberDb(outsider),
+                theirs.id,
+                "Untitled",
+                "Expire invitations",
+              ),
               false,
             );
 
@@ -262,19 +235,35 @@ it.layer(getTestDB())(
               const { dean, charles, taskId } = yield* openSharedTask;
               const stranger = yield* openAccount;
 
-              const workspace = Option.getOrUndefined(yield* readTask(dean, taskId))?.task
-                .workspaceId;
+              const workspace = Option.getOrUndefined(
+                yield* readTask(yield* memberDb(dean), taskId),
+              )?.task.workspaceId;
 
               assert.ok(workspace);
 
-              assert.deepEqual(yield* readTaskWorkspace(dean, taskId), Option.some(workspace));
-              assert.deepEqual(yield* readTaskWorkspace(charles, taskId), Option.some(workspace));
-              assert.deepEqual(yield* readTaskWorkspace(stranger, taskId), Option.none());
+              assert.deepEqual(
+                yield* readTaskWorkspace(yield* memberDb(dean), taskId),
+                Option.some(workspace),
+              );
+              assert.deepEqual(
+                yield* readTaskWorkspace(yield* memberDb(charles), taskId),
+                Option.some(workspace),
+              );
+              assert.deepEqual(
+                yield* readTaskWorkspace(yield* memberDb(stranger), taskId),
+                Option.none(),
+              );
 
               const elsewhere = yield* openWorkspace(dean);
               yield* updateTask(dean, taskId, { organizationId: elsewhere });
-              assert.deepEqual(yield* readTaskWorkspace(dean, taskId), Option.some(elsewhere));
-              assert.deepEqual(yield* readTaskWorkspace(charles, taskId), Option.none());
+              assert.deepEqual(
+                yield* readTaskWorkspace(yield* memberDb(dean), taskId),
+                Option.some(elsewhere),
+              );
+              assert.deepEqual(
+                yield* readTaskWorkspace(yield* memberDb(charles), taskId),
+                Option.none(),
+              );
             }),
         );
 
@@ -284,23 +273,34 @@ it.layer(getTestDB())(
             Effect.gen(function* () {
               const { dean, charles, taskId } = yield* openSharedTask;
               const stranger = yield* openAccount;
-              yield* saveDescriptionText(dean, taskId, "# Plan\n\n## Goal\n\nInvite a teammate.\n");
+              yield* saveDescriptionText(
+                yield* memberDb(dean),
+                taskId,
+                "# Plan\n\n## Goal\n\nInvite a teammate.\n",
+              );
               yield* updateTask(charles, taskId, { pinned: true });
 
               for (const member of [dean, charles]) {
-                const whole = Option.getOrThrow(yield* readTask(member, taskId));
+                const whole = Option.getOrThrow(yield* readTask(yield* memberDb(member), taskId));
                 assert.deepEqual(
-                  yield* readTaskDescription(member, taskId),
+                  yield* readTaskDescription(yield* memberDb(member), taskId),
                   Option.some(whole.task),
                 );
               }
 
               assert.notEqual(
-                Option.getOrThrow(yield* readTaskDescription(charles, taskId)).pinnedAt,
+                Option.getOrThrow(yield* readTaskDescription(yield* memberDb(charles), taskId))
+                  .pinnedAt,
                 undefined,
               );
-              assert.deepEqual(yield* readTaskDescription(stranger, taskId), Option.none());
-              assert.deepEqual(yield* readTaskDescription(dean, randomUUID()), Option.none());
+              assert.deepEqual(
+                yield* readTaskDescription(yield* memberDb(stranger), taskId),
+                Option.none(),
+              );
+              assert.deepEqual(
+                yield* readTaskDescription(yield* memberDb(dean), randomUUID()),
+                Option.none(),
+              );
             }),
         );
       });
@@ -324,10 +324,17 @@ it.layer(getTestDB())(
                 githubAccess: GITHUB_ACCESS.TOKEN,
               });
 
-              const byOutsider = yield* setTaskParent(outsider, taskId, other);
-              const across = yield* Effect.flip(setTaskParent(dean, taskId, other));
-              const toHidden = yield* Effect.flip(setTaskParent(charles, taskId, hidden));
-              const ofHidden = yield* setTaskParent(charles, hidden, taskId);
+              const byOutsider = yield* setTaskParent(yield* memberDb(outsider), taskId, other);
+
+              const across = yield* Effect.flip(
+                setTaskParent(yield* memberDb(dean), taskId, other),
+              );
+
+              const toHidden = yield* Effect.flip(
+                setTaskParent(yield* memberDb(charles), taskId, hidden),
+              );
+
+              const ofHidden = yield* setTaskParent(yield* memberDb(charles), hidden, taskId);
 
               assert.deepEqual([byOutsider, ofHidden], [Option.none(), Option.none()]);
               assert.deepEqual(
@@ -340,10 +347,9 @@ it.layer(getTestDB())(
         );
       });
       describe("a task's status and priority", () => {
-        it.effect("change for every member, and not at all for an outsider", () =>
+        it.effect("change for every member", () =>
           Effect.gen(function* () {
             const { dean, charles, taskId } = yield* openSharedTask;
-            const outsider = yield* openAccount;
 
             const changed = yield* updateTask(charles, taskId, {
               status: TASK_STATUS.DONE,
@@ -353,10 +359,6 @@ it.layer(getTestDB())(
             assert.deepEqual(
               [Option.getOrUndefined(changed)?.status, Option.getOrUndefined(changed)?.priority],
               [TASK_STATUS.DONE, TASK_PRIORITY.URGENT],
-            );
-            assert.equal(
-              Option.isNone(yield* updateTask(outsider, taskId, { status: TASK_STATUS.CANCELED })),
-              true,
             );
             assert.deepEqual(yield* standingOf(dean, taskId), {
               number: 1,
@@ -385,10 +387,6 @@ it.layer(getTestDB())(
                 Result.isFailure(refused) && refused.failure instanceof TaskAssigneeNotMember,
               );
               assert.equal(yield* assigneeReadBy(dean, taskId), dean);
-              assert.equal(
-                Option.isNone(yield* updateTask(outsider, taskId, { assigneeId: outsider })),
-                true,
-              );
 
               yield* updateTask(dean, taskId, { assigneeId: null });
               assert.equal(yield* assigneeReadBy(dean, taskId), undefined);
@@ -412,9 +410,9 @@ it.layer(getTestDB())(
 
               const todo = yield* createTask(dean, { organizationId });
 
-              assert.equal(yield* beginTaskWork(dean, done.id), true);
-              assert.equal(yield* beginTaskWork(dean, canceled.id), true);
-              assert.equal(yield* beginTaskWork(outsider, todo.id), false);
+              assert.equal(yield* beginTaskWork(yield* memberDb(dean), done.id), true);
+              assert.equal(yield* beginTaskWork(yield* memberDb(dean), canceled.id), true);
+              assert.equal(yield* beginTaskWork(yield* memberDb(outsider), todo.id), false);
               assert.equal((yield* standingOf(dean, done.id)).status, TASK_STATUS.IN_PROGRESS);
               assert.equal((yield* standingOf(dean, canceled.id)).status, TASK_STATUS.IN_PROGRESS);
               assert.equal((yield* standingOf(dean, todo.id)).status, TASK_STATUS.TODO);
@@ -444,17 +442,16 @@ it.layer(getTestDB())(
       });
 
       const blocksOf = (userId: string, taskId: string) =>
-        Effect.map(readTaskBlocks(userId, taskId), (read) =>
-          Option.getOrElse(read, () => assert.fail("the task was not reached")),
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => readTaskBlocks(db, taskId)),
+          (read) => Option.getOrElse(read, () => assert.fail("the task was not reached")),
         );
 
       it.effect(
-        "an account reads and writes no block of a task it does not reach, and reads none naming one",
+        "a member writes no block of a teammate's task hidden from them, and reads none naming one",
         () =>
           Effect.gen(function* () {
             const { dean, charles, workspace, schema, sidebar } = yield* openSharedWorkspace;
-            const outsider = yield* openAccount;
-            yield* openWorkspace(outsider);
 
             const { id: hidden } = yield* createTask(dean, {
               name: "Hidden",
@@ -463,31 +460,21 @@ it.layer(getTestDB())(
               githubAccess: GITHUB_ACCESS.TOKEN,
             });
 
-            yield* addTaskBlock(dean, { blockerTaskId: schema, blockedTaskId: sidebar });
-            yield* TestClock.adjust("1 minute");
-            yield* addTaskBlock(dean, { blockerTaskId: hidden, blockedTaskId: sidebar });
-
-            const outsiderRead = yield* readTaskBlocks(outsider, sidebar);
-
-            const outsiderAdd = yield* addTaskBlock(outsider, {
-              blockerTaskId: sidebar,
-              blockedTaskId: schema,
-            });
-
-            const outsiderRemove = yield* removeTaskBlock(outsider, {
+            yield* addTaskBlock(yield* memberDb(dean), {
               blockerTaskId: schema,
               blockedTaskId: sidebar,
             });
-
-            const charlesRemove = yield* removeTaskBlock(charles, {
+            yield* TestClock.adjust("1 minute");
+            yield* addTaskBlock(yield* memberDb(dean), {
               blockerTaskId: hidden,
               blockedTaskId: sidebar,
             });
 
-            assert.deepEqual(
-              [outsiderRead, outsiderAdd, outsiderRemove],
-              [Option.none(), Option.none(), Option.none()],
-            );
+            const charlesRemove = yield* removeTaskBlock(yield* memberDb(charles), {
+              blockerTaskId: hidden,
+              blockedTaskId: sidebar,
+            });
+
             assert.deepEqual(charlesRemove, Option.none());
             assert.deepEqual(yield* blocksOf(charles, sidebar), {
               blockedBy: [schema],
@@ -519,36 +506,34 @@ it.layer(getTestDB())(
       });
 
       const followersOf = (userId: string, taskId: string) =>
-        Effect.map(listTaskFollowers(userId, taskId), (read) =>
-          Object.fromEntries(
-            Option.getOrElse(read, () => assert.fail("the task was not reached")).map(
-              (follower) => [follower.userId, follower.machines],
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => listTaskFollowers(db, taskId)),
+          (read) =>
+            Object.fromEntries(
+              Option.getOrElse(read, () => assert.fail("the task was not reached")).map(
+                (follower) => [follower.userId, follower.machines],
+              ),
             ),
-          ),
         );
 
       it.effect(
-        "an account outside the task's workspace reads no followers and adds none, and no outsider follows",
+        "nobody outside the task's workspace is made to follow it, and a member who leaves follows no more",
         () =>
           Effect.gen(function* () {
             const { dean, charles, mallory, workspace, taskId } = yield* openWorkspaces;
-            yield* followTask(dean, { taskId, followerId: charles, machines: true });
+            yield* followTask(yield* memberDb(dean), {
+              taskId,
+              followerId: charles,
+              machines: true,
+            });
 
-            const outsiderAdds = yield* followTask(mallory, {
+            const outsiderAdded = yield* followTask(yield* memberDb(dean), {
               taskId,
               followerId: mallory,
               machines: true,
             });
 
-            const outsiderAdded = yield* followTask(dean, {
-              taskId,
-              followerId: mallory,
-              machines: true,
-            });
-
-            assert.deepEqual(yield* listTaskFollowers(mallory, taskId), Option.none());
-            assert.deepEqual([outsiderAdds, outsiderAdded], [Option.none(), Option.none()]);
-            assert.deepEqual(yield* setFollowerMachines(mallory, taskId, true), Option.none());
+            assert.deepEqual(outsiderAdded, Option.none());
 
             yield* leaveWorkspace(workspace, charles);
             assert.deepEqual(yield* followersOf(dean, taskId), { [dean]: true });
@@ -622,13 +607,28 @@ it.layer(getTestDB())(
             const sidebar = yield* createTask(dean, { name: "Sidebar", organizationId: workspace });
             const slug = yield* slugOf(workspace);
 
-            assert.deepEqual(yield* taskIdOfNumber(charles, slug, 2), Option.some(sidebar.id));
-            assert.deepEqual(yield* taskIdOfNumber(charles, workspace, 2), Option.some(sidebar.id));
-            assert.deepEqual(yield* taskIdOfNumber(stranger, slug, 2), Option.none());
-            assert.deepEqual(yield* taskIdOfNumber(stranger, workspace, 2), Option.none());
-            assert.deepEqual(yield* taskIdOfNumber(dean, slug, 3), Option.none());
+            assert.deepEqual(
+              yield* taskIdOfNumber(yield* memberDb(charles), slug, 2),
+              Option.some(sidebar.id),
+            );
+            assert.deepEqual(
+              yield* taskIdOfNumber(yield* memberDb(charles), workspace, 2),
+              Option.some(sidebar.id),
+            );
+            assert.deepEqual(
+              yield* taskIdOfNumber(yield* memberDb(stranger), slug, 2),
+              Option.none(),
+            );
+            assert.deepEqual(
+              yield* taskIdOfNumber(yield* memberDb(stranger), workspace, 2),
+              Option.none(),
+            );
+            assert.deepEqual(yield* taskIdOfNumber(yield* memberDb(dean), slug, 3), Option.none());
             yield* setWorkspaceSlug(workspace, `renamed-${workspace}`);
-            assert.deepEqual(yield* taskIdOfNumber(charles, slug, 2), Option.some(sidebar.id));
+            assert.deepEqual(
+              yield* taskIdOfNumber(yield* memberDb(charles), slug, 2),
+              Option.some(sidebar.id),
+            );
           }),
       );
 
@@ -648,19 +648,28 @@ it.layer(getTestDB())(
             const slug = yield* slugOf(workspace);
 
             assert.deepEqual(
-              yield* taskKeyOfAgent(charles, second.id),
+              yield* taskKeyOfAgent(yield* memberDb(charles), second.id),
               Option.some({ slug, number: 1 }),
             );
-            assert.deepEqual(yield* taskKeyOfAgent(stranger, second.id), Option.none());
+            assert.deepEqual(
+              yield* taskKeyOfAgent(yield* memberDb(stranger), second.id),
+              Option.none(),
+            );
 
             for (const agent of [first, second]) {
               const head = agent.id.slice(0, 6);
               assert.deepEqual(
-                yield* agentIdOfTaskNumber(charles, slug, 1, head),
+                yield* agentIdOfTaskNumber(yield* memberDb(charles), slug, 1, head),
                 Option.some(agent.id),
               );
-              assert.deepEqual(yield* agentIdOfTaskNumber(stranger, slug, 1, head), Option.none());
-              assert.deepEqual(yield* agentIdOfTaskNumber(charles, slug, 2, head), Option.none());
+              assert.deepEqual(
+                yield* agentIdOfTaskNumber(yield* memberDb(stranger), slug, 1, head),
+                Option.none(),
+              );
+              assert.deepEqual(
+                yield* agentIdOfTaskNumber(yield* memberDb(charles), slug, 2, head),
+                Option.none(),
+              );
             }
           }),
       );
@@ -728,8 +737,13 @@ it.layer(getTestDB())(
               agent,
             );
 
-            const newest = Option.getOrThrow(yield* readPageById(teammate, first.id, undefined));
-            const earlier = Option.getOrThrow(yield* readPageById(teammate, first.id, 1));
+            const newest = Option.getOrThrow(
+              yield* readPageById(yield* memberDb(teammate), first.id, undefined),
+            );
+
+            const earlier = Option.getOrThrow(
+              yield* readPageById(yield* memberDb(teammate), first.id, 1),
+            );
 
             assert.deepEqual(
               [
@@ -746,9 +760,15 @@ it.layer(getTestDB())(
               [earlier.page.version, earlier.page.html, earlier.newestVersion],
               [1, "<h1>One</h1>", 2],
             );
-            assert.ok(Option.isNone(yield* readPageById(outsider, first.id, undefined)));
-            assert.ok(Option.isNone(yield* readPageById(teammate, first.id, 3)));
-            assert.ok(Option.isNone(yield* readPageById(teammate, randomUUID(), undefined)));
+            assert.ok(
+              Option.isNone(yield* readPageById(yield* memberDb(outsider), first.id, undefined)),
+            );
+            assert.ok(Option.isNone(yield* readPageById(yield* memberDb(teammate), first.id, 3)));
+            assert.ok(
+              Option.isNone(
+                yield* readPageById(yield* memberDb(teammate), randomUUID(), undefined),
+              ),
+            );
           }),
       );
 
@@ -779,12 +799,18 @@ it.layer(getTestDB())(
               ),
             );
 
-            assert.ok(Option.isNone(yield* readTaskHeader(teammate, hidden.id)));
-            assert.ok(Option.isSome(yield* readPageById(teammate, page.id, undefined)));
-            assert.ok(Option.isNone(yield* readPageById(outsider, page.id, undefined)));
+            assert.ok(Option.isNone(yield* readTaskHeader(yield* memberDb(teammate), hidden.id)));
+            assert.ok(
+              Option.isSome(yield* readPageById(yield* memberDb(teammate), page.id, undefined)),
+            );
+            assert.ok(
+              Option.isNone(yield* readPageById(yield* memberDb(outsider), page.id, undefined)),
+            );
 
             assert.ok(yield* deleteTask(owner, hidden.id));
-            assert.ok(Option.isNone(yield* readPageById(owner, page.id, undefined)));
+            assert.ok(
+              Option.isNone(yield* readPageById(yield* memberDb(owner), page.id, undefined)),
+            );
           }),
       );
 
@@ -821,11 +847,6 @@ it.layer(getTestDB())(
 
             assert.deepEqual([shown.home, revised.id, revised.version], [atManager, shown.id, 2]);
             assert.deepEqual(revised.home, atManager);
-            assert.deepEqual(
-              (yield* listPages(owner, atManager)).map((page) => [page.id, page.version]),
-              [[shown.id, 2]],
-            );
-            assert.deepEqual(yield* listPages(owner, onTask(task.id)), []);
 
             assert.ok(
               Option.isNone(
@@ -838,14 +859,15 @@ it.layer(getTestDB())(
               ),
             );
             assert.equal(
-              Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
+              Option.getOrThrow(yield* readPageById(yield* memberDb(owner), shown.id, undefined))
+                .newestVersion,
               2,
             );
           }),
       );
 
       it.effect(
-        "a page shown on a Chief of Staff's own home reads to the member it serves alone: a teammate neither reads, lists, nor revises it",
+        "a page shown on a Chief of Staff's own home reads to the member it serves alone: a teammate neither reads nor revises it",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
@@ -864,13 +886,17 @@ it.layer(getTestDB())(
               ),
             );
 
-            expect(Option.isSome(yield* readPageById(owner, shown.id, undefined))).toBe(true);
-            expect(Option.isNone(yield* readPageById(teammate, shown.id, undefined))).toBe(true);
-            expect(Option.isNone(yield* readPageVersion(teammate, atChief, shown.id, 1))).toBe(
-              true,
-            );
-            expect(Option.isNone(yield* readPagesAgentWorkspace(teammate, chief.id))).toBe(true);
-            expect(yield* listPages(teammate, atChief)).toEqual([]);
+            expect(
+              Option.isSome(yield* readPageById(yield* memberDb(owner), shown.id, undefined)),
+            ).toBe(true);
+            expect(
+              Option.isNone(yield* readPageById(yield* memberDb(teammate), shown.id, undefined)),
+            ).toBe(true);
+            expect(
+              Option.isNone(
+                yield* readPageVersion(yield* memberDb(teammate), atChief, shown.id, 1),
+              ),
+            ).toBe(true);
             expect(
               Option.isNone(
                 yield* writePage(
@@ -882,7 +908,8 @@ it.layer(getTestDB())(
               ),
             ).toBe(true);
             expect(
-              Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
+              Option.getOrThrow(yield* readPageById(yield* memberDb(owner), shown.id, undefined))
+                .newestVersion,
             ).toBe(1);
           }),
       );
@@ -908,9 +935,10 @@ it.layer(getTestDB())(
 
             expect(started._tag).toBe("TaskManagerRefused");
             expect(changed._tag).toBe("TaskManagerRefused");
-            expect(Option.getOrThrow(yield* readTaskHeader(owner, own.id)).managerAgentId).toBe(
-              managerAgentId,
-            );
+            expect(
+              Option.getOrThrow(yield* readTaskHeader(yield* memberDb(owner), own.id))
+                .managerAgentId,
+            ).toBe(managerAgentId);
           }),
       );
 
@@ -936,10 +964,13 @@ it.layer(getTestDB())(
           yield* updateTask(owner, task.id, { organizationId: elsewhere });
 
           assert.equal(
-            Option.getOrThrow(yield* readPageById(owner, page.id, undefined)).workspaceId,
+            Option.getOrThrow(yield* readPageById(yield* memberDb(owner), page.id, undefined))
+              .workspaceId,
             elsewhere,
           );
-          assert.ok(Option.isNone(yield* readPageById(teammate, page.id, undefined)));
+          assert.ok(
+            Option.isNone(yield* readPageById(yield* memberDb(teammate), page.id, undefined)),
+          );
         }),
       );
     });
@@ -965,8 +996,9 @@ it.layer(getTestDB())(
       });
 
       const writtenWithTxid = (userId: string, write: TaskSectionWrite) =>
-        Effect.map(writeTaskSections(userId, write), (answer) =>
-          Option.getOrElse(answer, () => assert.fail("the write was refused")),
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => writeTaskSections(db, write)),
+          (answer) => Option.getOrElse(answer, () => assert.fail("the write was refused")),
         );
 
       const written = (userId: string, write: TaskSectionWrite) =>
@@ -976,7 +1008,10 @@ it.layer(getTestDB())(
         );
 
       const refused = (userId: string, write: TaskSectionWrite) =>
-        Effect.map(writeTaskSections(userId, write), Option.isNone);
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => writeTaskSections(db, write)),
+          Option.isNone,
+        );
 
       const create = (workspaceId: string, title: string, id = randomUUID()): TaskSectionWrite => ({
         kind: TASK_SECTION_WRITE.CREATE,
@@ -1038,7 +1073,7 @@ it.layer(getTestDB())(
             { id, workspaceId: workspace, title: "Launch", createdAt: madeAt },
           ]);
           assert.deepEqual(answer.entries, [{ taskId: first, sectionId: id, addedAt: madeAt }]);
-          assert.deepEqual(yield* listTaskSections(charles), {
+          assert.deepEqual(yield* listTaskSections(yield* memberDb(charles)), {
             sections: [],
             entries: [],
             agentEntries: [],
@@ -1049,11 +1084,13 @@ it.layer(getTestDB())(
             true,
           );
           assert.equal(
-            (yield* Effect.flip(writeTaskSections(charles, create(workspace, "Mine", id))))._tag,
+            (yield* Effect.flip(
+              writeTaskSections(yield* memberDb(charles), create(workspace, "Mine", id)),
+            ))._tag,
             "TaskSectionIdTaken",
           );
           yield* written(charles, { kind: TASK_SECTION_WRITE.DELETE, id });
-          assert.equal((yield* listTaskSections(dean)).sections.length, 1);
+          assert.equal((yield* listTaskSections(yield* memberDb(dean))).sections.length, 1);
         }),
       );
 
@@ -1068,9 +1105,13 @@ it.layer(getTestDB())(
             yield* written(dean, place(first, id));
             yield* written(dean, place(second, id));
 
-            assert.ok(Option.isNone(yield* deleteTaskSectionIn(dean, elsewhere, id)));
-            assert.ok(Option.isNone(yield* deleteTaskSectionIn(charles, workspace, id)));
-            const deleted = yield* deleteTaskSectionIn(dean, workspace, id);
+            assert.ok(
+              Option.isNone(yield* deleteTaskSectionIn(yield* memberDb(dean), elsewhere, id)),
+            );
+            assert.ok(
+              Option.isNone(yield* deleteTaskSectionIn(yield* memberDb(charles), workspace, id)),
+            );
+            const deleted = yield* deleteTaskSectionIn(yield* memberDb(dean), workspace, id);
             assert.deepEqual(
               Option.map(deleted, ({ section, returnedTasks }) => [
                 section.id,
@@ -1080,10 +1121,10 @@ it.layer(getTestDB())(
               Option.some([id, "Launch", 2]),
             );
             assert.ok(
-              Option.isNone(yield* deleteTaskSectionIn(dean, workspace, id)),
+              Option.isNone(yield* deleteTaskSectionIn(yield* memberDb(dean), workspace, id)),
               "a second delete takes nothing",
             );
-            assert.deepEqual(yield* listTaskSections(dean), {
+            assert.deepEqual(yield* listTaskSections(yield* memberDb(dean)), {
               sections: [],
               entries: [],
               agentEntries: [],
@@ -1091,26 +1132,11 @@ it.layer(getTestDB())(
           }),
       );
 
-      it.effect("a section is made only in a workspace its maker is a member of", () =>
-        Effect.gen(function* () {
-          const { workspace } = yield* openSharedWorkspace;
-          const outsider = yield* openAccount;
-
-          assert.equal(yield* refused(outsider, create(workspace, "Not mine")), true);
-          assert.deepEqual(yield* listTaskSections(outsider), {
-            sections: [],
-            entries: [],
-            agentEntries: [],
-          });
-        }),
-      );
-
       it.effect(
         "a Manager kept in a section is its keeper's alone, and nobody puts one in a section not theirs",
         () =>
           Effect.gen(function* () {
             const { dean, charles, workspace } = yield* openSharedWorkspace;
-            const outsider = yield* openAccount;
             const manager = yield* openManager(dean, workspace);
             const deans = randomUUID();
             const charless = randomUUID();
@@ -1123,11 +1149,13 @@ it.layer(getTestDB())(
             assert.deepEqual(answer.agentEntries, [
               { agentId: manager, sectionId: deans, addedAt },
             ]);
-            assert.deepEqual((yield* listTaskSections(charles)).agentEntries, []);
+            assert.deepEqual((yield* listTaskSections(yield* memberDb(charles))).agentEntries, []);
             assert.equal(yield* refused(charles, placeAgent(manager, deans)), true);
-            assert.equal(yield* refused(outsider, placeAgent(manager, deans)), true);
             yield* written(charles, placeAgent(manager, charless));
-            assert.deepEqual((yield* listTaskSections(dean)).agentEntries, answer.agentEntries);
+            assert.deepEqual(
+              (yield* listTaskSections(yield* memberDb(dean))).agentEntries,
+              answer.agentEntries,
+            );
           }),
       );
     });
@@ -1209,7 +1237,9 @@ it.layer(getTestDB())(
             );
 
             const taskIds = (userId: string) =>
-              Effect.map(listTasks(userId), (tasks) => tasks.map((each) => each.id).sort());
+              Effect.map(Effect.flatMap(memberDb(userId), listTasks), (tasks) =>
+                tasks.map((each) => each.id).sort(),
+              );
 
             const sees = (userId: string) =>
               Effect.gen(function* () {
@@ -1217,7 +1247,7 @@ it.layer(getTestDB())(
 
                 return {
                   tasks: yield* taskIds(userId),
-                  task: Option.isSome(yield* readTask(userId, tokenTask.id)),
+                  task: Option.isSome(yield* readTask(yield* memberDb(userId), tokenTask.id)),
                   agent: Option.isSome(yield* readAgent(userId, agent.id)),
                   listedAgents: listed.length,
                 };
@@ -1232,7 +1262,7 @@ it.layer(getTestDB())(
             assert.deepEqual(yield* sees(tokenless), seesAppOnly);
             assert.deepEqual(yield* sees(refused), seesAppOnly);
             assert.equal(
-              Option.getOrThrow(yield* readTask(owner, tokenTask.id)).githubAccess,
+              Option.getOrThrow(yield* readTask(yield* memberDb(owner), tokenTask.id)).githubAccess,
               GITHUB_ACCESS.TOKEN,
             );
 

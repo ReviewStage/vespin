@@ -3,7 +3,7 @@ import {
   GITHUB_INSTALLATION_STATUS,
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
-import { listAgentsOnBranches } from "@repo/database/models/agent-store";
+import { hasAgentOnBranches, listAgentsOnBranches } from "@repo/database/models/agent-store";
 import {
   type MovedPullRequest,
   noteHeadsMoved,
@@ -419,12 +419,8 @@ const deliveryNeedsReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryNeedsRea
   agentLogin: string | undefined,
   now: number,
 ): Effect.fn.Return<boolean, never, DatabaseServices> {
-  if (
-    (yield* githubMentionOf(event, payload, agentLogin)) !== undefined ||
-    (yield* deliveryTarget(event, payload)) !== undefined
-  ) {
-    return true;
-  }
+  if ((yield* githubMentionOf(event, payload, agentLogin)) !== undefined) return true;
+  const target = yield* deliveryTarget(event, payload);
 
   const wakes = [
     yield* agentWakeOf(event, payload, now),
@@ -433,9 +429,13 @@ const deliveryNeedsReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryNeedsRea
 
   const started = yield* checksStartedOf(event, payload);
 
-  if (wakes.length === 0 && started === undefined) return false;
+  if (target === undefined && wakes.length === 0 && started === undefined) return false;
 
   return yield* Effect.gen(function* () {
+    if (target !== undefined && (yield* hasAgentOnBranches(target.repository, target.branches))) {
+      return true;
+    }
+
     if (started !== undefined && (yield* checksRunAgain(started))) return true;
 
     for (const wake of wakes) {
@@ -447,7 +447,7 @@ const deliveryNeedsReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryNeedsRea
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning(
-          "github webhook: could not check if a wake matches an agent; enqueueing anyway",
+          "github webhook: could not check if a delivery matches an agent; enqueueing anyway",
           { failure: failure._tag },
         ),
         true,

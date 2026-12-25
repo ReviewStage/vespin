@@ -3,14 +3,15 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
@@ -253,13 +254,16 @@ const post = (agent: ThreadPoster, value: Record<string, WireBoundaryInput>, san
   postToInbox(agent, input({ to: person(agent.userId), ...value }), sandbox);
 
 const onlyItem = (agent: Pick<InboxAgent, "userId"> & { readonly taskId: string }) =>
-  Effect.map(taskInboxItems(agent.userId, agent.taskId), (items) => {
-    assert.equal(items.length, 1, "one thread per key");
-    const [item] = items;
-    assert.ok(item);
+  Effect.map(
+    Effect.flatMap(memberDb(agent.userId), (db) => taskInboxItems(db, agent.taskId)),
+    (items) => {
+      assert.equal(items.length, 1, "one thread per key");
+      const [item] = items;
+      assert.ok(item);
 
-    return item;
-  });
+      return item;
+    },
+  );
 
 function acceptedList(result: InboxListResult) {
   assert.ok("threads" in result, "the list was accepted");
@@ -295,7 +299,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const plan = pngBytes(4, 3, 3);
         const contentType = AGENT_ATTACHMENT_TYPE.PNG;
 
-        const kept = yield* keepDescriptionFileBytes(agent.userId, task.id, {
+        const kept = yield* keepDescriptionFileBytes(yield* memberDb(agent.userId), task.id, {
           contentType,
           bytes: plan,
         });
@@ -333,7 +337,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         for (const [, written = ""] of addresses) {
           const named = inboxAttachmentOf(written);
           assert.equal(named?.itemId, item.id, written);
-          const copy = yield* readInboxAttachment(agent.userId, item.id, named?.attachmentId ?? "");
+
+          const copy = yield* readInboxAttachment(
+            yield* memberDb(agent.userId),
+            item.id,
+            named?.attachmentId ?? "",
+          );
+
           copies.push(new Uint8Array(blobs.bytesOf(Option.getOrThrow(copy).body)));
         }
 
@@ -377,7 +387,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         ]);
 
         const copy = yield* readInboxAttachment(
-          agent.userId,
+          yield* memberDb(agent.userId),
           item.id,
           files[0]?.comparison?.beforeId ?? "",
         );
@@ -404,7 +414,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
       const item = yield* onlyItem(agent);
       yield* TestClock.adjust("1 minute");
 
-      yield* answerInboxAsk(agent.userId, item.id, {
+      yield* answerInboxAsk(yield* memberDb(agent.userId), item.id, {
         answers: {
           ask: item.thread?.[0]?.id ?? "",
           reply: INBOX_REPLY.CHOSE,
@@ -442,7 +452,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
       const [message] = item.thread ?? [];
       const [, written = ""] = /!\[[^\]]*\]\(<?([^\s)>]+)/u.exec(message?.text ?? "") ?? [];
       const named = inboxAttachmentOf(written);
-      const kept = yield* readInboxAttachment(agent.userId, item.id, named?.attachmentId ?? "");
+
+      const kept = yield* readInboxAttachment(
+        yield* memberDb(agent.userId),
+        item.id,
+        named?.attachmentId ?? "",
+      );
 
       assert.equal(blobs.bytesOf(Option.getOrThrow(kept).body).byteLength, clip.byteLength);
     }),
@@ -545,7 +560,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const plan = { ...decide(managerPage.id, linked), key: "plan", title: "Which plan?" };
         const taskless = yield* post(agent, plan);
         assert.equal(taskless.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(taskless));
-        const items = yield* taskInboxItems(agent.userId, agent.taskId);
+        const items = yield* taskInboxItems(yield* memberDb(agent.userId), agent.taskId);
         const shown = items.find((one) => one.title === plan.title)?.thread?.at(-1)?.ask;
         assert.ok(shown?.type === INBOX_ASK.DECIDE && "options" in shown);
         assert.deepEqual(shown.options[0]?.media, [
@@ -567,7 +582,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const agent = yield* openAgent;
         const plan = pngBytes(4, 3, 7);
 
-        const kept = yield* keepDescriptionFileBytes(agent.userId, agent.taskId, {
+        const kept = yield* keepDescriptionFileBytes(yield* memberDb(agent.userId), agent.taskId, {
           contentType: AGENT_ATTACHMENT_TYPE.PNG,
           bytes: plan,
         });
@@ -607,7 +622,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           caption: "Footer A",
         });
 
-        const copy = yield* readInboxAttachment(agent.userId, item.id, picture.attachmentId);
+        const copy = yield* readInboxAttachment(
+          yield* memberDb(agent.userId),
+          item.id,
+          picture.attachmentId,
+        );
+
         assert.deepEqual(new Uint8Array(blobs.bytesOf(Option.getOrThrow(copy).body)), plan);
 
         assert.deepEqual(ask.options[1]?.media, [
@@ -659,7 +679,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
 
         const misspelled = yield* listThreads(agent, input({ of: { agentID: teammate.agentId } }));
         const unnamed = yield* listThreads(agent, input({}));
-        const [elsewhereItem] = yield* taskInboxItems(agent.userId, elsewhere.taskId);
+
+        const [elsewhereItem] = yield* taskInboxItems(
+          yield* memberDb(agent.userId),
+          elsewhere.taskId,
+        );
+
         assert.ok(elsewhereItem);
         const outsideRead = yield* readThread(agent, input({ threadId: elsewhereItem.id }));
         const chatRead = yield* readThread(agent, input({ threadId: "c7208bf1" }));
@@ -713,7 +738,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
           .where(eq(agentTable.id, hidden.agentId));
         yield* post(hidden, QUEUE);
-        const [item] = yield* taskInboxItems(agent.userId, hidden.taskId);
+        const [item] = yield* taskInboxItems(yield* memberDb(agent.userId), hidden.taskId);
         assert.ok(item);
 
         const byAgent = yield* listThreads(agent, input({ of: { agentId: hidden.agentId } }));

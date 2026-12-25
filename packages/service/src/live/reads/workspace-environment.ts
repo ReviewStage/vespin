@@ -1,61 +1,64 @@
-import { queryBuilder } from "@repo/database/core/query";
-import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { user } from "@repo/database/schemas/auth";
 import { workspaceEnvironmentVariable as variable } from "@repo/database/schemas/workspace-environment-variable";
 import { TOPIC } from "@repo/database/sync/notification";
-import { memberSync, userSync, workspaceEnvironmentVariableSync } from "@repo/database/sync/tables";
-import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
-import { and, eq } from "drizzle-orm";
+import { userSync, workspaceEnvironmentVariableSync } from "@repo/database/sync/tables";
+import {
+  WORKSPACE_ENVIRONMENT_READ,
+  workspaceVariablesOf,
+} from "@repo/features/workspace-environment-live";
+import { eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option } from "effect";
-import { hostedKeyRing } from "../../orpc/base.js";
-import { workspaceConfigValues } from "../../workspace-environment/workspace-environment.js";
-import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
-import { admitWorkspaceMember } from "./workspace-member.js";
+import { Effect } from "effect";
+import { keyRingIfHeld } from "../../orpc/base.js";
+import { workspaceConfigValues } from "../../workspace-environment/workspace-config-values.js";
+import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { type ServeArgs, serveRows } from "../serve.js";
 
 const creator = alias(user, "creator");
 const updater = alias(user, "updater");
 
-export const workspaceEnvironmentRead = bindLiveRead(WORKSPACE_ENVIRONMENT_READ, {
-  reads: [workspaceEnvironmentVariableSync, memberSync, userSync],
-  topics: ({ userId, workspaceId }) => [
-    [TOPIC.WORKSPACE_ENVIRONMENT, workspaceId],
-    [TOPIC.ACCOUNT, userId],
-  ],
-  statements: ({ userId, workspaceId }) => ({
-    variables: liveRowsStatement(
-      WORKSPACE_ENVIRONMENT_READ.parts.variables,
-      {
-        ordered: false,
-        columns: {
-          name: variable.name,
-          secret: variable.secret,
-          createdById: outerJoined(creator.id),
-          createdByName: outerJoined(creator.name),
-          updatedById: outerJoined(updater.id),
-          updatedByName: outerJoined(updater.name),
+export const workspaceEnvironmentServed = serveRows(
+  WORKSPACE_ENVIRONMENT_READ,
+  (db, { input: { workspaceId } }: ServeArgs<{ readonly workspaceId: string }>) =>
+    (ordered) => ({
+      variables: liveRowsStatement(
+        WORKSPACE_ENVIRONMENT_READ.parts.variables,
+        {
+          ordered,
+          columns: {
+            name: variable.name,
+            secret: variable.secret,
+            createdById: outerJoined(creator.id),
+            createdByName: outerJoined(creator.name),
+            updatedById: outerJoined(updater.id),
+            updatedByName: outerJoined(updater.name),
+          },
+          instants: { createdAt: variable.createdAt, updatedAt: variable.updatedAt },
         },
-        instants: { createdAt: variable.createdAt, updatedAt: variable.updatedAt },
-      },
-      (selection) =>
-        queryBuilder
-          .select(selection)
-          .from(variable)
-          .leftJoin(creator, eq(creator.id, variable.createdBy))
-          .leftJoin(updater, eq(updater.id, variable.updatedBy))
-          .where(
-            and(
-              eq(variable.organizationId, workspaceId),
-              workspaceReachableBy(userId, workspaceId),
-            ),
-          ),
-    ),
-  }),
-  admit: admitWorkspaceMember,
-  beside: ({ params }) =>
-    Effect.gen(function* () {
-      const ring = Option.getOrUndefined(yield* Effect.option(hostedKeyRing));
-
-      return { configs: yield* workspaceConfigValues(ring, params.userId, params.workspaceId) };
+        (selection) =>
+          db
+            .selectWorkspaceVariables(selection, eq(variable.organizationId, workspaceId))
+            .leftJoin(creator, eq(creator.id, variable.createdBy))
+            .leftJoin(updater, eq(updater.id, variable.updatedBy)),
+      ),
     }),
-});
+  {
+    scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
+    reads: [workspaceEnvironmentVariableSync, userSync],
+    topics: ({ userId, workspaceId }) => [
+      [TOPIC.WORKSPACE_ENVIRONMENT, workspaceId],
+      [TOPIC.ACCOUNT, userId],
+    ],
+    beside: ({ params }) =>
+      Effect.gen(function* () {
+        const ring = yield* keyRingIfHeld;
+
+        return { configs: yield* workspaceConfigValues(ring, params.userId, params.workspaceId) };
+      }),
+    input: ({ workspaceId }) => ({ workspaceId }),
+    answer: ({ variables }, _now, { configs }) => workspaceVariablesOf(variables, configs),
+  },
+);
+
+export const workspaceEnvironmentRead = workspaceEnvironmentServed.live;

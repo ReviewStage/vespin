@@ -1,10 +1,6 @@
-import {
-  type AgentBrowserTab,
-  agentBrowserTabLineSchema,
-  agentBrowserTabOf,
-} from "./agent-browser-tab-wire.js";
+import { agentBrowserTabLineSchema } from "./agent-browser-tab-wire.js";
 import { refuses } from "./contract/base.js";
-import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER, orderedLiveRows } from "./live-read.js";
+import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
@@ -37,13 +33,6 @@ export const AGENT_BROWSER_TABS_READ = liveRead({
 });
 
 type BrowserTabsLiveRows = typeof TASK_BROWSER_TABS_READ.rows.Type;
-
-export function browserTabsOfLiveRows(
-  rows: BrowserTabsLiveRows,
-  now: number,
-): readonly AgentBrowserTab[] {
-  return orderedLiveRows(TABS, rows.tabs).map((line) => agentBrowserTabOf(line, now));
-}
 
 export function nextBrowserTabLapse(rows: BrowserTabsLiveRows, now: number): number | undefined {
   const lapses = rows.tabs.flatMap(({ driverUserId, heldUntil }) =>

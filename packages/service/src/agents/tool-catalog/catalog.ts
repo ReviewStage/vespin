@@ -238,6 +238,7 @@ type Door = (
 export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
   readonly description: string;
+  readonly input: Schema.Top;
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
@@ -278,6 +279,7 @@ function served<const Name extends string>(
   return {
     name: spec.name,
     description: spec.description,
+    input: spec.inputSchema,
     inputSchema: emitJsonSchema(spec.inputSchema),
     run,
     ...options,

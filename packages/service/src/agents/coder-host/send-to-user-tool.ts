@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   ATTACHMENT_BODY,
@@ -551,7 +552,7 @@ export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
 
 const callThreadOf = (manager: Agent, poster: ThreadPoster, asking: boolean) =>
   Effect.gen(function* () {
-    const root = yield* readRunningTurnCallThread(manager.userId, manager.id);
+    const root = yield* readRunningTurnCallThread(yield* memberDb(manager.userId), manager.id);
 
     if (Option.isNone(root)) return undefined;
 
@@ -603,7 +604,7 @@ export function sentToUser(
     }
 
     const sentBefore = yield* readManagerChatMessageByKey(
-      manager.userId,
+      yield* memberDb(manager.userId),
       manager.id,
       call.clientKey,
     );

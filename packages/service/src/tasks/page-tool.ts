@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readPageById, writePage } from "@repo/database/models/task-pages";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { PAGE_THEME_VARIABLE, PAGE_WIDE_CLASS } from "@repo/features/page-theme";
@@ -14,7 +15,7 @@ import {
 import { isSecretFile } from "@repo/features/task-wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import { type AnswerReach, holderRefusal, pageHolder, SIDE_USE } from "../agents/answer-reach.js";
+import { type AgentViewer, holderRefusal, pageHolder, SIDE_USE } from "../agents/answer-reach.js";
 import {
   ACTION_RESULT_STATUS,
   type UnparsedWireValue,
@@ -34,7 +35,7 @@ interface PageSandbox {
 export interface PageToolBinding {
   readonly userId: string;
   readonly home: PageOwner;
-  readonly reach?: AnswerReach;
+  readonly viewer?: AgentViewer;
   readonly sandbox?: () => Promise<PageSandbox>;
 }
 
@@ -206,15 +207,14 @@ function homeNamed(home: PageOwner | null) {
   return home.kind === PAGE_OWNER.TASK ? { taskId: home.taskId } : { agentId: home.agentId };
 }
 
-const pageShut = (userId: string, reach: AnswerReach, page: string) =>
+const pageShut = (userId: string, viewer: AgentViewer, page: string) =>
   Effect.gen(function* () {
-    const found = yield* readPageById(userId, page, undefined);
+    const found = yield* readPageById(yield* memberDb(userId), page, undefined);
 
     if (Option.isNone(found)) return SHOW_PAGE_REFUSAL.NO_PAGE;
 
     return yield* holderRefusal(
-      reach,
-      userId,
+      viewer,
       pageHolder(found.value.home),
       SIDE_USE.WRITE,
       SHOW_PAGE_REFUSAL.NO_PAGE,
@@ -235,8 +235,8 @@ export function runShowPage(
     if (Result.isFailure(read)) return showPageRejected(SHOW_PAGE_REFUSAL.UNREADABLE_PATH);
     const { title, page } = read.success;
 
-    if (page !== undefined && binding.reach !== undefined) {
-      const shut = yield* pageShut(binding.userId, binding.reach, page);
+    if (page !== undefined && binding.viewer !== undefined) {
+      const shut = yield* pageShut(binding.userId, binding.viewer, page);
 
       if (shut !== undefined) return showPageRejected(shut);
     }
