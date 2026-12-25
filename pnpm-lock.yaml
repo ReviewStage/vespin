@@ -2408,11 +2408,7 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
-  tools/polish:
-    dependencies:
-      pngjs:
-        specifier: ^7.0.0
-        version: 7.0.0
+  tools/polish: {}
 
   tools/prompt-size:
     dependencies:

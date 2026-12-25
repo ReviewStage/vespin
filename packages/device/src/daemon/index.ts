@@ -11,8 +11,6 @@ export {
 
 export { cursorLogin } from "./cursor-login.js";
 
-export { type GatewayDecider, gatewayDecider } from "./gateway-decider.js";
-
 export { HOST_DAEMON_END, hostDaemon, hostRefusedRest } from "./host-daemon.js";
 
 export { HOST_LEAVE_OUTCOME, leaveHostDevice } from "./host-leave.js";
@@ -40,10 +38,6 @@ export { HOST_SERVICE, type HostService, hostServiceOf } from "./host-service.js
 export type { HostReleases } from "./host-update.js";
 
 export {
-  HOST_VM_DISK,
-  HOST_VM_EGRESS_RULES,
-  HOST_VM_GUEST_GATEWAY,
-  HOST_VM_GUEST_SUBNET,
   hostVms,
   hostVmsDeleted,
   hostVmsListed,

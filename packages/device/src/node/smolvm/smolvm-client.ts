@@ -373,25 +373,6 @@ const boundBody = (interceptor: SmolvmInterceptor | undefined) =>
         },
       };
 
-export type SmolvmGeneratedApi = SmolvmApi.SmolvmApi;
-
-export const smolvmGenerated = <A, E>(
-  socket: string,
-  use: (api: SmolvmGeneratedApi) => Effect.Effect<A, E>,
-  prepared: (
-    request: HttpClientRequest.HttpClientRequest,
-  ) => HttpClientRequest.HttpClientRequest = (request) => request,
-): Effect.Effect<A, E> =>
-  Effect.flatMap(HttpClient.HttpClient, (client) =>
-    use(
-      SmolvmApi.make(
-        HttpClient.mapRequest(client, (request) =>
-          prepared(HttpClientRequest.prependUrl(request, SMOLVM_ORIGIN)),
-        ),
-      ),
-    ),
-  ).pipe(Effect.provide(onSocket(socket)));
-
 export const smolvmHealth = (socket: string): Effect.Effect<SmolvmHealth, SmolvmFailure> =>
   Effect.flatMap(
     okBody(socket, { request: HttpClientRequest.get(SMOLVM_PATH.HEALTH) }),
