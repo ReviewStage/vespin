@@ -3,6 +3,7 @@ import {
   saveSlackConfigToken,
   slackConfigTokenOf,
 } from "@repo/database/models/slack-config-token-store";
+import { hostedOperations } from "@repo/features/contract";
 import type { SlackConfigTokenAnswer } from "@repo/features/slack-config-token-wire";
 import { DateTime, Effect, Option, Redacted } from "effect";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
@@ -11,36 +12,37 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, hostedKeyRing } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 
 export interface SlackConfigTokenProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
 export function slackConfigTokenProcedures(seams: SlackConfigTokenProcedureSeams) {
-  const held = hosted.slackConfigToken
-    .use(accountMiddleware(seams.resolveUserId))
-    .use(keyRingMiddleware);
+  const resource = hosted.slackConfigToken.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: held.read.effect(function* ({ context, input }) {
-      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
+  return resource.router({
+    read: handle(hostedOperations["slackConfigToken.read"], function* ({ input, userId }) {
+      const ring = yield* hostedKeyRing;
+      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
 
       const token = yield* hostedStoreOrUnavailable(
-        slackConfigTokenOf(context.ring, organizationId, context.userId),
+        slackConfigTokenOf(ring, organizationId, userId),
       );
 
       return { saved: Option.isSome(token) } satisfies SlackConfigTokenAnswer;
     }),
 
-    save: held.save.effect(function* ({ context, input }) {
-      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
+    save: handle(hostedOperations["slackConfigToken.save"], function* ({ input, userId }) {
+      const ring = yield* hostedKeyRing;
+      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
       const now = yield* DateTime.now;
 
       const saved = yield* hostedStoreOrUnavailable(
-        saveSlackConfigToken(context.ring, {
+        saveSlackConfigToken(ring, {
           organizationId,
-          userId: context.userId,
+          userId,
           accessToken: Redacted.make(input.accessToken),
           refreshToken: Redacted.make(input.refreshToken),
           accessTokenExpiresAt: DateTime.toDateUtc(now),
@@ -52,11 +54,12 @@ export function slackConfigTokenProcedures(seams: SlackConfigTokenProcedureSeams
       return { saved } satisfies SlackConfigTokenAnswer;
     }),
 
-    remove: held.remove.effect(function* ({ context, input }) {
-      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
-      yield* hostedStoreOrUnavailable(removeSlackConfigToken(organizationId, context.userId));
+    remove: handle(hostedOperations["slackConfigToken.remove"], function* ({ input, userId }) {
+      yield* hostedKeyRing;
+      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
+      yield* hostedStoreOrUnavailable(removeSlackConfigToken(organizationId, userId));
 
       return { saved: false } satisfies SlackConfigTokenAnswer;
     }),
-  };
+  });
 }

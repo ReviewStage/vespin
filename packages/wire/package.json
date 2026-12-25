@@ -16,6 +16,9 @@
     "./media": "./src/media/index.js",
     "./operation": "./src/operation/index.js",
     "./repository-pins": "./src/repository-pins/index.js",
+    "./slack-config-token": "./src/slack-config-token/index.js",
+    "./slack-manager-app": "./src/slack-manager-app/index.js",
+    "./slack-member-token": "./src/slack-member-token/index.js",
     "./task-files": "./src/task-files/index.js",
     "./task-followers": "./src/task-followers/index.js",
     "./task-sections": "./src/task-sections/index.js",
@@ -28,6 +31,7 @@
     "./workspace-invitations": "./src/workspace-invitations/index.js",
     "./workspace-sandbox-setup": "./src/workspace-sandbox-setup/index.js",
     "./workspace-sandbox-size": "./src/workspace-sandbox-size/index.js",
+    "./workspace-slack-bot": "./src/workspace-slack-bot/index.js",
     "./workspaces": "./src/workspaces/index.js"
   },
   "types": "./src/index.ts",

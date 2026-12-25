@@ -3,6 +3,9 @@ import { laterOperations } from "@repo/wire/later";
 import { managerMemberOperations } from "@repo/wire/manager-members";
 import { defineOperations, type OperationContract, toContract } from "@repo/wire/operation";
 import { repositoryPinOperations } from "@repo/wire/repository-pins";
+import { slackConfigTokenOperations } from "@repo/wire/slack-config-token";
+import { slackManagerAppOperations } from "@repo/wire/slack-manager-app";
+import { slackMemberTokenOperations } from "@repo/wire/slack-member-token";
 import { taskFileOperations } from "@repo/wire/task-files";
 import { taskFollowerOperations } from "@repo/wire/task-followers";
 import { taskSectionOperations } from "@repo/wire/task-sections";
@@ -11,6 +14,7 @@ import { workspaceEnvironmentOperations } from "@repo/wire/workspace-environment
 import { workspaceInvitationOperations } from "@repo/wire/workspace-invitations";
 import { workspaceSandboxSetupOperations } from "@repo/wire/workspace-sandbox-setup";
 import { workspaceSandboxSizeOperations } from "@repo/wire/workspace-sandbox-size";
+import { workspaceSlackBotOperations } from "@repo/wire/workspace-slack-bot";
 import { workspaceOperations } from "@repo/wire/workspaces";
 import { declaredProcedure } from "./base.js";
 import { HOSTED_ERRORS } from "./errors.js";
@@ -29,6 +33,10 @@ export const hostedOperations = defineOperations([
   ...workspaceSandboxSetupOperations,
   ...workspaceSandboxSizeOperations,
   ...managerMemberOperations,
+  ...slackConfigTokenOperations,
+  ...slackManagerAppOperations,
+  ...slackMemberTokenOperations,
+  ...workspaceSlackBotOperations,
 ]);
 
 type DeclaredRefusals = (typeof declaredProcedure)["~orpc"]["errorMap"];

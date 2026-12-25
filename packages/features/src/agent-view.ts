@@ -40,11 +40,9 @@ import { inboxContract } from "./contract/inbox.js";
 import { liveActivitiesContract } from "./contract/live-activities.js";
 import { messagesContract } from "./contract/messages.js";
 import { modelsContract } from "./contract/models.js";
+import { operationsContract } from "./contract/operations.js";
 import { pushDevicesContract } from "./contract/push-devices.js";
 import { sentContract } from "./contract/sent.js";
-import { slackConfigTokenContract } from "./contract/slack-config-token.js";
-import { slackManagerAppContract } from "./contract/slack-manager-app.js";
-import { slackMemberTokenContract } from "./contract/slack-member-token.js";
 import { voiceContract } from "./contract/voice.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
@@ -143,9 +141,9 @@ const AGENT_ACCOUNT_CALLS = {
   pushDevices: pushDevicesContract,
   liveActivities: liveActivitiesContract,
   githubToken: githubTokenContract,
-  slackConfigToken: slackConfigTokenContract,
-  slackManagerApp: slackManagerAppContract,
-  slackMemberToken: slackMemberTokenContract,
+  slackConfigToken: operationsContract.slackConfigToken,
+  slackManagerApp: operationsContract.slackManagerApp,
+  slackMemberToken: operationsContract.slackMemberToken,
   sent: sentContract,
   account: {
     writePreferences: accountContract.writePreferences,
@@ -540,7 +538,9 @@ export const githubTokenSaveParamsSchema = githubTokenSaveRequestSchema;
 
 export type GitHubTokenSaveParams = typeof githubTokenSaveParamsSchema.Type;
 
-export const slackConfigTokenAnswerViewSchema = answerView(slackConfigTokenContract.read);
+export const slackConfigTokenAnswerViewSchema = answerView(
+  operationsContract.slackConfigToken.read,
+);
 
 export type SlackConfigTokenAnswerView = typeof slackConfigTokenAnswerViewSchema.Type;
 
@@ -552,11 +552,15 @@ export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchem
 
 export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
 
-export const slackMemberTokenAnswerViewSchema = answerView(slackMemberTokenContract.read);
+export const slackMemberTokenAnswerViewSchema = answerView(
+  operationsContract.slackMemberToken.read,
+);
 
 export type SlackMemberTokenAnswerView = typeof slackMemberTokenAnswerViewSchema.Type;
 
-export const slackMemberTokenConnectAnswerViewSchema = answerView(slackMemberTokenContract.connect);
+export const slackMemberTokenConnectAnswerViewSchema = answerView(
+  operationsContract.slackMemberToken.connect,
+);
 
 export type SlackMemberTokenConnectAnswerView = typeof slackMemberTokenConnectAnswerViewSchema.Type;
 
@@ -572,7 +576,9 @@ export const sentListParamsSchema = sentRequestSchema;
 
 export type SentListParams = typeof sentListParamsSchema.Type;
 
-export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
+export const slackManagerAppListAnswerViewSchema = answerView(
+  operationsContract.slackManagerApp.list,
+);
 
 export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerViewSchema.Type;
 
@@ -580,12 +586,14 @@ export const slackManagerAppListParamsSchema = slackManagerAppListRequestSchema;
 
 export type SlackManagerAppListParams = typeof slackManagerAppListParamsSchema.Type;
 
-export const slackManagerAppCreateAnswerViewSchema = answerView(slackManagerAppContract.create);
+export const slackManagerAppCreateAnswerViewSchema = answerView(
+  operationsContract.slackManagerApp.create,
+);
 
 export type SlackManagerAppCreateAnswerView = typeof slackManagerAppCreateAnswerViewSchema.Type;
 
 export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
-  slackManagerAppContract.installUrl,
+  operationsContract.slackManagerApp.installUrl,
 );
 
 export type SlackManagerAppInstallUrlAnswerView =
@@ -595,7 +603,9 @@ export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSch
 
 export type SlackManagerAppCreateParams = typeof slackManagerAppCreateParamsSchema.Type;
 
-export const slackManagerAppRenameAnswerViewSchema = answerView(slackManagerAppContract.rename);
+export const slackManagerAppRenameAnswerViewSchema = answerView(
+  operationsContract.slackManagerApp.rename,
+);
 
 export type SlackManagerAppRenameAnswerView = typeof slackManagerAppRenameAnswerViewSchema.Type;
 

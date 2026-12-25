@@ -2,9 +2,11 @@ import { AGENTS_PATH } from "@repo/wire/agents";
 import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
 import { LATER_PATH } from "@repo/wire/later";
 import { REPOSITORY_PINS_PATH } from "@repo/wire/repository-pins";
+import { SLACK_MEMBER_TOKEN_PATH } from "@repo/wire/slack-member-token";
 import { TASK_SECTIONS_PATH } from "@repo/wire/task-sections";
 import { TASKS_PATH, WORKSPACES_PATH } from "@repo/wire/tasks";
 import { WORKSPACE_INVITATION_PATH } from "@repo/wire/workspace-invitations";
+import { WORKSPACE_SLACK_BOT_PATH } from "@repo/wire/workspace-slack-bot";
 import { WORKSPACE_PATH } from "@repo/wire/workspaces";
 
 export const HOSTED_SERVICE_PATH = {
@@ -204,23 +206,10 @@ export const HOSTED_SERVICE_PATH = {
   BILLING_ACTIVITY: "/api/workspaces/billing/activity",
   BILLING_SETUP: "/api/workspaces/billing/setup",
   BILLING_PORTAL: "/api/workspaces/billing/portal",
-  WORKSPACE_SLACK_BOT: "/api/workspaces/slack-bot",
-  WORKSPACE_SLACK_BOT_INSTALL: "/api/workspaces/slack-bot/install",
+  WORKSPACE_SLACK_BOT_INSTALL: WORKSPACE_SLACK_BOT_PATH.INSTALL,
   SLACK_OAUTH_CALLBACK: "/api/slack/oauth/callback",
-  WORKSPACE_SLACK_BOT_DISCONNECT: "/api/workspaces/slack-bot/disconnect",
-  WORKSPACE_SLACK_BOT_NOTIFICATIONS: "/api/workspaces/slack-bot/notifications",
-  WORKSPACE_SLACK_BOT_REPOSITORY: "/api/workspaces/slack-bot/repository",
-  WORKSPACE_SLACK_BOT_CHANNEL: "/api/workspaces/slack-bot/channel",
-  WORKSPACE_SLACK_BOT_CHANNELS: "/api/workspaces/slack-bot/channels",
-  SLACK_CONFIG_TOKEN: "/api/workspaces/slack-config-token",
-  SLACK_CONFIG_TOKEN_REMOVE: "/api/workspaces/slack-config-token/remove",
-  SLACK_MEMBER_TOKEN: "/api/workspaces/slack-member-token",
-  SLACK_MEMBER_TOKEN_CONNECT: "/api/workspaces/slack-member-token/connect",
-  SLACK_MEMBER_TOKEN_DISCONNECT: "/api/workspaces/slack-member-token/disconnect",
-  SLACK_MANAGER_APP_LIST: "/api/workspaces/slack-manager-app",
-  SLACK_MANAGER_APP_CREATE: "/api/workspaces/slack-manager-app/create",
-  SLACK_MANAGER_APP_INSTALL_URL: "/api/workspaces/slack-manager-app/install-url",
-  SLACK_MANAGER_APP_RENAME: "/api/workspaces/slack-manager-app/rename",
+  SLACK_MEMBER_TOKEN_CONNECT: SLACK_MEMBER_TOKEN_PATH.CONNECT,
+  SLACK_MEMBER_TOKEN_DISCONNECT: SLACK_MEMBER_TOKEN_PATH.DISCONNECT,
   SENTRY_INSTALLED: "/api/triggers/sentry/installed",
   LINEAR_INSTALLED: "/api/triggers/linear/installed",
   WORKSPACES_RENAME: WORKSPACE_PATH.RENAME,

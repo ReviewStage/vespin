@@ -36,15 +36,11 @@ import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
 import { pushDevicesContract } from "./push-devices.js";
 import { sentContract } from "./sent.js";
-import { slackConfigTokenContract } from "./slack-config-token.js";
-import { slackManagerAppContract } from "./slack-manager-app.js";
-import { slackMemberTokenContract } from "./slack-member-token.js";
 import { supportAccessContract } from "./support-access.js";
 import { voiceContract } from "./voice.js";
 import { workspaceGithubContract } from "./workspace-github.js";
 import { workspaceLinearContract } from "./workspace-linear.js";
 import { workspaceSentryContract } from "./workspace-sentry.js";
-import { workspaceSlackBotContract } from "./workspace-slack-bot.js";
 
 export { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "./agent-ports.js";
 
@@ -97,16 +93,12 @@ export type HostedContract = typeof operationsContract & {
   pullRequestChapters: typeof pullRequestChaptersContract;
   pullRequests: typeof pullRequestsContract;
   pushDevices: typeof pushDevicesContract;
-  slackConfigToken: typeof slackConfigTokenContract;
-  slackManagerApp: typeof slackManagerAppContract;
-  slackMemberToken: typeof slackMemberTokenContract;
   supportAccess: typeof supportAccessContract;
   sent: typeof sentContract;
   voice: typeof voiceContract;
   workspaceGithub: typeof workspaceGithubContract;
   workspaceLinear: typeof workspaceLinearContract;
   workspaceSentry: typeof workspaceSentryContract;
-  workspaceSlackBot: typeof workspaceSlackBotContract;
 };
 
 export const hostedContract: HostedContract = {
@@ -144,15 +136,11 @@ export const hostedContract: HostedContract = {
   pullRequestChapters: pullRequestChaptersContract,
   pullRequests: pullRequestsContract,
   pushDevices: pushDevicesContract,
-  slackConfigToken: slackConfigTokenContract,
-  slackManagerApp: slackManagerAppContract,
-  slackMemberToken: slackMemberTokenContract,
   supportAccess: supportAccessContract,
   sent: sentContract,
   voice: voiceContract,
   workspaceGithub: workspaceGithubContract,
   workspaceLinear: workspaceLinearContract,
   workspaceSentry: workspaceSentryContract,
-  workspaceSlackBot: workspaceSlackBotContract,
   ...operationsContract,
 };
