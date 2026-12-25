@@ -1,9 +1,0 @@
-const ACME_MARK =
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
-  `<rect width="64" height="64" fill="#0f766e"/>` +
-  `<path d="M14 46 L28 20 L42 46 Z" fill="#fff"/>` +
-  `<path d="M30 46 L40 28 L50 46 Z" fill="#99f6e4"/></svg>`;
-
-export function shotOwnerPicture(_repository: string): string {
-  return `data:image/svg+xml;utf8,${encodeURIComponent(ACME_MARK)}`;
-}
