@@ -777,7 +777,7 @@ test.each([
   { status: PROVIDER_KEY_STATUS.LIMIT_REACHED, manual: true, complete: true },
   { status: PROVIDER_KEY_STATUS.VERIFIED, manual: false, complete: false },
 ])(
-  "Add all keeps setup on Connect agents and copies only missing providers ($status, manual=$manual, complete=$complete)",
+  "Add copies only the selected connection and keeps Step 2 open ($status, manual=$manual, complete=$complete)",
   async ({ status, manual, complete }) => {
     const sent: AnyAct[] = [];
     let refused = false;
@@ -789,21 +789,34 @@ test.each([
 
     const { ANTHROPIC, OPENAI } = PROVIDER_KEY_PROVIDER;
 
-    const source = {
-      workspaceId: "ws-personal",
-      workspaceName: "Personal",
-      providers: [ANTHROPIC, OPENAI],
-    };
+    const source = { workspaceId: "ws-personal", workspaceName: "Personal" };
+    const second = { workspaceId: "ws-stage", workspaceName: "Stage" };
 
-    const remaining = manual ? [OPENAI] : source.providers;
-
-    const keys = source.providers.map((provider) => ({
-      provider,
-      hint: "…",
+    const plan = {
+      id: "engineering",
+      provider: ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      label: "Engineering",
       addedAt: 1,
-      status,
-      statusAt: 1,
-    }));
+      hint: "",
+      sources: [source, second],
+    } as const;
+
+    const key = {
+      id: "builds",
+      provider: OPENAI,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+      addedAt: 2,
+      label: "Builds",
+      hint: "…1234",
+      sources: [second],
+    } as const;
+
+    const availableConnections = [plan, key];
+
+    const keys = manual
+      ? [{ provider: ANTHROPIC, hint: "…", addedAt: 1, status, statusAt: 1 }]
+      : [];
 
     const state = (rows: ProviderKeysAnswer) => ({
       account: signedInAs(ACCOUNT).account,
@@ -818,7 +831,15 @@ test.each([
           return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { id: SHOWN_WORKSPACE } });
 
         if (request.kind === ACT_KIND.PROVIDER_KEYS_COPY) {
-          const copied = { keys, connectedFromSource: complete ? remaining : [ANTHROPIC] };
+          const copied = {
+            keys,
+            subscriptions: complete
+              ? [{ ...plan, status, statusAt: 1, position: 1, forAgents: true }]
+              : [],
+            availableConnections: [key],
+            connectedFromSource: complete ? [ANTHROPIC] : [],
+          };
+
           writeExperiments({}, state(copied));
 
           return Promise.resolve({ status: FAKE_ANSWER.DONE, value: copied });
@@ -827,7 +848,7 @@ test.each([
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
       },
     });
-    handState({}, state({ keys: [], otherWorkspaces: [source] }));
+    handState({}, state({ keys: [], availableConnections }));
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -860,61 +881,56 @@ test.each([
     await act(async () => button("Create").click());
     await vi.waitFor(() =>
       expect(container.textContent).toMatch(
-        /Connections from Personal.*Claude.*Codex.*Connect another provider/,
+        /Claude.*Engineering.*Codex.*Builds.*…1234.*Gemini.*Cursor/,
       ),
     );
     expect(button("Skip").disabled).toBe(false);
-
-    const disclosure = requireElement(
-      container.querySelector<HTMLButtonElement>('button[aria-label="Connect another provider"]'),
-      "Connect another provider",
-    );
-
-    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
-    act(() => disclosure.click());
-    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).not.toContain("Connect another provider");
 
     const cursor = requireElement(
       container.querySelector<HTMLButtonElement>('button[aria-label="Add to Cursor"]'),
       "Add to Cursor",
     );
 
-    act(() => disclosure.click());
-    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
-    act(() => revealSettingsRow(cursor));
-    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
-
     act(() => cursor.click());
     expect(container.querySelector('input[type="password"]')).not.toBeNull();
 
+    if (!manual) act(() => button("Cancel").click());
+
     if (manual) {
-      act(() => button("Cancel").click());
-      act(() => writeExperiments({}, state({ keys: keys.slice(0, 1), otherWorkspaces: [source] })));
-      await vi.waitFor(() =>
-        expect(container.textContent).toMatch(/Connections from Personal.*Codex.*Claude/),
-      );
-      expect(container.textContent).not.toContain("Connect another provider");
-      expect(button("Continue").disabled).toBe(false);
-    } else {
-      act(() => disclosure.click());
+      act(() => writeExperiments({}, state({ keys, availableConnections })));
+      await vi.waitFor(() => expect(button("Continue").disabled).toBe(false));
     }
 
-    await act(async () => button("Add all").click());
+    const addPlan = () =>
+      container.querySelectorAll<HTMLButtonElement>(
+        'button[aria-label="Add Engineering from Personal, Stage"]',
+      );
+
+    expect(addPlan()).toHaveLength(1);
+    await act(async () => requireElement(addPlan().item(0), "Add shared plan").click());
     await vi.waitFor(() =>
       expect(sent).toContainEqual({
         kind: ACT_KIND.PROVIDER_KEYS_COPY,
         payload: {
           sourceWorkspaceId: source.workspaceId,
           workspaceId: SHOWN_WORKSPACE,
-          providers: remaining,
+          providers: [ANTHROPIC],
+          sourceCredentialId: plan.id,
         },
       }),
     );
     expect(refused).toBe(!complete);
     expect(container.textContent).toContain("Connect agents");
-    expect(container.textContent).not.toContain("Add all");
-    expect(container.textContent).toMatch(/Claude.*Codex.*Gemini.*Cursor/);
+    expect(addPlan()).toHaveLength(0);
+    expect(container.querySelector('[aria-label="Add Builds from Stage"]')).not.toBeNull();
+
+    if (manual) {
+      expect(container.querySelector('input[type="password"]')).not.toBeNull();
+      act(() => button("Cancel").click());
+    }
+
     expect(container.querySelector('[aria-label="Add to Cursor"]')).not.toBeNull();
-    expect(button("Continue").disabled).toBe(false);
+    expect(button(complete ? "Continue" : "Skip").disabled).toBe(false);
   },
 );

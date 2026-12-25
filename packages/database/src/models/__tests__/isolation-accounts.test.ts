@@ -512,19 +512,28 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             Redacted.make("test key"),
           );
 
-          yield* saveProviderKey(owner, ownerWorkspace, provider, kind, key, "…key", null, now);
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider,
+            kind,
+            sealed: key,
+            hint: "…key",
+            fastAccess: null,
+            now,
+          });
 
           for (const revoked of [destination, ownerWorkspace]) {
             yield* leaveWorkspace(revoked, owner);
 
-            const copy = yield* copyProviderKeysToWorkspace(
-              owner,
-              ownerWorkspace,
-              destination,
-              [provider],
+            const copy = yield* copyProviderKeysToWorkspace({
+              userId: owner,
+              sourceWorkspaceId: ownerWorkspace,
+              workspaceId: destination,
+              providers: [provider],
               ring,
               now,
-            );
+            });
 
             expect(yield* listAccountProviderKeyRows(owner, destination)).toHaveLength(0);
             expect(copy).toEqual(Option.none());

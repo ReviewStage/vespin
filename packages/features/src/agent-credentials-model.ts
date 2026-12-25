@@ -370,6 +370,15 @@ export function planProblemWords(
   return planDownWords(provider, plan);
 }
 
+export function apiKeyDetail(
+  key: Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">,
+): string | undefined {
+  return (
+    key.baseUrl ??
+    (key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`)
+  );
+}
+
 export function keyLineWords(
   provider: CredentialProvider,
   key: ProviderKeySummary,
@@ -380,9 +389,7 @@ export function keyLineWords(
   switch (key.status) {
     case PROVIDER_KEY_STATUS.VERIFIED:
     case PROVIDER_KEY_STATUS.UNVERIFIED:
-      if (key.baseUrl !== undefined) return key.baseUrl;
-
-      return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
+      return apiKeyDetail(key);
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:

@@ -1332,6 +1332,10 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         const beforeKeys = keysOf(targetBefore);
         expect(beforeKeys.keys).toEqual([]);
+        expect(beforeKeys.availableConnections?.map((row) => row.provider)).toEqual([
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+        ]);
         expect(beforeKeys.subscriptions).toBeUndefined();
         expect(beforeKeys.otherWorkspaces).toEqual([
           {
@@ -1519,62 +1523,168 @@ it.layer(getTestDB())("the provider keys route", (it) => {
       }),
   );
 
-  it.effect("a manual plan leaves only missing providers to offer and copy", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
-      const sourceWorkspaceId = yield* openWorkspace(owner);
-      const workspaceId = yield* openWorkspace(owner);
-      const { ANTHROPIC, OPENAI, CURSOR } = PROVIDER_KEY_PROVIDER;
+  it.effect(
+    "bulk copy skips a manually connected provider but individual Add keeps its other plan",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
+        const sourceWorkspaceId = yield* openWorkspace(owner);
+        const workspaceId = yield* openWorkspace(owner);
+        const { ANTHROPIC, OPENAI, CURSOR } = PROVIDER_KEY_PROVIDER;
 
-      const savePlan = (id: string, key: string) =>
+        const savePlan = (id: string, key: string) =>
+          ask(
+            request(owner, {
+              method: "PUT",
+              body: {
+                workspaceId: id,
+                provider: ANTHROPIC,
+                kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+                key,
+                add: true,
+              },
+            }),
+          );
+
+        yield* savePlan(sourceWorkspaceId, SETUP_TOKEN);
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: { workspaceId: sourceWorkspaceId, provider: OPENAI, key: KEY.OPENAI },
+          }),
+        );
+        const saved = keysOf(yield* savePlan(workspaceId, SETUP_TOKEN.replace("tokn", "mine")));
+        expect(saved.subscriptions).toHaveLength(1);
+        const offered = saved.availableConnections?.find((item) => item.provider === ANTHROPIC);
+        expect(offered?.sources).toMatchObject([{ workspaceId: sourceWorkspaceId }]);
+        expect(saved.otherWorkspaces).toMatchObject([
+          { workspaceId: sourceWorkspaceId, providers: [OPENAI] },
+        ]);
+
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: { workspaceId: sourceWorkspaceId, provider: CURSOR, key: KEY.CURSOR },
+          }),
+        );
+
+        const copied = keysOf(
+          yield* ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: { sourceWorkspaceId, workspaceId, providers: [ANTHROPIC, OPENAI] },
+            }),
+          ),
+        );
+
+        expect(copied.subscriptions).toEqual(saved.subscriptions);
+        expect(copied.keys.map((key) => key.provider)).toEqual([OPENAI]);
+        expect(copied.otherWorkspaces).toMatchObject([
+          { workspaceId: sourceWorkspaceId, providers: [CURSOR] },
+        ]);
+
+        const added = keysOf(
+          yield* ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: {
+                sourceWorkspaceId,
+                workspaceId,
+                providers: [ANTHROPIC],
+                sourceCredentialId: offered?.id,
+              },
+            }),
+          ),
+        );
+
+        expect(added.subscriptions).toHaveLength(2);
+        expect(added.availableConnections?.map((item) => item.provider)).toEqual([CURSOR]);
+      }),
+  );
+
+  it.effect("one offer per exact credential across workspaces and one copy per selected row", () =>
+    Effect.gen(function* () {
+      const distinct = KEY.OPENAI.replace("0000", "1111");
+
+      const { owner, ask } = yield* openAccounts({
+        ring: KEK.ONE,
+        provider: new Map([...ACCEPTING, [distinct, HTTP_STATUS.OK]]),
+      });
+
+      const db = yield* Database;
+      const stage = yield* openWorkspace(owner);
+      const atlas = yield* openWorkspace(owner);
+      const workspaceId = yield* openWorkspace(owner);
+      const provider = PROVIDER_KEY_PROVIDER.OPENAI;
+
+      const save = (id: string, key: string, baseUrl?: string) =>
         ask(
           request(owner, {
             method: "PUT",
             body: {
               workspaceId: id,
-              provider: ANTHROPIC,
-              kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+              provider,
               key,
-              add: true,
+              ...(baseUrl === undefined ? undefined : { baseUrl }),
             },
           }),
         );
 
-      yield* savePlan(sourceWorkspaceId, SETUP_TOKEN);
-      yield* ask(
-        request(owner, {
-          method: "PUT",
-          body: { workspaceId: sourceWorkspaceId, provider: OPENAI, key: KEY.OPENAI },
-        }),
+      yield* save(stage, KEY.OPENAI);
+      yield* save(atlas, KEY.OPENAI);
+      yield* save(stage, distinct);
+      const endpoint = "https://api.example.com/v1";
+      yield* save(atlas, KEY.OPENAI, endpoint);
+      yield* db
+        .update(accountProviderKey)
+        .set({ label: "Builds" })
+        .where(eq(accountProviderKey.userId, owner));
+      const before = yield* ask(request(owner, { query: `workspaceId=${workspaceId}` }));
+      expect(before.text).not.toContain(KEY.OPENAI);
+      const offered = keysOf(before).availableConnections ?? [];
+      expect(offered).toHaveLength(3);
+      const shared = offered.find((item) => item.sources.length === 2);
+
+      if (shared === undefined) return assert.fail("Expected one credential in both workspaces");
+      expect(shared.sources.map((ws) => ws.workspaceId).toSorted()).toEqual(
+        [stage, atlas].toSorted(),
       );
-      const saved = keysOf(yield* savePlan(workspaceId, SETUP_TOKEN.replace("tokn", "mine")));
-      expect(saved.subscriptions).toHaveLength(1);
-      expect(saved.otherWorkspaces).toMatchObject([
-        { workspaceId: sourceWorkspaceId, providers: [OPENAI] },
+      expect(shared.label).toBe("Builds");
+      expect(offered.filter((item) => item.hint === shared.hint)).toHaveLength(2);
+      expect(offered.find((item) => item.baseUrl === endpoint)?.sources).toMatchObject([
+        { workspaceId: atlas },
       ]);
 
-      yield* ask(
-        request(owner, {
-          method: "PUT",
-          body: { workspaceId: sourceWorkspaceId, provider: CURSOR, key: KEY.CURSOR },
-        }),
-      );
-
-      const copied = keysOf(
-        yield* ask(
+      const copy = (sourceWorkspaceId: string) =>
+        ask(
           request(owner, {
             method: "POST",
             path: "/api/account/provider-keys/copy",
-            body: { sourceWorkspaceId, workspaceId, providers: [ANTHROPIC, OPENAI] },
+            body: {
+              sourceWorkspaceId,
+              workspaceId,
+              providers: [provider],
+              sourceCredentialId: shared.id,
+            },
           }),
-        ),
-      );
+        );
 
-      expect(copied.subscriptions).toEqual(saved.subscriptions);
-      expect(copied.keys.map((key) => key.provider)).toEqual([OPENAI]);
-      expect(copied.otherWorkspaces).toMatchObject([
-        { workspaceId: sourceWorkspaceId, providers: [CURSOR] },
-      ]);
+      const mismatch = keysOf(yield* copy(shared.sources[0].workspaceId === stage ? atlas : stage));
+      expect(mismatch.keys).toEqual([]);
+      expect(mismatch.connectedFromSource).toEqual([]);
+
+      for (const attempt of [
+        copy(shared.sources[0].workspaceId),
+        copy(shared.sources[0].workspaceId),
+      ]) {
+        const added = keysOf(yield* attempt);
+        expect(added.keys).toMatchObject([{ provider, label: "Builds", hint: shared.hint }]);
+        expect(added.availableConnections?.map((row) => row.id)).toEqual(
+          offered.filter((item) => item.id !== shared.id).map((row) => row.id),
+        );
+      }
     }),
   );
 

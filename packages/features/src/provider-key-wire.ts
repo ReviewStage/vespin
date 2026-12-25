@@ -299,9 +299,26 @@ export type ResetCreditOutcome = (typeof RESET_CREDIT_OUTCOME)[keyof typeof RESE
 
 export type SubscriptionKeySummary = typeof subscriptionKeySummarySchema.Type;
 
-const otherWorkspaceProvidersSchema = EffectSchema.Struct({
+const connectionWorkspaceSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.String,
   workspaceName: EffectSchema.String,
+});
+
+const availableConnectionSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  provider: itemKind(providerSchema),
+  kind: itemKind(providerKeyKindSchema),
+  addedAt: countedNumber,
+  label: EffectSchema.optionalKey(EffectSchema.String),
+  hint: EffectSchema.String,
+  baseUrl: EffectSchema.optionalKey(EffectSchema.String),
+  sources: EffectSchema.NonEmptyArray(connectionWorkspaceSchema),
+});
+
+export type AvailableConnection = typeof availableConnectionSchema.Type;
+
+const otherWorkspaceProvidersSchema = EffectSchema.Struct({
+  ...connectionWorkspaceSchema.fields,
   providers: arrayReadingKnown(itemKind(providerSchema)),
 });
 
@@ -311,6 +328,7 @@ export const providerKeysAnswerSchema = EffectSchema.Struct({
   keys: arrayReadingKnown(providerKeySummarySchema),
   subscriptions: EffectSchema.optionalKey(arrayReadingKnown(subscriptionKeySummarySchema)),
   connectedFromSource: EffectSchema.optionalKey(arrayReadingKnown(itemKind(providerSchema))),
+  availableConnections: EffectSchema.optionalKey(arrayReadingKnown(availableConnectionSchema)),
   otherWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(otherWorkspaceProvidersSchema)),
   rejected: EffectSchema.optionalKey(
     literalsReadingUnknown(Object.values(PROVIDER_KEY_REJECTION), PROVIDER_KEY_REJECTION.INVALID),
@@ -334,6 +352,7 @@ export function hasConnectedProvider(
 
 export const providerKeysCopyRequestSchema = EffectSchema.Struct({
   sourceWorkspaceId: workspaceIdSchema,
+  sourceCredentialId: EffectSchema.optionalKey(subscriptionIdSchema),
   providers: EffectSchema.Array(providerSchema).check(
     EffectSchema.isMinLength(1),
     EffectSchema.isMaxLength(Object.values(PROVIDER_KEY_PROVIDER).length),

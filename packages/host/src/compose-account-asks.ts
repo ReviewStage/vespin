@@ -279,6 +279,9 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
   return {
     keys: answer.keys,
     ...(answer.subscriptions === undefined ? undefined : { subscriptions: answer.subscriptions }),
+    ...(answer.availableConnections === undefined
+      ? undefined
+      : { availableConnections: answer.availableConnections }),
     ...(answer.otherWorkspaces === undefined
       ? undefined
       : { otherWorkspaces: answer.otherWorkspaces }),

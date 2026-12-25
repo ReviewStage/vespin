@@ -1,4 +1,5 @@
 import {
+  type AvailableConnection,
   CONNECTED_PROVIDER_KEY_STATUSES,
   FAST_ACCESS,
   type FastAccess,
@@ -930,6 +931,11 @@ export function setPlanUsageWindows(
 const COPY_LOCK_SEED = 7919;
 
 const COPY_COLUMNS = {
+  id: accountProviderKey.id,
+  hint: accountProviderKey.hint,
+  label: accountProviderKey.label,
+  baseUrl: accountProviderKey.baseUrl,
+  createdAt: accountProviderKey.createdAt,
   provider: accountProviderKey.provider,
   kind: accountProviderKey.kind,
   keyVersion: accountProviderKey.keyVersion,
@@ -937,11 +943,9 @@ const COPY_COLUMNS = {
   sealedKey: accountProviderKey.sealedKey,
 };
 
-const findOtherWorkspaceProviders = findRows({
+const findCopyCandidates = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
-    excludeWorkspaceId: Schema.String,
-    providers: Schema.Array(ProviderSchema),
   }),
   execute: (read) =>
     Database.use((db) =>
@@ -963,14 +967,18 @@ const findOtherWorkspaceProviders = findRows({
         .where(
           and(
             eq(accountProviderKey.userId, read.userId),
-            ne(accountProviderKey.organizationId, read.excludeWorkspaceId),
-            inArray(accountProviderKey.provider, read.providers),
             ne(accountProviderKey.kind, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
             inArray(accountProviderKey.status, CONNECTED_PROVIDER_KEY_STATUSES),
             known(),
           ),
         )
-        .orderBy(asc(accountProviderKey.organizationId), asc(accountProviderKey.provider)),
+        .orderBy(
+          asc(accountProviderKey.organizationId),
+          asc(accountProviderKey.provider),
+          asc(accountProviderKey.position),
+          asc(accountProviderKey.createdAt),
+          asc(accountProviderKey.id),
+        ),
     ),
 });
 
@@ -1076,12 +1084,6 @@ const writeCopiedRow = SqlSchema.void({
     }),
 });
 
-export interface OtherWorkspaceProviderRow {
-  readonly workspaceId: string;
-  readonly workspaceName: string;
-  readonly provider: ProviderKeyProvider;
-}
-
 function openedKey(
   ring: KeyRing,
   userId: string,
@@ -1095,39 +1097,94 @@ function openedKey(
   );
 }
 
-export function listOtherWorkspaceProviderKeys(
-  userId: string,
-  excludeWorkspaceId: string,
-  providers: readonly ProviderKeyProvider[],
-  ring: KeyRing,
-): TaskStoreEffect<readonly OtherWorkspaceProviderRow[]> {
-  return Effect.map(
-    findOtherWorkspaceProviders({ userId, excludeWorkspaceId, providers }),
-    (rows) =>
-      rows.flatMap((row) =>
-        openedKey(ring, userId, row) === undefined
-          ? []
-          : [
-              {
-                workspaceId: row.workspaceId,
-                workspaceName: row.workspaceName,
-                provider: row.provider,
-              },
-            ],
-      ),
+const sameSecret = Redacted.makeEquivalence(Equivalence.strictEqual<string>());
+
+type CredentialIdentity = Pick<ProviderKeyRow, "provider" | "kind" | "baseUrl">;
+
+function sameCredential(
+  left: CredentialIdentity,
+  right: CredentialIdentity,
+  leftSecret: Redacted.Redacted<string> | undefined,
+  rightSecret: Redacted.Redacted<string>,
+): boolean {
+  return (
+    left.provider === right.provider &&
+    left.kind === right.kind &&
+    left.baseUrl === right.baseUrl &&
+    leftSecret !== undefined &&
+    sameSecret(leftSecret, rightSecret)
   );
 }
 
-const sameSecret = Redacted.makeEquivalence(Equivalence.strictEqual<string>());
+type CopyCandidate = RowOf<typeof findCopyCandidates>;
 
-export function copyProviderKeysToWorkspace(
-  userId: string,
-  sourceWorkspaceId: string,
-  workspaceId: string,
-  providers: readonly ProviderKeyProvider[],
-  ring: KeyRing,
-  now: Date,
-): TaskStoreEffect<
+type Source = AvailableConnection["sources"][number];
+
+export interface KeysReader {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly ring: KeyRing;
+}
+
+export function listOtherWorkspaceProviderKeys({
+  userId,
+  workspaceId,
+  ring,
+}: KeysReader): TaskStoreEffect<readonly AvailableConnection[]> {
+  return Effect.map(findCopyCandidates({ userId }), (rows) => {
+    const groups: {
+      row: CopyCandidate;
+      secret: Redacted.Redacted<string>;
+      sources: [Source, ...Source[]];
+    }[] = [];
+
+    for (const row of rows) {
+      const secret = openedKey(ring, userId, row);
+
+      if (secret === undefined) continue;
+      const source = { workspaceId: row.workspaceId, workspaceName: row.workspaceName };
+      const match = groups.find((group) => sameCredential(group.row, row, group.secret, secret));
+
+      if (match === undefined) groups.push({ row, secret, sources: [source] });
+      else if (!match.sources.some((entry) => entry.workspaceId === source.workspaceId))
+        match.sources.push(source);
+    }
+
+    return groups.flatMap(({ row, sources }) => {
+      if (sources.some((source) => source.workspaceId === workspaceId)) return [];
+
+      return [
+        {
+          id: row.id,
+          provider: row.provider,
+          kind: row.kind,
+          addedAt: row.createdAt.getTime(),
+          hint: row.kind === PROVIDER_KEY_KIND.API_KEY ? row.hint : "",
+          ...(row.label === null ? undefined : { label: row.label }),
+          ...(row.baseUrl === null ? undefined : { baseUrl: row.baseUrl }),
+          sources,
+        },
+      ];
+    });
+  });
+}
+
+interface ProviderKeyCopy extends KeysReader {
+  readonly sourceWorkspaceId: string;
+  readonly providers: readonly ProviderKeyProvider[];
+  readonly now: Date;
+  readonly sourceCredentialId?: string;
+}
+
+export function copyProviderKeysToWorkspace({
+  userId,
+  sourceWorkspaceId,
+  workspaceId,
+  providers,
+  ring,
+  now,
+  sourceCredentialId,
+}: ProviderKeyCopy): TaskStoreEffect<
   Option.Option<{
     readonly copied: readonly ProviderKeyProvider[];
     readonly connected: readonly ProviderKeyProvider[];
@@ -1145,7 +1202,10 @@ export function copyProviderKeysToWorkspace(
         const rows = yield* lockCopyRows(pair);
 
         const source = rows.filter(
-          (row) => row.organizationId === sourceWorkspaceId && providers.includes(row.provider),
+          (row) =>
+            row.organizationId === sourceWorkspaceId &&
+            providers.includes(row.provider) &&
+            (sourceCredentialId === undefined || row.id === sourceCredentialId),
         );
 
         const destination = rows.filter((row) => row.organizationId === workspaceId);
@@ -1183,15 +1243,11 @@ export function copyProviderKeysToWorkspace(
           if (secret === undefined) continue;
           connected.add(provider);
 
-          if (covered.has(provider)) continue;
+          if (sourceCredentialId === undefined && covered.has(provider)) continue;
           const providerRows = existing.filter((entry) => entry.provider === provider);
 
-          const matches = providerRows.filter(
-            (entry) =>
-              entry.kind === kind &&
-              entry.baseUrl === baseUrl &&
-              entry.secret !== undefined &&
-              sameSecret(entry.secret, secret),
+          const matches = providerRows.filter((entry) =>
+            sameCredential(entry, row, entry.secret, secret),
           );
 
           if (matches.some((entry) => entry.replaceId === null)) continue;

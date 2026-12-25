@@ -7,9 +7,9 @@ import {
 } from "@repo/database/models/provider-key-seal";
 import {
   copyProviderKeysToWorkspace,
+  type KeysReader,
   listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
-  type OtherWorkspaceProviderRow,
   type ProviderKeyRow,
   removeProviderKey,
   reorderSubscriptions,
@@ -21,6 +21,7 @@ import {
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import {
+  type AvailableConnection,
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDeviceLoginOutcome,
@@ -164,12 +165,6 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 });
 
-interface KeysReader {
-  readonly userId: string;
-  readonly workspaceId: string;
-  readonly ring: KeyRing;
-}
-
 export const keysWorkspaceOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   asked: string | undefined,
@@ -203,24 +198,20 @@ const readerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 function otherWorkspacesOf(
-  rows: readonly OtherWorkspaceProviderRow[],
+  rows: readonly AvailableConnection[],
 ): readonly OtherWorkspaceProviders[] {
   const byWorkspace = new Map<
     string,
     { workspaceId: string; workspaceName: string; providers: ProviderKeyProvider[] }
   >();
 
-  for (const row of rows) {
-    const existing = byWorkspace.get(row.workspaceId);
+  for (const { provider, sources } of rows) {
+    for (const source of sources) {
+      const existing = byWorkspace.get(source.workspaceId);
 
-    if (existing === undefined) {
-      byWorkspace.set(row.workspaceId, {
-        workspaceId: row.workspaceId,
-        workspaceName: row.workspaceName,
-        providers: [row.provider],
-      });
-    } else if (!existing.providers.includes(row.provider)) {
-      existing.providers.push(row.provider);
+      if (existing === undefined)
+        byWorkspace.set(source.workspaceId, { ...source, providers: [provider] });
+      else if (!existing.providers.includes(provider)) existing.providers.push(provider);
     }
   }
 
@@ -260,22 +251,20 @@ const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
   }
 
-  const missing = Object.values(PROVIDER_KEY_PROVIDER).filter(
-    (provider) => !hasConnectedProvider({ keys, subscriptions }, provider),
+  const availableConnections = yield* hostedStoreOrUnavailable(
+    listOtherWorkspaceProviderKeys(reader),
   );
 
-  const otherWorkspaces =
-    missing.length === 0
-      ? []
-      : otherWorkspacesOf(
-          yield* hostedStoreOrUnavailable(
-            listOtherWorkspaceProviderKeys(reader.userId, reader.workspaceId, missing, reader.ring),
-          ),
-        );
+  const otherWorkspaces = otherWorkspacesOf(
+    availableConnections.filter(
+      ({ provider }) => !hasConnectedProvider({ keys, subscriptions }, provider),
+    ),
+  );
 
   return {
     keys,
     ...(subscriptions.length === 0 ? undefined : { subscriptions }),
+    ...(availableConnections.length === 0 ? undefined : { availableConnections }),
     ...(otherWorkspaces.length === 0 ? undefined : { otherWorkspaces }),
     ...(rejected === undefined ? undefined : { rejected }),
     ...(revocationUnconfirmed ? { revocationUnconfirmed: true as const } : undefined),
@@ -515,14 +504,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const now = yield* DateTime.nowAsDate;
 
       const result = yield* hostedStoreOrUnavailable(
-        copyProviderKeysToWorkspace(
-          userId,
-          sourceWorkspaceId,
-          workspaceId,
-          input.providers,
-          ring,
-          now,
-        ),
+        copyProviderKeysToWorkspace({ ...input, userId, ring, now }),
       );
 
       if (Option.isNone(result)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
