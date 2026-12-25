@@ -350,8 +350,6 @@ export * from "./components/page-swipe/use-page-swipe.js";
 
 export * from "./components/page-thumb/page-thumb.js";
 
-export * from "./components/page-toolbar/page-toolbar.js";
-
 export * from "./components/pager/pager.js";
 
 export * from "./components/pagination/pagination.js";
@@ -452,8 +450,6 @@ export * from "./components/selection/selection-menu.js";
 
 export * from "./components/selection/selection-region.js";
 
-export * from "./components/selection/selection-toolbar.js";
-
 export * from "./components/separator/separator.js";
 
 export * from "./components/session-line/session-line.js";
@@ -504,15 +500,11 @@ export * from "./components/split-button/split-button.js";
 
 export * from "./components/status-dot/status-dot.js";
 
-export * from "./components/stepped-back/stepped-back.js";
-
 export * from "./components/steps/steps.js";
 
 export * from "./components/subject-line/subject-line.js";
 
 export * from "./components/suggestion-card/suggestion-card.js";
-
-export * from "./components/swatch/swatch.js";
 
 export * from "./components/switch/switch.js";
 
@@ -547,8 +539,6 @@ export * from "./components/time/time.js";
 export * from "./components/time/time-clock.js";
 
 export * from "./components/time-picker/time-picker.js";
-
-export * from "./components/timeline/timeline.js";
 
 export * from "./components/title-search/title-search.js";
 
