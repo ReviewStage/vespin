@@ -18,6 +18,7 @@ import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
@@ -75,8 +76,8 @@ import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
 import { useAppStateSlice } from "../use-app-state.js";
+import { ManagerAccessField } from "./manager-access-field.js";
 import { RecentManagerFacePicker } from "./manager-face-recent.js";
-import { ManagerVisibilityField } from "./manager-visibility-field.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
@@ -256,7 +257,7 @@ function ManagerCard({
   name,
   instructions,
   privateTo,
-  workspaceId,
+  workspace,
   face,
   machine,
   model,
@@ -270,7 +271,7 @@ function ManagerCard({
     readonly value: readonly string[] | undefined;
     readonly onChange: (next: readonly string[] | undefined) => void;
   };
-  workspaceId: string | undefined;
+  workspace: Workspace | undefined;
   face: {
     readonly value: ManagerFace | undefined;
     readonly onChange: (next: ManagerFace) => void;
@@ -336,12 +337,13 @@ function ManagerCard({
                 />
               )}
             </FormField>
-            <ManagerVisibilityField
-              value={privateTo.value}
-              onChange={privateTo.onChange}
-              workspaceId={workspaceId}
-              disabled={form.settling}
-            />
+            {workspace === undefined ? null : (
+              <ManagerAccessField
+                privateTo={privateTo.value}
+                onChange={privateTo.onChange}
+                workspace={workspace}
+              />
+            )}
             <FormField label="Face">
               {() => (
                 <RecentManagerFacePicker
@@ -580,11 +582,12 @@ export function useNewManagerDialog({
       privateTo={{
         value: privateTo,
         onChange: (next) => {
+          if (form.settling) return;
           setPrivateTo(next);
           changed();
         },
       }}
-      workspaceId={workspaceId}
+      workspace={tasks.workspaces.find((each) => each.id === workspaceId)}
       face={{
         value: face,
         onChange: (next) => {

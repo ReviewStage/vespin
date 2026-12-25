@@ -1878,6 +1878,7 @@ const CHIEF_OF_STAFF: AgentSummary = {
   taskId: null,
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  isPrivate: true,
   face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
 };
 
@@ -5982,7 +5983,11 @@ function stagedAgents(): readonly AgentSummary[] {
   ];
 }
 
-const privateManagers = new Set<string>([AGENT.DOCS_MANAGER]);
+const privateManagers = new Set<string>([
+  AGENT.DOCS_MANAGER,
+  AGENT.CHIEF_OF_STAFF,
+  AGENT.RELAY_CHIEF_OF_STAFF,
+]);
 
 function stagedAgentPage(held: AgentSummary): AgentPage {
   const task = [...OWN_TASKS, ...LISTED_TASKS, INVITES_TASK].find(

@@ -89,7 +89,7 @@ vespin manager make-private <id> --yes
 
 ## vespin manager members
 
-List a Manager's owner and the people added to it, who can open it while it is private, and add or remove one
+List who can open a Manager: everyone in the workspace, its owner, and the people added to it; and add or remove one
 
 ```sh
 vespin manager members [flags] <manager>
@@ -100,7 +100,7 @@ vespin manager members [flags] <manager>
 | `manager string` | The Manager's id |
 
 ```sh
-# Its owner and members
+# Who can open it
 vespin manager members <id>
 
 # Their account ids alone
@@ -109,7 +109,7 @@ vespin manager members <id> -q
 
 ## vespin manager members add
 
-Add a member of the workspace to a Manager, so they can open it while it is private
+Add a member of the workspace to a Manager, so they can open it whether or not everyone can
 
 ```sh
 vespin manager members add [flags] <manager> <member>

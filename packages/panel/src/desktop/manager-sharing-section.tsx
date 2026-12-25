@@ -5,8 +5,6 @@ import {
   type ManagerMemberFailure,
   type ManagerMembersAnswerView,
   type ManagerMemberWire,
-  managerEveryoneCount,
-  managerEveryoneWords,
   managerHandedOverLines,
   managerHeir,
   managerLeaveLine,
@@ -14,7 +12,6 @@ import {
   managerNotHandedOverNote,
 } from "@repo/features/manager-members-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -22,31 +19,25 @@ import {
   ConfirmConsequences,
   ConfirmDialog,
   type DialogQuestion,
-  OneLine,
-  type MenuRow as PickedRow,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
-  SearchPicker,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
-  SettingsRowValue,
   SettingsSection,
   TEXT_TONE,
   Text,
   useConfirmDialog,
-  wholeWordsHint,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actMutation } from "../act-mutations.js";
-import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
+import { ACTOR_SIZE, actorMarkWidth } from "../actor-ref.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { memberReadNote } from "../member-rows.js";
 import { ReadFailed } from "../settings/marks.js";
-import { MenuRow } from "../settings/menu-row.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { AddPeople, EveryoneRow, PersonAccessRow } from "./manager-access-rows.js";
 import {
   managerMembersQuery,
   membersOf,
@@ -58,11 +49,8 @@ import {
   useAddablePeople,
   useWorkspacePerson,
 } from "./manager-people-section.js";
-import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
 const WORDS = MANAGER_SHARING_WORDS;
-
-const EVERYONE = "everyone";
 
 function useSharingAsk({
   question,
@@ -122,30 +110,6 @@ interface Sharing {
   readonly remove: (userId: string) => void;
 }
 
-function EveryoneRow({
-  workspace,
-  people,
-  onRemove,
-}: {
-  workspace: Workspace;
-  people: number | undefined;
-  onRemove: () => void;
-}): React.JSX.Element {
-  const words = managerEveryoneWords(workspace.name);
-
-  return (
-    <MenuRow
-      thing={words}
-      actions={[{ label: WORDS.REMOVE, danger: true, onSelect: onRemove }]}
-      row={{
-        leading: <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />,
-        label: <ReplayPrivate>{words}</ReplayPrivate>,
-        description: people === undefined ? undefined : managerEveryoneCount(people),
-      }}
-    />
-  );
-}
-
 function PersonRow({
   sharing,
   member,
@@ -156,7 +120,8 @@ function PersonRow({
   ownsManager: boolean;
 }): React.JSX.Element {
   const { agent, title, isPrivate, workspace, members, readerId, onChanged, onLeft } = sharing;
-  const { actor, name, email, you } = useWorkspacePerson(member.userId, workspace.id, readerId);
+  const person = useWorkspacePerson(member.userId, workspace.id, readerId);
+  const { name, you } = person;
   const heir = managerHeir(members, member.userId);
   const heirPerson = useWorkspacePerson(heir?.userId ?? member.userId, workspace.id, readerId);
   const { mutateAsync: sendRemove } = useMutation(actMutation(ACT_KIND.AGENTS_REMOVE_MEMBER));
@@ -193,8 +158,9 @@ function PersonRow({
 
   return (
     <>
-      <MenuRow
-        thing={name}
+      <PersonAccessRow
+        person={person}
+        owner={member.owner}
         actions={[
           ...(ownsManager && !member.owner
             ? [{ label: WORDS.HAND_OVER, onSelect: handing.ask }]
@@ -209,59 +175,10 @@ function PersonRow({
               ]
             : []),
         ]}
-        row={{
-          leading: (
-            <ReplayPrivate>
-              <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />
-            </ReplayPrivate>
-          ),
-          label: <PersonName name={name} you={you} />,
-          description:
-            email === undefined ? undefined : (
-              <OneLine hint={wholeWordsHint(email)}>
-                <ReplayPrivate>{email}</ReplayPrivate>
-              </OneLine>
-            ),
-          control: member.owner ? (
-            <SettingsRowValue>{MANAGER_MEMBERS_WORDS.OWNER}</SettingsRowValue>
-          ) : null,
-        }}
       />
       {leaving.dialog}
       {handing.dialog}
     </>
-  );
-}
-
-function AddPeople({
-  sharing,
-  onAdd,
-  onAddEveryone,
-}: {
-  sharing: Sharing;
-  onAdd: (userId: string) => void;
-  onAddEveryone: () => void;
-}): React.JSX.Element {
-  const { isPrivate, workspace, members } = sharing;
-  const { directory, rows } = useAddablePeople(members, workspace.id);
-
-  const everyone: PickedRow = {
-    id: EVERYONE,
-    label: managerEveryoneWords(workspace.name),
-    icon: <WorkspaceTile workspace={workspace} size={TILE_SIZE.INLINE} />,
-    replayMasked: true,
-  };
-
-  return (
-    <SearchPicker
-      label={WORDS.ADD}
-      rows={isPrivate ? [everyone, ...rows] : rows}
-      noMatch={FOLLOWING_WORDS.NO_MATCH}
-      note={memberReadNote(directory)}
-      onOpen={directory.refused ? directory.retry : undefined}
-      onPick={(id) => (id === EVERYONE ? onAddEveryone() : onAdd(id))}
-      replayUnmasked
-    />
   );
 }
 
@@ -342,7 +259,9 @@ export function ManagerSharingSection({
     <>
       <SettingsSection frame={SETTINGS_SECTION_FRAME.NONE}>
         <AddPeople
-          sharing={sharing}
+          workspace={workspace}
+          taken={members}
+          everyoneListed={!sharing.isPrivate}
           onAdd={writes.add}
           onAddEveryone={() => void writes.makePublic().then(onReread)}
         />

@@ -6,7 +6,9 @@ import {
   MANAGER_CONNECTIONS_WORDS,
   MANAGER_MEMBER_FAILURE,
   MANAGER_MEMBERS_WORDS,
+  MANAGER_SHARING_WORDS,
   MANAGER_VISIBILITY_WORDS,
+  managerEveryoneWords,
   managerMadePrivateLine,
   managerNotMadePrivateNote,
 } from "@repo/features/manager-members-view";
@@ -49,6 +51,7 @@ import {
   ValueRow,
   WORDS_LOOK,
   WordsField,
+  WorkspaceTile,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -114,12 +117,7 @@ const WORDS = {
   PROPOSED_INSTRUCTIONS: "It starts with the instructions proposed for it.",
 } as const;
 
-const VISIBILITY = { PUBLIC: "public", PRIVATE: "private" } as const;
-
-const VISIBILITY_OPTIONS = [
-  { id: VISIBILITY.PUBLIC, label: MANAGER_VISIBILITY_WORDS.PUBLIC },
-  { id: VISIBILITY.PRIVATE, label: MANAGER_VISIBILITY_WORDS.PRIVATE, symbol: GLYPH.PRIVATE },
-] as const;
+const EVERYONE = "everyone";
 
 const NO_REPOSITORY_ID = "no-repository";
 const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
@@ -220,69 +218,60 @@ function FaceRow({
   );
 }
 
-function VisibilitySections({
-  value,
+function SharingSection({
+  privateTo,
   onChange,
-  workspaceId,
+  workspace,
 }: {
-  readonly value: readonly string[] | undefined;
+  readonly privateTo: readonly string[] | undefined;
   readonly onChange: (next: readonly string[] | undefined) => void;
-  readonly workspaceId: string | undefined;
+  readonly workspace: Workspace;
 }) {
-  const members = useListedMembers(workspaceId);
-  const held = useHeldMembers(workspaceId);
-  const pictureOf = useMemberPictures(workspaceId);
+  const members = useListedMembers(workspace.id);
+  const held = useHeldMembers(workspace.id);
+  const pictureOf = useMemberPictures(workspace.id);
   const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
+  const named = privateTo ?? [];
+
+  const pick = (id: string) => {
+    if (id === EVERYONE) onChange(privateTo === undefined ? [] : undefined);
+    else onChange(named.includes(id) ? named.filter((each) => each !== id) : [...named, id]);
+  };
 
   return (
-    <>
-      <ListSection>
-        <MenuPickRow
-          label={MANAGER_VISIBILITY_WORDS.LABEL}
-          options={VISIBILITY_OPTIONS}
-          picked={value === undefined ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE}
-          onPick={(picked) => onChange(picked === VISIBILITY.PRIVATE ? (value ?? []) : undefined)}
+    <ListSection title={MANAGER_SHARING_WORDS.HEAD}>
+      <PickRows
+        options={[
+          {
+            id: EVERYONE,
+            label: managerEveryoneWords(workspace.name),
+            mark: <WorkspaceTile workspace={workspace} size={MARK_SIZE.FACE} />,
+          },
+          ...members
+            .filter(({ you }) => you || privateTo !== undefined)
+            .map(({ userId, name, you }) => ({
+              id: userId,
+              label: name,
+              hint: you ? `${MANAGER_MEMBERS_WORDS.OWNER} · ${FOLLOWING_WORDS.YOU}` : undefined,
+              mark: (
+                <Avatar name={name} id={userId} picture={pictureOf(userId)} size={MARK_SIZE.FACE} />
+              ),
+              disabled: you,
+            })),
+        ]}
+        picked={[...(privateTo === undefined ? [EVERYONE] : []), ...reader, ...named]}
+        onPick={pick}
+      />
+      {held.members !== undefined ? null : held.failed ? (
+        <FailedReadRow
+          label={MANAGER_SHARING_WORDS.UNREAD}
+          act={TRY_AGAIN_WORDS}
+          onPress={held.retry}
         />
-      </ListSection>
-      {value === undefined ? null : (
-        <ListSection title={MANAGER_MEMBERS_WORDS.HEAD}>
-          {held.members !== undefined ? (
-            <PickRows
-              options={members.map(({ userId, name, you }) => ({
-                id: userId,
-                label: name,
-                hint: you ? FOLLOWING_WORDS.YOU : undefined,
-                mark: (
-                  <Avatar
-                    name={name}
-                    id={userId}
-                    picture={pictureOf(userId)}
-                    size={MARK_SIZE.FACE}
-                  />
-                ),
-                disabled: you,
-              }))}
-              picked={[...reader, ...value]}
-              onPick={(userId) =>
-                onChange(
-                  value.includes(userId)
-                    ? value.filter((each) => each !== userId)
-                    : [...value, userId],
-                )
-              }
-            />
-          ) : held.failed ? (
-            <FailedReadRow
-              label={MANAGER_MEMBERS_WORDS.UNREAD}
-              act={TRY_AGAIN_WORDS}
-              onPress={held.retry}
-            />
-          ) : (
-            <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
-          )}
-        </ListSection>
+      ) : (
+        <LoadingRow words={MANAGER_SHARING_WORDS.READING} />
       )}
-    </>
+    </ListSection>
   );
 }
 
@@ -435,14 +424,16 @@ function NewManagerForm({
           <ListSection footer={face === undefined ? WORDS.FACE_PICKED_FOR_YOU : undefined}>
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
-          <VisibilitySections
-            value={privateTo}
-            onChange={(next) => {
-              setPrivateTo(next);
-              changed();
-            }}
-            workspaceId={workspace?.id}
-          />
+          {workspace === undefined ? null : (
+            <SharingSection
+              privateTo={privateTo}
+              onChange={(next) => {
+                setPrivateTo(next);
+                changed();
+              }}
+              workspace={workspace}
+            />
+          )}
           <ListSection
             title={WORDS.REPOSITORIES}
             footer={

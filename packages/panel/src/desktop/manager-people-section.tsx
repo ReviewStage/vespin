@@ -16,8 +16,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
 import { agentFollowersQuery, machinesQuery, useLiveRead } from "../live-reads.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
-import { memberReadNote, memberRows } from "../member-rows.js";
-import { AddMenuButton } from "../settings/add-menu-button.js";
+import { memberRows } from "../member-rows.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
@@ -113,31 +112,6 @@ export function useAddablePeople(
   );
 
   return { directory, rows };
-}
-
-export function AddPerson({
-  taken,
-  workspaceId,
-  onPick,
-}: {
-  taken: readonly { readonly userId: string }[];
-  workspaceId: string | undefined;
-  onPick: (userId: string) => void;
-}): React.JSX.Element {
-  const { directory, rows } = useAddablePeople(taken, workspaceId);
-
-  return (
-    <AddMenuButton
-      label={MANAGER_PEOPLE_WORDS.ADD}
-      placeholder={MANAGER_PEOPLE_WORDS.SEARCH}
-      noMatch={FOLLOWING_WORDS.NO_MATCH}
-      rows={rows}
-      note={memberReadNote(directory)}
-      onOpen={directory.refused ? directory.retry : undefined}
-      onPick={onPick}
-      replayUnmasked
-    />
-  );
 }
 
 function OwnMachines({

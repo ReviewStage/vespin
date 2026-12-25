@@ -7,8 +7,9 @@ import {
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
@@ -39,6 +40,20 @@ const READER = {
   name: "Dana Reyes",
   provider: "github",
 } as const;
+
+const DANA: WorkspaceMember = {
+  userId: READER.id,
+  name: READER.name,
+  email: READER.email,
+  role: WORKSPACE_ROLE.MEMBER,
+};
+
+const RAJ: WorkspaceMember = {
+  userId: "user-raj",
+  name: "Raj Patel",
+  email: "raj@example.com",
+  role: WORKSPACE_ROLE.MEMBER,
+};
 
 const RELEASE: ListedAgent = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
@@ -122,11 +137,12 @@ async function drawSidebar(
   tasks: ListedTasksView = LISTED,
   at = `/${ACME.slug}/agent/${RELEASE.id}`,
   group = "Managers",
+  reads: Parameters<typeof handState>[1] = {},
 ): Promise<HTMLElement> {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
-  handState({}, { tasks, account: READER });
+  handState({}, { tasks, account: READER, ...reads });
   const visit = await drawAppWindow();
   await visit(at);
   const managers = document.querySelector<HTMLElement>(`nav[aria-label="${group}"]`);
@@ -168,6 +184,19 @@ function menuItem(label: string): HTMLElement {
   if (item === undefined) throw new Error(`No menu item ${label}.`);
 
   return item;
+}
+
+async function pickPerson(search: HTMLInputElement | null, name: string): Promise<void> {
+  if (search === null) throw new Error("No Add people search.");
+  act(() => search.focus());
+  await click(search);
+
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
+    each.textContent?.includes(name),
+  );
+
+  if (option === undefined) throw new Error(`No ${name} to add.`);
+  await click(option);
 }
 
 async function openViewOptions(managers: HTMLElement): Promise<void> {
@@ -267,6 +296,39 @@ test("a New Manager row stands last under the Chief of Staff's tree, open or fol
   if (row === undefined) throw new Error("No New Manager row.");
   await click(row);
   expect(dialogNames()).toContain("New Manager");
+});
+
+test("a new Manager starts shared with everyone, and removing them leaves its maker and whoever is added", async () => {
+  const managers = await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`, "Managers", {
+    [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: [DANA, RAJ] } } },
+  });
+
+  const [row] = managers.querySelectorAll<HTMLElement>("button");
+
+  if (row === undefined) throw new Error("No New Manager row.");
+  await click(row);
+
+  const everyone = () =>
+    document.querySelector<HTMLElement>('[aria-label="Everyone at Acme actions"]');
+
+  const search = () => document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
+  const removal = everyone();
+
+  if (removal === null) throw new Error("Everyone is not on the list.");
+  expect(search()).toBeNull();
+
+  await click(removal);
+  await click(menuItem("Remove access"));
+  expect(everyone()).toBeNull();
+  expect(document.body.textContent).toContain(DANA.email);
+  expect(document.body.textContent).not.toContain(RAJ.email);
+
+  await pickPerson(search(), RAJ.name);
+  expect(document.querySelector(`[aria-label="${RAJ.name} actions"]`)).not.toBeNull();
+
+  await pickPerson(search(), "Everyone at Acme");
+  expect(everyone()).not.toBeNull();
+  expect(document.querySelector(`[aria-label="${RAJ.name} actions"]`)).toBeNull();
 });
 
 test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {
