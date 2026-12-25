@@ -313,7 +313,7 @@ export interface GitHubRepositoryToken {
   readonly access: GitHubTokenAccess;
 }
 
-export const REPOSITORY_SET_UNREACHED = {
+const REPOSITORY_SET_UNREACHED = {
   UNREACHED: "unreached",
   TOKEN: "token",
   OTHER_INSTALLATION: "other-installation",
@@ -457,24 +457,6 @@ export interface GitHubAppService {
     member: string | undefined,
   ) => Effect.Effect<
     Result.Result<readonly GitHubRepository[], RepositorySetUnreached>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
-  readonly repositoriesWriteToken: (
-    organizationId: string,
-    fullNames: readonly string[],
-    member: string | undefined,
-  ) => Effect.Effect<
-    Result.Result<GitHubRepositoriesToken, RepositorySetUnreached>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
-  readonly repositoriesReadToken: (
-    organizationId: string,
-    fullNames: readonly string[],
-    member: string | undefined,
-  ) => Effect.Effect<
-    Result.Result<GitHubRepositoriesToken, RepositorySetUnreached>,
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
@@ -1599,41 +1581,6 @@ function githubAppServiceOver(
         return together;
       });
 
-    const repositoriesToken = (
-      organizationId: string,
-      fullNames: readonly string[],
-      member: string | undefined,
-      grant: TokenGrant,
-    ) =>
-      Effect.gen(function* () {
-        const reached = yield* setReach(fullNames, (fullName) =>
-          standingReach(new ReachKey({ organizationId, fullName, member })),
-        );
-
-        if (Result.isFailure(reached)) return Result.fail(reached.failure);
-        const [first] = reached.success;
-
-        if (first === undefined) return yield* Effect.die("a set of repositories names none");
-        const on = first.installation;
-
-        const minted = yield* mint(
-          on.id,
-          {
-            repositories: reached.success.map((one) => one.repository.name),
-            permissions: grant.permissionsOn(on),
-          },
-          grant.lifetime,
-        );
-
-        const token: GitHubRepositoriesToken = {
-          repositories: reached.success.map((one) => one.repository),
-          bearer: minted,
-          access: { kind: GITHUB_ACCESS.APP },
-        };
-
-        return Result.succeed(token);
-      });
-
     const workspaceToken = (organizationId: string, grant: TokenGrant, owner?: string) =>
       Effect.gen(function* () {
         const linked = yield* installationsOfWorkspace(organizationId);
@@ -1781,10 +1728,6 @@ function githubAppServiceOver(
           setReach(fullNames, (fullName) => reach(organizationId, fullName, member)),
           Result.map((reached) => reached.map((one) => one.repository)),
         ),
-      repositoriesWriteToken: (organizationId, fullNames, member) =>
-        repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.WRITE),
-      repositoriesReadToken: (organizationId, fullNames, member) =>
-        repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.READ),
       workspaceWriteToken: (organizationId, owner) =>
         workspaceToken(organizationId, TOKEN_GRANT.WRITE, owner),
       workspaceReadToken: (organizationId, owner) =>

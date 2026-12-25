@@ -2,7 +2,6 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { readAccountPreferences } from "@repo/database/models/account-store";
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   hasRepository,
@@ -25,7 +24,7 @@ import {
   coAuthorCredited,
 } from "@repo/settings";
 import { sameRepository } from "@repo/wire";
-import { Data, Effect, Option, Predicate, Result } from "effect";
+import { Data, Effect, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   GitHubApp,
@@ -33,7 +32,6 @@ import {
   type GitHubTokenAccess,
   type GitHubUser,
   noreplyAddress,
-  REPOSITORY_SET_UNREACHED,
 } from "../../github/github-app.js";
 import { installationsOfWorkspace } from "../../github/github-installations.js";
 import { GITHUB_API_FAILURE_TAGS } from "../../github/github-refusal.js";
@@ -109,8 +107,9 @@ function requestersOf(agent: Agent, origins: readonly SubjectOrigin[]): AgentReq
 export const agentRequesters = (agent: Agent) =>
   Effect.map(readAgentOriginsUngated(agent.id), (origins) => requestersOf(agent, origins));
 
-const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(function* (
-  agent: WithRepository<Agent>,
+export const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(function* (
+  agent: Agent,
+  repository: string,
 ): Effect.fn.Return<AgentAuthor, StoreFailure, CheckoutServices> {
   if (agent.githubAccess === GITHUB_ACCESS.TOKEN) return AGENT_AUTHOR.TOKEN;
   const { author, background } = yield* agentRequesters(agent);
@@ -120,7 +119,7 @@ const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(function* (
   if (appAuthors(yield* commitAuthorOf(author))) return AGENT_AUTHOR.APP_CHOSEN;
   const app = yield* GitHubApp;
 
-  return yield* app.userPusher(author, agent.repository).pipe(
+  return yield* app.userPusher(author, repository).pipe(
     Effect.map((pusher) =>
       Option.isSome(pusher) ? AGENT_AUTHOR.DEVELOPER : AGENT_AUTHOR.APP_NO_PUSH,
     ),
@@ -141,7 +140,7 @@ const agentAuthor = /* @__PURE__ */ Effect.fn("web/agentAuthor")(function* (
   agent: WithRepository<Agent>,
 ): Effect.fn.Return<AgentAuthor, StoreFailure, CheckoutServices> {
   if (agent.author !== null) return agent.author;
-  const read = yield* readAuthor(agent);
+  const read = yield* readAuthor(agent, agent.repository);
   const settled = yield* settleAgentAuthor(target.userId, agent.id, read);
 
   return Option.getOrElse(settled, () => read);
@@ -267,7 +266,7 @@ export const agentAuthorship = /* @__PURE__ */ Effect.fn("web/agentAuthorship")(
 export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentRepositoryToken")(
   function* (
     target: ConversationTarget,
-    agent: WithRepository<Agent>,
+    agent: Agent,
     named?: string,
     level: GitCredentialAccess = GIT_CREDENTIAL_ACCESS.WRITE,
   ): Effect.fn.Return<
@@ -281,28 +280,11 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
     CheckoutServices
   > {
     const app = yield* GitHubApp;
+    const asked = named ?? agent.repository;
 
-    const repositories = yield* readAgentRepositories(target.userId, agent.id).pipe(
-      Effect.mapError(refusedBy),
-    );
+    if (asked === null) return yield* new CheckoutRefused({ reason: CODER_REFUSAL.NO_REPOSITORY });
 
-    if (repositories.length > 1) {
-      const names = repositories.map((each) => each.repository);
-
-      const answered =
-        named === undefined
-          ? 0
-          : names.findIndex((each) => each.toLowerCase() === named.toLowerCase());
-
-      if (answered < 0) {
-        return yield* new CheckoutRefused({
-          reason: CODER_REFUSAL.NOT_REACHABLE,
-          detail: `Not reached: ${named}.`,
-        });
-      }
-
-      return yield* agentRepositoriesToken(target, agent, names, answered, level);
-    }
+    const ownMember = sameRepository(asked, agent.repository) ? agentMember(agent) : undefined;
 
     const reached = yield* Effect.gen(function* () {
       const workspace = yield* agentWorkspace(target, agent);
@@ -312,7 +294,7 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
       const mint =
         level === GIT_CREDENTIAL_ACCESS.READ ? app.repositoryReadToken : app.repositoryWriteToken;
 
-      return yield* mint(workspace.value, agent.repository, agentMember(agent));
+      return yield* mint(workspace.value, asked, ownMember);
     }).pipe(Effect.mapError(refusedBy));
 
     if (Option.isNone(reached))
@@ -430,52 +412,6 @@ export const agentGitHubCredentials = /* @__PURE__ */ Effect.fn("web/agentGitHub
     return [first, ...others].filter((one) => one !== undefined);
   },
 );
-
-const agentRepositoriesToken = Effect.fnUntraced(function* (
-  target: ConversationTarget,
-  agent: WithRepository<Agent>,
-  repositories: readonly string[],
-  answered: number,
-  level: GitCredentialAccess,
-) {
-  const app = yield* GitHubApp;
-
-  const mint =
-    level === GIT_CREDENTIAL_ACCESS.READ ? app.repositoriesReadToken : app.repositoriesWriteToken;
-
-  const minted = yield* Effect.gen(function* () {
-    const workspace = yield* agentWorkspace(target, agent);
-
-    if (Option.isNone(workspace)) return Option.none();
-
-    return Option.some(yield* mint(workspace.value, repositories, agentMember(agent)));
-  }).pipe(Effect.mapError(refusedBy));
-
-  if (Option.isNone(minted))
-    return yield* new CheckoutRefused({ reason: CODER_REFUSAL.NOT_REACHABLE });
-
-  if (Result.isFailure(minted.value)) {
-    const refused = minted.value.failure;
-
-    const repository =
-      refused.why === REPOSITORY_SET_UNREACHED.UNREACHED
-        ? refused.unreached.repository
-        : refused.repository;
-
-    return yield* new CheckoutRefused({
-      reason: CODER_REFUSAL.NOT_REACHABLE,
-      detail: `Not reached: ${repository}.`,
-    });
-  }
-
-  const { repositories: reached, bearer, access } = minted.value.success;
-  const one = reached[answered];
-
-  if (one === undefined)
-    return yield* Effect.die("a set of repositories answered fewer than asked");
-
-  return { bearer, defaultBranch: one.defaultBranch, fullName: one.fullName, access };
-});
 
 const commitIdentity = /* @__PURE__ */ Effect.fn("web/agentCommitIdentity")(function* (
   target: ConversationTarget,

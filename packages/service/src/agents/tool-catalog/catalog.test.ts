@@ -159,8 +159,6 @@ describe("loadsFirst", () => {
       "inbox_list_threads",
       "inbox_withdraw_ask",
       "look_at_picture",
-      "open_pull_request",
-      "post_pull_request_evidence",
       "read_page",
       "save_memory",
       "schedule_wakeup",
@@ -225,6 +223,17 @@ describe("offeredTools", () => {
 
     expect(offers(managedCoder, INBOX_TOOL.POST)).toBe(false);
     expect(offeredTools(managedCoder).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
+  });
+
+  it("offers the pull request tools to every coding agent and to no Manager, with a repository or without", () => {
+    const tools = [AGENT_TOOL.OPEN_PULL_REQUEST, AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE];
+
+    for (const own of [[], [TOOL_GATE.REPOSITORY]]) {
+      for (const name of tools) {
+        expect(offers(standingWith(own), name)).toBe(true);
+        expect(offers(standingWith([TOOL_GATE.MANAGER, ...own]), name)).toBe(false);
+      }
+    }
   });
 
   it("keeps every tool that posts to a Slack place it picks or changes the workspace's settings from a private Manager's side", () => {

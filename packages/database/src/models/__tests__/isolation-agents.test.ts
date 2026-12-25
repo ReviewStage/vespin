@@ -58,7 +58,7 @@ import {
   readTaskPullRequests,
   recordAgentPullRequests,
 } from "../agent-pull-requests.js";
-import { readAgentRepositories } from "../agent-repositories.js";
+import { readAgentRepositories, recordAgentRepositoryHead } from "../agent-repositories.js";
 import {
   type AgentRunnerRecord,
   readAgentRunnerRecord,
@@ -1410,7 +1410,7 @@ it.layer(getTestDB())(
           return Option.getOrThrow(started).agent.id;
         });
 
-      it.effect("are none to an account outside the agent's workspace", () =>
+      it.effect("are neither read nor added to by an account outside the agent's workspace", () =>
         Effect.gen(function* () {
           const owner = yield* openAccount;
           const other = yield* openAccount;
@@ -1420,7 +1420,12 @@ it.layer(getTestDB())(
             { repository: "acme/web" },
           ]);
 
+          const before = yield* readAgentRepositories(owner, agentId);
+          yield* recordAgentRepositoryHead(other, agentId, "acme/web", "agent/taken");
+          yield* recordAgentRepositoryHead(other, agentId, "acme/docs", "agent/taken");
+
           assert.deepEqual(yield* readAgentRepositories(other, agentId), []);
+          assert.deepEqual(yield* readAgentRepositories(owner, agentId), before);
         }),
       );
 

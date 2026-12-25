@@ -5,11 +5,8 @@ import {
   readAgentPullRequests,
   readTaskPullRequests,
 } from "@repo/database/models/agent-pull-requests";
-import {
-  type AgentRepositoryEntry,
-  readAgentRepositories,
-} from "@repo/database/models/agent-repositories";
-import type { Agent, WithRepository } from "@repo/database/models/agent-store";
+import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import type { Agent } from "@repo/database/models/agent-store";
 import {
   ATTACHMENT_BODY,
   type PostableMedia,
@@ -39,6 +36,7 @@ import {
   isWireString,
   LOWERCASE_UUID_PATTERN,
   repositoryParts,
+  sameRepository,
   sha256Hex,
   type UnparsedWireValue,
 } from "@repo/wire";
@@ -61,7 +59,7 @@ import {
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
-import { chosenExtra, listedRepositories } from "./pull-request.js";
+import { ownRepository, unreachedWords } from "./pull-request.js";
 import { closingReferences, plainReference } from "./pull-request-closing.js";
 import { beforeFooter, withoutFooter } from "./pull-request-footer.js";
 import { ASSETS_BRANCH } from "./repository-media.js";
@@ -91,7 +89,7 @@ const PICTURE_ID = Schema.String.check(Schema.isPattern(LOWERCASE_UUID_PATTERN))
 const evidenceInputSchema = Schema.Struct({
   repository: describeWire(
     githubRepositoryFullNameSchema,
-    "The repository the pull request is in, as owner/name: your own, or another you work in beside it.",
+    "The repository the pull request is in, as owner/name: your own, or another your workspace connects.",
   ),
   number: describeWire(Schema.Int.check(Schema.isGreaterThan(0)), "The pull request's number."),
   lines: describeWire(
@@ -854,14 +852,16 @@ const writeDescription = /* @__PURE__ */ Effect.fn("web/evidenceDescription")(fu
 
 const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   input: EvidenceInput,
-  extra: AgentRepositoryEntry | undefined,
   sandbox: InboxSandboxDoor | undefined,
 ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
-  const minted = yield* Effect.result(agentRepositoryToken(target, agent, extra?.repository));
+  const minted = yield* Effect.result(agentRepositoryToken(target, agent, input.repository));
 
-  if (Result.isFailure(minted)) return evidenceRejected(`Not written: ${minted.failure.reason}`);
+  if (Result.isFailure(minted)) {
+    return evidenceRejected(`Not written: ${unreachedWords(minted.failure, input.repository)}`);
+  }
+
   const { bearer, fullName } = minted.success;
   const read = yield* Effect.result(readPullRequest(bearer, fullName, input.number));
 
@@ -882,7 +882,17 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Result.isFailure(linked)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
 
-  const branch = extra === undefined ? agent.branch : extra.headBranch;
+  const repositories = yield* Effect.result(
+    Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
+  );
+
+  if (Result.isFailure(repositories)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
+
+  const branch = ownRepository(agent, input.repository, fullName)
+    ? agent.branch
+    : (repositories.success.find((each) => sameRepository(each.repository, fullName))?.headBranch ??
+      null);
+
   const asked = { fullName, number: input.number };
 
   if (!isOwnPullRequest(read.success.value, asked, branch, linked.success)) {
@@ -962,7 +972,7 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRequestEvidence")(
   function* (
     target: ConversationTarget,
-    agent: WithRepository<Agent>,
+    agent: Agent,
     input: UnparsedWireValue,
     sandbox?: InboxSandboxDoor,
   ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
@@ -973,19 +983,6 @@ export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRe
 
     if (closing !== undefined) return evidenceRejected(closing);
 
-    const repositories = yield* Effect.result(
-      Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
-    );
-
-    if (Result.isFailure(repositories)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
-    const chosen = chosenExtra(read.success.repository, repositories.success);
-
-    if (Result.isFailure(chosen)) {
-      return evidenceRejected(
-        `Not written: name the repository as one you work in: ${listedRepositories(repositories.success)}.`,
-      );
-    }
-
-    return yield* writeEvidence(target, agent, read.success, chosen.success, sandbox);
+    return yield* writeEvidence(target, agent, read.success, sandbox);
   },
 );
