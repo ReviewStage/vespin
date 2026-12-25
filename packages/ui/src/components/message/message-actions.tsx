@@ -3,61 +3,30 @@ import {
   type ReactNode,
   type Ref,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
-import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { GLYPH } from "../../icons/glyph-registry.js";
+import { useDisclosure } from "../../use-disclosure.js";
 import { ANNOUNCE, announce } from "../announcer/announcer.js";
+import { Tooltip } from "../tooltip/hint.js";
+import { TooltipPill } from "../tooltip/tooltip.js";
 
 const COPIED_MS = 1600;
 
-const SWAP_MS = 300;
-
-type Line = { id: string; node: ReactNode };
-
-function Swap({ id, children }: { id: string; children: ReactNode }): React.JSX.Element {
-  const last = useRef<Line>({ id, node: children });
-  const [shownId, setShownId] = useState(id);
-  const [out, setOut] = useState<Line | null>(null);
-
-  if (shownId !== id) {
-    setShownId(id);
-    setOut(last.current);
-  }
-
-  last.current = { id, node: children };
-  useEffect(() => {
-    if (!out) return undefined;
-    const timer = window.setTimeout(() => setOut(null), SWAP_MS);
-
-    return () => window.clearTimeout(timer);
-  }, [out]);
-
-  return (
-    <span className="ui-ma__swap">
-      {out && (
-        <span key={`out-${out.id}`} className="ui-ma__swap-item" data-out="" aria-hidden="true">
-          {out.node}
-        </span>
-      )}
-      <span key={id} className="ui-ma__swap-item">
-        {children}
-      </span>
-    </span>
-  );
-}
-
 const Glyph = ({ d }: { d: string }) => (
-  <svg viewBox="0 0 24 24" className="ui-ma__glyph" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="ui-ma__glyph" aria-hidden="true">
     <path d={d} />
   </svg>
 );
 
 const icons = {
-  copy: "M9 9.5A1.5 1.5 0 0 1 10.5 8h8A1.5 1.5 0 0 1 20 9.5v9a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 9 18.5zM15 8V5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H9",
-  check: "M5.5 12.5l4.2 4.2L18.5 7.8",
+  copy: "M5.5 2A1.5 1.5 0 0 0 4 3.5V4h5A3 3 0 0 1 12 7v5h.5a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 12.5 2h-7ZM3.5 5A1.5 1.5 0 0 0 2 6.5v6A1.5 1.5 0 0 0 3.5 14H9a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 9 5H3.5Z",
+  check:
+    "M1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0Zm8.9-1.2a.5.5 0 0 0-.8-.6L7.44 9.23 6.35 8.15a.5.5 0 1 0-.7.7l1.5 1.5a.5.5 0 0 0 .76-.06l2.5-3.5Z",
   thumb:
-    "M7.5 10.5v9M7.5 10.5l3.3-6a1.8 1.8 0 0 1 3.3 1.2l-.6 3.8H18a2 2 0 0 1 2 2.3l-1.2 6.4a2 2 0 0 1-2 1.8H5a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z",
+    "M4.5 7v6.5H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h1.5Zm1 6.5h5.95a1.5 1.5 0 0 0 1.47-1.2l.86-4.3A1.5 1.5 0 0 0 12.31 6.2H9.5l.42-2.08A1.4 1.4 0 0 0 7.3 3.1L5.5 6.8v6.7Z",
 };
 
 export function MessageActions({
@@ -127,11 +96,11 @@ export function MessageActions({
 
 export interface MessageActionButtonProps {
   label: string;
-  tip?: string | undefined;
+  tip?: string | null | undefined;
   pressed?: boolean | undefined;
   disabled?: boolean | undefined;
-  flash?: boolean | undefined;
   done?: boolean | undefined;
+  failed?: boolean | undefined;
   ref?: Ref<HTMLButtonElement> | undefined;
   onClick: MouseEventHandler<HTMLButtonElement>;
   "aria-haspopup"?: "menu" | "dialog" | undefined;
@@ -145,33 +114,30 @@ export function MessageActionButton({
   tip = label,
   pressed,
   disabled = false,
-  flash = false,
   done = false,
+  failed = false,
   ref,
   onClick,
   children,
   ...popup
 }: MessageActionButtonProps): React.JSX.Element {
   return (
-    <span className="ui-ma__item" data-flash={flash ? "" : undefined}>
+    <Tooltip label={tip ?? undefined}>
       <button
         ref={ref}
         type="button"
         className="ui-ma__btn"
         aria-label={label}
-        aria-description={tip === label || flash ? undefined : tip}
         aria-pressed={pressed}
         aria-disabled={disabled || undefined}
         data-done={done ? "" : undefined}
+        data-failed={failed ? "" : undefined}
         onClick={disabled ? undefined : onClick}
         {...popup}
       >
         <span className="ui-ma__icon">{children}</span>
       </button>
-      <span className={`ui-ma__tip ${REPLAY_PRIVATE}`} aria-hidden="true">
-        <Swap id={tip}>{tip}</Swap>
-      </span>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -182,6 +148,11 @@ const COPY_ANSWER = {
 
 type CopyAnswer = (typeof COPY_ANSWER)[keyof typeof COPY_ANSWER];
 
+interface Answered {
+  readonly words: CopyAnswer;
+  readonly anchor: HTMLElement;
+}
+
 export function CopyMessageButton({
   text,
   copy: write,
@@ -189,46 +160,70 @@ export function CopyMessageButton({
   text: string;
   copy: (text: string) => Promise<void>;
 }): React.JSX.Element {
-  const [answer, setAnswer] = useState<{ readonly words: CopyAnswer } | undefined>(undefined);
+  const id = useId();
+  const [answer, setAnswer] = useState<Answered | undefined>(undefined);
+  const [answering, setAnswering] = useState(false);
+  const pill = useDisclosure(answering);
   useEffect(() => {
     if (!answer) return undefined;
-    const t = window.setTimeout(() => setAnswer(undefined), COPIED_MS);
+    const t = window.setTimeout(() => setAnswering(false), COPIED_MS);
 
     return () => window.clearTimeout(t);
   }, [answer]);
 
-  const copy = () => {
+  const say = (answered: Answered) => {
+    setAnswer(answered);
+    setAnswering(true);
+  };
+
+  const copy = (anchor: HTMLElement) => {
     write(text).then(
       () => {
-        setAnswer({ words: COPY_ANSWER.COPIED });
+        say({ words: COPY_ANSWER.COPIED, anchor });
         announce(ANNOUNCE.POLITE, COPY_ANSWER.COPIED);
       },
       () => {
-        setAnswer({ words: COPY_ANSWER.FAILED });
+        say({ words: COPY_ANSWER.FAILED, anchor });
         announce(ANNOUNCE.ALERT, COPY_ANSWER.FAILED);
       },
     );
   };
 
-  const copied = answer?.words === COPY_ANSWER.COPIED;
+  const copied = answering && answer?.words === COPY_ANSWER.COPIED;
+  const failed = answering && answer?.words === COPY_ANSWER.FAILED;
 
   return (
-    <MessageActionButton
-      label="Copy message"
-      tip={answer?.words ?? "Copy"}
-      flash={answer !== undefined}
-      done={copied}
-      onClick={copy}
-    >
-      <span className="ui-ma__morph">
-        <span className="ui-ma__layer" data-on={copied ? undefined : ""}>
-          <Glyph d={icons.copy} />
+    <>
+      <MessageActionButton
+        label="Copy message"
+        tip={pill.mounted ? null : "Copy"}
+        done={copied}
+        failed={failed}
+        onClick={(event) => copy(event.currentTarget)}
+      >
+        <span className="ui-ma__morph">
+          <span className="ui-ma__layer" data-on={answering ? undefined : ""}>
+            <Glyph d={icons.copy} />
+          </span>
+          <span className="ui-ma__layer" data-on={copied ? "" : undefined}>
+            <Glyph d={icons.check} />
+          </span>
+          <span className="ui-ma__layer" data-on={failed ? "" : undefined}>
+            <GLYPH.FAILED />
+          </span>
         </span>
-        <span className="ui-ma__layer ui-ma__layer--check" data-on={copied ? "" : undefined}>
-          <Glyph d={icons.check} />
-        </span>
-      </span>
-    </MessageActionButton>
+      </MessageActionButton>
+      {pill.mounted && answer?.anchor.isConnected ? (
+        <TooltipPill
+          id={id}
+          ref={pill.ref}
+          anchor={answer.anchor}
+          leaving={pill.leaving}
+          label={answer.words}
+          fixedCopy
+        />
+      ) : null}
+    </>
   );
 }
 

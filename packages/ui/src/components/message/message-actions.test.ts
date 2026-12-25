@@ -53,7 +53,7 @@ function drawCopy(copy: (text: string) => Promise<void>): HTMLButtonElement | nu
 test.each([
   ["lands", SAID.COPIED, () => Promise.resolve()],
   ["is refused", SAID.FAILED, () => Promise.reject(new Error("refused"))],
-])("a copy that %s says %s, then offers Copy again", async (_, said, write) => {
+])("a copy that %s says %s beside the button, then stops", async (_, said, write) => {
   const copy = vi.fn(write);
   const button = drawCopy(copy);
   await act(async () => button?.click());
@@ -62,10 +62,10 @@ test.each([
   expect(
     host.querySelector(said === SAID.COPIED ? "[role=status]" : "[role=alert]")?.textContent,
   ).toBe(said);
-  act(() => vi.advanceTimersByTime(3000));
+  expect(document.querySelector("[role=tooltip]")?.textContent).toBe(said);
   act(() => vi.advanceTimersByTime(3000));
 
-  expect(host.querySelector('[role="group"]')?.textContent).toBe("Copy");
+  expect(document.querySelector("[role=tooltip]")).toBeNull();
 });
 
 test("a disabled action keeps its place in the tab order, says why, and takes no press", () => {
@@ -86,5 +86,7 @@ test("a disabled action keeps its place in the tab order, says why, and takes no
 
   expect(onClick).not.toHaveBeenCalled();
   expect(button?.disabled).toBe(false);
-  expect(button?.getAttribute("aria-description")).toBe("Fork: Ada's Mac is offline");
+  expect(document.getElementById(button?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+    "Fork: Ada's Mac is offline",
+  );
 });
