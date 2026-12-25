@@ -7,6 +7,7 @@ export const USAGE_LIMIT_AGENT = {
   CODEX: "Codex",
   CURSOR: "Cursor",
   GEMINI: "Gemini",
+  GROK_BUILD: "Grok Build",
 } as const;
 
 export type UsageLimitAgent = (typeof USAGE_LIMIT_AGENT)[keyof typeof USAGE_LIMIT_AGENT];

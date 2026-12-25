@@ -157,7 +157,7 @@ import {
   type AccountKeyRows,
   AgentApiKeyUnreadable,
   AgentCredentialMissing,
-  accountFastOffer,
+  accountOffer,
   agentMachineChoice,
   LocalAgentRefused,
   localAgentRuntimeChoice,
@@ -309,7 +309,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     { concurrency: READ_CONCURRENCY },
   );
 
-  const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, workspaceId, keys));
+  const accountOffered = yield* hostedStoreOrUnavailable(accountOffer(userId, workspaceId, keys));
 
   const cursorRead = cursorWanted(preferences?.agent);
 
@@ -317,7 +317,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     ? yield* (yield* CursorModelCatalog).forAccount(userId, workspaceId)
     : [];
 
-  const accountListed = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
+  const accountListed = withCursorModels(offeredToAccount(read, accountOffered), cursorModels);
   const listed = persistent ? accountListed : withoutPersistent(accountListed);
 
   const offered = yield* hostedStoreOrUnavailable(

@@ -30,6 +30,7 @@ const RUNTIME_COMPACTS_AT = {
   [CONVERSATION_RUNTIME.CODEX]: COMPACTS_AT.SHARE,
   [CONVERSATION_RUNTIME.CURSOR]: COMPACTS_AT.SHARE,
   [CONVERSATION_RUNTIME.GEMINI]: COMPACTS_AT.SHARE,
+  [CONVERSATION_RUNTIME.GROK_BUILD]: COMPACTS_AT.SHARE,
 } as const satisfies Record<ConversationRuntime, (windowTokens: number) => number>;
 
 function compactionThresholdOf(windowTokens: number, runtime: ConversationRuntime): number {

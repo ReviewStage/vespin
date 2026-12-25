@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
@@ -32,6 +33,7 @@ import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
@@ -55,6 +57,13 @@ const SOL: CatalogModel = {
   name: "GPT-6.1 Sol",
   provider: MODEL_PROVIDER.OPENAI,
   efforts: ["low", "high"],
+};
+
+const GROK: CatalogModel = {
+  id: "xai/grok-build",
+  name: "Grok Build",
+  provider: MODEL_PROVIDER.XAI,
+  efforts: ["default"],
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -98,7 +107,7 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, noHostedEnvironment),
       noNetwork,
-      modelCatalogOf([OPUS, OPUS_FAST, SOL]),
+      modelCatalogOf([OPUS, OPUS_FAST, SOL, GROK]),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       ANALYTICS.layer,
     );
@@ -186,6 +195,37 @@ it.layer(getTestDB())("a member's working style in each of their workspaces", (i
           HOSTED_HTTP_STATUS.NOT_FOUND,
         );
       }),
+  );
+});
+
+it.layer(getTestDB())("a default agent on Grok", (it) => {
+  it.effect("is kept only in a workspace with Grok Build on, whatever the home workspace has", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      const home = yield* openWorkspace(owner);
+      yield* connectAgentApiKeys(owner);
+      yield* TestClock.adjust("1 second");
+      const second = yield* openWorkspace(owner);
+      const agent = { model: GROK.id, effort: "default" };
+
+      const turn = (organizationId: string, on: boolean) =>
+        setWorkspaceExperiment({
+          organizationId,
+          experiment: EXPERIMENT.GROK_BUILD,
+          on,
+          by: owner,
+        });
+
+      const save = Effect.suspend(() =>
+        Effect.map(ask(request(owner, { workspaceId: second, agent })), ({ status }) => status),
+      );
+
+      yield* turn(home, true);
+      assert.equal(yield* save, HOSTED_HTTP_STATUS.BAD_REQUEST);
+      yield* turn(home, false);
+      yield* turn(second, true);
+      assert.equal(yield* save, HOSTED_HTTP_STATUS.OK);
+    }),
   );
 });
 

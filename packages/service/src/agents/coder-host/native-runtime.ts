@@ -7,6 +7,7 @@ export const NATIVE_SESSION_PREFIX = {
   [CONVERSATION_RUNTIME.CODEX]: "codex-",
   [CONVERSATION_RUNTIME.CURSOR]: "cursor-",
   [CONVERSATION_RUNTIME.GEMINI]: "gemini-",
+  [CONVERSATION_RUNTIME.GROK_BUILD]: "grok-build-",
 } as const satisfies Record<NativeRuntime, string>;
 
 const NATIVE_SESSION_PREFIX_BEFORE_RENAME = {
@@ -31,7 +32,8 @@ export function harnessOf(runtime: ConversationRuntime | undefined): NativeRunti
   return runtime === CONVERSATION_RUNTIME.CLAUDE_CODE ||
     runtime === CONVERSATION_RUNTIME.CODEX ||
     runtime === CONVERSATION_RUNTIME.CURSOR ||
-    runtime === CONVERSATION_RUNTIME.GEMINI
+    runtime === CONVERSATION_RUNTIME.GEMINI ||
+    runtime === CONVERSATION_RUNTIME.GROK_BUILD
     ? runtime
     : undefined;
 }
