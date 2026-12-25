@@ -10,11 +10,19 @@ import type { AppHostRead, AppManagerChat } from "@repo/host/app-state";
 import { HOST_ACTS } from "@repo/host/contract";
 import { ACT } from "@repo/sync";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import {
+  installPanelSpanRecorder,
+  PANEL_SPAN,
+  type PanelSpan,
+  PRESS_PAGE,
+  PRESS_PAGE_ATTRIBUTE,
+} from "../panel-spans.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
+import { fakeEventTiming, paintTimed, pressRow } from "../testing/row-press-timing.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
@@ -75,7 +83,15 @@ const TASK_IDS = [
   "0e3c8c61-5f40-4fad-ad88-8b6e9c405d43",
   "1f4d9d72-6051-40be-be99-9c7fad516e54",
   "2a5eae83-7162-41cf-cfaa-ad80be627f65",
+  "3b6fbf94-8273-42d0-90bb-be91cf738076",
+  "4c70c0a5-9384-43e1-81cc-cfa2d0849187",
 ] as const;
+
+const PAGES_HELD = 8;
+
+function titlesOf(taskIds: readonly string[]): readonly string[] {
+  return taskIds.map((_, at) => `Task ${String(at + 1)}`);
+}
 
 function said(seq: number): ManagerChatLiveMessage {
   return {
@@ -241,11 +257,11 @@ test("a kept agent page that task pages push out writes nothing for its agent as
   await visit(`/${ACME.slug}/task/${TASK_IDS[0]}`);
   const letGo = sent.length;
 
-  for (const taskId of TASK_IDS.slice(1, 3)) await visit(`/${ACME.slug}/task/${taskId}`);
+  for (const taskId of TASK_IDS.slice(1, PAGES_HELD)) await visit(`/${ACME.slug}/task/${taskId}`);
 
   expect(writesNaming(sent.slice(letGo), MANAGER.id)).toEqual([]);
-  expect(pageOnScreen()).toEqual(["Task 3"]);
-  expect(pagesOutOfReach()).toEqual(["Task 1", "Task 2"]);
+  expect(pageOnScreen()).toEqual([`Task ${String(PAGES_HELD)}`]);
+  expect(pagesOutOfReach()).toEqual(titlesOf(TASK_IDS.slice(0, PAGES_HELD - 1)));
 });
 
 test("a kept agent page whose place goes to another agent writes nothing for the agent it held", async () => {
@@ -254,7 +270,9 @@ test("a kept agent page whose place goes to another agent writes nothing for the
 
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
 
-  for (const taskId of TASK_IDS.slice(0, 2)) await visit(`/${ACME.slug}/task/${taskId}`);
+  const tasks = TASK_IDS.slice(0, PAGES_HELD - 1);
+
+  for (const taskId of tasks) await visit(`/${ACME.slug}/task/${taskId}`);
 
   const letGo = sent.length;
   await visit(`/${ACME.slug}/agent/${SECOND_MANAGER.id}`);
@@ -262,5 +280,29 @@ test("a kept agent page whose place goes to another agent writes nothing for the
   expect(writesNaming(sent.slice(letGo), MANAGER.id)).toEqual([]);
   expect(writesNaming(sent.slice(letGo), SECOND_MANAGER.id)).not.toEqual([]);
   expect(pageOnScreen()).toEqual(["Support manager"]);
-  expect(pagesOutOfReach()).toEqual(["Task 1", "Task 2"]);
+  expect(pagesOutOfReach()).toEqual(titlesOf(tasks));
+});
+
+test("a row press says whether its page was held or built, and nothing where the page did not change", async () => {
+  fakeEventTiming();
+  const spans: PanelSpan[] = [];
+  onTestFinished(installPanelSpanRecorder((span) => spans.push(span)));
+  const visit = await drawApp([]);
+
+  const press = async (address: string) => {
+    const startTime = performance.now();
+    pressRow(startTime);
+    await visit(address);
+    paintTimed({ startTime, processingEnd: performance.now() });
+    const pressed = spans.findLast((span) => span.name === PANEL_SPAN.ROW_PRESS);
+
+    return pressed?.attributes()[PRESS_PAGE_ATTRIBUTE];
+  };
+
+  const [first, second] = TASK_IDS.map((id) => `/${ACME.slug}/task/${id}`);
+
+  expect(await press(first ?? "")).toBe(PRESS_PAGE.COLD);
+  expect(await press(second ?? "")).toBe(PRESS_PAGE.COLD);
+  expect(await press(first ?? "")).toBe(PRESS_PAGE.HELD);
+  expect(await press(`/${ACME.slug}/drafts`)).toBeUndefined();
 });

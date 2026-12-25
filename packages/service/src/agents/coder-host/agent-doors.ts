@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   hasRepository,
@@ -44,8 +45,8 @@ import {
   runLookAtThreadPicture,
 } from "../../tasks/picture-look.js";
 import {
-  type AnswerReach,
-  agentAnswerReach,
+  type AgentViewer,
+  agentViewer,
   holderRefusal,
   SIDE_USE,
   taskWriteRefusal,
@@ -115,7 +116,7 @@ function agentTaskOf(
     if (Result.isFailure(named)) return named;
 
     const task = Option.filter(
-      yield* readTaskHeader(admitted.caller, named.success),
+      yield* readTaskHeader(yield* memberDb(admitted.caller), named.success),
       (header) => header.workspaceId === agent.organizationId,
     );
 
@@ -146,8 +147,7 @@ export function runAgentEditDescription(
     if (Result.isFailure(task)) return descriptionEditRejected(task.failure);
 
     const shut = yield* taskWriteRefusal(
-      agentAnswerReach(found.success),
-      admitted.caller,
+      agentViewer(found.success),
       task.success,
       DESCRIPTION_EDIT_REFUSAL.NO_TASK,
     );
@@ -170,15 +170,14 @@ function lookInThread(
   named: InboxAttachmentRef,
 ): InboxStoreEffect<PictureLookResult> {
   return Effect.gen(function* () {
-    const home = yield* readInboxItemHome(agent.userId, named.itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(agent.userId), named.itemId);
 
     if (Option.isNone(home) || home.value.workspaceId !== agent.organizationId) {
       return pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE);
     }
 
     const hidden = yield* holderRefusal(
-      agentAnswerReach(agent),
-      agent.userId,
+      agentViewer(agent),
       { taskId: null, agentId: home.value.agentId },
       SIDE_USE.READ,
       PICTURE_LOOK_REFUSAL.ELSEWHERE,
@@ -235,8 +234,7 @@ export function runAgentLookAtPicture(
     if (Result.isFailure(task)) return pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE);
 
     const hidden = yield* holderRefusal(
-      agentAnswerReach(found.success),
-      admitted.caller,
+      agentViewer(found.success),
       { taskId: task.success, agentId: null },
       SIDE_USE.READ,
       PICTURE_LOOK_REFUSAL.ELSEWHERE,
@@ -324,10 +322,10 @@ export function runAgentComment(
     } as const;
 
     const workspaceId = found.success.organizationId;
-    const reach: AnswerReach = agentAnswerReach(found.success);
+    const viewer: AgentViewer = agentViewer(found.success);
 
     if (named.success === undefined) {
-      const answered = yield* runCommentTool(name, { workspaceId, writer, reach }, input);
+      const answered = yield* runCommentTool(name, { workspaceId, writer, viewer }, input);
 
       const mediaReply =
         name === AGENT_TOOL.REPLY_TO_COMMENT
@@ -347,7 +345,7 @@ export function runAgentComment(
         const { mediaId, thread: threadId } = mediaReply;
 
         yield* Effect.gen(function* () {
-          const holder = yield* readCommentThreadHolder(admitted.caller, threadId);
+          const holder = yield* readCommentThreadHolder(yield* memberDb(admitted.caller), threadId);
 
           if (
             Option.isNone(holder) ||
@@ -372,7 +370,7 @@ export function runAgentComment(
           const href = linkOf(place, step);
 
           const inReplyTo = Option.getOrUndefined(
-            yield* readPictureChatThread(admitted.caller, manager.id, mediaId),
+            yield* readPictureChatThread(yield* memberDb(admitted.caller), manager.id, mediaId),
           );
 
           yield* writeManagerSaid(manager, {
@@ -395,8 +393,7 @@ export function runAgentComment(
     if (Result.isFailure(task)) return commentToolRejected(task.failure);
 
     const shut = yield* holderRefusal(
-      reach,
-      admitted.caller,
+      viewer,
       { taskId: task.success, agentId: null },
       name === AGENT_TOOL.READ_COMMENTS ? SIDE_USE.READ : SIDE_USE.WRITE,
       COMMENT_TOOL_REFUSAL.NO_TASK,
@@ -422,8 +419,8 @@ export function runAgentShowPage(
     if (Result.isFailure(found)) return showPageRejected(found.failure);
     const { id: agentId, taskId } = found.success;
     const home = taskId === null ? agentPageOwner(agentId) : taskPageOwner(taskId);
-    const reach = agentAnswerReach(found.success);
-    const binding = { userId: admitted.target.userId, home, reach, sandbox };
+    const viewer = agentViewer(found.success);
+    const binding = { userId: admitted.target.userId, home, viewer, sandbox };
 
     return yield* runShowPage(binding, input, {
       kind: PAGE_SHOWER.AGENT,

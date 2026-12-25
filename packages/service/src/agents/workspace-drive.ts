@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import { type AgentWithoutText, hasRepository } from "@repo/database/models/agent-store";
 import {
   type BaseDriveWorkspace,
   workspaceDriveOwner,
@@ -285,7 +285,7 @@ const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (
 });
 
 export const startedTurnDriveBuilt = Effect.fn("web/startedTurnDriveBuilt")(function* (
-  agent: Agent,
+  agent: AgentWithoutText,
 ) {
   const seeding = hasRepository(agent) || agent.kind === AGENT_KIND.MANAGER;
 

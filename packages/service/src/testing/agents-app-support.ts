@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText } from "@repo/database/models/task-store";
@@ -758,7 +759,7 @@ export const openTask = (
     yield* connectAgentApiKeys(owner);
     yield* connectAgentApiKeys(other);
 
-    yield* saveDescriptionText(owner, task.id, SAVED);
+    yield* saveDescriptionText(yield* memberDb(owner), task.id, SAVED);
     const installation = freshInstallation();
     assert.equal(
       yield* connectWorkspaceGitHub(task.workspaceId, installation),

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   agentQueueNow,
   pauseAgentQueue,
@@ -36,7 +37,7 @@ import {
   recordSlackAgentThread,
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
-import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -51,6 +52,7 @@ import {
   madeChiefOfStaffInPlace,
   openWorkspace,
   startTask,
+  updateTask,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
@@ -371,7 +373,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           repository: RELAY_FULL_NAME,
         });
 
-        yield* saveDescriptionText(owner, second.id, SAVED);
+        yield* saveDescriptionText(yield* memberDb(owner), second.id, SAVED);
         const secondAgent = (yield* startedAgent(owner, second.id, ask)).agent;
 
         const onSecond = (value: ThreadPost) =>
@@ -382,7 +384,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.ok(Result.isSuccess(settled));
         assert.ok(
           Option.isSome(
-            yield* answerInboxAsk(owner, settled.success.id, {
+            yield* answerInboxAsk(yield* memberDb(owner), settled.success.id, {
               answers: { ask: openAskOf(settled.success), reply: INBOX_REPLY.ANSWERED },
               text: "Done.",
               clientKey: randomUUID(),
@@ -878,7 +880,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         .set({ kind: AGENT_KIND.MANAGER })
         .where(eq(agentTable.id, agent.id));
 
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: agent.id,
         id: "a1b2c3d4",
         clientKey: randomUUID(),
@@ -915,7 +917,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       });
 
       assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-      const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+      const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
       const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
       assert.ok(said !== undefined, JSON.stringify(thread));
 
@@ -1069,7 +1071,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const asked = yield* post({ ...CONNECT_GMAIL, needsReply: true });
         assert.ok(Result.isSuccess(asked));
         const itemId = asked.success.id;
-        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
         const services = yield* run(Effect.context<WebServices>());
 
         const answer = {
@@ -1081,9 +1083,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         };
 
         const sent = Effect.provideContext(
-          answeredAsMember(storeWriter({ tools: CODER_TOOL_SET }), owner, itemId, answer).pipe(
-            Effect.ignore,
-          ),
+          answeredAsMember(
+            storeWriter({ tools: CODER_TOOL_SET }),
+            yield* memberDb(owner),
+            itemId,
+            answer,
+          ).pipe(Effect.ignore),
           Context.omit(NativeAgentSessions)(services),
         );
 
@@ -1218,7 +1223,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           text: "",
           clientKey: randomUUID(),
           answers: {
-            ask: Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id,
+            ask: Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id,
             reply: INBOX_REPLY.APPROVED,
           },
         });
@@ -1297,7 +1302,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const pressedSubject = randomUUID();
         const pressedItem = yield* proposed(PROPOSAL_SETUP_KEY.AUTOMATION, pressedSubject);
-        const askId = Option.getOrThrow(yield* readOpenAsk(owner, pressedItem)).id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), pressedItem)).id;
 
         const pressed = yield* message(pressedItem, {
           text: "",
@@ -1316,7 +1321,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           text: "",
           clientKey: randomUUID(),
           answers: {
-            ask: Option.getOrThrow(yield* readOpenAsk(owner, webhookItem)).id,
+            ask: Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), webhookItem)).id,
             reply: INBOX_REPLY.APPROVED,
           },
         });
@@ -1446,7 +1451,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const asked = yield* askedOnManagerChat(fakeAgentSessions());
       const { owner, agent, post, read } = asked;
 
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: agent.id,
         id: "b2c3d4e5",
         clientKey: randomUUID(),
@@ -1640,7 +1645,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const closed = yield* ask(new Request(closing, { headers }));
 
         assert.equal(closed.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(closed.body));
-        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
         const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
         assert.ok(said !== undefined, JSON.stringify(thread));
 
@@ -1657,7 +1662,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
 
         yield* post(APP_ICON_ASK);
-        const asked = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const asked = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
         assert.deepEqual(
           asked.filter((message) => message.id === said.id),
           [],
@@ -1686,7 +1691,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
         yield* ask(new Request(closing, { headers }));
 
-        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const thread = yield* readManagerChatThread(yield* memberDb(owner), agent.id, "a1b2c3d4");
         const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
         assert.ok(said !== undefined, JSON.stringify(thread));
 
@@ -1709,7 +1714,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const answers = { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] };
         const resolved = yield* standing;
 
-        const undone = yield* editInboxMessage(owner, {
+        const undone = yield* editInboxMessage(yield* memberDb(owner), {
           agentId: agent.id,
           messageId: said.inboxMessageId ?? "",
           text: "",
@@ -1768,7 +1773,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
       const { organizationId } = Option.getOrThrow(yield* readAgent(owner, agent.id));
       const thread = { organizationId, channelId: "C0001", threadTs: "1700000000.000100" };
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: agent.id,
         id: "f0f0f0f0",
         clientKey: randomUUID(),
@@ -1973,7 +1978,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
 
         assert.equal(withdrawn.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(withdrawn));
-        const thread = yield* readManagerChatThread(owner, agent.id, APP_ICON_ASK.key);
+
+        const thread = yield* readManagerChatThread(
+          yield* memberDb(owner),
+          agent.id,
+          APP_ICON_ASK.key,
+        );
 
         assert.deepEqual(
           thread.map((message) => ({
@@ -2334,7 +2344,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         .where(eq(inboxItem.agentId, manager.id));
 
       const itemId = items[0]?.id ?? assert.fail("no card was posted");
-      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+      const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
 
       const pressed = yield* message(itemId, {
         text: "",
@@ -2348,7 +2358,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         {
           pressed: pressed.status === HOSTED_HTTP_STATUS.OK,
           value: yield* settingNow(row.key),
-          open: Option.isSome(yield* readOpenAsk(owner, itemId)),
+          open: Option.isSome(yield* readOpenAsk(yield* memberDb(owner), itemId)),
           heard,
         },
         row.taken
@@ -2370,7 +2380,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         .where(eq(inboxItem.agentId, manager.id));
 
       const itemId = items[0]?.id ?? assert.fail("no card was posted");
-      const { ask } = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+      const { ask } = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
 
       assert.deepEqual(ask.type === INBOX_ASK.SETUP ? ask.destination : undefined, {
         page: "environment",
@@ -2421,7 +2431,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         .where(eq(inboxItem.agentId, manager.id));
 
       const itemId = items[0]?.id ?? assert.fail("no card was posted");
-      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+      const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
       yield* queueAgentMessage(owner, manager.id, { id: randomUUID(), text: "Then tidy up." });
       yield* pauseAgentQueue(manager.id, QUEUE_PAUSE.STOPPED);
       const pausedBefore = (yield* agentQueueNow(manager.id)).paused?.because;
@@ -2608,7 +2618,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxItem.agentId, manager.id));
 
         const itemId = items[0]?.id ?? assert.fail("no card was posted");
-        const open = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+        const open = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
         assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
         const subject = open.ask.subject;
         const before = Option.isSome(yield* readAutomation(owner, subject));
@@ -2666,7 +2676,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxItem.agentId, manager.id));
 
         const managerCard = cards.find((card) => card.id !== itemId) ?? assert.fail("no card");
-        const asked = Option.getOrThrow(yield* readOpenAsk(owner, managerCard.id)).ask;
+
+        const asked = Option.getOrThrow(
+          yield* readOpenAsk(yield* memberDb(owner), managerCard.id),
+        ).ask;
+
         assert.ok(asked.type === INBOX_ASK.SETUP);
 
         assert.deepEqual(
@@ -2713,7 +2727,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
               );
 
             const itemId = cards[0]?.id ?? assert.fail("no card was posted");
-            const open = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+            const open = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
             assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
 
             return { itemId, askId: open.id, subject: open.ask.subject, asked: open.ask };
@@ -2805,7 +2819,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxItem.agentId, manager.id));
 
         const itemId = items[0]?.id ?? assert.fail("no card was posted");
-        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
 
         const pressed = yield* message(itemId, {
           text: "",
@@ -3034,7 +3048,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxItem.agentId, manager.id));
 
         const itemId = items[0]?.id ?? assert.fail("no confirm card was posted");
-        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId)).id;
 
         const approved = yield* message(itemId, {
           text: "",

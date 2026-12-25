@@ -1,45 +1,49 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { readTaskHeader } from "@repo/database/models/task-store";
-import { taskReachedByJoin } from "@repo/database/models/workspace-store";
+import type { ScopedQueries } from "@repo/database/core/scoped-db";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member, oauthClient, user } from "@repo/database/schemas/auth";
+import { oauthClient, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
-import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
-import {
-  agentSync,
-  descriptionRevisionSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  managerMemberSync,
-  memberSync,
-  taskSync,
-  userSync,
-} from "@repo/database/sync/tables";
-import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
+import { agentSync, descriptionRevisionSync, userSync } from "@repo/database/sync/tables";
+import { hostedOperations } from "@repo/features/contract";
+import { revisionsOf, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import { DESCRIPTION_HISTORY_BOUNDS } from "@repo/features/task-wire";
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
-import { lostTask, TASK_ADMISSION_TABLES } from "./task-reach.js";
+import { Effect } from "effect";
+import { pathUuid } from "../../http/http-effect.js";
+import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { serve } from "../serve.js";
 
 const restored = alias(descriptionRevision, "restored");
 
-function revisionsStatement(userId: string, taskId: string, narrowed?: SQL) {
+function newestSeqs(taskId: string, before: number | undefined): SQL {
   const newest = queryBuilder
     .select({ seq: descriptionRevision.seq })
     .from(descriptionRevision)
-    .where(eq(descriptionRevision.taskId, taskId))
+    .where(
+      and(
+        eq(descriptionRevision.taskId, taskId),
+        before === undefined ? undefined : lt(descriptionRevision.seq, before),
+      ),
+    )
     .orderBy(desc(descriptionRevision.seq))
     .limit(DESCRIPTION_HISTORY_BOUNDS.PAGE + 1);
 
+  return inArray(descriptionRevision.seq, newest);
+}
+
+function revisionsStatement(
+  db: ScopedQueries,
+  taskId: string,
+  { ordered, narrowed }: { readonly ordered: boolean; readonly narrowed: SQL },
+) {
   return liveRowsStatement(
     TASK_HISTORY_READ.parts.revisions,
     {
-      ordered: false,
+      ordered,
       columns: {
         seq: descriptionRevision.seq,
         actor: descriptionRevision.actor,
@@ -64,11 +68,11 @@ function revisionsStatement(userId: string, taskId: string, narrowed?: SQL) {
       },
     },
     (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(descriptionRevision)
-        .innerJoin(task, eq(task.id, descriptionRevision.taskId))
-        .innerJoin(member, taskReachedByJoin(userId))
+      db
+        .selectDescriptionRevisions(
+          selection,
+          and(eq(descriptionRevision.taskId, taskId), narrowed),
+        )
         .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
         .leftJoin(user, eq(user.id, descriptionRevision.userId))
         .leftJoin(
@@ -77,50 +81,41 @@ function revisionsStatement(userId: string, taskId: string, narrowed?: SQL) {
             eq(restored.taskId, descriptionRevision.taskId),
             eq(restored.seq, descriptionRevision.restoredFrom),
           ),
-        )
-        .where(
-          and(
-            eq(descriptionRevision.taskId, taskId),
-            narrowed ?? inArray(descriptionRevision.seq, newest),
-          ),
         ),
   );
 }
 
-export const taskHistoryRead = bindLiveRead(TASK_HISTORY_READ, {
-  reads: [
-    descriptionRevisionSync,
-    taskSync,
-    agentSync,
-    userSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-    managerMemberSync,
-  ],
-  topics: ({ userId, id }) => [
-    [TOPIC.TASK, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
-  statements: ({ userId, id }) => ({ revisions: revisionsStatement(userId, id) }),
-  delta: {
-    whole: TASK_ADMISSION_TABLES,
-    anyTopic: [],
-    own: { revisions: { table: descriptionRevisionSync, column: descriptionRevision.seq } },
-    lost: ({ userId, id }, moved) => lostTask(userId, id, moved),
-    statements: ({ userId, id }, moved) => ({
-      revisions: revisionsStatement(
-        userId,
-        id,
-        liveKeysIn(
-          descriptionRevision.seq,
-          moved.keys(descriptionRevisionSync, descriptionRevision.seq),
-        ),
-      ),
+export const taskHistoryServed = serve(
+  hostedOperations["tasks.descriptionRevisions"],
+  TASK_HISTORY_READ,
+  (db, { input: { id, before }, moved }) =>
+    (ordered) => ({
+      revisions: revisionsStatement(db, id, {
+        ordered,
+        narrowed:
+          moved === undefined
+            ? newestSeqs(id, before)
+            : liveKeysIn(
+                descriptionRevision.seq,
+                moved.keys(descriptionRevisionSync, descriptionRevision.seq),
+              ),
+      }),
     }),
+  {
+    scope: { of: LIVE_SCOPE.TASK, id: "id" },
+    reads: [descriptionRevisionSync, agentSync, userSync],
+    topics: ({ userId, id }) => [
+      [TOPIC.TASK, id],
+      [TOPIC.ACCOUNT, userId],
+    ],
+    input: ({ id }) => ({ id }),
+    asked: (input) => Effect.map(pathUuid(input.id), (id) => ({ ...input, id })),
+    answer: (rows) => Effect.succeed(revisionsOf(rows)),
+    delta: {
+      anyTopic: [],
+      own: { revisions: { table: descriptionRevisionSync, column: descriptionRevision.seq } },
+    },
   },
-  admit: ({ userId, id }) =>
-    Effect.flatMap(hostedStoreOrUnavailable(readTaskHeader(userId, id)), (task) =>
-      Option.isNone(task) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
-    ),
-});
+);
+
+export const taskHistoryRead = taskHistoryServed.live;

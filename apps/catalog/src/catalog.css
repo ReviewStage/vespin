@@ -614,7 +614,7 @@ body {
   gap: var(--ui-control-gap);
 }
 
-.catalog-settings-key > [data-slot="input"] {
+.catalog-settings-key > .ui-tf {
   flex: 1 1 var(--ui-select-field-width);
 }
 
@@ -859,7 +859,7 @@ body {
   text-transform: none;
 }
 
-.catalog-width [data-slot="input"] {
+.catalog-width .ui-tf {
   inline-size: 10ch;
 }
 
