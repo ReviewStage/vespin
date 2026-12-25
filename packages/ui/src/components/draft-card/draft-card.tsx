@@ -107,7 +107,7 @@ export function DraftCard({
           </div>
         )}
         <div
-          className={`ui-draft-card-body ${PROSE_CLASS} px-(--ui-code-inset) py-ui-10 text-foreground whitespace-pre-wrap wrap-break-word`}
+          className={`ui-draft-card-body ${PROSE_CLASS} px-(--ui-code-inset) py-(--ui-space-10) text-foreground whitespace-pre-wrap wrap-break-word`}
         >
           <Runs runs={draft.runs} link={link} />
         </div>
