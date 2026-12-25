@@ -64,7 +64,7 @@ import { installScrollIntoView } from "./scroll-into-view.js";
 import { tasksControl } from "./tasks-control.js";
 import { type TestWindowRouter, windowRouter } from "./window-router.js";
 
-export const WORKSPACE: Workspace = {
+const WORKSPACE: Workspace = {
   id: "workspace-acme",
   name: "Acme",
   role: WORKSPACE_ROLE.MEMBER,
@@ -173,7 +173,7 @@ function carriedAgents(): readonly ListedAgent[] {
   return [...world.workspaceAgents.filter((agent) => !ids.has(agent.id)), ...live];
 }
 
-export function layStanding(): void {
+function layStanding(): void {
   host.lay();
 }
 
@@ -387,16 +387,8 @@ beforeEach(() => {
       if (request.kind === ACT_KIND.AUTOMATIONS_CREATE) {
         world.creates.push(request.payload);
 
-        const {
-          workspaceId,
-          name,
-          trigger,
-          action,
-          scope,
-          repositories,
-          archiveSuccessful,
-          preset,
-        } = request.payload;
+        const { workspaceId, name, trigger, action, scope, repositories, archiveSuccessful } =
+          request.payload;
 
         const hooked = trigger.kind === AUTOMATION_TRIGGER.WEBHOOK;
 
@@ -408,8 +400,6 @@ beforeEach(() => {
           scope: scope ?? AUTOMATION_SCOPE.PERSONAL,
           repositories: repositories ?? [],
           archiveSuccessful: archiveSuccessful ?? true,
-          mine: true,
-          ...(preset === undefined ? undefined : { preset }),
           ...(hooked
             ? { webhookUrl: "https://vespin.dev/api/automations/made/webhook" }
             : undefined),

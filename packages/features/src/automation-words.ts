@@ -68,12 +68,7 @@ export function automationDeleteTitle(name: string | undefined): string {
 }
 
 export const AUTOMATION_SUGGESTION_WORDS = {
-  SUGGESTED: "Suggested automation",
-  ADD: "Add",
-  SET_UP: "Set up",
-  READY: "Ready to add",
-  NEEDS_REPOSITORY: "Needs a repository",
-  NEEDS_SENTRY: "Needs Sentry",
+  SUGGESTED: "Suggested",
   CONNECT_SENTRY: "Connect Sentry",
   ASK_SENTRY: "Ask an owner or admin to connect Sentry",
 } as const;
