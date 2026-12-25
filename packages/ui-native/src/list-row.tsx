@@ -188,7 +188,7 @@ const ROW_LINES = {
   ACCESSIBILITY: { title: 3, line: 2, wrapped: 4 },
 } as const;
 
-function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
+export function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
   return useAccessibilitySize() ? ROW_LINES.ACCESSIBILITY : ROW_LINES.STANDARD;
 }
 
@@ -219,6 +219,15 @@ export const ROW_HEAD_LOOK = {
     nest: LAYOUT_SIZE.HOME_ROW.NEST,
     rule: false,
     sidebarVertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
+  },
+  RECIPIENT: {
+    column: LEAD_COLUMN.RECIPIENT,
+    mark: MARK_SIZE.MESSAGE_FACE,
+    vertical: 0,
+    gap: SPACE_OFF_GRID.S2_5,
+    nest: undefined,
+    rule: true,
+    sidebarVertical: undefined,
   },
 } as const satisfies Record<
   string,
@@ -962,7 +971,7 @@ export function useRowSwipes(
   return swipesOf(trailing, leading, fills, inks);
 }
 
-function TitleWords({
+export function TitleWords({
   title,
   modifiers,
 }: {
