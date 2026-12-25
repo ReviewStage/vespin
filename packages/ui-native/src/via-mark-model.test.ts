@@ -21,6 +21,14 @@ test("a write an outside app made names that app with the mark Settings draws fo
     inked: true,
   });
 
+  for (const name of ["Cursor", "Grok Build"]) {
+    expect(viaLookOf({ clientId: "client-cursor", name }).mark).toEqual({
+      kind: VIA_MARK.ASSET,
+      asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.CURSOR],
+      inked: true,
+    });
+  }
+
   expect(viaLookOf({ clientId: "vespin-cli", name: "Vespin CLI" })).toEqual({
     app: "CLI",
     mark: { kind: VIA_MARK.GLYPH, glyph: GLYPH.TERMINAL },

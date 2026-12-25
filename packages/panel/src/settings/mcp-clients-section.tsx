@@ -106,9 +106,9 @@ const CONNECT_STEPS: Readonly<Record<ConnectAgent, ConnectStep>> = {
   },
   [CONNECT_AGENT.CURSOR]: {
     ...CONNECT_APP[CONNECT_AGENT.CURSOR],
-    first: `Add ${PRODUCT_NAME} to Cursor`,
-    inAgent: `Sign in to ${SERVER_NAME} from Cursor's MCP settings`,
-    install: { label: "Open in Cursor", url: cursorInstallUrl },
+    first: `Add ${PRODUCT_NAME} to Grok Build`,
+    inAgent: `Sign in to ${SERVER_NAME} from Grok Build's MCP settings`,
+    install: { label: "Open in Grok Build", url: cursorInstallUrl },
   },
   [CONNECT_AGENT.VS_CODE]: {
     ...CONNECT_APP[CONNECT_AGENT.VS_CODE],
