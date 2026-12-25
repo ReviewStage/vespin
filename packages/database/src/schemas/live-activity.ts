@@ -14,7 +14,6 @@ export const liveActivity = pgTable(
     startedAt: timestamptz("started_at"),
     sentAt: timestamptz("sent_at"),
     sentState: text("sent_state"),
-    sweptAt: timestamptz("swept_at"),
     refreshDueAt: timestamptz("refresh_due_at"),
     widgetSentAt: timestamptz("widget_sent_at"),
     widgetSentState: text("widget_sent_state"),

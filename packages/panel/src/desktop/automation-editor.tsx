@@ -115,6 +115,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CHIP_LOOK,
@@ -209,13 +210,14 @@ import { useScreenRef, useScreenSplit } from "../column-split.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
-import { confirmFailure, failureShown, unreadShown } from "../failure-report.js";
+import { confirmFailure, failureShown, refusedShown, unreadShown } from "../failure-report.js";
 import { useCreator } from "../member-directory.js";
 import type { LeaveAsk, PlaceLeave } from "../places/place-leave.js";
 import type { ProposedAutomation } from "../proposal-edit.js";
 import { FIELD_WIDTH, PickerRow } from "../settings/picker-row.js";
 import { SelectRow } from "../settings/select-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
+import { type Connect, ConnectButton } from "../settings/workspace-integrations.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { agentMenuRow, useAgentRowPlace } from "../tasks/agent-menu-row.js";
 import { agentName } from "../tasks/agent-model.js";
@@ -255,6 +257,11 @@ export interface SentryOffer {
   readonly installing: boolean;
   readonly refusal: string | undefined;
   readonly onInstall: () => void;
+}
+
+export interface SlackOffer {
+  readonly connected: boolean | undefined;
+  readonly connecting: Connect;
 }
 
 function sentryWithheld(
@@ -1214,40 +1221,21 @@ const slackEventOf = optionValue(SLACK_EVENTS);
 
 function SlackRows({
   draft,
-  slackBot,
+  connected,
   workspaceId,
-  canConnect,
   unread,
   problems,
   onDraft,
 }: {
   draft: AutomationDraft;
-  slackBot: boolean | undefined;
+  connected: boolean | undefined;
   workspaceId: string | undefined;
-  canConnect: boolean;
   unread: (() => void) | undefined;
   problems: DraftProblems;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element {
-  const install = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
   const trigger = draft.integrationTrigger;
   const channels = integrationFiltersOf(trigger).channel;
-  const refusal = install.error?.message;
-
-  const opening = useRef(false);
-
-  const connect = () => {
-    if (opening.current || workspaceId === undefined) return;
-    opening.current = true;
-    install.mutate(
-      { workspaceId },
-      {
-        onSettled: () => {
-          opening.current = false;
-        },
-      },
-    );
-  };
 
   return (
     <>
@@ -1264,38 +1252,6 @@ function SlackRows({
           )}
         />
       )}
-      {slackBot !== false ? null : (
-        <SettingsRow
-          label={SLACK_WORDS.NOT_CONNECTED}
-          description={SLACK_WORDS.NOT_CONNECTED_DETAIL}
-          error={
-            refusal === undefined
-              ? undefined
-              : {
-                  words: refusal,
-                  failure: failureShown({
-                    surface: FAILURE_SURFACE.WORKSPACE_SLACK_BOT,
-                    cause: FAILURE_CONDITION.REFUSED,
-                    refused: true,
-                  }),
-                }
-          }
-        >
-          {() =>
-            canConnect ? (
-              <Button
-                variant={BUTTON_VARIANT.PRIMARY}
-                busy={install.isPending}
-                busyLabel="Opening Slack"
-                disabled={workspaceId === undefined}
-                onClick={connect}
-              >
-                {SLACK_WORDS.CONNECT}
-              </Button>
-            ) : null
-          }
-        </SettingsRow>
-      )}
       <SelectRow
         width={CHIP_WIDTH.MIN_FIELD}
         label="Event"
@@ -1307,7 +1263,7 @@ function SlackRows({
       />
       <SlackChannelsRow
         workspaceId={workspaceId}
-        connected={slackBot}
+        connected={connected}
         values={channels ?? []}
         problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
@@ -2143,7 +2099,7 @@ function EditorForm({
   onReplayRun,
   savedAgentId,
   sentry,
-  slackBot,
+  slack,
   linear,
   followRunnerDefault,
   onTarget,
@@ -2164,7 +2120,7 @@ function EditorForm({
   onReplayRun: (runId: string) => Promise<string | undefined>;
   savedAgentId: string | null;
   sentry: SentryOffer;
-  slackBot: boolean | undefined;
+  slack: SlackOffer | undefined;
   linear: WorkspaceLinear | undefined;
   followRunnerDefault: boolean;
   onTarget: (target: AutomationTargetKind) => void;
@@ -2198,9 +2154,25 @@ function EditorForm({
 
   const promptPlaceholder = automationPromptPlaceholder(draft.target, chosenManagerName);
 
+  const connectsSlack = workspace !== undefined && managesWorkspace(workspace);
+
+  const slackConnecting =
+    slack?.connected === false && connectsSlack ? slack.connecting : undefined;
+
+  const slackMissing =
+    choice !== TRIGGER_CHOICE.SLACK || slack?.connected !== false
+      ? undefined
+      : connectsSlack
+        ? SLACK_WORDS.NOT_CONNECTED
+        : SLACK_WORDS.ASK_TO_CONNECT;
+
   const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
     ...trigger,
     icon: <FiringGlyph mark={triggerChoiceMark(trigger.value)} />,
+    tag:
+      trigger.value === TRIGGER_CHOICE.SLACK && slackConnecting !== undefined
+        ? SLACK_WORDS.CONNECT
+        : undefined,
   }));
 
   const sentryOffered =
@@ -2253,15 +2225,39 @@ function EditorForm({
         <SelectRow
           width={CHIP_WIDTH.MIN_FIELD}
           label="Type"
+          detail={
+            slackMissing === undefined ? undefined : (
+              <span className="inline-flex flex-wrap items-center gap-ui-8">
+                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.DANGER}>
+                  {slackMissing}
+                </Text>
+                {slackConnecting === undefined ? null : (
+                  <ConnectButton
+                    size={BUTTON_SIZE.COMPACT}
+                    running={slackConnecting.running}
+                    busyLabel="Opening Slack"
+                    onConnect={slackConnecting.connect}
+                  />
+                )}
+              </span>
+            )
+          }
           value={choice}
           options={triggers}
           parse={triggerChoiceOf}
           error={
-            draft.triggerKind === AUTOMATION_TRIGGER.SCHEDULE
+            refusedShown(
+              choice === TRIGGER_CHOICE.SLACK ? slackConnecting?.refusal : undefined,
+              FAILURE_SURFACE.WORKSPACE_SLACK_BOT,
+            ) ??
+            (draft.triggerKind === AUTOMATION_TRIGGER.SCHEDULE
               ? undefined
-              : inputProblem(problems[DRAFT_FIELD.SCHEDULE])
+              : inputProblem(problems[DRAFT_FIELD.SCHEDULE]))
           }
-          onChange={(picked) => onDraft(withTriggerChoice(draft, picked, followRunnerDefault))}
+          onChange={(picked) => {
+            if (picked === TRIGGER_CHOICE.SLACK) slackConnecting?.connect();
+            onDraft(withTriggerChoice(draft, picked, followRunnerDefault));
+          }}
         />
         <RevealChoice value={choice}>
           {(kind) =>
@@ -2291,9 +2287,8 @@ function EditorForm({
             ) : kind === TRIGGER_CHOICE.SLACK ? (
               <SlackRows
                 draft={draft}
-                slackBot={slackBot}
+                connected={slack?.connected}
                 workspaceId={workspace?.id}
-                canConnect={workspace !== undefined && managesWorkspace(workspace)}
                 unread={sentry.failed ? sentry.onRetry : undefined}
                 problems={problems}
                 onDraft={onDraft}
@@ -2588,7 +2583,7 @@ export function AutomationEditor({
   runsShown,
   onRuns,
   sentry,
-  slackBot,
+  slack,
   linear,
 }: {
   automation: AutomationSummary | undefined;
@@ -2609,7 +2604,7 @@ export function AutomationEditor({
   runsShown: boolean;
   onRuns: (shown: boolean) => void;
   sentry: SentryOffer;
-  slackBot: boolean | undefined;
+  slack: SlackOffer | undefined;
   linear: WorkspaceLinear | undefined;
 }): React.JSX.Element {
   const runs = useAutomationRuns(automation?.id, workspace?.id);
@@ -2913,7 +2908,7 @@ export function AutomationEditor({
             onReplayRun={replayRun}
             savedAgentId={savedAgentId}
             sentry={sentry}
-            slackBot={slackBot}
+            slack={slack}
             linear={linear}
             followRunnerDefault={followRunnerDefault}
             onTarget={chooseTarget}

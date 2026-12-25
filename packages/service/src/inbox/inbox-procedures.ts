@@ -48,7 +48,6 @@ import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { keepQuotesOfSend } from "../agents/message-quotes.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { memberSenderOf } from "../auth/caller-connection.js";
-import { clearSentDraft } from "../composer-drafts/sent-draft.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
@@ -866,16 +865,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
     }) {
       const itemId = yield* pathUuid(input.params.id);
 
-      const {
-        id,
-        text,
-        clientKey,
-        attachments = [],
-        answers,
-        revision,
-        showLinked,
-        clearsDraft,
-      } = input.body;
+      const { id, text, clientKey, attachments = [], answers, revision, showLinked } = input.body;
 
       const messaged = yield* messageAsMember(writer, context.db, itemId, {
         text,
@@ -885,16 +875,6 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         revision,
         id,
       });
-
-      if (clearsDraft !== undefined) {
-        const workspace = yield* hostedStoreOrUnavailable(
-          readVisibleAgentWorkspace(context.userId, messaged.item.agentId),
-        );
-
-        if (Option.isSome(workspace)) {
-          yield* clearSentDraft(context.userId, workspace.value, clearsDraft);
-        }
-      }
 
       yield* quotesOfThreadMessage(context.userId, itemId, {
         clientKey,

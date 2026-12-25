@@ -52,13 +52,9 @@ import {
   type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
 } from "@repo/features/agent-wire";
-import { presentedClient } from "@repo/features/client-identity";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
-import {
-  PRIVATE_PROPOSAL_API_VERSION,
-  PROPOSAL_SETUP_KEY,
-} from "@repo/features/setup-proposal-wire";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
@@ -76,7 +72,6 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { proposedPrivateTo } from "../inbox/proposal-confirms.js";
 import { settleProposalAsk } from "../inbox/setup-asks.js";
 import {
   clearThreadReminders,
@@ -543,24 +538,11 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
 
 const createManagerProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.createManager.effect(function* ({ input, context }) {
-    const client = presentedClient(context.request.headers);
-
-    const privateTo =
-      input.privateTo !== undefined ||
-      input.proposal === undefined ||
-      (client !== undefined && client.apiVersion >= PRIVATE_PROPOSAL_API_VERSION)
-        ? input.privateTo
-        : yield* proposedPrivateTo(
-            context.userId,
-            input.workspaceId,
-            input.proposal,
-            input.idempotencyKey,
-          );
-
-    const started = yield* startManager(routedSessions<TypedTurn>(context.userId), context.userId, {
-      ...input,
-      ...(privateTo === undefined ? undefined : { privateTo }),
-    });
+    const started = yield* startManager(
+      routedSessions<TypedTurn>(context.userId),
+      context.userId,
+      input,
+    );
 
     yield* settleProposalAsk(
       context.userId,

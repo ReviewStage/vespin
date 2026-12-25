@@ -34,6 +34,11 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Starts new cloud agents in ${workspace} on the default sandboxes again. Agents already on Instabox stay there.`,
   },
+  [EXPERIMENT.GROK_BUILD]: {
+    on: (workspace: string) =>
+      `Lets members in ${workspace} start agents on Grok Build, each on their own xAI API key.`,
+    off: (workspace: string) => `Stops members in ${workspace} from starting agents on Grok Build.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

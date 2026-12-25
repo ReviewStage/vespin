@@ -111,6 +111,7 @@ import {
   type ProviderKeyResetCreditParams,
   type ProviderKeySaveParams,
   type ProviderKeysAnswerView,
+  type ProviderKeysCopyParams,
   type PushDeviceDoneAnswerView,
   type PushDeviceKeyParams,
   type PushDeviceNotifyAnswerView,
@@ -286,6 +287,7 @@ import {
   providerKeyForAgentsRequestSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
+  providerKeysCopyRequestSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
   subscriptionStopAtRequestSchema,
@@ -729,6 +731,14 @@ export class HostedAgentClient {
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(providerKeySaveRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.saveProviderKey, admitted),
+    );
+  }
+
+  copyProviderKeys(
+    params: ProviderKeysCopyParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(providerKeysCopyRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.copyProviderKeys, admitted),
     );
   }
 

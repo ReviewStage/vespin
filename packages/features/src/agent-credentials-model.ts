@@ -2,7 +2,12 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
-import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
+import {
+  MODEL_PROVIDER,
+  MODEL_PROVIDERS,
+  type ModelProvider,
+  type OfferedProvider,
+} from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   apiKeyName,
@@ -28,11 +33,7 @@ import {
 import { dueText } from "./time-format.js";
 import { SIGNED_OUT_WORDS, VERB } from "./words.js";
 
-export type CredentialProvider =
-  | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
-  | typeof PROVIDER_KEY_PROVIDER.OPENAI
-  | typeof PROVIDER_KEY_PROVIDER.CURSOR
-  | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
+export type CredentialProvider = OfferedProvider;
 
 export type PlanProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
@@ -370,6 +371,15 @@ export function planProblemWords(
   return planDownWords(provider, plan);
 }
 
+export function apiKeyDetail(
+  key: Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">,
+): string | undefined {
+  return (
+    key.baseUrl ??
+    (key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`)
+  );
+}
+
 export function keyLineWords(
   provider: CredentialProvider,
   key: ProviderKeySummary,
@@ -380,9 +390,7 @@ export function keyLineWords(
   switch (key.status) {
     case PROVIDER_KEY_STATUS.VERIFIED:
     case PROVIDER_KEY_STATUS.UNVERIFIED:
-      if (key.baseUrl !== undefined) return key.baseUrl;
-
-      return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
+      return apiKeyDetail(key);
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:

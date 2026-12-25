@@ -1,10 +1,5 @@
 import type { AgentSummary } from "./agent-wire.js";
-import {
-  COMPOSER_DRAFT_PLACE,
-  type ComposerDraftPlace,
-  type ComposerDraftRow,
-  composerDraftPlaceKey,
-} from "./composer-draft-wire.js";
+import { COMPOSER_DRAFT_PLACE, type ComposerDraftPlace } from "./composer-draft-wire.js";
 import { type DraftPicks, draftHoldsPicks } from "./inbox-draft.js";
 import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
 import {
@@ -296,28 +291,6 @@ export function sortComposerDrafts<
   });
 }
 
-function cloudRowToDraft(row: ComposerDraftRow): ListedComposerDraft | undefined {
-  if (
-    row.place.kind !== COMPOSER_DRAFT_PLACE.AGENT &&
-    row.place.kind !== COMPOSER_DRAFT_PLACE.INBOX
-  ) {
-    return undefined;
-  }
-
-  return {
-    placeKey: composerDraftPlaceKey(row.place),
-    place: row.place,
-    text: row.text,
-    attachmentCount: 0,
-    choices: row.choices ?? [],
-    values: row.values ?? [],
-    ...(row.steps === null ? undefined : { steps: row.steps }),
-    ...(row.press === null ? undefined : { press: row.press }),
-    ...(row.revision === null ? undefined : { revision: row.revision }),
-    updatedAt: row.updatedAt,
-  };
-}
-
 type InboxDraftPlace = Extract<
   ComposerDraftPlace,
   { readonly kind: typeof COMPOSER_DRAFT_PLACE.INBOX }
@@ -352,52 +325,22 @@ function draftWithoutLapsedPicks(
   };
 }
 
-export function mergeWorkspaceDrafts(input: {
-  readonly workspaceId: string;
-  readonly cloud: readonly ComposerDraftRow[];
-  readonly local: readonly ListedComposerDraft[];
-  readonly clearedLocal?: ReadonlyMap<string, number> | undefined;
+export function workspaceDrafts(input: {
+  readonly drafts: readonly ListedComposerDraft[];
   readonly agentIds: ReadonlySet<string>;
-  readonly inboxItemOf?: ((place: InboxDraftPlace) => AskStanding | undefined) | undefined;
-  readonly threadAskOf?: ((place: AgentDraftPlace) => AskStanding | undefined) | undefined;
+  readonly inboxItemOf: (place: InboxDraftPlace) => AskStanding | undefined;
+  readonly threadAskOf: (place: AgentDraftPlace) => AskStanding | undefined;
 }): readonly ListedComposerDraft[] {
-  const byKey = new Map<string, ListedComposerDraft>();
-
-  for (const row of input.cloud) {
-    if (row.workspaceId !== input.workspaceId) continue;
-    const draft = cloudRowToDraft(row);
-
-    if (draft === undefined) continue;
-    const clearedAt = input.clearedLocal?.get(draft.placeKey);
-
-    if (clearedAt !== undefined && draft.updatedAt <= clearedAt) continue;
-    const prev = byKey.get(draft.placeKey);
-
-    if (prev === undefined || draft.updatedAt > prev.updatedAt) byKey.set(draft.placeKey, draft);
-  }
-
-  for (const draft of input.local) {
-    const prev = byKey.get(draft.placeKey);
-
-    if (prev === undefined || draft.updatedAt >= prev.updatedAt || draft.attachmentCount > 0) {
-      byKey.set(draft.placeKey, draft);
-    }
-  }
-
-  const kept: ListedComposerDraft[] = [];
-
-  for (const raw of byKey.values()) {
-    const draft =
-      raw.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-        ? input.inboxItemOf === undefined
-          ? raw
-          : draftWithoutLapsedPicks(raw, input.inboxItemOf(raw.place))
-        : draftWithoutLapsedPicks(raw, input.threadAskOf?.(raw.place));
-
-    if (draftHasContent(draft) && input.agentIds.has(draft.place.agentId)) {
-      kept.push(draft);
-    }
-  }
+  const kept = input.drafts
+    .map((draft) =>
+      draftWithoutLapsedPicks(
+        draft,
+        draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX
+          ? input.inboxItemOf(draft.place)
+          : input.threadAskOf(draft.place),
+      ),
+    )
+    .filter((draft) => draftHasContent(draft) && input.agentIds.has(draft.place.agentId));
 
   return sortComposerDrafts(kept);
 }

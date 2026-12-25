@@ -130,6 +130,8 @@ export const FIXTURE_STAGE = {
   SETUP_GITHUB_APPROVAL: "setup-github-approval",
   SETUP_GITHUB_HELD: "setup-github-held",
   SETUP_GITHUB: "setup-github",
+  SLACK_UNCONNECTED: "slack-unconnected",
+  SLACK_UNCONNECTED_MEMBER: "slack-unconnected-member",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -341,6 +343,35 @@ function applySetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
   });
 }
 
+function applySlackUnconnected(state: AppStateSnapshot): AppStateSnapshot {
+  const integrations = Object.entries(state[LIVE_READ.WORKSPACE_INTEGRATIONS]).map(
+    ([workspace, held]) => [
+      workspace,
+      held.rows === undefined
+        ? held
+        : { ...held, rows: { ...held.rows, slack: { configured: true } } },
+    ],
+  );
+
+  return { ...state, [LIVE_READ.WORKSPACE_INTEGRATIONS]: Object.fromEntries(integrations) };
+}
+
+function memberView<View extends TasksView>(view: View): View {
+  return {
+    ...view,
+    workspaces: view.workspaces.map((workspace) => ({
+      ...workspace,
+      role: WORKSPACE_ROLE.MEMBER,
+    })),
+  };
+}
+
+function applySlackUnconnectedMember(state: AppStateSnapshot): AppStateSnapshot {
+  const unconnected = applySlackUnconnected(state);
+
+  return { ...unconnected, tasks: memberView(unconnected.tasks) };
+}
+
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
@@ -400,6 +431,19 @@ export const FIXTURE_STAGES = {
     profiles: [RUN_PROFILE.INBOX],
     description: "Open setup on Connect GitHub, the App installed and no repository checked",
     apply: applySetupGitHub,
+  },
+  [FIXTURE_STAGE.SLACK_UNCONNECTED]: {
+    name: FIXTURE_STAGE.SLACK_UNCONNECTED,
+    profiles: [RUN_PROFILE.AUTOMATIONS_EDITOR],
+    description: "Leave the workspace's Slack unconnected, for an owner who can connect it",
+    apply: applySlackUnconnected,
+  },
+  [FIXTURE_STAGE.SLACK_UNCONNECTED_MEMBER]: {
+    name: FIXTURE_STAGE.SLACK_UNCONNECTED_MEMBER,
+    profiles: [RUN_PROFILE.AUTOMATIONS_EDITOR],
+    description: "Leave the workspace's Slack unconnected, for a member who can't connect it",
+    apply: applySlackUnconnectedMember,
+    tasksView: memberView,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 

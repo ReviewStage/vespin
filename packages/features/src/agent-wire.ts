@@ -156,6 +156,7 @@ export const NATIVE_AGENT_RUNTIMES = [
   AGENT_RUNTIME.CODEX,
   AGENT_RUNTIME.CURSOR,
   AGENT_RUNTIME.GEMINI,
+  AGENT_RUNTIME.GROK_BUILD,
 ] as const;
 
 export type NativeAgentRuntime = (typeof NATIVE_AGENT_RUNTIMES)[number];

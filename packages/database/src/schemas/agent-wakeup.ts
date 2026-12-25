@@ -1,4 +1,4 @@
-import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 
@@ -11,7 +11,6 @@ export const agentWakeupTable = pgTable(
       .references(() => agentTable.id, { onDelete: "cascade" }),
     prompt: text("prompt").notNull(),
     dueAt: timestamptz("due_at").notNull(),
-    attempts: integer("attempts").notNull().default(0),
     createdAt: createdAt(),
   },
   (table) => [

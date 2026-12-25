@@ -1920,38 +1920,6 @@ const findAgentPublished = SqlSchema.findOneOption({
     ),
 });
 
-const findAgentsOfTasks = findRows({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    taskIds: Schema.Array(Schema.String),
-    includeArchived: Schema.Boolean,
-  }),
-  decode: {
-    ...AGENT_LINE_ROW_DECODERS,
-    published: Schema.NullOr(agentPullRequestSchema),
-    pullRequests: Schema.Array(agentPullRequestSchema),
-  },
-  execute: ({ userId, taskIds, includeArchived }) =>
-    Database.use((db) =>
-      db
-        .select({
-          ...AGENT_LINE_COLUMNS,
-          published: PULL_REQUEST_OF_AGENT_BRANCH,
-          pullRequests: PULL_REQUESTS_OF_AGENT,
-        })
-        .from(agentTable)
-        .innerJoin(task, eq(task.id, agentTable.taskId))
-        .where(
-          and(
-            inArray(task.id, [...taskIds]),
-            agentVisibleTo(userId),
-            includeArchived ? undefined : isNull(agentTable.archivedAt),
-          ),
-        )
-        .orderBy(asc(agentTable.createdAt), asc(agentTable.id)),
-    ),
-});
-
 const findMergedAgentOfTask = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -2980,25 +2948,6 @@ export interface PublishedAgent {
   readonly agent: Agent;
   readonly published: AgentPullRequest | null;
   readonly pullRequests: readonly AgentPullRequest[];
-}
-
-export interface PublishedAgentLine {
-  readonly agent: AgentLine;
-  readonly published: AgentPullRequest | null;
-  readonly pullRequests: readonly AgentPullRequest[];
-}
-
-export function listPublishedAgents(
-  userId: string,
-  taskIds: readonly string[],
-  options: { readonly includeArchived?: boolean } = {},
-): AgentStoreEffect<readonly PublishedAgentLine[]> {
-  if (taskIds.length === 0) return Effect.succeed([]);
-  const includeArchived = options.includeArchived === true;
-
-  return Effect.map(findAgentsOfTasks({ userId, taskIds, includeArchived }), (rows) =>
-    rows.map(({ published, pullRequests, ...agent }) => ({ agent, published, pullRequests })),
-  );
 }
 
 export function listPublishedAgentsById(

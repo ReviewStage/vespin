@@ -32,6 +32,7 @@ import {
   providerKeyResetCreditParamsSchema,
   providerKeySaveParamsSchema,
   providerKeysAnswerViewSchema,
+  providerKeysCopyParamsSchema,
   pushDeviceDoneAnswerViewSchema,
   pushDeviceKeyParamsSchema,
   pushDeviceNotifyAnswerViewSchema,
@@ -87,7 +88,7 @@ const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 export const ACCOUNT_ASK_ACTS = declaredActs({
   PROVIDER_KEYS_SAVE: hostAct({
-    input: providerKeySaveParamsSchema,
+    input: EffectSchema.Union([providerKeySaveParamsSchema, providerKeysCopyParamsSchema]),
     output: providerKeysAnswerViewSchema,
     refusal: "Couldn't save your API key on this system.",
     panelOnly: true,

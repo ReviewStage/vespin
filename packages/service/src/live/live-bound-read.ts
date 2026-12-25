@@ -13,7 +13,6 @@ import { HOSTED_REFUSAL, pathUuid } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON } from "./answer-span.js";
 import { liveDeltaParts } from "./live-delta-parts.js";
-import { LiveHold, liveHoldOf } from "./live-parts.js";
 import { liveCursorParts, liveQueryParts } from "./live-query-parts.js";
 import type { BoundLiveRead, PartOf } from "./live-read-binding.js";
 
@@ -132,10 +131,7 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
 
     const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
 
-    const parts = boundParts(looked, bound, asked, context.request).pipe(
-      Effect.provideService(LiveHold, liveHoldOf(presentedClient(context.request.headers))),
-      Effect.result,
-    );
+    const parts = boundParts(looked, bound, asked, context.request).pipe(Effect.result);
 
     const [, partsRead] = yield* Effect.all(
       [admittedBeside(read, bound, asked, admitted !== undefined), parts],

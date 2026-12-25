@@ -119,6 +119,22 @@ export const HARNESS_SPEC = {
       limit: USAGE_LIMIT_AGENT.GEMINI,
     },
   },
+  [RUNNER_HARNESS.GROK_BUILD]: {
+    name: "Grok Build",
+    shortName: "Grok Build",
+    provider: MODEL_PROVIDER.XAI,
+    modes: EVERY_MODE,
+    goal: GOAL_REACH.NONE,
+    runs: { fast: false, ultrafast: false, contextWindow: false },
+    plan: undefined,
+    messageBytes: undefined,
+    keyName: "xAI API key",
+    onMac: false,
+    notices: {
+      connection: CONNECTION_LOST_PROVIDER.XAI,
+      limit: USAGE_LIMIT_AGENT.GROK_BUILD,
+    },
+  },
 } as const satisfies Record<Harness, HarnessSpec>;
 
 const HARNESSES = Object.values(RUNNER_HARNESS);

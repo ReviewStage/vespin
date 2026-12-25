@@ -21,13 +21,18 @@ export const MODEL_PROVIDER = {
   OPENAI: "openai",
   CURSOR: "cursor",
   GOOGLE: "google",
+  XAI: "xai",
 } as const;
 
 export type ModelProvider = (typeof MODEL_PROVIDER)[keyof typeof MODEL_PROVIDER];
 
+export type OfferedProvider = Exclude<ModelProvider, typeof MODEL_PROVIDER.XAI>;
+
+export const XAI_API_VERSION = 38;
+
 export const NO_EFFORT = "default";
 
-export const PERSISTENT_EFFORT = { EFFORT: "persistent", API_VERSION: 29 } as const;
+export const PERSISTENT_EFFORT = { EFFORT: "persistent" } as const;
 
 const DEFAULT_EFFORT = "medium";
 
@@ -36,6 +41,7 @@ export const AGENT_FALLBACK_CHOICE = {
   [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.2-sol", effort: DEFAULT_EFFORT },
   [MODEL_PROVIDER.CURSOR]: { model: "cursor/composer-2.5", effort: NO_EFFORT },
   [MODEL_PROVIDER.GOOGLE]: { model: "google/gemini-4-neon", effort: DEFAULT_EFFORT },
+  [MODEL_PROVIDER.XAI]: { model: "xai/grok-build", effort: NO_EFFORT },
 } as const satisfies Record<ModelProvider, ModelChoice>;
 
 export const AGENT_DEFAULT_CHOICE = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.ANTHROPIC];
@@ -45,11 +51,11 @@ const PROVIDER_RANK = {
   [MODEL_PROVIDER.OPENAI]: 1,
   [MODEL_PROVIDER.GOOGLE]: 2,
   [MODEL_PROVIDER.CURSOR]: 3,
-} as const satisfies Record<ModelProvider, number>;
+} as const satisfies Record<OfferedProvider, number>;
 
-export const MODEL_PROVIDERS: readonly ModelProvider[] = Object.values(MODEL_PROVIDER).toSorted(
-  (a, b) => PROVIDER_RANK[a] - PROVIDER_RANK[b],
-);
+export const MODEL_PROVIDERS: readonly OfferedProvider[] = Object.values(MODEL_PROVIDER)
+  .filter((provider) => provider !== MODEL_PROVIDER.XAI)
+  .toSorted((a, b) => PROVIDER_RANK[a] - PROVIDER_RANK[b]);
 
 export function connectedDefaultChoice(
   connected: (provider: ModelProvider) => boolean,

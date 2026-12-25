@@ -1,5 +1,5 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  apiKeyDetail,
   CREDENTIAL_WORDS,
   type CredentialProvider,
   credentialsLine,
@@ -26,6 +26,7 @@ import {
   planStanding as standing,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
+import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -55,7 +56,6 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
-import type { PortActPayload } from "@repo/host/contract";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
@@ -88,6 +88,7 @@ import {
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_ROW_STATE,
+  SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsConnectedMark,
   SettingsLine,
@@ -98,6 +99,7 @@ import {
   SettingsRowMeter,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
+  SettingsRowsFold,
   SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
@@ -122,7 +124,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Option } from "effect";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { usePreferencesWorkspace } from "../account-choices.js";
+import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
@@ -130,14 +132,20 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
-import { providerKeysQuery, useLiveRead } from "../live-reads.js";
 import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import {
+  AddConnection,
+  CONNECT_ANOTHER_PROVIDER,
+  ConnectionSource,
+  type CopyConnections,
+  connectionSources,
+  useCopyConnections,
+} from "./carry-over-connections.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
@@ -507,7 +515,7 @@ function KeyLead({ provider }: { provider: SettingsProvider }): React.JSX.Elemen
   );
 }
 
-type SavePayload = Omit<PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>, "workspaceId">;
+type SavePayload = Omit<ProviderKeySaveParams, "workspaceId">;
 
 interface PasteKind {
   readonly provider: SettingsProvider;
@@ -948,10 +956,12 @@ function CancelPress({ onCancel }: { onCancel: () => void }): React.JSX.Element 
 
 function AddKeyPress({
   provider,
+  action,
   press,
   onOpen,
 }: {
   provider: SettingsProvider;
+  action: string;
   press: React.RefObject<HTMLButtonElement | null>;
   onOpen: (steps: typeof STEPS.KEY) => void;
 }): React.JSX.Element {
@@ -963,17 +973,19 @@ function AddKeyPress({
       label={`${WORDS.ADD} to ${HARNESS[provider].name}`}
       onClick={() => onOpen(STEPS.KEY)}
     >
-      {WORDS.ADD}
+      {action}
     </Button>
   );
 }
 
 function AddPress({
   provider,
+  action,
   press,
   onOpen,
 }: {
   provider: PlanProvider;
+  action: string;
   press: React.RefObject<HTMLButtonElement | null>;
   onOpen: (steps: AddSteps) => void;
 }): React.JSX.Element {
@@ -990,7 +1002,7 @@ function AddPress({
         label={`${WORDS.ADD} to ${harness.name}`}
         {...menu.trigger()}
       >
-        {WORDS.ADD}
+        {action}
       </Button>
       {menu.drawn === undefined ? null : (
         <ActionMenu
@@ -1584,12 +1596,16 @@ function HarnessCredentials({
   onOpen,
   onClose,
   aligned,
+  copying,
   folds,
+  joined,
 }: {
   provider: SettingsProvider;
   answer: AppProviderKeyList;
   aligned: PageAlignment;
+  copying: CopyConnections;
   folds: boolean;
+  joined: boolean;
   open: HarnessSteps | undefined;
   onOpen: (steps: HarnessSteps) => void;
   onClose: () => void;
@@ -1609,6 +1625,17 @@ function HarnessCredentials({
   const planProvider = keepsPlan(provider) ? provider : undefined;
   const adding = open === undefined || open.steps === STEPS.REPLACE ? undefined : open.steps;
   const folded = folds && credentials.length > 0;
+
+  const available = folds
+    ? (answer.availableConnections ?? []).filter((item) => item.provider === provider)
+    : [];
+
+  const action = folds && answer.availableConnections?.length ? "Add new" : WORDS.ADD;
+
+  const planNames = planNamesOf(
+    provider,
+    available.filter((item) => item.kind !== PROVIDER_KEY_KIND.API_KEY),
+  );
 
   const [removing, setRemoving] = useState<
     { readonly credential: Credential; readonly opening: number } | undefined
@@ -1654,7 +1681,10 @@ function HarnessCredentials({
   };
 
   return (
-    <SettingsSection anchor={harness.anchor}>
+    <SettingsSection
+      anchor={harness.anchor}
+      frame={joined ? SETTINGS_SECTION_FRAME.NONE : SETTINGS_SECTION_FRAME.CARD}
+    >
       <SettingsRow
         leading={
           <SettingsRowMark>
@@ -1768,12 +1798,42 @@ function HarnessCredentials({
               onAddKey={() => openSteps(STEPS.KEY)}
             />
           ) : planProvider === undefined ? (
-            <AddKeyPress provider={provider} press={addPress} onOpen={openSteps} />
+            <AddKeyPress action={action} provider={provider} press={addPress} onOpen={openSteps} />
           ) : (
-            <AddPress provider={planProvider} press={addPress} onOpen={openSteps} />
+            <AddPress action={action} provider={planProvider} press={addPress} onOpen={openSteps} />
           )
         }
       </SettingsRow>
+      {available.length === 0 ? null : (
+        <SettingsOrderedRows
+          label={`Available ${harness.name} connections`}
+          gutter
+          rows={available.map((connection) => {
+            const isKey = connection.kind === PROVIDER_KEY_KIND.API_KEY;
+
+            const name = isKey
+              ? apiKeyName(connection)
+              : (planNames.get(connection.id) ?? harness.name);
+
+            const detail = isKey ? apiKeyDetail(connection) : undefined;
+
+            return {
+              key: connection.id,
+              row: (
+                <SettingsRow
+                  leading={harness.rowMark}
+                  label={name}
+                  description={detail === undefined ? undefined : <State ok>{detail}</State>}
+                  controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+                  end={() => (
+                    <AddConnection connection={connection} name={name} copying={copying} />
+                  )}
+                />
+              ),
+            };
+          })}
+        />
+      )}
       {removing === undefined ? null : "key" in removing.credential ? (
         <KeyRemoval
           key={removing.opening}
@@ -1860,33 +1920,20 @@ type UseCredentialsResult = {
 
 function useCredentials({
   signedIn,
-  harnesses,
-  onKeys,
   onConnected,
 }: {
   signedIn: boolean;
-  harnesses: readonly SettingsProvider[];
-  onKeys?: ((keys: readonly ProviderKeySummary[]) => void) | undefined;
   onConnected?: ((connected: boolean) => void) | undefined;
 }): UseCredentialsResult {
-  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const workspaceId = usePreferencesWorkspace();
-
-  const { held, retry } = useLiveRead(
-    providerKeysQuery(signedIn ? accountId : undefined, workspaceId),
-  );
-
+  const { held, retry } = useProviderKeys(signedIn ? workspaceId : undefined);
   const answer = heldValue(held);
   const readFailed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   useEffect(() => {
-    if (onKeys !== undefined && (answer !== undefined || readFailed)) onKeys(answer?.keys ?? []);
-  }, [answer, readFailed, onKeys]);
-
-  useEffect(() => {
     if (answer === undefined || onConnected === undefined) return;
-    onConnected(harnesses.some((provider) => harnessReady(answer, provider)));
-  }, [answer, onConnected, harnesses]);
+    onConnected(HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider)));
+  }, [answer, onConnected]);
 
   return {
     answer,
@@ -1919,23 +1966,21 @@ function CredentialLists({
   signedIn,
   gap,
   folds,
-  onKeys,
   onConnected,
 }: {
   signedIn: boolean;
   gap: Gap;
   folds: boolean;
-  onKeys?: ((keys: readonly ProviderKeySummary[]) => void) | undefined;
   onConnected?: ((connected: boolean) => void) | undefined;
 }): React.JSX.Element {
   const { answer, workspaceId, readFailed, readError, retry } = useCredentials({
     signedIn,
-    harnesses: HARNESSES_DRAWN,
-    onKeys,
     onConnected,
   });
 
-  const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
+  const [open, setOpen] = useState<(OpenSteps & { joined: boolean }) | undefined>(undefined);
+
+  const copying = useCopyConnections(workspaceId);
 
   if (!signedIn) {
     return (
@@ -1967,43 +2012,60 @@ function CredentialLists({
   }
 
   const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
+  const sources = folds ? [] : connectionSources(answer);
+  const joined = open?.joined ?? sources.length > 0;
+
+  const rows = HARNESSES_DRAWN.map((provider) => (
+    <HarnessCredentials
+      key={provider}
+      provider={provider}
+      answer={answer}
+      open={open?.provider === provider ? open : undefined}
+      onOpen={(steps) => setOpen({ ...steps, provider, joined })}
+      onClose={() => setOpen(undefined)}
+      aligned={aligned}
+      copying={copying}
+      folds={folds}
+      joined={joined}
+    />
+  ));
+
+  const cards = sources.map((source) => (
+    <ConnectionSource key={source.workspaceId} source={source} {...copying} />
+  ));
 
   return (
     <KeysWorkspaceProvider value={workspaceId}>
       <ReplayPrivate>
-        <Stack gap={gap}>
-          {HARNESSES_DRAWN.map((provider) => (
-            <HarnessCredentials
-              key={provider}
-              provider={provider}
-              answer={answer}
-              open={open?.provider === provider ? open : undefined}
-              onOpen={(steps) => setOpen({ ...steps, provider })}
-              onClose={() => setOpen(undefined)}
-              aligned={aligned}
-              folds={folds}
-            />
-          ))}
+        <Stack gap={joined ? GAP.BLOCK : gap}>
+          {joined ? (
+            <SettingsSection>
+              {cards}
+              <SettingsRowsFold
+                label={CONNECT_ANOTHER_PROVIDER}
+                head={(chevron) => (
+                  <SettingsRow label={CONNECT_ANOTHER_PROVIDER} end={() => chevron} />
+                )}
+                rows={rows}
+              />
+            </SettingsSection>
+          ) : (
+            rows
+          )}
         </Stack>
       </ReplayPrivate>
     </KeysWorkspaceProvider>
   );
 }
 
-export function AgentAuthSection({
-  signedIn,
-  onKeys,
-}: {
-  signedIn: boolean;
-  onKeys: (keys: readonly ProviderKeySummary[]) => void;
-}): React.JSX.Element {
-  return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} folds={false} onKeys={onKeys} />;
+export function AgentAuthSection({ signedIn }: { signedIn: boolean }): React.JSX.Element {
+  return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} folds={false} />;
 }
 
 export function AgentConnectSection({
   onConnected,
 }: {
-  onConnected: (connected: boolean) => void;
+  onConnected?: (connected: boolean) => void;
 }): React.JSX.Element {
   return <CredentialLists signedIn gap={GAP.SECTION} folds onConnected={onConnected} />;
 }

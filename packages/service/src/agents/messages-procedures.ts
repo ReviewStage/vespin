@@ -47,21 +47,18 @@ import {
   agentBeforeSchema,
   agentCallIdSchema,
   agentCursorSchema,
-  QUEUE_CHANGE,
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
-import { presentedClient } from "@repo/features/client-identity";
 import type { InboxAnswers } from "@repo/features/inbox-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { managerChatReadingAskedOf } from "@repo/features/manager-chat-reading-wire";
-import { AGENT_LINE_PREVIEW_API_VERSION, QUOTE_PLACE } from "@repo/features/message-preview-wire";
+import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
-import { clearSentDraft } from "../composer-drafts/sent-draft.js";
 import { unparsedWire, wireUuidSchema } from "../core.js";
 import { afterResponse } from "../http/after-response.js";
 import { ownRowOfClientId } from "../http/client-id.js";
@@ -340,12 +337,6 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* ownRowOfClientId(hostedStoreOrUnavailable(readInboxMessageHolder(id)), () => false);
 });
 
-function readsAgentLinePreview(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= AGENT_LINE_PREVIEW_API_VERSION;
-}
-
 const isRowId = Schema.is(wireUuidSchema);
 
 const markedByChatThenRow = <Outcome extends { readonly status: string }, E, R>(
@@ -511,8 +502,16 @@ const sendProcedure = (deps: MessagesProcedureDeps) =>
     .send.effect(function* ({ input, context }) {
       const { agent, target } = yield* reachedAgent(context.userId, input.params.id);
 
-      const { retry, channel, delegationId, lines, comment, attachments, clearsDraft, ...typed } =
-        input.body;
+      const {
+        retry,
+        channel,
+        delegationId,
+        lines,
+        comment,
+        attachments,
+        clearsDraft: _clearsDraft,
+        ...typed
+      } = input.body;
 
       const handed = yield* handedFilesOrNone(context.userId, target, attachments);
       const words = handed === undefined ? typed : { ...typed, attachments: handed };
@@ -537,8 +536,6 @@ const sendProcedure = (deps: MessagesProcedureDeps) =>
         line,
         retry === true,
       );
-
-      yield* clearSentDraft(context.userId, agent.organizationId, clearsDraft);
 
       const summary = yield* summaryOf(context.userId, agent);
 
@@ -582,7 +579,7 @@ const chatSendProcedure = (deps: MessagesProcedureDeps) =>
         broadcast: _broadcast,
         showLinked,
         attachments,
-        clearsDraft,
+        clearsDraft: _clearsDraft,
         ...typed
       } = input.body;
 
@@ -605,8 +602,6 @@ const chatSendProcedure = (deps: MessagesProcedureDeps) =>
       );
 
       if (id !== undefined) yield* chatIdHeldByNoOther(context.db, agent.id, id);
-
-      yield* clearSentDraft(context.userId, agent.organizationId, clearsDraft);
 
       const messageId = yield* chatMessageIdOf(context.db, agent.id, words.clientKey, {
         outcome,
@@ -837,10 +832,6 @@ const previewProcedure = (deps: MessagesProcedureDeps) =>
 
     if (Option.isSome(linked)) return { preview: messagePreviewOf(agent, linked.value) };
 
-    if (!readsAgentLinePreview(context.request)) {
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-    }
-
     const line = yield* hostedStoreOrUnavailable(
       readLinkedAgentLine(context.userId, { agentId: agent.id, messageId: named }),
     );
@@ -1020,10 +1011,6 @@ const queueProcedure = (deps: MessagesProcedureDeps) =>
     const { agent } = yield* reachedAgent(context.userId, input.params.id);
 
     const queue = yield* changeAgentQueue(context.userId, agent, input.body);
-
-    if (input.body.change === QUEUE_CHANGE.ADD) {
-      yield* clearSentDraft(context.userId, agent.organizationId, input.body.clearsDraft);
-    }
 
     return { queue };
   });

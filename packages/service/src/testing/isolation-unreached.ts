@@ -80,7 +80,6 @@ const REFUSED_TO_ITS_OWNER = {
     "agentFollowers.setMachines",
     "agentFollowers.unfollow",
     "agentPages.frame",
-    "composerDrafts.file",
     "deviceAgents.answerSandboxRequest",
     "deviceAgents.pollPairing",
     "machineCommands.recording",
@@ -101,4 +100,4 @@ const REFUSED_TO_ITS_OWNER = {
 
 export const UNREACHED: ReadonlySet<string> = new Set(Object.values(REFUSED_TO_ITS_OWNER).flat());
 
-export const MOST_UNREACHED = 86;
+export const MOST_UNREACHED = 85;

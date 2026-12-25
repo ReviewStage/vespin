@@ -9,7 +9,7 @@ import {
   type Agent,
   archiveAgent,
   createAgent,
-  listPublishedAgents,
+  listPublishedAgentsById,
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
@@ -440,11 +440,7 @@ const openAgent = (pull: PullRequestFixture, number = 41) =>
       AgentPullRequest | null | undefined,
       unknown,
       DatabaseServices
-    > =>
-      Effect.map(
-        listPublishedAgents(owner, [task.id]),
-        (agents) => agents.find((each) => each.agent.id === agent.id)?.published,
-      );
+    > => Effect.map(listPublishedAgentsById(owner, [agent.id]), ([found]) => found?.published);
 
     return { github, kept, ref, owner, agent, task, installation };
   });

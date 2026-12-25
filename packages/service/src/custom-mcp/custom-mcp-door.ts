@@ -15,6 +15,7 @@ import type { HostedEnvironment } from "../environment.js";
 import {
   bearerCredential,
   callMcpTool,
+  failureWords,
   MCP_TOOLS_FAILURE,
   type McpCredential,
   type McpToolCall,
@@ -122,9 +123,7 @@ function failedCall(name: string, failure: McpToolsFailure): string {
     return `Authorization failed for "${name}": the server refused the developer's credential.`;
   }
 
-  const said = failure.serverMessage === undefined ? "" : `: ${failure.serverMessage}`;
-
-  return `Failed to call a tool of "${name}": the server was ${failure.reason}${said}.`;
+  return `Failed to call a tool of "${name}": the server ${failureWords(failure)}.`;
 }
 
 const signedCall = Effect.fn("web/customMcpSignedCall")(function* (

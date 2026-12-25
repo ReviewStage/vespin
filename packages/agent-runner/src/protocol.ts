@@ -182,6 +182,7 @@ export const RUNNER_HARNESS = {
   CODEX: "codex",
   CURSOR: "cursor",
   GEMINI: "gemini",
+  GROK_BUILD: "grok_build",
 } as const;
 
 export type Harness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
@@ -978,22 +979,29 @@ export interface GeminiQuotaRead {
   readonly failed?: true;
 }
 
-export const GEMINI_SESSION_UPDATE = "session/update";
+export const ACP_SESSION_UPDATE = "session/update";
 
-export const GEMINI_UPDATE = {
+export const ACP_UPDATE = {
   USER_MESSAGE_CHUNK: "user_message_chunk",
   AGENT_MESSAGE_CHUNK: "agent_message_chunk",
   AGENT_THOUGHT_CHUNK: "agent_thought_chunk",
   TOOL_CALL: "tool_call",
   TOOL_CALL_UPDATE: "tool_call_update",
+  PLAN: "plan",
   USAGE_UPDATE: "usage_update",
 } as const;
 
-export interface GeminiNotification {
+export interface AcpNotification {
   readonly jsonrpc?: "2.0";
-  readonly method: typeof GEMINI_SESSION_UPDATE;
+  readonly method: typeof ACP_SESSION_UPDATE;
   readonly params: { readonly sessionId: string; readonly update: WireValue };
 }
+
+export const GEMINI_SESSION_UPDATE = ACP_SESSION_UPDATE;
+
+export const GEMINI_UPDATE = ACP_UPDATE;
+
+export type GeminiNotification = AcpNotification;
 
 export type GeminiMessage =
   | GeminiNotification

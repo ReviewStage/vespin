@@ -2007,7 +2007,6 @@ export function accountItemsLiveStatements(reader: AccountItemsReader, since: Da
 }
 
 export const UNREAD_CARRIED = {
-  NONE: "none",
   WAITING_ON_READER: "waiting-on-reader",
   ANY: "any",
 } as const;
@@ -2020,10 +2019,8 @@ export interface AccountItemsReader extends InboxReader {
   readonly unreadCarried: UnreadCarried;
 }
 
-function unreadCarriedFor(userId: string, carried: UnreadCarried): SQL | undefined {
+function unreadCarriedFor(userId: string, carried: UnreadCarried): SQL {
   switch (carried) {
-    case UNREAD_CARRIED.NONE:
-      return undefined;
     case UNREAD_CARRIED.WAITING_ON_READER:
       return sql`(${WAITS_ON} = ${userId} and ${unreadFor(userId)})`;
     case UNREAD_CARRIED.ANY:
@@ -2035,11 +2032,7 @@ export function accountItemsCarried(reader: AccountItemsReader): SQL {
   return and(reader.reached, withinWindow(reader)) ?? sql`true`;
 }
 
-function settledWithin({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
-  if (unreadCarried === UNREAD_CARRIED.NONE) {
-    return sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`;
-  }
-
+function settledWithin({ userId, settledSince }: AccountItemsReader): SQL {
   return (
     or(
       isNotNull(remindAtFor(userId)),
@@ -2069,7 +2062,7 @@ export function accountSettledFrom(db: MemberDatabase): InboxStoreEffect<number>
       and(
         ne(inboxItem.status, INBOX_STATUS.OPEN),
         isNull(remindAtFor(db.userId)),
-        carried === undefined ? undefined : sql`not coalesce(${carried}, false)`,
+        sql`not coalesce(${carried}, false)`,
       ),
     )
     .orderBy(desc(key))
@@ -2275,9 +2268,7 @@ function movedMessagesOf(read: SQL | undefined, moved: SyncMoved): SQL | undefin
 }
 
 function movesReader(reader: AccountItemsReader): AccountItemsReader {
-  return reader.unreadCarried === UNREAD_CARRIED.NONE
-    ? reader
-    : { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
+  return { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
 }
 
 export function accountItemsDeltaStatements(

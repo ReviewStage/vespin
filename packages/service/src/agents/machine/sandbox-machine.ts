@@ -1623,11 +1623,7 @@ function machineOver(
         yield* hostNameResolved(api, opened).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME));
       }
 
-      yield* recordedSandboxOpen(
-        agent.id,
-        opened.name,
-        created && attempt.from !== CREATED_FROM.SAVED,
-      );
+      yield* recordedSandboxOpen(agent.id, opened.name);
 
       return { ...opened, created, from: attempt.from, runnerDigests, booted, cloning };
     });

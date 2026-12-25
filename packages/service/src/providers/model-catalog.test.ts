@@ -1,6 +1,6 @@
 import { defaultChoiceIn, PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { describe, expect, it } from "vitest";
-import { currentChoiceOf, offeredForClient, tokensCostUsd } from "./model-catalog.js";
+import { currentChoiceOf, tokensCostUsd } from "./model-catalog.js";
 import { SUPPORTED_MODELS } from "./supported-models.js";
 
 describe("a choice stored on a model off the supported list", () => {
@@ -41,20 +41,15 @@ describe("a stored default the member's list does not offer", () => {
   });
 });
 
-describe("the persistent effort on the wire", () => {
-  const persistentOn = (apiVersion: number | undefined) =>
-    offeredForClient(SUPPORTED_MODELS, apiVersion).flatMap((model) =>
-      model.efforts.includes(PERSISTENT_EFFORT.EFFORT) ? [model.id] : [],
-    );
+it("the persistent effort is listed on GPT-6.3 Astra and Astra Fast alone", () => {
+  const persistent = SUPPORTED_MODELS.filter((model) =>
+    model.efforts.includes(PERSISTENT_EFFORT.EFFORT),
+  );
 
-  it("is listed on GPT-6.3 Astra and Astra Fast only to a client at API 29 or later, never to an older one", () => {
-    expect(persistentOn(PERSISTENT_EFFORT.API_VERSION)).toEqual([
-      "openai/gpt-6.3-astra",
-      "openai/gpt-6.3-astra-fast",
-    ]);
-    expect(persistentOn(PERSISTENT_EFFORT.API_VERSION - 1)).toEqual([]);
-    expect(persistentOn(undefined)).toEqual([]);
-  });
+  expect(persistent.map((model) => model.id)).toEqual([
+    "openai/gpt-6.3-astra",
+    "openai/gpt-6.3-astra-fast",
+  ]);
 });
 
 describe("supported model pricing", () => {

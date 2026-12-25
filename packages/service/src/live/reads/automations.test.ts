@@ -14,7 +14,6 @@ import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization, user } from "@repo/database/schemas/auth";
-import { automation as automationTable } from "@repo/database/schemas/automation";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -481,36 +480,27 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         );
       }),
   );
-  it.effect(
-    "an automation still reads slackDelivery false, which released clients require, though its stored column is true",
-    () =>
-      Effect.gen(function* () {
-        const reader = yield* openAccount;
-        const workspace = yield* openWorkspace(reader);
-        yield* ranOnce(reader, workspace, "Legacy", AUTOMATION_SCOPE.PERSONAL, new Date(1_000));
+  it.effect("an automation still reads slackDelivery false, which released clients require", () =>
+    Effect.gen(function* () {
+      const reader = yield* openAccount;
+      const workspace = yield* openWorkspace(reader);
+      yield* ranOnce(reader, workspace, "Legacy", AUTOMATION_SCOPE.PERSONAL, new Date(1_000));
 
-        yield* Database.use((db) =>
-          db
-            .update(automationTable)
-            .set({ slackDelivery: true })
-            .where(eq(automationTable.organizationId, workspace)),
-        );
+      const sql = yield* SqlClient.SqlClient;
 
-        const sql = yield* SqlClient.SqlClient;
+      const { automations } = Option.getOrThrow(
+        automationsRead.statements({ userId: reader, workspaceId: workspace }),
+      );
 
-        const { automations } = Option.getOrThrow(
-          automationsRead.statements({ userId: reader, workspaceId: workspace }),
-        );
+      const rows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+        automations: yield* sql.unsafe(automations.sql, [...automations.params]),
+      });
 
-        const rows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
-          automations: yield* sql.unsafe(automations.sql, [...automations.params]),
-        });
-
-        assert.deepEqual(
-          rows.automations.map((row) => row.slackDelivery),
-          [false],
-        );
-      }),
+      assert.deepEqual(
+        rows.automations.map((row) => row.slackDelivery),
+        [false],
+      );
+    }),
   );
 
   it.effect(

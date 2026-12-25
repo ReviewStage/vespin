@@ -54,6 +54,7 @@ const HANDED_GATEWAY: Record<Harness, readonly string[]> = {
   [RUNNER_HARNESS.CODEX]: [GATEWAY_ENV.OPENAI_BASE_URL],
   [RUNNER_HARNESS.CURSOR]: [],
   [RUNNER_HARNESS.GEMINI]: [],
+  [RUNNER_HARNESS.GROK_BUILD]: [],
 };
 
 export function harnessEnvOf(

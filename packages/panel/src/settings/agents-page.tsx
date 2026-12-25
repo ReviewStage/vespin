@@ -29,7 +29,7 @@ import {
   type ModelChoice,
   type ModelProvider,
 } from "@repo/features/models-wire";
-import type { ProviderKeyStatus, ProviderKeySummary } from "@repo/features/provider-key-wire";
+import type { ProviderKeyStatus } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -67,8 +67,13 @@ import {
   TextLink,
 } from "@repo/ui";
 import { type UseMutationResult, useMutation } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
-import { useAgentDefault, useOfferedModels } from "../account-choices.js";
+import { useMemo } from "react";
+import {
+  useAgentDefault,
+  useOfferedModels,
+  usePreferencesWorkspace,
+  useProviderKeys,
+} from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
@@ -85,6 +90,7 @@ import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection } from "./agent-auth-section.js";
+import { connectionSources } from "./carry-over-connections.js";
 import { ReadFailed } from "./marks.js";
 import { PickerRow } from "./picker-row.js";
 import { type RowWrite, rowWrite } from "./row-write.js";
@@ -127,11 +133,13 @@ function DefaultRows({
   choice,
   models,
   ownKeys,
+  offering,
   modelsRetrying,
   onRetryModels,
 }: {
   choice: ModelChoice;
   models: readonly CatalogModel[] | undefined;
+  offering: boolean;
   ownKeys: ReadonlyMap<ModelProvider, ProviderKeyStatus>;
   modelsRetrying: boolean;
   onRetryModels: () => void;
@@ -148,7 +156,7 @@ function DefaultRows({
   const unrunnable = models === undefined ? undefined : unrunnableChoice(models, choice);
 
   const note =
-    unrunnable === undefined ? undefined : (
+    offering || unrunnable === undefined ? undefined : (
       <>
         {unrunnable.text}{" "}
         <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => remedy(unrunnable)?.()}>
@@ -340,11 +348,13 @@ function modeGlyph(field: AppSettingField, token: string): React.ReactNode {
 function AgentsSection({
   signedIn,
   ownKeys,
+  offering,
   view,
 }: {
   signedIn: boolean;
   view: SettingsRowsInput | undefined;
-  ownKeys: ReadonlyMap<ModelProvider, ProviderKeyStatus> | undefined;
+  offering: boolean;
+  ownKeys: ReadonlyMap<ModelProvider, ProviderKeyStatus>;
 }): React.JSX.Element {
   const drawn = useAgentDefault();
   const offered = useOfferedModels(signedIn);
@@ -365,7 +375,8 @@ function AgentsSection({
         <DefaultRows
           choice={drawn.choice}
           models={models}
-          ownKeys={ownKeys ?? new Map()}
+          ownKeys={ownKeys}
+          offering={offering}
           modelsRetrying={offered.retrying}
           onRetryModels={offered.retry}
         />
@@ -411,22 +422,30 @@ export function AgentsPage({
   signedIn: boolean;
   view?: SettingsRowsInput | undefined;
 }): React.JSX.Element {
-  const [ownKeys, setOwnKeys] = useState<ReadonlyMap<ModelProvider, ProviderKeyStatus>>();
+  const workspaceId = usePreferencesWorkspace();
+  const keys = heldValue(useProviderKeys(signedIn ? workspaceId : undefined).held);
+  const offering = connectionSources(keys).length > 0;
 
-  const onKeys = useCallback((keys: readonly ProviderKeySummary[]) => {
-    setOwnKeys(new Map(keys.map((key) => [key.provider, key.status])));
-  }, []);
+  const ownKeys = useMemo(
+    () => new Map(keys?.keys.map((key) => [key.provider, key.status])),
+    [keys],
+  );
+
+  const preferences = (
+    <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} offering={offering} />
+  );
 
   return (
     <>
-      <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
+      {offering ? null : preferences}
       <SettingsSection
         {...settingsSectionHead(SECTION.PROVIDERS)}
-        caption={PROVIDERS_CAPTION}
+        caption={offering ? undefined : PROVIDERS_CAPTION}
         frame={SETTINGS_SECTION_FRAME.NONE}
       >
-        <AgentAuthSection signedIn={signedIn} onKeys={onKeys} />
+        <AgentAuthSection signedIn={signedIn} />
       </SettingsSection>
+      {offering ? preferences : null}
       {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
       {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
     </>

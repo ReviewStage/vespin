@@ -42,14 +42,10 @@ import {
   openManagerAgent,
   openTaskAgent,
   openWorkspace,
+  pendingApprovalsOf,
   startTask,
 } from "../../testing/index.js";
-import {
-  answerApproval,
-  listPendingApprovals,
-  readApproval,
-  recordApprovalAsked,
-} from "../agent-approvals.js";
+import { answerApproval, readApproval, recordApprovalAsked } from "../agent-approvals.js";
 import { type BrowserTabAction, readBrowserTab, upsertBrowserTab } from "../agent-browser-tabs.js";
 import { followAgent, setAgentFollowerMachines, unfollowAgent } from "../agent-follower-store.js";
 import {
@@ -1110,10 +1106,10 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const { agent, outsider, starter, turnId } = yield* openRunningAgent;
           yield* asked(agent.conversationId, turnId, "a");
-          const [pending] = yield* listPendingApprovals(starter, agent.id);
+          const [pending] = yield* pendingApprovalsOf(agent.id);
           assert.ok(pending !== undefined);
 
-          assert.deepEqual(yield* listPendingApprovals(outsider, agent.id), []);
+          assert.ok(Option.isSome(yield* readApproval(starter, agent.id, pending.id)));
           assert.ok(Option.isNone(yield* readApproval(outsider, agent.id, pending.id)));
 
           const answered = yield* answerApproval({

@@ -15,6 +15,7 @@ import { declaredAnswer } from "./declared-acts.js";
 export interface WorkspaceProceduresDependencies {
   openExternal: OpenExternal;
   githubLanding?: string;
+  slackLanding?: string;
 }
 
 const SENTRY_ORIGIN = "https://sentry.io";
@@ -60,7 +61,7 @@ export function workspaceProcedures(
   dependencies: WorkspaceProceduresDependencies,
   acts: ConnectActs,
 ) {
-  const { openExternal, githubLanding } = dependencies;
+  const { openExternal, githubLanding, slackLanding } = dependencies;
 
   return {
     [WORKSPACE_ACT_KIND.WORKSPACE_GITHUB_CONNECT]: actPort[
@@ -133,7 +134,7 @@ export function workspaceProcedures(
       );
 
       if (!isSlackAddress(url)) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
+      yield* Effect.mapError(openAddress(openExternal, url, slackLanding), () => errors.REFUSED());
     }),
     [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: actPort[
       ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL

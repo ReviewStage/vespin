@@ -179,14 +179,14 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
     );
   }
 
-  if (outcome === STEER_OUTCOME.SENT) yield* queuedReplyOnSlack(agent, message);
-
   if (Option.isNone(handedOff)) return outcome;
   yield* dropQueuedMessage(agent.id, message).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("agent-queue: a sent message's drop failed", cause),
     ),
   );
+
+  if (outcome === STEER_OUTCOME.SENT) yield* queuedReplyOnSlack(agent, message);
 
   if (handedOff.value) yield* handOnBootHeld(sessionsFor, agent);
 

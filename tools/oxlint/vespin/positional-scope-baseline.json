@@ -26,7 +26,7 @@
     "writeAccountTimeZone"
   ],
   "packages/database/src/models/account-view-choices.ts": ["writeViewChoice"],
-  "packages/database/src/models/agent-approvals.ts": ["listPendingApprovals", "readApproval"],
+  "packages/database/src/models/agent-approvals.ts": ["readApproval"],
   "packages/database/src/models/agent-boot-store.ts": [
     "agentBootAwaitsImage",
     "agentBootHandedOff",
@@ -151,7 +151,6 @@
     "listAgents",
     "listAgentsOfDeletedWorkspace",
     "listAgentsOfLeaver",
-    "listPublishedAgents",
     "listPublishedAgentsById",
     "listVisibleAgentsByIdPrefix",
     "listWorkspaceAgentLines",
@@ -273,11 +272,6 @@
     "commentThreadMarked",
     "commentThreadWritten"
   ],
-  "packages/database/src/models/composer-drafts.ts": [
-    "deleteComposerDraft",
-    "readComposerDraftFile",
-    "upsertComposerDraft"
-  ],
   "packages/database/src/models/conversation-usage.ts": ["conversationUsageOf"],
   "packages/database/src/models/custom-mcp-server-store.ts": [
     "beginCustomMcpSignIn",
@@ -375,7 +369,6 @@
   "packages/database/src/models/host-sandboxes.ts": [
     "hostAgentOf",
     "hostMachineOf",
-    "hostSandboxesOnDevice",
     "hostSandboxesWantedOn",
     "markHostSandboxesOnDeviceDeleted",
     "moveHostSandboxes",
@@ -482,19 +475,12 @@
     "readRunningTurnCallThread",
     "settleManagerChatLines"
   ],
-  "packages/database/src/models/manager-chat-pins.ts": [
-    "pinManagerChat",
-    "pinMessage",
-    "readManagerChatPins",
-    "readMessagePins"
-  ],
+  "packages/database/src/models/manager-chat-pins.ts": ["pinManagerChat", "pinMessage"],
   "packages/database/src/models/manager-chat-reactions.ts": [
     "messageReachableBy",
-    "reachedManager",
     "reactManagerChat",
     "reactMessage",
-    "readManagerChatReactions",
-    "readMessageReactions"
+    "readManagerChatReactions"
   ],
   "packages/database/src/models/manager-faces.ts": ["pickManagerFace"],
   "packages/database/src/models/manager-member-store.ts": [
@@ -678,7 +664,6 @@
   "packages/database/src/models/tool-result-purge.ts": ["purgeToolResults"],
   "packages/database/src/models/transcript-secret-scrub-store.ts": ["reachedConversationPage"],
   "packages/database/src/models/turn-state.ts": [
-    "forgetTurnSnapshotsOfAgent",
     "releasePlanWaitedTurns",
     "turnsWaitingOnDevice",
     "workspaceTurnQueued"

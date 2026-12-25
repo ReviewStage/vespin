@@ -5,7 +5,7 @@ import {
   optionalReadingUnknown,
 } from "@repo/wire";
 import { Schema as EffectSchema, Option, Predicate, SchemaTransformation } from "effect";
-import { MODEL_PROVIDER } from "./models-wire.js";
+import { MODEL_PROVIDER, type OfferedProvider } from "./models-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
@@ -76,11 +76,13 @@ export interface WrittenPlanStatus {
 
 const WINDOW_FULL_PERCENT = 100;
 
-const LIMITABLE: ReadonlySet<ProviderKeyStatus> = new Set([
+export const CONNECTED_PROVIDER_KEY_STATUSES: readonly ProviderKeyStatus[] = [
   PROVIDER_KEY_STATUS.VERIFIED,
   PROVIDER_KEY_STATUS.UNVERIFIED,
   PROVIDER_KEY_STATUS.LIMIT_REACHED,
-]);
+];
+
+const LIMITABLE = new Set(CONNECTED_PROVIDER_KEY_STATUSES);
 
 function millisOf(at: Date | number | null | undefined): number | undefined {
   if (at === null || at === undefined) return undefined;
@@ -297,9 +299,38 @@ export type ResetCreditOutcome = (typeof RESET_CREDIT_OUTCOME)[keyof typeof RESE
 
 export type SubscriptionKeySummary = typeof subscriptionKeySummarySchema.Type;
 
+const connectionWorkspaceSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.String,
+  workspaceName: EffectSchema.String,
+});
+
+const availableConnectionSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  provider: itemKind(providerSchema),
+  kind: itemKind(providerKeyKindSchema),
+  addedAt: countedNumber,
+  label: EffectSchema.optionalKey(EffectSchema.String),
+  email: EffectSchema.optionalKey(EffectSchema.String),
+  hint: EffectSchema.String,
+  baseUrl: EffectSchema.optionalKey(EffectSchema.String),
+  sources: EffectSchema.NonEmptyArray(connectionWorkspaceSchema),
+});
+
+export type AvailableConnection = typeof availableConnectionSchema.Type;
+
+const otherWorkspaceProvidersSchema = EffectSchema.Struct({
+  ...connectionWorkspaceSchema.fields,
+  providers: arrayReadingKnown(itemKind(providerSchema)),
+});
+
+export type OtherWorkspaceProviders = typeof otherWorkspaceProvidersSchema.Type;
+
 export const providerKeysAnswerSchema = EffectSchema.Struct({
   keys: arrayReadingKnown(providerKeySummarySchema),
   subscriptions: EffectSchema.optionalKey(arrayReadingKnown(subscriptionKeySummarySchema)),
+  connectedFromSource: EffectSchema.optionalKey(arrayReadingKnown(itemKind(providerSchema))),
+  availableConnections: EffectSchema.optionalKey(arrayReadingKnown(availableConnectionSchema)),
+  otherWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(otherWorkspaceProvidersSchema)),
   rejected: EffectSchema.optionalKey(
     literalsReadingUnknown(Object.values(PROVIDER_KEY_REJECTION), PROVIDER_KEY_REJECTION.INVALID),
   ),
@@ -308,6 +339,27 @@ export const providerKeysAnswerSchema = EffectSchema.Struct({
 });
 
 export type ProviderKeysAnswer = typeof providerKeysAnswerSchema.Type;
+
+export function hasConnectedProvider(
+  answer: ProviderKeysAnswer,
+  provider?: ProviderKeyProvider,
+): boolean {
+  const connected = (row: ProviderKeySummary) =>
+    (provider === undefined || provider === row.provider) &&
+    CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status);
+
+  return answer.keys.some(connected) || answer.subscriptions?.some(connected) === true;
+}
+
+export const providerKeysCopyRequestSchema = EffectSchema.Struct({
+  sourceWorkspaceId: workspaceIdSchema,
+  sourceCredentialId: EffectSchema.optionalKey(subscriptionIdSchema),
+  providers: EffectSchema.Array(providerSchema).check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(Object.values(PROVIDER_KEY_PROVIDER).length),
+  ),
+  workspaceId: workspaceIdSchema,
+});
 
 export const CREDENTIAL_SAVE_KIND = {
   SETUP_TOKEN: "setup_token",
@@ -339,7 +391,7 @@ export type PastedKeyKind =
   | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
 
 export interface DetectedPastedKey {
-  readonly provider: ProviderKeyProvider;
+  readonly provider: OfferedProvider;
   readonly kind: PastedKeyKind;
 }
 
@@ -869,6 +921,7 @@ export const PLAN_NAME = {
   [PROVIDER_KEY_PROVIDER.OPENAI]: "Codex plan",
   [PROVIDER_KEY_PROVIDER.CURSOR]: "Cursor plan",
   [PROVIDER_KEY_PROVIDER.GOOGLE]: "Google AI plan",
+  [PROVIDER_KEY_PROVIDER.XAI]: "Grok plan",
 } as const satisfies Record<ProviderKeyProvider, string>;
 
 export interface NamedPlan {
