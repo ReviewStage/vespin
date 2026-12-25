@@ -55,6 +55,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1772,17 +1773,12 @@ export function CatchUpCard(props: CatchUpCardProps) {
     return () => cancelAnimationFrame(frame);
   }, [opening, position]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!showsEarlier.current || lastEarlier === undefined) return;
 
     if (!shown.some((run) => run[0]?.id === lastEarlier)) return;
-
-    const frame = requestAnimationFrame(() => {
-      showsEarlier.current = false;
-      position.value = lastEarlier;
-    });
-
-    return () => cancelAnimationFrame(frame);
+    showsEarlier.current = false;
+    position.value = lastEarlier;
   }, [shown, lastEarlier, position]);
 
   const reported = useMemo(
