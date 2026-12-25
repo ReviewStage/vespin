@@ -12,6 +12,7 @@ const BADGE_FACE = {
   PLAIN: "plain",
   FILLED: "filled",
   LIT: "lit",
+  TINTED: "tinted",
 } as const;
 
 const SWATCH = "ui-badge-swatch size-badge-swatch flex-none rounded-full bg-muted-foreground";
@@ -51,6 +52,7 @@ export function Badge({
   swatch,
   fill,
   lit = false,
+  tinted = false,
   hideWordsUnder,
   replayMasked = false,
   children,
@@ -60,6 +62,7 @@ export function Badge({
   swatch?: string | undefined;
   fill?: string | undefined;
   lit?: boolean;
+  tinted?: boolean;
   hideWordsUnder?: VisuallyHiddenUnder | undefined;
   replayMasked?: boolean | undefined;
   children: ReactNode;
@@ -68,7 +71,14 @@ export function Badge({
   const filled = fill === undefined ? undefined : fillColors(fill);
   const marked = icon != null || swatch !== undefined || tone !== STATUS_TONE.NEUTRAL;
   const toneDot = tone !== STATUS_TONE.NEUTRAL && icon == null && swatch === undefined;
-  const face = lit ? BADGE_FACE.LIT : filled === undefined ? BADGE_FACE.PLAIN : BADGE_FACE.FILLED;
+
+  const face = lit
+    ? BADGE_FACE.LIT
+    : tinted
+      ? BADGE_FACE.TINTED
+      : filled === undefined
+        ? BADGE_FACE.PLAIN
+        : BADGE_FACE.FILLED;
 
   return (
     <ShadcnBadge

@@ -122,6 +122,11 @@ function scopedReads(db: DatabaseClient, viewer: Viewer) {
         .select(fields)
         .from(inboxItem)
         .where(and(itemScope(viewer), where)),
+  };
+}
+
+function scopedParentReads(db: DatabaseClient, viewer: Viewer) {
+  return {
     selectConversations: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
@@ -198,6 +203,7 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
 }
 
 export type ScopedDatabase = ReturnType<typeof scopedReads> &
+  ReturnType<typeof scopedParentReads> &
   ReturnType<typeof scopedCollectionReads> &
   ReturnType<typeof scopedWrites>;
 
@@ -216,6 +222,7 @@ function unscopedFor(db: DatabaseClient, job: string): SystemDatabase {
 export function scopedDb(db: DatabaseClient) {
   const scoped = (viewer: Viewer): ScopedDatabase => ({
     ...scopedReads(db, viewer),
+    ...scopedParentReads(db, viewer),
     ...scopedCollectionReads(db, viewer),
     ...scopedWrites(db, viewer),
   });
