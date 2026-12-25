@@ -3,6 +3,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { claimQueueHead, queueSentLine } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   createAgent,
@@ -84,7 +85,9 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
+import { sendQueued } from "../agents/coder-host/agent-queue.js";
 import { runReactChat } from "../agents/coder-host/manager-chat-tools.js";
+import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { runSendToUser } from "../agents/coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { runOnMacTool } from "../agents/machine-command.js";
@@ -3321,6 +3324,38 @@ it.layer(SUITE)("our Slack route", (it) => {
             .where(eq(inboxMessage.agentId, manager.id))).map(({ text }) => text),
           ["Pricing ships Friday.", "On it <!channel>"],
           "nor lands in the Manager's chat a second time",
+        );
+
+        const queuedBefore = memberCalls.length;
+        const services = yield* routeServices(bot);
+
+        for (const [id, text, line] of [
+          ["m-queued", "Sent while you were starting", {}],
+          [
+            "m-heard",
+            "Said in Slack",
+            { metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "Said in Slack" } },
+          ],
+        ] as const) {
+          yield* queueSentLine(manager.id, owner, {
+            id: randomUUID(),
+            sendKey: randomUUID(),
+            text,
+            attachments: [],
+            line: {
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+              ...line,
+              chat: { id, threadRoot: rootId },
+            },
+          });
+          const held = Option.getOrThrow(yield* claimQueueHead(manager.id));
+          yield* sendQueued(routedSessions, manager, held).pipe(Effect.provide(services));
+        }
+
+        assert.deepEqual(
+          memberCalls.slice(queuedBefore).map(({ args }) => [args.thread_ts, args.text]),
+          [[thread, "Sent while you were starting"]],
+          "a reply queued in Vespin is posted once it is delivered, and one heard in Slack is not posted back",
         );
 
         const reactedBefore = memberCalls.length;
