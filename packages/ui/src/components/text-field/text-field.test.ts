@@ -458,6 +458,32 @@ test("a text area asked to submits on ⌘Return or Ctrl+Enter, never a plain Ret
   ]);
 
   assert.equal(submits, 2);
+
+  const modPage = render(
+    createElement(TextArea, {
+      label: "Reply",
+      value: "",
+      onChange: () => undefined,
+      onSubmit: () => undefined,
+      submitKey: TEXT_AREA_SUBMIT.MOD_ENTER,
+    }),
+  );
+
+  assert.equal(
+    modPage.querySelector("textarea")?.getAttribute("aria-keyshortcuts"),
+    "Meta+Enter Control+Enter",
+  );
+
+  const plainPage = render(
+    createElement(TextArea, {
+      label: "Reply",
+      value: "",
+      onChange: () => undefined,
+      onSubmit: () => undefined,
+    }),
+  );
+
+  assert.equal(plainPage.querySelector("textarea")?.getAttribute("aria-keyshortcuts"), null);
 });
 
 test("a text area submits on a plain Return, leaving Shift-Return and an input method's Return be", () => {
@@ -613,17 +639,20 @@ test("a field's clear empties it and lands the caret back in it, and stands only
   assert.equal(buttonNamed(held, "Clear"), null);
 });
 
-test("a revealed password is left out of the system's spell check, and is masked again once it is emptied", () => {
+test("a revealed password is left out of the system's spell check, announces pressed state, and is masked again once it is emptied", () => {
   const page = render(createElement(Held, { start: "example", secret: true, clearable: true }));
   const field = fieldNamed(page, "Name");
   assert.equal(field.type, "password");
+  assert.equal(buttonNamed(page, "Show")?.getAttribute("aria-pressed"), "false");
   act(() => buttonNamed(page, "Show")?.click());
   assert.equal(field.type, "text");
+  assert.equal(buttonNamed(page, "Hide")?.getAttribute("aria-pressed"), "true");
   assert.equal(field.getAttribute("spellcheck"), "false");
   assert.equal(field.getAttribute("autocorrect"), "off");
   act(() => buttonNamed(page, "Clear")?.click());
   type(field, "another");
   assert.equal(field.type, "password");
+  assert.equal(buttonNamed(page, "Show")?.getAttribute("aria-pressed"), "false");
 });
 
 test("Escape empties a clearable field first, and answers onEscape once it is empty", () => {

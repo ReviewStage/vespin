@@ -407,6 +407,7 @@ export function TextField({
             type="button"
             className="ui-tf__action"
             aria-label={revealed ? FIELD_WORDS.HIDE : FIELD_WORDS.SHOW}
+            aria-pressed={revealed}
             onClick={() => setRevealed((now) => !now)}
           >
             <span className="ui-tf__swap" key={revealed ? "hide" : "show"}>
@@ -565,8 +566,14 @@ export function TextArea({
   onPaste?: ((event: ClipboardEvent<HTMLTextAreaElement>) => void) | undefined;
   ref?: Ref<HTMLTextAreaElement> | undefined;
 }): React.JSX.Element {
+  const submitShortcuts =
+    onSubmit !== undefined && submitKey === TEXT_AREA_SUBMIT.MOD_ENTER
+      ? "Meta+Enter Control+Enter"
+      : undefined;
+
   const shared = {
     ...entryAttributes(props),
+    "aria-keyshortcuts": props.keyShortcuts ?? submitShortcuts,
     ref,
     enterKeyHint,
     value: props.value,
