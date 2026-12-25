@@ -327,6 +327,7 @@ function ManagerCard({
                   field={control}
                   spellCheck={false}
                   placeholder={NAME_WORDS.PLACEHOLDER}
+                  counter
                   maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
                   value={name.value}
                   disabled={form.settling}

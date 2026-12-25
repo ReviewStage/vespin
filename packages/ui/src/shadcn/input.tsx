@@ -2,7 +2,7 @@ import { Input as InputPrimitive } from "@base-ui/react/input";
 import type * as React from "react";
 import { cn } from "../cn.js";
 
-export const INPUT_CONTROL =
+const INPUT_CONTROL =
   "h-control rounded-control border border-border-strong bg-field px-control-inset focus:bg-field-focus";
 
 const INPUT_FIELD =

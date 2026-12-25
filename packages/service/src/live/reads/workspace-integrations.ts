@@ -1,14 +1,9 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
-import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { integrationInstallation } from "@repo/database/schemas/integration-installation";
 import { slackInstallation } from "@repo/database/schemas/slack-installation";
 import { TOPIC } from "@repo/database/sync/notification";
-import {
-  integrationInstallationSync,
-  memberSync,
-  slackInstallationSync,
-} from "@repo/database/sync/tables";
+import { integrationInstallationSync, slackInstallationSync } from "@repo/database/sync/tables";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
 import { and, eq, sql } from "drizzle-orm";
@@ -17,17 +12,16 @@ import { slackBotConfigured } from "../../slack/slack-bot.js";
 import { LinearApp } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
-import { admitWorkspaceMember } from "./workspace-member.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_READ, {
-  reads: [integrationInstallationSync, slackInstallationSync, memberSync],
+  scope: { of: LIVE_SCOPE.WORKSPACE, id: "workspaceId" },
+  reads: [integrationInstallationSync, slackInstallationSync],
   topics: ({ userId, workspaceId }) => [
     [TOPIC.WORKSPACE_INTEGRATIONS, workspaceId],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, workspaceId }) => {
-    const reached = workspaceReachableBy(userId, workspaceId);
-
+  statements: ({ workspaceId }, reached) => {
     return {
       linearOrganizations: liveRowsStatement(
         WORKSPACE_INTEGRATIONS_READ.parts.linearOrganizations,
@@ -105,7 +99,6 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
       ),
     };
   },
-  admit: admitWorkspaceMember,
   beside: ({ params }) =>
     Effect.gen(function* () {
       const sentry = yield* SentryApp;

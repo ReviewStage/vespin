@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
@@ -728,7 +729,7 @@ export function chatAskStanding(
     const waitsOn = yield* inboxItemWaitsOn(itemId);
 
     if (Option.isNone(waitsOn)) return Option.none();
-    const stored = yield* readInboxItem(waitsOn.value, itemId);
+    const stored = yield* readInboxItem(yield* memberDb(waitsOn.value), itemId);
 
     return Option.map(stored, ({ item }) => {
       const asked = (item.thread ?? []).find((message) => message.id === askId);

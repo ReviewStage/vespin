@@ -1,4 +1,4 @@
-const PLATFORM = `${process.platform}-${process.arch}-node${process.versions.node.split(".")[0]}`;
+import "./turbo-platform.mjs";
 
 export const ROOT_TASKS = ["lint", "knip"];
 
@@ -20,6 +20,6 @@ export function turboInvocation(args, env = process.env) {
       ...tokenArguments,
       ...args.slice(passThrough),
     ],
-    env: { ...rest, APP_TURBO_PLATFORM: PLATFORM, TURBO_TELEMETRY_DISABLED: "1" },
+    env: { ...rest, TURBO_TELEMETRY_DISABLED: "1" },
   };
 }

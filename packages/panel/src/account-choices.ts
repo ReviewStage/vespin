@@ -1,6 +1,8 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { agentDefaultOf } from "@repo/features/account-preferences-live";
 import type { ModelChoice } from "@repo/features/models-wire";
+import type { Workspace } from "@repo/features/workspace-wire";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef } from "react";
@@ -19,13 +21,18 @@ function useAccountKey(): string | undefined {
   return signedInAccountId(useAppStateSlice(selectAccount));
 }
 
+const NO_WORKSPACES: readonly Workspace[] = [];
+
 const PreferencesWorkspaceContext = createContext<string | undefined>(undefined);
 
 export const PreferencesWorkspaceProvider = PreferencesWorkspaceContext.Provider;
 
+const selectWorkspaces = (state: AppStateSnapshot): readonly Workspace[] =>
+  selectListedTasks(state).workspaces;
+
 export function usePreferencesWorkspace(): string | undefined {
   const told = useContext(PreferencesWorkspaceContext);
-  const listed = useKeptChoice(useAppStateSlice(selectListedTasks)?.workspaces ?? [])?.id;
+  const listed = useKeptChoice(useAppStateSlice(selectWorkspaces) ?? NO_WORKSPACES)?.id;
 
   return told ?? listed;
 }

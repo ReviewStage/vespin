@@ -8,6 +8,7 @@ import { Database } from "../../core/query.js";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "../../origin-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   migrationStatements,
@@ -24,7 +25,6 @@ import {
   readSubjectOrigins,
   recordOrigin,
 } from "../origins.js";
-import { createTask } from "../task-store.js";
 
 const MIGRATION = "20261208215446_origin";
 
