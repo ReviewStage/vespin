@@ -19,4 +19,4 @@ mkdir -p "$HOME/outside"; head -c 200000 /dev/urandom > "$HOME/outside/file.bin"
 git worktree add -q -b wt /tmp/live-wt
 cd /tmp/live-wt; echo ws >> f1.txt; git add f1.txt; echo wu >> f2.txt; echo wn > wt-untracked.txt; mkdir -p ignored; echo wi > ignored/i; chmod 750 run.sh
 mkdir -p /tmp/live-misc/deep/er; cd /tmp/live-misc; head -c 5000000 /dev/urandom > big.bin; ln big.bin hard.bin; ln -s /tmp/live-wt towt; echo q > .hidden; chmod 4755 .hidden
-touch -d '2021-05-06 07:08:09' deep/er; truncate -s 50M sparse.bin; echo l > $'odd\nname'
+touch -d '2021-05-06 07:08:09' deep/er; truncate -s 4G sparse.bin; echo l > $'odd\nname'

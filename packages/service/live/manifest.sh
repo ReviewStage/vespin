@@ -9,3 +9,4 @@ echo "git $d head=$(g $d rev-parse HEAD) status=$(g $d status --porcelain=v2 --i
 done
 echo "worktrees $(g $H/live/repo worktree list --porcelain | sha256sum | cut -c1-16)"
 echo "shared $(readlink /tmp/shared)"; echo "tmpdir $(stat -c '%a %u:%g' /tmp)"
+echo "sparse blocks $(stat -c %b /tmp/live-misc/sparse.bin)"
