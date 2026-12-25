@@ -30,6 +30,7 @@
   --ui-display-reveal-stagger: 40ms;
   --ui-display-reveal-motion: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ui-display-reveal-rise: 0.35em;
+  --ui-display-reveal-block-rise: 16px;
   --ui-display-reveal-blur: 8px;
 
   --ui-display-landing-edge: inset 0 1px 0

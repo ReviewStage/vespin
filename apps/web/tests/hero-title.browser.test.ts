@@ -78,3 +78,45 @@ test("the hero title's words start in turn", async () => {
   expect(delays).toHaveLength(8);
   expect(delays).toEqual([...new Set(delays)].sort((a, b) => a - b));
 });
+
+test("the whole hero section reveals in staggered order without inline styles", async () => {
+  const { title } = await heroWords(1440);
+  const hero = title.closest<HTMLElement>(".ui-landing-hero");
+
+  if (hero === null) throw new Error("No hero container drawn");
+
+  const badge = hero.querySelector<HTMLElement>(".ui-landing-hero-badge");
+  const lead = hero.querySelector<HTMLElement>(".ui-landing-hero-lead");
+  const actions = hero.querySelector<HTMLElement>(".ui-landing-actions");
+  const stage = hero.querySelector<HTMLElement>(".ui-landing-hero-stage");
+
+  if (!badge || !lead || !actions || !stage) throw new Error("Missing hero reveal parts");
+
+  const parts = [badge, lead, actions, stage];
+
+  await vi.waitFor(() => {
+    for (const part of parts) {
+      expect(part.getAnimations().length).toBeGreaterThan(0);
+    }
+  });
+
+  const delayOf = (part: HTMLElement): number =>
+    Number.parseFloat(getComputedStyle(part).animationDelay);
+
+  expect(delayOf(badge)).toBeLessThan(delayOf(lead));
+  expect(delayOf(lead)).toBeLessThan(delayOf(actions));
+  expect(delayOf(actions)).toBeLessThan(delayOf(stage));
+
+  for (const part of [hero, title, ...parts]) {
+    expect(part.getAttribute("style")).toBeNull();
+  }
+
+  for (const reveal of hero.getAnimations({ subtree: true })) reveal.finish();
+
+  for (const part of parts) {
+    const style = getComputedStyle(part);
+    expect(style.opacity).toBe("1");
+    expect(["none", "blur(0px)"]).toContain(style.filter);
+    expect(["none", "matrix(1, 0, 0, 1, 0, 0)"]).toContain(style.transform);
+  }
+});
