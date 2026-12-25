@@ -1476,12 +1476,12 @@ function reactionNaming(
     called: saidAgentOf(sender),
     agent: undefined,
     message:
-      reading.agentId === undefined
+      line === undefined || reading.agentId === undefined
         ? undefined
         : reading.placeAddress?.({
             kind: LINK_DESTINATION.MESSAGE,
             agentId: reading.agentId,
-            messageId: line?.id ?? target.message,
+            messageId: line.id,
           }),
   };
 }

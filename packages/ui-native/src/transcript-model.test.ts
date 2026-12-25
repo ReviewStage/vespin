@@ -1099,6 +1099,7 @@ describe("a reaction's row", () => {
     expect(reactionItem("thumbsup", { status: "accepted", messageId: LINE_ID })).toMatchObject({
       line: { verb: "Reacted to" },
       chip: "Message",
+      message: undefined,
     });
     expect(reactionItem("thumbsup", { status: "accepted" }, [received])).toMatchObject({
       line: { verb: "Reacted to a message from" },
