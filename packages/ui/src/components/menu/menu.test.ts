@@ -355,6 +355,39 @@ test("an item standing for a wait, tagged beside a detail, or wearing a mark on 
   ]);
 });
 
+test.each([
+  { layout: "a floating menu", phone: false },
+  { layout: "a phone's sheet", phone: true },
+])(
+  "in $layout, a group whose actions name a section stands under that heading, and the arrows walk past it",
+  ({ phone }) => {
+    vi.stubGlobal("ResizeObserver", StandInResizeObserver);
+
+    if (phone) inPhoneLayout();
+
+    const chosen: Chosen = [];
+    mount(
+      createElement(Harness, {
+        groups: [
+          [action("API key", chosen)],
+          [{ ...action("Builds", chosen), section: "From other workspaces" }],
+        ],
+      }),
+    );
+    press(button("More"));
+
+    const section =
+      document.querySelector('[role="group"][aria-label="From other workspaces"]') ??
+      expect.fail("no section");
+
+    expect(section.textContent).toBe("From other workspacesBuilds");
+    key("ArrowDown");
+    expect(focused()).toBe("Builds");
+    pressFocused();
+    expect(chosen).toEqual(["Builds"]);
+  },
+);
+
 test("a detail placed beside its label is heard after the label as one under it is", () => {
   standInResizeObserver();
   mount(

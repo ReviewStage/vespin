@@ -139,6 +139,7 @@ import { useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import {
   AddConnection,
+  ConnectionMark,
   type CopyConnections,
   connectionOrigin,
   useCopyConnections,
@@ -1010,9 +1011,15 @@ function AddPress({
   const carried: MenuEntry[] = connectable.map(({ connection, name, detail }) => ({
     key: connection.id,
     label: name,
-    detail: [`From ${connectionOrigin(connection)}`, detail]
-      .filter((part) => part !== undefined)
-      .join(" · "),
+    section: "From other workspaces",
+    tag: (
+      <span className="ms-auto inline-flex">
+        <ReplayPrivate>
+          <ConnectionMark connection={connection} />
+        </ReplayPrivate>
+      </span>
+    ),
+    detail: [connectionOrigin(connection), detail].filter((part) => part !== undefined).join(" · "),
     replayMasked: true,
     disabled: copying.copyingFrom !== undefined,
     onSelect: () => copying.copyOne(connection),

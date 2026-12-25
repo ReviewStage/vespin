@@ -168,6 +168,32 @@ export function ConnectionSource({
   );
 }
 
+export function ConnectionMark({
+  connection,
+}: {
+  connection: AvailableConnection;
+}): React.JSX.Element {
+  const workspaces = useAppStateSlice(selectWorkspaces);
+
+  return (
+    <>
+      {connection.sources.slice(0, 3).map(({ workspaceId, workspaceName }) => (
+        <span key={workspaceId} className="inline-flex not-first:-ms-ui-4">
+          <WorkspaceTile
+            workspace={
+              workspaces?.find((one) => one.id === workspaceId) ?? {
+                id: workspaceId,
+                name: workspaceName,
+              }
+            }
+            size={TILE_SIZE.NESTED}
+          />
+        </span>
+      ))}
+    </>
+  );
+}
+
 export type CopyConnections = ReturnType<typeof useCopyConnections>;
 
 export function AddConnection({
@@ -179,8 +205,7 @@ export function AddConnection({
   name: string;
   copying: CopyConnections;
 }): React.JSX.Element {
-  const workspaces = useAppStateSlice(selectWorkspaces);
-  const { sources, id } = connection;
+  const { id } = connection;
   const names = connectionOrigin(connection);
   const origin = `In ${names}`;
   const busy = copying.copyingId === id;
@@ -189,19 +214,7 @@ export function AddConnection({
     <Inline gap={GAP.CONTROL} wrap={false}>
       <Tooltip label={origin}>
         <span className="inline-flex">
-          {sources.slice(0, 3).map(({ workspaceId, workspaceName }) => (
-            <span key={workspaceId} className="inline-flex not-first:-ms-ui-4">
-              <WorkspaceTile
-                workspace={
-                  workspaces?.find((one) => one.id === workspaceId) ?? {
-                    id: workspaceId,
-                    name: workspaceName,
-                  }
-                }
-                size={TILE_SIZE.NESTED}
-              />
-            </span>
-          ))}
+          <ConnectionMark connection={connection} />
         </span>
       </Tooltip>
       <Button
