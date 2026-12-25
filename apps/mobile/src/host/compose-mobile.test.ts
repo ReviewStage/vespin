@@ -5,6 +5,7 @@ import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { GATE_STEP, type GateStep } from "@repo/host";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -44,6 +45,7 @@ const standingHost = (
   fixture: RunProfile | undefined,
   device: DeviceSeams = testDevice,
   fixtureScenario: MobileHostOptions["fixtureScenario"] = {},
+  watchGate?: MobileHostOptions["watchGate"],
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
@@ -59,6 +61,7 @@ const standingHost = (
         stateRoot,
         device,
         fixtureScenario,
+        watchGate,
       }),
     );
 
@@ -273,7 +276,7 @@ it.effect(
 );
 
 it.effect(
-  "signs in against the stubbed account service as the ios client, keeps its tokens in the Keychain's vault, stands signed in at the next launch, and signs out revoking its token and the share sheet's",
+  "signs in against the stubbed account service as the ios client, keeps its tokens in the Keychain's vault, stands signed in at the next launch, opens the account there only once begun, and signs out revoking its token and the share sheet's",
   () => {
     const shared: (string | undefined)[] = [];
     let vaulted: string | undefined;
@@ -332,9 +335,18 @@ it.effect(
 
         expect(vaulted).toContain("stub-access");
 
-        const { acts, bridge } = yield* standingHost(root, undefined, device);
+        const steps: GateStep[] = [];
+
+        const { acts, begin, bridge } = yield* standingHost(root, undefined, device, {}, (step) =>
+          steps.push(step),
+        );
+
+        const opening = () => steps.includes(GATE_STEP.ACCESS);
         const relaunched = yield* Effect.promise(() => bridge.requestAppState());
         expect(relaunched.account.status).toBe(ACCOUNT_STATUS.SIGNED_IN);
+        expect(yield* markedWithin(STAGE_TURNS, opening)).toBe(false);
+        yield* begin;
+        expect(yield* markedWithin(STAGE_TURNS, opening)).toBe(true);
 
         const signedOut = yield* Effect.promise(() => acts[ACT_KIND.ACCOUNT_SIGN_OUT]());
         expect(signedOut.status).toBe(ACCOUNT_STATUS.SIGNED_OUT);

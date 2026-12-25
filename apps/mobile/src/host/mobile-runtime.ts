@@ -32,8 +32,9 @@ export type HostFollow = <View>(
   take: (view: View) => void,
 ) => () => void;
 
-export interface StandingMobileHost extends Omit<MobileHost, "opened"> {
+export interface StandingMobileHost extends Omit<MobileHost, "begin" | "opened"> {
   readonly follow: HostFollow;
+  readonly begin: () => void;
   readonly opened: Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -136,6 +137,9 @@ export async function startMobileHost(
     return {
       bridge: host.bridge,
       count: host.count,
+      begin: () => {
+        runtime.runFork(host.begin);
+      },
       opened: runtime.runPromise(host.opened),
       acts: host.acts,
       inboxRows: host.inboxRows,
