@@ -23,6 +23,7 @@ import {
 } from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import {
+  adoptedSessionSandbox,
   sessionSandboxOf,
   sessionSnapshotTakingOf,
 } from "@repo/database/models/agent-session-sandboxes";
@@ -45,7 +46,10 @@ import { recordHostVersion } from "@repo/database/models/host-store";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
-import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import {
+  claimRuntimeSession,
+  recordedRuntimeSession,
+} from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
@@ -1292,6 +1296,51 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const standing = yield* recordedRuntimeSession(target);
         const recorded = yield* sessionSandboxOf(standing ?? "");
         assert.equal(Option.getOrThrow(recorded).instanceId, api.sandboxes[1]?.name);
+      }),
+  );
+
+  it.effect(
+    "a reset that waited for the runner forgets the sandbox of the session standing by then",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi({ pauses: true });
+        const { userId, agent } = yield* openAgent;
+        const target = { userId, conversationId: agent.conversationId };
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Fix the login."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const holder = randomUUID();
+        const now = yield* Clock.currentTimeMillis;
+        const until = new Date(now + Duration.toMillis(Duration.minutes(5)));
+        assert.ok(yield* claimAgentRunnerLease(agent.id, holder, new Date(now), until));
+
+        const resetting = yield* Effect.forkChild(
+          resetAgentSandboxById(storeWriter({ tools: CODER_TOOL_SET }), userId, agent.id).pipe(
+            Effect.provide(services(api)),
+          ),
+        );
+
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(100)));
+        const later = opened.sessionId.replace(/[0-9a-f]{12}-/u, "ffffffffffff-");
+        assert.ok(yield* claimRuntimeSession(target, later, new Date(now)));
+        yield* adoptedSessionSandbox(
+          { sessionId: later, agentId: agent.id, recordedAt: new Date(now) },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: `agent-sandbox-${randomUUID()}` },
+        );
+        yield* releaseAgentRunnerLease(agent.id, holder);
+
+        while (resetting.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.seconds(1));
+          yield* TestClock.withLive(Effect.sleep(Duration.millis(5)));
+        }
+
+        yield* Fiber.join(resetting);
+        assert.ok(Option.isNone(yield* sessionSandboxOf(later)));
       }),
   );
 

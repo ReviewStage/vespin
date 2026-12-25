@@ -99,8 +99,9 @@ export const resetAgentSandboxById = /* @__PURE__ */ Effect.fn("web/resetAgentSa
     yield* holdingRunner(
       agent.id,
       Effect.gen(function* () {
+        const standing = (yield* recordedRuntimeSession(target)) ?? sessionId;
         yield* recordAgentRunnerToken(agent.userId, agent.id, null);
-        yield* sandboxForgotten(agent, sessionId);
+        yield* sandboxForgotten(agent, standing);
         yield* openTurnsCanceled(yield* writer, agent);
       }),
       SANDBOX_RESET.LEASE_WAIT,
