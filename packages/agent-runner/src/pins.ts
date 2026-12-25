@@ -36,8 +36,6 @@ export const LINUX_ARCH = {
   ARM64: "arm64",
 } as const;
 
-export type LinuxArch = (typeof LINUX_ARCH)[keyof typeof LINUX_ARCH];
-
 export const DEBIAN_ARCH = {
   [LINUX_ARCH.X64]: "amd64",
   [LINUX_ARCH.ARM64]: "arm64",
