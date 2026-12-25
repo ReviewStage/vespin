@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   settleEndedSessionTurn,
   settleRunnerLostTurns,
@@ -83,7 +84,7 @@ import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
 import { handedForMember } from "../agent-reach.js";
-import { answerReachOf } from "../answer-reach.js";
+import { agentViewer } from "../answer-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { memberMessaged } from "../idle-check-ins.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
@@ -207,7 +208,9 @@ const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
   return agent.kind !== AGENT_KIND.MANAGER || reader === null
     ? Effect.succeed(undefined)
     : Effect.map(
-        readManagerChatMessageOfLine(reader, agent.id, line.id),
+        Effect.flatMap(memberDb(reader), (db) =>
+          readManagerChatMessageOfLine(db, agent.id, line.id),
+        ),
         Option.match({
           onNone: () => undefined,
           onSome: (message) =>
@@ -379,10 +382,10 @@ const handedToHarness = (
     return taken;
   });
 
-const heldTaskOf = (userId: string, agent: Agent) =>
-  agent.taskId === null
+const heldTaskOf = (userId: string, { taskId }: Agent) =>
+  taskId === null
     ? Effect.succeed(Option.some<Task | undefined>(undefined))
-    : readTaskDescription(userId, agent.taskId);
+    : Effect.flatMap(memberDb(userId), (db) => readTaskDescription(db, taskId));
 
 const refusalNow = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -578,7 +581,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
           readMentioned(userId, pointed, {
             task,
             workspaceId: agent.organizationId,
-            reach: answerReachOf(agent),
+            viewer: { ...agentViewer(agent), userId },
           }),
         ),
   );

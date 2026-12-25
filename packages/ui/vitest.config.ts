@@ -9,11 +9,17 @@ export default defineConfig({
           name: "ui",
           include: ["src/**/*.test.ts"],
           exclude: ["src/**/*.browser.test.ts"],
+          isolate: false,
+          unstubGlobals: true,
+          unstubEnvs: true,
           setupFiles: [
+            "../wire/src/testing/fresh-modules.ts",
             "../wire/src/testing/file-time-cap.ts",
             "../wire/src/testing/duplicate-keys.ts",
             "src/testing/resize-observer.ts",
+            "src/testing/match-media.ts",
           ],
+          server: { deps: { inline: [/@tanstack\//] } },
         },
       },
       {

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readCommentThreadFile } from "@repo/database/models/comment-threads";
 import { HTTP_METHOD } from "@repo/wire";
 import { Effect, Layer, Option, type Scope } from "effect";
@@ -38,7 +39,10 @@ const commentFileEndpoint = /* @__PURE__ */ Effect.fn("web/commentFileEndpoint")
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
   const fileId = yield* uuidOf(request, COMMENT_FILE_QUERY);
   const userId = yield* resolvedUserId(seams, request);
-  const found = yield* hostedStoreOrUnavailable(readCommentThreadFile(userId, fileId));
+
+  const found = yield* hostedStoreOrUnavailable(
+    readCommentThreadFile(yield* memberDb(userId), fileId),
+  );
 
   if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

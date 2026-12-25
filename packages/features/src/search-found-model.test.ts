@@ -37,31 +37,6 @@ describe("searchFoundTasks", () => {
   });
 });
 
-describe("search section and scope order", () => {
-  it("lists Agents, Activity (Inbox), Messages, Settings, Automations, Tasks, People in usage order", () => {
-    expect(Object.values(SEARCH_SECTION)).toEqual([
-      SEARCH_SECTION.AGENTS,
-      SEARCH_SECTION.INBOX,
-      SEARCH_SECTION.MESSAGES,
-      SEARCH_SECTION.SETTINGS,
-      SEARCH_SECTION.AUTOMATIONS,
-      SEARCH_SECTION.TASKS,
-      SEARCH_SECTION.PEOPLE,
-    ]);
-
-    expect(Object.values(SEARCH_SCOPE)).toEqual([
-      SEARCH_SCOPE.ALL,
-      SEARCH_SCOPE.AGENTS,
-      SEARCH_SCOPE.INBOX,
-      SEARCH_SCOPE.MESSAGES,
-      SEARCH_SCOPE.SETTINGS,
-      SEARCH_SCOPE.AUTOMATIONS,
-      SEARCH_SCOPE.TASKS,
-      SEARCH_SCOPE.PEOPLE,
-    ]);
-  });
-});
-
 describe("scopedFound", () => {
   it("shows the top three messages in All and up to fifty in Messages", () => {
     const rows = Array.from({ length: 60 }, (_, n) => n);

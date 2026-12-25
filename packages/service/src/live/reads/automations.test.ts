@@ -34,7 +34,7 @@ import {
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
   automationRunsOfLiveRows,
-  automationsOfLiveRows,
+  automationSummaryOf,
   automationWorkspaceRunsOfLiveRows,
 } from "@repo/features/automation-live";
 import {
@@ -290,7 +290,7 @@ const lastRunStanding = (reader: string, workspace: string) =>
       automations: yield* sql.unsafe(automations.sql, [...automations.params]),
     });
 
-    const [only] = automationsOfLiveRows(rows, 5_000, "https://vespin.test");
+    const [only] = rows.automations.map((row) => automationSummaryOf(row, 5_000));
 
     return automationRunStanding(only?.lastRun ?? null);
   });
@@ -581,8 +581,8 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
 
             return {
               listAgent:
-                automationsOfLiveRows(listRows, 5_000, "https://vespin.test")[0]?.lastRun?.agent ??
-                null,
+                listRows.automations.map((row) => automationSummaryOf(row, 5_000))[0]?.lastRun
+                  ?.agent ?? null,
               workspaceRunAgent:
                 automationWorkspaceRunsOfLiveRows(wsRunsRows, 5_000)[0]?.agent ?? null,
               runAgent: automationRunsOfLiveRows(runsRows, 5_000)[0]?.agent ?? null,
@@ -648,7 +648,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         });
 
         const reads = [
-          automationsOfLiveRows(listRows, 5_000, "https://vespin.test")[0]?.lastRun,
+          listRows.automations.map((row) => automationSummaryOf(row, 5_000))[0]?.lastRun,
           automationWorkspaceRunsOfLiveRows(workspaceRows, 5_000)[0],
           automationRunsOfLiveRows(runRows, 5_000)[0],
           (yield* listAutomationRuns(reader, made.id))[0],

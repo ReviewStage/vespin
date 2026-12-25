@@ -68,6 +68,7 @@
     "./use-disclosure": "./src/use-disclosure.js",
     "./use-until-found": "./src/use-until-found.js",
     "./testing/frames": "./src/testing/frames.js",
+    "./testing/match-media": "./src/testing/match-media.js",
     "./testing/resize-observer": "./src/testing/resize-observer.js",
     "./visible-viewport": "./src/visible-viewport.js",
     "./clip-room": "./src/components/anchored-popover/clip-room.js",

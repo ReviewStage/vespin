@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { readAgent } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
-import { DESCRIPTION_REVISION, listRevisions } from "@repo/database/models/description-revisions";
+import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import {
   LIVE_ACTIVITY_TOKEN,
@@ -66,6 +67,7 @@ import {
   readInboxItem,
 } from "../inbox/inbox-store.js";
 import { laterProcedures } from "../later/later-procedures.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import { APNS_PUSH_TYPE, type ApnsSender } from "../push/apns.js";
 import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "../push/live-activities.js";
 import type { WebServices } from "../runtime.js";
@@ -136,14 +138,17 @@ const describedTwice = (userId: string) =>
   });
 
 const revisionsOf = (userId: string, taskId: string) =>
-  Effect.map(listRevisions(userId, taskId), ({ revisions }) => revisions.length);
+  Effect.map(
+    taskHistoryServed.read({ userId, input: { id: taskId } }),
+    ({ revisions }) => revisions.length,
+  );
 
 const chatted = (userId: string) =>
   Effect.gen(function* () {
     const manager = yield* openManagerAgent(userId);
     const root = randomUUID();
 
-    yield* writeManagerChatMessage(userId, {
+    yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId: manager.id,
       id: root,
       clientKey: randomUUID(),
@@ -198,8 +203,9 @@ const posted = (userId: string, needsReply = false) =>
     const id = yield* openInboxItem(userId, workspaceId, null, agentId, needsReply);
 
     const stands = (holds: (item: InboxItem) => boolean) =>
-      Effect.map(readInboxItem(userId, id), (read) =>
-        Option.exists(read, (stored) => holds(stored.item)),
+      Effect.map(
+        Effect.flatMap(memberDb(userId), (db) => readInboxItem(db, id)),
+        (read) => Option.exists(read, (stored) => holds(stored.item)),
       );
 
     return { id, agentId, workspaceId, path: `/api/inbox/${id}`, stands };
@@ -259,7 +265,7 @@ const COVERED = {
 
         return {
           asked: { method: "POST", path: "/api/tasks", body: { id, workspaceId, name: "Invites" } },
-          landed: Effect.map(readTask(userId, id), Option.isSome),
+          landed: Effect.map(readTask(yield* memberDb(userId), id), Option.isSome),
         };
       }),
     update: (userId) =>
@@ -268,7 +274,7 @@ const COVERED = {
 
         return {
           asked: { method: "PATCH", path: `/api/tasks/${id}`, body: { name: "Invitations" } },
-          landed: Effect.map(readTask(userId, id), (read) =>
+          landed: Effect.map(readTask(yield* memberDb(userId), id), (read) =>
             Option.exists(read, (stored) => stored.task.name === "Invitations"),
           ),
         };
@@ -277,7 +283,7 @@ const COVERED = {
       Effect.gen(function* () {
         const taskId = yield* describedTwice(userId);
         const before = yield* revisionsOf(userId, taskId);
-        const stored = yield* readTask(userId, taskId);
+        const stored = yield* readTask(yield* memberDb(userId), taskId);
         const base = Option.getOrThrow(stored).text;
         yield* TestClock.adjust(Duration.millis(DESCRIPTION_REVISION.JOIN_WITHIN_MS + 1));
 
@@ -351,7 +357,7 @@ const COVERED = {
       Effect.gen(function* () {
         const { id, path, stands } = yield* posted(userId);
         const clientKey = randomUUID();
-        yield* acknowledgeInboxItem(userId, id, 1, clientKey);
+        yield* acknowledgeInboxItem(yield* memberDb(userId), id, 1, clientKey);
 
         return {
           asked: { method: "POST", path: `${path}/take-back`, body: { clientKey } },
@@ -361,7 +367,7 @@ const COVERED = {
     markItemRead: (userId) =>
       Effect.gen(function* () {
         const { id, path, stands } = yield* posted(userId);
-        yield* markInboxItemUnread(userId, id);
+        yield* markInboxItemUnread(yield* memberDb(userId), id);
 
         return {
           asked: { method: "PUT", path: `${path}/read`, body: undefined },
@@ -371,7 +377,7 @@ const COVERED = {
     markItemUnread: (userId) =>
       Effect.gen(function* () {
         const { id, path, stands } = yield* posted(userId);
-        yield* markInboxItemRead(userId, id);
+        yield* markInboxItemRead(yield* memberDb(userId), id);
 
         return {
           asked: { method: "DELETE", path: `${path}/read`, body: undefined },
@@ -381,7 +387,7 @@ const COVERED = {
     markItemReadMark: (userId) =>
       Effect.gen(function* () {
         const { id, path, stands } = yield* posted(userId);
-        yield* markInboxItemUnread(userId, id);
+        yield* markInboxItemUnread(yield* memberDb(userId), id);
 
         return {
           asked: { method: "PUT", path: `${path}/read-mark`, body: { readMark: READ_MARK.READ } },
@@ -393,7 +399,7 @@ const COVERED = {
     markAllRead: (userId) =>
       Effect.gen(function* () {
         const { id, stands } = yield* posted(userId);
-        yield* markInboxItemUnread(userId, id);
+        yield* markInboxItemUnread(yield* memberDb(userId), id);
 
         return {
           asked: { method: "PUT", path: HOSTED_SERVICE_PATH.INBOX_READ, body: {} },
@@ -413,7 +419,7 @@ const COVERED = {
             path: "/api/task-sections",
             body: { kind: TASK_SECTION_WRITE.CREATE, id, workspaceId, title: "Launch" },
           },
-          landed: Effect.map(listTaskSections(userId), ({ sections }) =>
+          landed: Effect.map(listTaskSections(yield* memberDb(userId)), ({ sections }) =>
             sections.some((section) => section.id === id),
           ),
         };
@@ -446,7 +452,10 @@ const COVERED = {
           path: "/api/repository-pins",
           body: { repository: "acme/relay", pinned: true },
         },
-        landed: Effect.map(listRepositoryPins(userId), (pins) => pins.length > 0),
+        landed: Effect.map(
+          Effect.flatMap(memberDb(userId), listRepositoryPins),
+          (pins) => pins.length > 0,
+        ),
       }),
   },
 } satisfies Record<string, Record<string, KeyedRow>>;

@@ -11,6 +11,7 @@ import { agentWakeupTable } from "../../schemas/agent-wakeup.js";
 import { turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import {
+  createTask,
   getTestDB,
   openAccount,
   openedPullRequest,
@@ -23,7 +24,6 @@ import {
   openManagedPullRequestCandidates,
   redPullRequestCandidates,
 } from "../red-pull-requests.js";
-import { createTask } from "../task-store.js";
 
 const pullRequest = (
   number: number,
