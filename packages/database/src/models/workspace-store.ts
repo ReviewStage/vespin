@@ -266,14 +266,7 @@ const findWorkspacesWithTasks = SqlSchema.findAll({
         .where(
           and(
             eq(member.userId, userId),
-            exists(
-              db
-                .select({ one: task.id })
-                .from(task)
-                .where(
-                  and(eq(task.organizationId, member.organizationId), taskReachableBy(userId)),
-                ),
-            ),
+            exists(db.select({ one: task.id }).from(task).where(taskReachedByJoin(userId))),
           ),
         ),
     ),

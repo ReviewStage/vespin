@@ -41,6 +41,8 @@ export type DatePickerProps = {
 
   optional?: boolean;
 
+  required?: boolean;
+
   size?: "sm" | "md" | "lg";
   disabled?: boolean;
 
@@ -164,6 +166,7 @@ export function DatePicker({
   hint,
   error,
   optional = false,
+  required = false,
   size = "md",
   disabled = false,
   name,
@@ -407,6 +410,7 @@ export function DatePicker({
           {optional && <span className="ui-dpk__optional">Optional</span>}
         </div>
       )}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the trigger button is the date field's control and exposes aria-required. */}
       <button
         ref={joined}
         id={triggerId}
@@ -425,6 +429,7 @@ export function DatePicker({
           [describedBy, message ? messageId : undefined].filter(Boolean).join(" ") || undefined
         }
         aria-invalid={invalid || undefined}
+        aria-required={required || undefined}
         disabled={disabled}
         onClick={() => (open ? hide() : show())}
         onKeyDown={(e) => {
@@ -565,7 +570,12 @@ export function DatePicker({
       )}
 
       {message && (
-        <p className="ui-dpk__message" id={messageId} key={shows(error) ? "error" : "hint"}>
+        <p
+          className="ui-dpk__message"
+          id={messageId}
+          key={shows(error) ? "error" : "hint"}
+          aria-live={shows(error) ? "polite" : undefined}
+        >
           {message}
         </p>
       )}
