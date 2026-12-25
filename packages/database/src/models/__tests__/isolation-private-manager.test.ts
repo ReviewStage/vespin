@@ -863,14 +863,17 @@ it.layer(getTestDB())(
         }),
       );
 
-      it.effect("holds no list where its owner chose none, public or private", () =>
+      it.effect("holds no list where its owner chose none, public, private, or handed over", () =>
         Effect.gen(function* () {
-          const { manager, creator } = yield* openTeam;
+          const { manager, creator, invited } = yield* openTeam;
 
           yield* makeManagerPublic(creator, manager.id);
           expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
 
           yield* makeManagerPrivate(creator, manager.id);
+          expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
+
+          expect(Option.isSome(yield* handOverManager(creator, manager.id, invited))).toBe(true);
           expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
         }),
       );
