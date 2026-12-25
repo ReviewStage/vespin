@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "eef1a0fa-0b85-4a54-87d9-e21a7ad0abfb",
-  "prevIds": ["3254989e-2e07-4160-b37c-d8fe01db36b0", "50a5fb7c-4c48-4da8-9292-c7d0fe538153"],
+  "id": "ef2324ba-0761-425e-86e2-3794714c09c0",
+  "prevIds": ["e57877b6-b03e-4d6d-9f65-7b65b44406e1"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -2574,6 +2574,19 @@
       "generated": null,
       "identity": null,
       "name": "runner_launch",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "runner_launched_at",
       "entityType": "columns",
       "schema": "public",
       "table": "agent"
