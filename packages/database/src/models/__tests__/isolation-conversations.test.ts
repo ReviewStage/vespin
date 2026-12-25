@@ -21,6 +21,7 @@ import { Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
 import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
@@ -55,9 +56,11 @@ import {
   listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
+  markSessionBroken,
   readSessionEntryOfUuid,
   type SessionEntry,
   type SessionEntryPage,
+  sessionBroken,
 } from "../claude-session-entries.js";
 import {
   keepConversationPicture,
@@ -504,6 +507,33 @@ it.layer(getTestDB())(
               (stored) => stored.entry,
             ),
           ).toStrictEqual(Option.some(entry("a")));
+
+          yield* markSessionBroken(other.userId, owner.conversationId, MAIN.sessionId);
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(owner.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            false,
+          );
+          yield* markSessionBroken(owner.userId, owner.conversationId, MAIN.sessionId);
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(owner.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            true,
+          );
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(other.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            false,
+          );
         }),
       );
 

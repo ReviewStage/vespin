@@ -2,11 +2,18 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
-import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, leaveWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -51,7 +58,7 @@ const openSharedDescription = Effect.gen(function* () {
   const workspace = yield* openWorkspace(owner);
   yield* joinWorkspace(workspace, teammate);
   const { id: taskId } = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
-  yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
+  yield* saveDescriptionText(yield* memberDb(owner), taskId, DESCRIPTION_TEXT);
 
   return { owner, teammate, workspace, taskId };
 });

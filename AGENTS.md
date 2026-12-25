@@ -5,8 +5,8 @@ what to do instead. This file holds only what they cannot see.
 
 Run `./scripts/bootstrap.sh` once, then only what your change touches:
 `pnpm exec vitest run <path>`, `pnpm exec biome check <path>`, `pnpm oxlint`,
-and `pnpm --filter <package> typecheck`. CI runs the rest. `pnpm see --list`
-drives the web app on fixtures.
+and `pnpm turbo run typecheck --filter=<package>`. CI runs the rest.
+`pnpm see --list` drives the web app on fixtures.
 
 ## Never
 
@@ -18,6 +18,8 @@ drives the web app on fixtures.
 - Draw user content or secrets outside `ReplayPrivate`: session replay
   records the rest.
 - Post a picture or recording that shows anything but fixture data.
+- Put a worktree under `/tmp`: a cloud sandbox holds it in memory, and an install
+  there leaves a 1.4 GB pnpm store behind. Put it beside the checkout.
 
 ## Always
 

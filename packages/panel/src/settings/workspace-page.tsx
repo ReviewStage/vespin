@@ -906,19 +906,12 @@ function useSlugDialog(workspace: Workspace): SlugAsk {
         />
       }
     >
-      <FormField
-        label="URL path"
-        description={
-          <>
-            {LINK_HOME.HOST}/<ReplayPrivate>{slug}</ReplayPrivate>
-          </>
-        }
-        error={inputProblem(shown)}
-      >
+      <FormField label="URL path" error={inputProblem(shown)}>
         {(control) => (
           <TextField
             ref={field}
             field={control}
+            prefix={`${LINK_HOME.HOST}/`}
             autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
             spellCheck={false}
             autoCorrect={false}

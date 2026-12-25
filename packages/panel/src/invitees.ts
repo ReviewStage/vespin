@@ -8,7 +8,12 @@ import {
   type WorkspaceInviteRefused,
 } from "@repo/features/workspace-invitation-wire";
 import { ACT_KIND, ALREADY_INVITED_REFUSAL } from "@repo/host/acts";
-import { EMAIL_CHIP_STATE, type EmailChip, type EmailChipState } from "@repo/ui";
+import {
+  EMAIL_CHIP_STATE,
+  type EmailChip,
+  type EmailChipState,
+  type RepeatedChipIds,
+} from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "./act-mutations.js";
@@ -70,7 +75,7 @@ export interface Invitees {
   readonly typed: string;
   readonly onTyped: (typed: string) => void;
   readonly pending: readonly string[];
-  readonly add: (typed: string) => void;
+  readonly add: (typed: string) => RepeatedChipIds;
   readonly remove: (id: string) => void;
   readonly clear: () => void;
   readonly keep: (emails: readonly string[]) => void;
@@ -139,13 +144,19 @@ export function useInvitees(yours: string | undefined, invited: readonly string[
   const [typed, setTyped] = useState("");
 
   const sent = sentOf(invited, invitees);
+  const chips = [...sent, ...invitees].map(({ email, ...chip }) => ({ id: keyOf(email), ...chip }));
 
   return {
-    chips: [...sent, ...invitees].map(({ email, ...chip }) => ({ id: keyOf(email), ...chip })),
+    chips,
     typed,
     onTyped: setTyped,
     pending: pendingOf(joined(invitees, typed, yours, sent)),
-    add: (words) => setInvitees((now) => joined(now, words, yours, sentOf(invited, now))),
+    add: (words) => {
+      setInvitees((now) => joined(now, words, yours, sentOf(invited, now)));
+      const named = new Set(inviteesOf(words).map((one) => keyOf(one.email)));
+
+      return chips.flatMap((chip) => (named.has(chip.id) ? [chip.id] : []));
+    },
     remove: (id) => setInvitees((now) => now.filter((one) => keyOf(one.email) !== id)),
     clear: () => {
       setInvitees([]);

@@ -7,9 +7,11 @@ import {
   automationRunAnswerSchema,
   webhookPayloadSchema,
 } from "./automation-wire.js";
-import { automationsContract } from "./contract/automations.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
+
+const automationsContract = operationsContract.automations;
 
 export const AUTOMATION_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid",

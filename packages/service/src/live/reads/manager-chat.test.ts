@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
@@ -133,7 +134,7 @@ const say = (
   Effect.gen(function* () {
     const clientKey = randomUUID();
 
-    const outcome = yield* writeManagerChatMessage(userId, {
+    const outcome = yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: randomUUID().slice(0, 8),
       clientKey,
@@ -163,7 +164,7 @@ const askedInChat = (
   Effect.gen(function* () {
     const chatId = randomUUID().slice(0, 8);
 
-    yield* writeManagerChatMessage(userId, {
+    yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: chatId,
       clientKey: randomUUID(),
@@ -278,7 +279,9 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const newestFirst = written.toReversed();
         const newest = yield* livePageOf(teammate, agentId);
 
-        const held = yield* readManagerChatPage(owner, agentId, { limit: MANAGER_CHAT_PAGE });
+        const held = yield* readManagerChatPage(yield* memberDb(owner), agentId, {
+          limit: MANAGER_CHAT_PAGE,
+        });
 
         assert.deepEqual(
           newest.messages.map((message) => message.clientKey),
@@ -487,7 +490,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           })
           .returning({ id: messages.id });
 
-        const outcome = yield* writeManagerChatMessage(owner, {
+        const outcome = yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId,
           id: randomUUID().slice(0, 8),
           clientKey: randomUUID(),
@@ -735,8 +738,12 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           Effect.gen(function* () {
             const thread = yield* liveThreadOf(owner, agentId, asked.id);
             const page = yield* livePageOf(owner, agentId);
-            const direct = Option.getOrThrow(yield* inboxThreadPage(owner, itemId, undefined));
-            const read = Option.getOrThrow(yield* readInboxItem(owner, itemId));
+
+            const direct = Option.getOrThrow(
+              yield* inboxThreadPage(yield* memberDb(owner), itemId, undefined),
+            );
+
+            const read = Option.getOrThrow(yield* readInboxItem(yield* memberDb(owner), itemId));
 
             return {
               chat: thread.messages.map((message) => message.id),
@@ -779,7 +786,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
       const said = yield* say(owner, agentId, "Looks good", asked.id);
       const clientKey = randomUUID();
 
-      const withdrew = yield* writeManagerChatMessage(owner, {
+      const withdrew = yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId,
         id: randomUUID().slice(0, 8),
         clientKey,

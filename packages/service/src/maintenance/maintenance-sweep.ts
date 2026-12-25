@@ -1,8 +1,9 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
-import { Cause, Clock, Data, Effect, type Redacted, Result } from "effect";
-import { admittedCronCall, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
+import { Cause, Clock, Data, Effect, type Redacted } from "effect";
+import { HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
+import { cronCall } from "./cron-call.js";
 import { type LateCatches, lateCatches } from "./late-catch.js";
 import { CRON_JOB } from "./maintenance-bounds.js";
 
@@ -118,26 +119,30 @@ export const handleMaintenanceSweep = /* @__PURE__ */ Effect.fn("web/handleMaint
   ): Effect.fn.Return<Response, SweepFailure, DatabaseServices | SandboxRegistry> {
     const { request } = options;
 
-    const viewer = admittedCronCall(request, "GET", options.cronSecret, CRON_JOB.SWEEP);
+    return yield* cronCall(
+      request,
+      "GET",
+      options.cronSecret,
+      CRON_JOB.SWEEP,
+      Effect.gen(function* () {
+        const ran: MaintenanceSweepAnswer | SweepsFailed = yield* options.monitor
+          .run(
+            Effect.flatMap(sweepAll(options), (answer) =>
+              Object.values(answer).some((swept) => swept === SWEEP_FAILED)
+                ? Effect.fail(new SweepsFailed({ answer }))
+                : Effect.succeed(answer),
+            ),
+          )
+          .pipe(
+            Effect.catch((failure) =>
+              failure instanceof SweepsFailed ? Effect.succeed(failure) : Effect.fail(failure),
+            ),
+          );
 
-    if (Result.isFailure(viewer)) return viewer.failure;
-
-    const ran: MaintenanceSweepAnswer | SweepsFailed = yield* options.monitor
-      .run(
-        Effect.flatMap(sweepAll(options), (answer) =>
-          Object.values(answer).some((swept) => swept === SWEEP_FAILED)
-            ? Effect.fail(new SweepsFailed({ answer }))
-            : Effect.succeed(answer),
-        ),
-      )
-      .pipe(
-        Effect.catch((failure) =>
-          failure instanceof SweepsFailed ? Effect.succeed(failure) : Effect.fail(failure),
-        ),
-      );
-
-    return ran instanceof SweepsFailed
-      ? jsonResponse(HOSTED_HTTP_STATUS.INTERNAL_ERROR, ran.answer)
-      : jsonResponse(HOSTED_HTTP_STATUS.OK, ran);
+        return ran instanceof SweepsFailed
+          ? jsonResponse(HOSTED_HTTP_STATUS.INTERNAL_ERROR, ran.answer)
+          : jsonResponse(HOSTED_HTTP_STATUS.OK, ran);
+      }),
+    );
   },
 );

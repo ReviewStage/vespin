@@ -1,5 +1,7 @@
-import { Viewer, type WireValue } from "@repo/wire";
-import { Context, Effect } from "effect";
+import { Database } from "@repo/database/core/query";
+import { noDatabase } from "@repo/database/testing/no-database";
+import type { WireValue } from "@repo/wire";
+import { Effect } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "./queue-consumer.js";
 
@@ -15,19 +17,23 @@ const UNEXPIRED_TOKEN = ["{}", JSON.stringify({ exp: 4_102_444_800 }), "syntheti
 interface Heard {
   readonly message: WireValue;
   readonly count: number;
-  readonly viewer: Viewer;
+  readonly db: unknown;
 }
 
-it("hands each delivery on with the System viewer that names its job", async () => {
+it("hands each delivery on with the system handle that names its job", async () => {
   vi.stubEnv("VERCEL_OIDC_TOKEN", UNEXPIRED_TOKEN);
   vi.stubEnv("VERCEL_REGION", "iad1");
   vi.stubEnv("VERCEL_DEPLOYMENT_ID", "dpl_test");
   vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 204 })));
   const heard: Heard[] = [];
 
-  const consumer = queueConsumer(Context.empty(), "test-queue", (message, count, viewer) =>
-    Effect.sync(() => {
-      heard.push({ message, count, viewer });
+  const services = await Effect.runPromise(
+    Effect.context<Database>().pipe(Effect.provide(noDatabase)),
+  );
+
+  const consumer = queueConsumer(services, "test-queue", (message, count) =>
+    Effect.map(Database, (db) => {
+      heard.push({ message, count, db });
 
       return QUEUE_ACKNOWLEDGED;
     }),
@@ -52,6 +58,6 @@ it("hands each delivery on with the System viewer that names its job", async () 
 
   expect(response.status).toBe(200);
   expect(heard).toEqual([
-    { message: "hello", count: 2, viewer: Viewer.cases.System.make({ job: "test-queue" }) },
+    { message: "hello", count: 2, db: expect.objectContaining({ job: "test-queue" }) },
   ]);
 });

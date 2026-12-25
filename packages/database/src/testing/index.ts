@@ -22,6 +22,8 @@ export * from "./sync.js";
 
 export * from "./task-agents.js";
 
+export * from "./tasks.js";
+
 export * from "./test-postgres.js";
 
 export * from "./turns.js";
