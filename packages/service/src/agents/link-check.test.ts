@@ -3,9 +3,14 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { startPageCommentThread } from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask } from "@repo/database/models/task-store";
 import { organization, user } from "@repo/database/schemas/auth";
-import { getTestDB, openManagerAgent, openTaskAgent, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  openManagerAgent,
+  openTaskAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";

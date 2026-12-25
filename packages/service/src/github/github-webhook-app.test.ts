@@ -22,7 +22,6 @@ import {
   claimedRedPullRequestNotice,
   releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
-import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
@@ -38,6 +37,7 @@ import {
   openManagerAgent,
   openRunningTurn,
   startTask,
+  updateTask,
 } from "@repo/database/testing";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
@@ -2144,7 +2144,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   );
 
   it.effect(
-    "preserves mentions and deliveryTarget deliveries while short-circuiting wake-only deliveries with no matching agent",
+    "hands off a mention, and any other delivery only when an agent is on its branches, head, or pull request",
     () =>
       Effect.gen(function* () {
         const recorded: DeliveryToRead[] = [];
@@ -2265,6 +2265,15 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           return { ...base, installation: { id: installationId } };
         };
 
+        const checkSuitePayload = (repo: typeof lowerRepo, headBranch: string, number: number) => ({
+          action: "requested",
+          repository: repo,
+          check_suite: {
+            head_branch: headBranch,
+            pull_requests: [{ number, head: { ref: headBranch } }],
+          },
+        });
+
         const checkSuiteWithoutHeadRef = (
           repo: typeof lowerRepo,
           headBranch: string,
@@ -2305,24 +2314,15 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             }),
           )).status,
         ).toBe(200);
-        expect(recorded).toHaveLength(1);
-        recorded.length = 0;
+        expect(recorded).toHaveLength(0);
 
         expect(
           (yield* sendRecorded(
             github,
-            delivery("check_suite", {
-              action: "completed",
-              repository: unmatchedRepo,
-              check_suite: {
-                head_branch: "feature/other",
-                pull_requests: [{ number: 999, head: { ref: "feature/other" } }],
-              },
-            }),
+            delivery("check_suite", checkSuitePayload(unmatchedRepo, "feature/other", 999)),
           )).status,
         ).toBe(200);
-        expect(recorded).toHaveLength(1);
-        recorded.length = 0;
+        expect(recorded).toHaveLength(0);
 
         expect(
           (yield* sendRecorded(
@@ -2337,8 +2337,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             }),
           )).status,
         ).toBe(200);
-        expect(recorded).toHaveLength(1);
-        recorded.length = 0;
+        expect(recorded).toHaveLength(0);
 
         const droppedCheckRun = yield* sendRecorded(
           github,
@@ -2377,6 +2376,19 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(recorded).toHaveLength(1);
         recorded.length = 0;
 
+        yield* sendRecorded(
+          github,
+          delivery("check_suite", checkSuitePayload(lowerRepo, ref, prNumber)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        yield* sendRecorded(
+          github,
+          delivery("check_suite", checkSuitePayload(lowerRepo, "feature/other", 999)),
+        );
+        expect(recorded).toHaveLength(0);
+
         const extraBranch = "agent/extra-repo-branch";
 
         const extraRepo = {
@@ -2403,6 +2415,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         ).agent;
 
         yield* recordAgentRepositoryHead(owner, extraAgent.id, extraRepo.full_name, extraBranch);
+        yield* sendRecorded(
+          github,
+          delivery("check_suite", checkSuitePayload(extraRepo, extraBranch, 501)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
         yield* sendRecorded(
           github,
           delivery(
@@ -2465,6 +2484,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* updateAgentBranch(owner, agent.id, "agent/moved-branch");
         yield* sendRecorded(
           github,
+          delivery("check_suite", checkSuitePayload(lowerRepo, ref, prNumber)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        yield* sendRecorded(
+          github,
           delivery("pull_request_review", reviewPayload(lowerRepo, ref, prNumber)),
         );
         expect(recorded).toHaveLength(1);
@@ -2494,7 +2520,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
 
-  it.effect("fails open and enqueues wake-only deliveries when the database pre-check errors", () =>
+  it.effect("fails open and enqueues a delivery when the database pre-check errors", () =>
     Effect.gen(function* () {
       const recorded: DeliveryToRead[] = [];
       const github = githubReaching([installationOfRelay()]);
@@ -2522,7 +2548,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         { disableLogger: true },
       );
 
-      const request = delivery("check_run", {
+      const checkSuite = delivery("check_suite", {
+        action: "requested",
+        repository,
+        check_suite: { head_branch: "feature/fail-open", pull_requests: [] },
+      });
+
+      const checkRun = delivery("check_run", {
         action: "completed",
         repository: {
           full_name: RELAY_FULL_NAME,
@@ -2537,12 +2569,14 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         },
       });
 
-      const response = yield* Effect.promise(() => handler(request));
+      const answered = yield* Effect.forEach([checkRun, checkSuite], (request) =>
+        Effect.promise(() => handler(request)),
+      );
+
       yield* Effect.promise(() => dispose());
 
-      expect(response.status).toBe(200);
-      expect(recorded).toHaveLength(1);
-      expect(recorded[0]?.event).toBe("check_run");
+      expect(answered.map(({ status }) => status)).toEqual([200, 200]);
+      expect(recorded.map(({ event }) => event)).toEqual(["check_run", "check_suite"]);
     }),
   );
 });

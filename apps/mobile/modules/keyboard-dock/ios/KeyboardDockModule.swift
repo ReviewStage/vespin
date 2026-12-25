@@ -193,7 +193,7 @@ final class KeyboardDockView: ExpoView {
     let barTop = bar.center.y - bar.bounds.height / 2 - lastLift
     let scrollerBottom = scroller.convert(CGPoint(x: 0, y: scroller.bounds.maxY), to: self).y
     let room = max(0, scrollerBottom - barTop)
-    let indicatorRoom = max(0, room - scroller.safeAreaInsets.bottom)
+    let indicatorRoom = max(0, room - safeAreaInsets.bottom)
     if abs(scroller.verticalScrollIndicatorInsets.bottom - indicatorRoom) >= overlapStep {
       scroller.verticalScrollIndicatorInsets.bottom = indicatorRoom
     }
@@ -347,12 +347,7 @@ final class KeyboardDockScrollView: ExpoView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    guard window != nil else {
-      if let dock, dock.isRooming(found) { dock.room(nil, for: nil) }
-      dock = nil
-      found = nil
-      return
-    }
+    guard window != nil else { return letGo() }
     tell()
   }
 
@@ -362,9 +357,20 @@ final class KeyboardDockScrollView: ExpoView {
     DispatchQueue.main.async { [weak self] in self?.tell() }
   }
 
+  override func unmountChildComponentView(_ childComponentView: UIView, index: Int) {
+    super.unmountChildComponentView(childComponentView, index: index)
+    letGo()
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     tell()
+  }
+
+  private func letGo() {
+    if let dock, dock.isRooming(found) { dock.room(nil, for: nil) }
+    dock = nil
+    found = nil
   }
 
   private func tell() {

@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   type AgentArchiveCommitted,
@@ -357,14 +358,18 @@ export const archivedWithTaskLetGo = (
     : Effect.void;
 
 export const archivedWithDoneTask = (userId: string, taskId: string, agentId: string) =>
-  Effect.flatMap(archiveAgentOfDoneTask(userId, taskId, agentId, idleStandingAgents), (archived) =>
-    Effect.andThen(
-      Effect.forEach(archived, discardedOrLogged, { discard: true }),
-      Effect.andThen(
-        hostVmsDeletedAfterResponse(archived),
-        refreshAgentThreadsAfterResponse(archived.map(({ id }) => id)),
-      ),
+  Effect.flatMap(
+    Effect.flatMap(memberDb(userId), (db) =>
+      archiveAgentOfDoneTask(db, taskId, agentId, idleStandingAgents),
     ),
+    (archived) =>
+      Effect.andThen(
+        Effect.forEach(archived, discardedOrLogged, { discard: true }),
+        Effect.andThen(
+          hostVmsDeletedAfterResponse(archived),
+          refreshAgentThreadsAfterResponse(archived.map(({ id }) => id)),
+        ),
+      ),
   );
 
 export const archivedUnmovedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (

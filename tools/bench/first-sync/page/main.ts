@@ -1,10 +1,13 @@
 import { Effect, Layer, Path } from "effect";
-import { localStorageFileSystem } from "../../../../apps/web/src/app/local-storage-file-system.js";
-import { opfsDisk } from "../../../../apps/web/src/app/web-kept-collections.js";
-import { storeFreeFor, webLocalStore } from "../../../../apps/web/src/app/web-local-store.js";
 import { PRODUCT_PLATFORM } from "../../../../packages/features/src/analytics/index.js";
 import { LocalStoreBackend } from "../../../../packages/host/src/local-copy.js";
 import { DEVICE_KEPT_KINDS } from "../../../../packages/host/src/sync-switches.js";
+import { localStorageFileSystem } from "../../../../packages/host/src/web-store/local-storage-file-system.js";
+import { opfsDisk } from "../../../../packages/host/src/web-store/web-kept-collections.js";
+import {
+  storeFreeFor,
+  webLocalStore,
+} from "../../../../packages/host/src/web-store/web-local-store.js";
 import type { AccountSize, Replica } from "../account.js";
 import { firstSync } from "../client.js";
 
