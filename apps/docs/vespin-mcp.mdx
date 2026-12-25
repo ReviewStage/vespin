@@ -1,6 +1,6 @@
 ---
 title: "MCP"
-description: "Drive your workspace from Claude Code, Codex, Cursor, or ChatGPT"
+description: "Drive your workspace from Claude Code, Codex, Grok Build, or ChatGPT"
 ---
 
 Vespin MCP is an MCP server that lets an agent outside Vespin work in your workspace as you. The agent can read and create tasks, start and message agents, answer your Inbox, review and merge pull requests, and manage automations, repositories, and your workspace. For every tool, see [MCP tools](/mcp-tools).
@@ -26,8 +26,8 @@ Open **Settings › MCP and CLI**, choose your agent under **Connect an app** in
     ```
     It opens your browser to sign in. If it doesn't, run `codex mcp login vespin`.
   </Tab>
-  <Tab title="Cursor">
-    Click **Open in Cursor** in Settings, then sign in to vespin from Cursor's MCP settings. To add it by hand, put this in `~/.cursor/mcp.json`:
+  <Tab title="Grok Build">
+    Click **Open in Grok Build** in Settings, then sign in to vespin from Grok Build's MCP settings. To add it by hand, put this in `~/.cursor/mcp.json`:
     ```json
     { "mcpServers": { "vespin": { "url": "https://vespin.dev/api/mcp" } } }
     ```
@@ -46,7 +46,7 @@ Open **Settings › MCP and CLI**, choose your agent under **Connect an app** in
   </Tab>
 </Tabs>
 
-Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install cursor` or `vespin mcp install vscode` runs the first step for you.
+Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install cursor` or `vespin mcp install vscode` runs the first step for you. Grok Build was named Cursor, and its command and config folder keep that name.
 
 ## Install the Vespin plugin
 
