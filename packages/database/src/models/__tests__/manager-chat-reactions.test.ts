@@ -106,11 +106,12 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
   );
 
   it.effect(
-    "given by an Inbox reply's id are kept in the Manager's chat it joins, and taken back there",
+    "given by an Inbox reply's id are kept in the Manager's chat it joins, taken back there, and read by no outsider",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
         const owner = yield* openAccount;
+        const outsider = yield* openAccount;
         yield* named(owner, "Ada");
         const workspaceId = yield* openWorkspace(owner);
         const manager = yield* openManagerAgent(owner, workspaceId);
@@ -163,6 +164,7 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
           (kept.get("c3c3c3c3") ?? []).map((given) => given.reactorName),
           ["Ada"],
         );
+        assert.equal((yield* readManagerChatReactions(outsider, manager.id, ["c3c3c3c3"])).size, 0);
         assert.deepEqual(
           (yield* messagePinsOf(manager.id)).map((given) => given.chatId),
           ["c3c3c3c3"],
