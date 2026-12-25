@@ -20,6 +20,13 @@ const AGY_ARCHIVES: ReadonlyMap<string, string> = new Map([
   ["AGY_PIN.BUILDS.arm64", "linux-arm/cli_linux_arm64.tar.gz"],
 ]);
 
+const GROK_PACKAGES: ReadonlyMap<string, string> = new Map([
+  ["GROK_PIN.BUILDS.x64", "grok-linux-x64"],
+  ["GROK_PIN.BUILDS.arm64", "grok-linux-arm64"],
+  ["GROK_PIN.MAC_BUILDS.arm64", "grok-darwin-arm64"],
+  ["GROK_PIN.MAC_BUILDS.x64", "grok-darwin-x64"],
+]);
+
 const IMAGE_ARGS = {
   CLAUDE_AGENT_SDK_VERSION: "CLAUDE_CODE_PIN.SDK_VERSION",
   CLAUDE_CODE_VERSION: "CLAUDE_CODE_PIN.VERSION",
@@ -56,6 +63,7 @@ interface AgentPins {
   readonly pinnedPlaywright: string;
   readonly agyBuilds: readonly HostCliPin[];
   readonly pinnedAgy: string;
+  readonly grokBuilds: readonly HostCliPin[];
   readonly agyUsageReadAt: string;
   readonly provisionPins: Readonly<Record<string, string>>;
   readonly hostNodeDownloads: readonly NodeDownload[];
@@ -114,6 +122,19 @@ function pinProblems(pins: AgentPins): readonly string[] {
     if (file === undefined || build.archive !== `${AGY_BUCKET}${build.version}/${file}`) {
       problems.push(
         `${build.name}.ARCHIVE is not Google's build of ${build.version}: ${build.archive}`,
+      );
+    }
+  }
+  for (const build of pins.grokBuilds) {
+    const name = GROK_PACKAGES.get(build.name);
+
+    if (
+      name === undefined ||
+      build.archive !==
+        `https://registry.npmjs.org/@xai-official/${name}/-/${name}-${build.version}.tgz`
+    ) {
+      problems.push(
+        `${build.name}.ARCHIVE is not npm's build of ${build.version}: ${build.archive}`,
       );
     }
   }
@@ -226,6 +247,19 @@ function agyBuilds(pins: Record<string, unknown>): HostCliPin[] {
   });
 }
 
+function grokBuilds(pins: Record<string, unknown>): HostCliPin[] {
+  const pin = record(pins.GROK_PIN, "GROK_PIN");
+  const version = text(pin.VERSION, "GROK_PIN.VERSION");
+
+  return ["BUILDS", "MAC_BUILDS"].flatMap((group) =>
+    Object.entries(record(pin[group], `GROK_PIN.${group}`)).map(([arch, build]) => {
+      const name = `GROK_PIN.${group}.${arch}`;
+
+      return { name, version, archive: text(record(build, name).ARCHIVE, `${name}.ARCHIVE`) };
+    }),
+  );
+}
+
 async function readPins(root: string): Promise<AgentPins> {
   const pins = await loadModule(root, `${RUNNER}/src/pins.ts`);
   const claude = record(pins.CLAUDE_CODE_PIN, "CLAUDE_CODE_PIN");
@@ -256,6 +290,7 @@ async function readPins(root: string): Promise<AgentPins> {
     pinnedCursorSdk: text(cursor.VERSION, "CURSOR_SDK_PIN.VERSION"),
     pinnedPlaywright: text(playwright.VERSION, "PLAYWRIGHT_PIN.VERSION"),
     agyBuilds: agyBuilds(pins),
+    grokBuilds: grokBuilds(pins),
     pinnedAgy: text(agy.VERSION, "AGY_PIN.VERSION"),
     agyUsageReadAt: text(agy.USAGE_READ_AT, "AGY_PIN.USAGE_READ_AT"),
     provisionPins: assignedValues(root, PROVISION_COMMON, /^readonly ([A-Z_]+)=(\S+)$/gmu),

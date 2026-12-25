@@ -3,11 +3,11 @@ import { Effect, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { toolNameOf } from "./gemini-permissions.js";
-import { AGY_PIN, CLAUDE_CODE_PIN, CODEX_PIN, CURSOR_SDK_PIN } from "./pins.js";
+import { AGY_PIN, CLAUDE_CODE_PIN, CODEX_PIN, CURSOR_SDK_PIN, GROK_PIN } from "./pins.js";
 import {
-  GEMINI_SESSION_UPDATE,
-  GEMINI_UPDATE,
-  type GeminiNotification,
+  ACP_SESSION_UPDATE,
+  ACP_UPDATE,
+  type AcpNotification,
   type Harness,
   RUNNER_HARNESS,
   type RunnerMessage,
@@ -43,8 +43,13 @@ export const HARNESS_VERSION: Readonly<Record<Harness, string>> = {
   [RUNNER_HARNESS.CODEX]: CODEX_PIN.VERSION,
   [RUNNER_HARNESS.CURSOR]: CURSOR_SDK_PIN.VERSION,
   [RUNNER_HARNESS.GEMINI]: AGY_PIN.VERSION,
-  [RUNNER_HARNESS.GROK_BUILD]: "unpinned",
+  [RUNNER_HARNESS.GROK_BUILD]: GROK_PIN.VERSION,
 };
+
+const ACP_HARNESSES: ReadonlySet<Harness> = new Set([
+  RUNNER_HARNESS.GEMINI,
+  RUNNER_HARNESS.GROK_BUILD,
+]);
 
 const SENTRY_ATTRIBUTE_PREFIX = "sentry.";
 
@@ -76,7 +81,7 @@ const AGY_TOOL_UNDER_WAY: ReadonlySet<string> = new Set(Object.values(AGY_TOOL_S
 const TOOL_UNSTARTED = "the launch ended before agy started the tool";
 
 const GeminiToolCallSchema = Schema.Struct({
-  sessionUpdate: Schema.Literals([GEMINI_UPDATE.TOOL_CALL, GEMINI_UPDATE.TOOL_CALL_UPDATE]),
+  sessionUpdate: Schema.Literals([ACP_UPDATE.TOOL_CALL, ACP_UPDATE.TOOL_CALL_UPDATE]),
   toolCallId: Schema.String,
   name: Schema.optionalKey(Schema.NullOr(Schema.String)),
   title: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -87,8 +92,8 @@ type GeminiToolCall = typeof GeminiToolCallSchema.Type;
 
 const isGeminiToolCall = Schema.is(GeminiToolCallSchema);
 
-const isGeminiUsage = Schema.is(
-  Schema.Struct({ sessionUpdate: Schema.Literal(GEMINI_UPDATE.USAGE_UPDATE), used: Schema.Number }),
+const isAcpUsage = Schema.is(
+  Schema.Struct({ sessionUpdate: Schema.Literal(ACP_UPDATE.USAGE_UPDATE), used: Schema.Number }),
 );
 
 const isClaudeBlockStart = Schema.is(
@@ -118,12 +123,12 @@ const isClaudeRequestStart = Schema.is(
   }),
 );
 
-const isGeminiModelOutput = Schema.is(
+const isAcpModelOutput = Schema.is(
   Schema.Struct({
     sessionUpdate: Schema.Literals([
-      GEMINI_UPDATE.AGENT_THOUGHT_CHUNK,
-      GEMINI_UPDATE.AGENT_MESSAGE_CHUNK,
-      GEMINI_UPDATE.TOOL_CALL,
+      ACP_UPDATE.AGENT_THOUGHT_CHUNK,
+      ACP_UPDATE.AGENT_MESSAGE_CHUNK,
+      ACP_UPDATE.TOOL_CALL,
     ]),
   }),
 );
@@ -183,21 +188,21 @@ function sentryOptions(trace: RunnerTrace): Sentry.NodeOptions {
   };
 }
 
-function isGeminiNotification(message: RunnerMessage): message is GeminiNotification {
-  return "method" in message && message.method === GEMINI_SESSION_UPDATE;
+function isAcpNotification(message: RunnerMessage): message is AcpNotification {
+  return "method" in message && message.method === ACP_SESSION_UPDATE;
 }
 
 function isFirstChunk(message: RunnerMessage): boolean {
-  if (isGeminiNotification(message)) return isGeminiModelOutput(message.params.update);
+  if (isAcpNotification(message)) return isAcpModelOutput(message.params.update);
 
   return isClaudeBlockStart(message);
 }
 
 function inputTokensOf(message: RunnerMessage): number | undefined {
-  if (isGeminiNotification(message)) {
+  if (isAcpNotification(message)) {
     const { update } = message.params;
 
-    return isGeminiUsage(update) ? update.used : undefined;
+    return isAcpUsage(update) ? update.used : undefined;
   }
 
   if (!isClaudeRequestStart(message)) return undefined;
@@ -330,7 +335,7 @@ function endedWait(waiting: ToolWait, settled: string): void {
 }
 
 function startedWait(startup: Startup, update: GeminiToolCall, status: string): void {
-  if (update.sessionUpdate !== GEMINI_UPDATE.TOOL_CALL || !AGY_TOOL_UNDER_WAY.has(status)) return;
+  if (update.sessionUpdate !== ACP_UPDATE.TOOL_CALL || !AGY_TOOL_UNDER_WAY.has(status)) return;
 
   startup.tools.set(update.toolCallId, {
     span: Sentry.startInactiveSpan({
@@ -347,7 +352,7 @@ function startedWait(startup: Startup, update: GeminiToolCall, status: string): 
 }
 
 function movedTool(startup: Startup, message: RunnerMessage): void {
-  if (!isGeminiNotification(message)) return;
+  if (startup.harness !== RUNNER_HARNESS.GEMINI || !isAcpNotification(message)) return;
   const { update } = message.params;
 
   if (!isGeminiToolCall(update)) return;
@@ -477,7 +482,7 @@ function tracedLaunch(startup: Startup): LaunchTrace {
         forceTransaction: true,
       });
 
-      return startup.harness === RUNNER_HARNESS.GEMINI && requestedFirst(startup)
+      return ACP_HARNESSES.has(startup.harness) && requestedFirst(startup)
         ? Effect.asVoid(Effect.forkDetach(flushed))
         : Effect.void;
     }),

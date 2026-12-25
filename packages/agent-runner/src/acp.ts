@@ -15,6 +15,7 @@ import {
 import {
   type Approvals,
   cutInput,
+  DENIED,
   denyForMessage,
   denyWaiting,
   holdAsk,
@@ -26,6 +27,7 @@ import {
   type JsonRpcChild,
   type JsonRpcCommand,
   type JsonRpcError,
+  type JsonRpcRequest,
   JsonRpcRequestFailed,
   spawnJsonRpc,
 } from "./json-rpc.js";
@@ -123,6 +125,10 @@ const COMMAND_KIND = "execute";
 
 const STOP_CANCELED = "cancelled";
 
+const EXTENSION_PREFIX = "_";
+
+const UNSAID_CALL_STATUS = "pending";
+
 const REQUEST_TIMEOUT = {
   OPEN: Duration.minutes(2),
   DEFAULT: Duration.seconds(30),
@@ -171,10 +177,11 @@ const AcpUsageSchema = Schema.Struct({
   totalTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 });
 
-type AcpUsage = typeof AcpUsageSchema.Type;
+export type AcpUsage = typeof AcpUsageSchema.Type;
 
-const PromptResultSchema = Schema.Struct({
-  stopReason: Schema.String,
+const PromptResultSchema = Schema.Struct({ stopReason: Schema.String });
+
+const PromptUsageSchema = Schema.Struct({
   usage: Schema.optionalKey(Schema.NullOr(AcpUsageSchema)),
 });
 
@@ -220,6 +227,7 @@ const decodeSessionOpened = Schema.decodeUnknownOption(SessionOpenedSchema);
 const decodeSessionConfig = Schema.decodeUnknownOption(SessionConfigSchema);
 const decodeConfigOption = Schema.decodeUnknownOption(ConfigOptionSchema);
 const decodePromptResult = Schema.decodeUnknownOption(PromptResultSchema);
+const decodePromptUsage = Schema.decodeUnknownOption(PromptUsageSchema);
 const decodeRequestPermission = Schema.decodeUnknownOption(RequestPermissionSchema);
 const decodeSessionUpdate = Schema.decodeUnknownOption(SessionUpdateSchema);
 
@@ -230,9 +238,10 @@ interface ConfigOption {
   readonly values: readonly string[];
 }
 
-interface AcpPermissions {
+export interface AcpPermissions {
   readonly allowed: (call: AcpToolCall) => boolean;
   readonly allowForAgent: (call: AcpToolCall) => void;
+  readonly denialMeta: (said: string) => Schema.Json | undefined;
 }
 
 interface AcpModel {
@@ -262,7 +271,7 @@ interface AcpConfig {
 export interface AcpHarness {
   readonly name: string;
   readonly command: JsonRpcCommand;
-  readonly authMethod: string | undefined;
+  readonly signIn: { readonly methodId: string; readonly _meta?: Schema.Json } | undefined;
   readonly mcpServers: readonly Schema.Json[];
   readonly permissions: AcpPermissions;
   readonly efforts: readonly string[];
@@ -273,7 +282,12 @@ export interface AcpHarness {
   readonly applyMode: (session: AcpSession) => Effect.Effect<void, AcpFailed>;
   readonly applyModel: (session: AcpSession, chosen: AcpModel) => Effect.Effect<void, AcpFailed>;
   readonly rewriteUpdate: (update: Schema.Json) => Effect.Effect<Schema.Json>;
+  readonly answerRequest: (request: JsonRpcRequest) => Schema.Json | undefined;
+  readonly usageOf: (answer: Schema.Json) => AcpUsage | undefined;
+  readonly failureDetail: (failure: JsonRpcError) => string;
+  readonly sessionLost: (failure: JsonRpcError) => boolean;
   readonly refusedSteer: (failure: AcpFailed) => boolean;
+  readonly foldedSteer: (answer: Schema.Json) => boolean;
   readonly errorSaid: (said: string) => string | undefined;
   readonly afterPrompt: (failed: boolean) => Effect.Effect<void>;
   readonly sessionMessage: (session: AcpSession, chosen: AcpModel) => RunnerMessage;
@@ -295,6 +309,7 @@ interface SessionRequest {
 interface PromptAnswer {
   readonly stopReason: string;
   readonly usage: AcpUsage | undefined;
+  readonly folded: boolean;
 }
 
 export interface AcpSession {
@@ -356,6 +371,7 @@ type Signal =
       readonly usage: AcpUsage | undefined;
       readonly error: string | undefined;
       readonly refused: boolean;
+      readonly folded: boolean;
     }
   | { readonly kind: typeof SIGNAL.CANCEL_UNANSWERED; readonly prompt: Prompt }
   | { readonly kind: typeof SIGNAL.PROMPT_SILENT; readonly prompt: Prompt }
@@ -435,6 +451,7 @@ function configOptionsOf(result: Schema.Json): readonly ConfigOption[] | undefin
 function selected(
   options: readonly { readonly optionId: string; readonly kind: string }[],
   choice: OptionChoice,
+  meta?: Schema.Json,
 ): Effect.Effect<Schema.Json, JsonRpcRequestFailed> {
   const option = OPTION_KINDS_OF[choice]
     .map((kind) => options.find((each) => each.kind === kind))
@@ -444,12 +461,15 @@ function selected(
     ? Effect.fail(
         new JsonRpcRequestFailed({ detail: `the permission request offers no ${choice}` }),
       )
-    : Effect.succeed({ outcome: { outcome: "selected", optionId: option.optionId } });
+    : Effect.succeed({
+        outcome: { outcome: "selected", optionId: option.optionId },
+        ...(meta === undefined ? undefined : { _meta: meta }),
+      });
 }
 
 function answerPermission(
   approvals: Approvals,
-  { allowed, allowForAgent }: AcpPermissions,
+  { allowed, allowForAgent, denialMeta }: AcpPermissions,
   params: Schema.Json | undefined,
 ): Effect.Effect<Schema.Json, JsonRpcRequestFailed> {
   const request = decodeRequestPermission(params);
@@ -475,18 +495,19 @@ function answerPermission(
     input: cutInput(toolCall.rawInput ?? {}),
   };
 
-  return holdAsk(approvals, requested, (decision: ApprovalDecision, by: ApprovalBy) => ({
+  return holdAsk(approvals, requested, (decision: ApprovalDecision, by: ApprovalBy, message) => ({
     decision,
     by,
+    message,
   })).pipe(
-    Effect.flatMap(({ decision, by }) => {
+    Effect.flatMap(({ decision, by, message }) => {
       if (decision === APPROVAL_DECISION.ALLOW_FOR_AGENT) allowForAgent(toolCall);
 
       if (decision !== APPROVAL_DECISION.DENY) return selected(options, OPTION_CHOICE.ALLOW);
 
       return by === APPROVAL_BY.ABORTED || by === APPROVAL_BY.ENDED
         ? Effect.succeed(CANCELED_OUTCOME)
-        : selected(options, OPTION_CHOICE.REJECT);
+        : selected(options, OPTION_CHOICE.REJECT, denialMeta(message ?? DENIED));
     }),
   );
 }
@@ -497,6 +518,8 @@ function takeNotification(
   method: string,
   message: Schema.Json,
 ): Effect.Effect<void> {
+  if (method.startsWith(EXTENSION_PREFIX)) return Effect.void;
+
   return Option.match(decodeSessionUpdate(message), {
     onNone: () => Effect.logWarning(`agent-runner: skipped ${name}'s ${method} notification`),
     onSome: onUpdate,
@@ -509,18 +532,27 @@ function exitedDetailOf(name: string, stderrTail: string): string {
   return tail === "" ? `${name} exited` : `${name} exited: ${tail}`;
 }
 
-function failedAs(what: string) {
+function failedAs({ failureDetail }: Pick<AcpHarness, "failureDetail">, what: string) {
   return (failure: JsonRpcError) =>
-    new AcpFailed({ detail: `${what}: ${failure.detail}`, code: failure.code });
+    new AcpFailed({ detail: `${what}: ${failureDetail(failure)}`, code: failure.code });
+}
+
+export function acpUsageOf(answer: Schema.Json): AcpUsage | undefined {
+  return Option.getOrUndefined(decodePromptUsage(answer))?.usage ?? undefined;
+}
+
+export function sessionNotFound({ code }: JsonRpcError): boolean {
+  return code === SESSION_NOT_FOUND;
 }
 
 function sessionOf(
-  name: string,
+  harness: AcpHarness,
   images: boolean,
   child: JsonRpcChild,
   opened: Pick<AcpSession, "id" | "made" | "lost">,
   listed: readonly ConfigOption[] | undefined,
 ): AcpSession {
+  const { name } = harness;
   const sessionId = opened.id;
   let configOptions = listed;
 
@@ -553,7 +585,7 @@ function sessionOf(
         { sessionId, configId: option.id, value },
         REQUEST_TIMEOUT.DEFAULT,
       )
-      .pipe(Effect.mapError(failedAs(`${name} refused the ${kind} ${value}`)));
+      .pipe(Effect.mapError(failedAs(harness, `${name} refused the ${kind} ${value}`)));
 
     configOptions = configOptionsOf(answered) ?? configOptions;
   });
@@ -575,7 +607,12 @@ function sessionOf(
 
     const answered = yield* child
       .request(ACP.PROMPT, { sessionId, prompt: content }, undefined)
-      .pipe(Effect.mapError(({ detail, code }) => new AcpFailed({ detail, code })));
+      .pipe(
+        Effect.mapError(
+          (failure) =>
+            new AcpFailed({ detail: harness.failureDetail(failure), code: failure.code }),
+        ),
+      );
 
     const read = decodePromptResult(answered);
 
@@ -583,7 +620,11 @@ function sessionOf(
       return yield* new AcpFailed({ detail: `${name}'s answer to the prompt is unreadable` });
     }
 
-    return { stopReason: read.value.stopReason, usage: read.value.usage ?? undefined };
+    return {
+      stopReason: read.value.stopReason,
+      usage: harness.usageOf(answered),
+      folded: harness.foldedSteer(answered),
+    };
   });
 
   return {
@@ -594,18 +635,22 @@ function sessionOf(
     setModel: (modelId) =>
       child
         .request(ACP.SET_MODEL, { sessionId, modelId }, REQUEST_TIMEOUT.DEFAULT)
-        .pipe(Effect.mapError(failedAs(`${name} refused the model ${modelId}`)), Effect.asVoid),
+        .pipe(
+          Effect.mapError(failedAs(harness, `${name} refused the model ${modelId}`)),
+          Effect.asVoid,
+        ),
     prompt,
     cancel: child.notify(ACP.CANCEL, { sessionId }),
   };
 }
 
 const openSession = Effect.fn("agent-runner/acp/openSession")(function* (
-  name: string,
+  harness: AcpHarness,
   child: JsonRpcChild,
   capabilities: { readonly images: boolean; readonly loads: boolean },
   { cwd, mcpServers, session }: SessionRequest,
 ) {
+  const { name } = harness;
   const { images, loads } = capabilities;
   const opening = { cwd, mcpServers: [...mcpServers] };
 
@@ -613,7 +658,7 @@ const openSession = Effect.fn("agent-runner/acp/openSession")(function* (
     Effect.gen(function* () {
       const result = yield* child
         .request(ACP.SESSION_NEW, opening, REQUEST_TIMEOUT.OPEN)
-        .pipe(Effect.mapError(failedAs(`${name} made no session`)));
+        .pipe(Effect.mapError(failedAs(harness, `${name} made no session`)));
 
       const made = decodeSessionOpened(result);
 
@@ -622,7 +667,7 @@ const openSession = Effect.fn("agent-runner/acp/openSession")(function* (
       }
 
       return sessionOf(
-        name,
+        harness,
         images,
         child,
         { id: made.value.sessionId, made: true, lost },
@@ -644,7 +689,7 @@ const openSession = Effect.fn("agent-runner/acp/openSession")(function* (
 
   if (Result.isSuccess(loaded)) {
     return sessionOf(
-      name,
+      harness,
       images,
       child,
       { id: session, made: false, lost: false },
@@ -652,25 +697,32 @@ const openSession = Effect.fn("agent-runner/acp/openSession")(function* (
     );
   }
 
-  if (loaded.failure.code === SESSION_NOT_FOUND) {
+  if (harness.sessionLost(loaded.failure)) {
     yield* Effect.logWarning(`agent-runner: ${name} no longer holds the session`);
 
     return yield* make(true);
   }
 
-  return yield* failedAs(`${name} could not load the session`)(loaded.failure);
+  return yield* failedAs(harness, `${name} could not load the session`)(loaded.failure);
 });
 
 const connectAcp = Effect.fn("agent-runner/acp/connect")(function* (
-  { name, command, authMethod, permissions }: AcpHarness,
+  harness: AcpHarness,
   { approvals, onUpdate, onExit }: AcpListener,
 ) {
+  const { name, command, signIn, permissions } = harness;
+
   const child = yield* spawnJsonRpc({ name, versioned: true }, command, {
     onNotification: (method, message) => takeNotification(name, onUpdate, method, message),
-    onRequest: (request) =>
-      request.method === ACP.REQUEST_PERMISSION
-        ? answerPermission(approvals, permissions, request.params)
-        : undefined,
+    onRequest: (request) => {
+      if (request.method === ACP.REQUEST_PERMISSION) {
+        return answerPermission(approvals, permissions, request.params);
+      }
+
+      const answer = harness.answerRequest(request);
+
+      return answer === undefined ? undefined : Effect.succeed(answer);
+    },
     onExit: (stderrTail) => onExit(exitedDetailOf(name, stderrTail)),
   }).pipe(Effect.mapError(({ detail }) => new AcpFailed({ detail })));
 
@@ -680,7 +732,7 @@ const connectAcp = Effect.fn("agent-runner/acp/connect")(function* (
       { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: {} },
       REQUEST_TIMEOUT.DEFAULT,
     )
-    .pipe(Effect.mapError(failedAs(`${name} did not start`)));
+    .pipe(Effect.mapError(failedAs(harness, `${name} did not start`)));
 
   const answered = Option.getOrUndefined(decodeInitialize(initialized));
   const version = answered?.protocolVersion;
@@ -691,10 +743,10 @@ const connectAcp = Effect.fn("agent-runner/acp/connect")(function* (
     });
   }
 
-  if (authMethod !== undefined) {
+  if (signIn !== undefined) {
     yield* child
-      .request(ACP.AUTHENTICATE, { methodId: authMethod }, REQUEST_TIMEOUT.DEFAULT)
-      .pipe(Effect.mapError(failedAs(`${name} could not sign in`)));
+      .request(ACP.AUTHENTICATE, signIn, REQUEST_TIMEOUT.DEFAULT)
+      .pipe(Effect.mapError(failedAs(harness, `${name} could not sign in`)));
   }
 
   const capabilities = {
@@ -703,7 +755,7 @@ const connectAcp = Effect.fn("agent-runner/acp/connect")(function* (
   };
 
   return {
-    openSession: (request) => openSession(name, child, capabilities, request),
+    openSession: (request) => openSession(harness, child, capabilities, request),
   } satisfies AcpAgent;
 });
 
@@ -729,7 +781,10 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   const read = decodeHeardUpdate(update);
 
   if (Option.isNone(read)) return;
-  const { sessionUpdate, toolCallId, kind, status, content } = read.value;
+  const { sessionUpdate, toolCallId, kind, content } = read.value;
+
+  const status =
+    read.value.status ?? (sessionUpdate === ACP_UPDATE.TOOL_CALL ? UNSAID_CALL_STATUS : undefined);
 
   if (
     sessionUpdate === ACP_UPDATE.AGENT_MESSAGE_CHUNK ||
@@ -752,7 +807,7 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
 
   if (kind === COMMAND_KIND) heard.commands.add(toolCallId);
 
-  if (status === undefined || status === null) return;
+  if (status === undefined) return;
 
   if (CALL_UNDER_WAY.has(status)) heard.calls.add(toolCallId);
   else heard.calls.delete(toolCallId);
@@ -811,13 +866,14 @@ const follow = Effect.fn("agent-runner/acp/follow")(function* (
 
   const answered = session.prompt(message).pipe(
     Effect.match({
-      onSuccess: ({ stopReason, usage }): Signal => ({
+      onSuccess: ({ stopReason, usage, folded }): Signal => ({
         kind: SIGNAL.PROMPT_ENDED,
         prompt,
         stopReason,
         usage,
         error: undefined,
         refused: false,
+        folded,
       }),
       onFailure: (failure): Signal => ({
         kind: SIGNAL.PROMPT_ENDED,
@@ -826,6 +882,7 @@ const follow = Effect.fn("agent-runner/acp/follow")(function* (
         usage: undefined,
         error: failure.detail,
         refused: launch.harness.refusedSteer(failure),
+        folded: false,
       }),
     }),
     Effect.flatMap((signal) => Effect.andThen(context.trace.settled, Queue.offer(signals, signal))),
@@ -1146,19 +1203,25 @@ const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* 
       usage: usageAdded(launch.superseded?.usage, signal.usage),
     };
 
+    const spentCancel =
+      state.kind === LAUNCH_STATE.PROMPT && state.stopping && signal.stopReason === STOP_CANCELED;
+
+    if (spentCancel) yield* launch.session.cancel;
+
     return undefined;
   }
 
-  const { steered } = prompt;
-  const refusedSteer = signal.refused && steered !== undefined;
+  const steered = signal.refused || signal.folded ? prompt.steered : undefined;
 
-  if (refusedSteer) {
-    launch.waiting.unshift(steered.outgoing);
-    yield* denyWaiting(
-      launch.approvals,
-      APPROVAL_BY.MESSAGE,
-      steered.outgoing.text === "" ? undefined : steered.outgoing.text,
-    );
+  if (steered !== undefined) {
+    if (signal.refused) {
+      launch.waiting.unshift(steered.outgoing);
+      yield* denyWaiting(
+        launch.approvals,
+        APPROVAL_BY.MESSAGE,
+        steered.outgoing.text === "" ? undefined : steered.outgoing.text,
+      );
+    }
 
     if (!steered.prompt.answered) {
       launch.state = { ...state, prompt: steered.prompt };
@@ -1176,12 +1239,13 @@ const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* 
 
   launch.state = IDLE;
   launch.hearing.heard = undefined;
-  const stopReason = refusedSteer ? launch.superseded?.stopReason : signal.stopReason;
+  const steerOnly = steered !== undefined;
+  const stopReason = steerOnly ? launch.superseded?.stopReason : signal.stopReason;
   yield* announceEnded(
     launch,
     prompt,
-    refusedSteer ? undefined : signal.stopReason,
-    refusedSteer ? undefined : signal.usage,
+    steerOnly ? undefined : signal.stopReason,
+    steerOnly ? undefined : signal.usage,
   );
 
   if (state.stopping) {
@@ -1194,7 +1258,7 @@ const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* 
     return undefined;
   }
 
-  const error = refusedSteer
+  const error = steerOnly
     ? undefined
     : (signal.error ??
       (stopReason === STOP_CANCELED ? undefined : launch.harness.errorSaid(prompt.heard.said)));

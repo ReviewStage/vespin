@@ -10,9 +10,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Duration, Effect, Option, Schema, Stream } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { AcpFailed, type AcpHarness, type AcpSession, CONFIG_OPTION, runAcp } from "./acp.js";
+import { Effect, Option, Schema } from "effect";
+import { ChildProcessSpawner } from "effect/process";
+import {
+  AcpFailed,
+  type AcpHarness,
+  type AcpSession,
+  acpUsageOf,
+  CONFIG_OPTION,
+  runAcp,
+  sessionNotFound,
+} from "./acp.js";
+import { installPinned } from "./acp-install.js";
+import { permissionsOf } from "./acp-permissions.js";
 import { withFiledAnswers } from "./agy-answers.js";
 import { writeAgyContext } from "./agy-context.js";
 import { agyInstallScript } from "./agy-install.js";
@@ -24,13 +34,7 @@ import {
   writeAgyMcpConfig,
 } from "./agy-mcp.js";
 import { readAgyUsage } from "./agy-usage.js";
-import {
-  kindOf,
-  PERMISSION_ANSWER,
-  type PermissionRules,
-  permissionAnswer,
-  subjectOf,
-} from "./gemini-permissions.js";
+import { AGY_CALLS } from "./gemini-permissions.js";
 import { type LaunchContext, runsOnHost, toolEnvOf, withheldExcept } from "./launch.js";
 import { detailOf, ended } from "./launch-loop.js";
 import { mcpServersOf } from "./mcp-servers.js";
@@ -45,7 +49,6 @@ import {
   GEMINI_UNANSWERED,
   type GeminiConfig,
   MCP_SERVER,
-  PERMISSION_MODE,
   RUNNER_END,
   RUNNER_ENV,
 } from "./protocol.js";
@@ -95,8 +98,6 @@ const OUTSIDE_LOGINS = [
 const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } as const;
 
 const AGY_RELAY = { command: process.execPath, script: process.argv[1] ?? "" } as const;
-
-const INSTALL_TIMEOUT = Duration.minutes(5);
 
 const SETTINGS = { FOLDER: AGY_FOLDER.IN_HOME, FILE: "settings.json" } as const;
 
@@ -238,47 +239,6 @@ function agyErrorOf(said: string): string | undefined {
   return AGY_ERROR.test(said) ? said.trim() : undefined;
 }
 
-const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
-  env: Readonly<Record<string, string | undefined>>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-
-  const failed = (detail: string) =>
-    new AcpFailed({ detail: `agy could not be installed: ${detail}` });
-
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const handle = yield* spawner.spawn(
-        ChildProcess.make("sudo", ["-n", "sh", "-c", agyInstallScript()], {
-          env: { PATH: env.PATH },
-          extendEnv: false,
-        }),
-      );
-
-      const [stdout, stderr, code] = yield* Effect.all(
-        [
-          Stream.mkString(Stream.decodeText(handle.stdout)),
-          Stream.mkString(Stream.decodeText(handle.stderr)),
-          handle.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-
-      const path = stdout.trim().split("\n").at(-1) ?? "";
-
-      if (code !== 0 || path === "") return yield* failed(stderr.trim() || `exit ${code}`);
-
-      return path;
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: INSTALL_TIMEOUT,
-        orElse: () =>
-          Effect.fail(failed(`it did not finish within ${Duration.format(INSTALL_TIMEOUT)}`)),
-      }),
-    ),
-  ).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(failed(error.message))));
-});
-
 const applyMode = Effect.fn("agent-runner/gemini/applyMode")(function* (session: AcpSession) {
   if (session.offered(CONFIG_OPTION.MODE)?.includes(ASKING_MODE) !== true) {
     return yield* Effect.logWarning(
@@ -299,28 +259,6 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (
   const levels = session.offered(CONFIG_OPTION.THOUGHT_LEVEL) ?? [];
   yield* session.choose(CONFIG_OPTION.THOUGHT_LEVEL, thinkingLevelOf(effort, levels));
 });
-
-function permissionsOf(config: GeminiConfig): AcpHarness["permissions"] {
-  const allowedForAgent = new Map<string, Set<string>>();
-
-  const rules: PermissionRules = {
-    mode: config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS,
-    cwd: config.cwd,
-    servers: mcpServersOf(config).map((server) => server.name),
-    allowedCommands: config.allowedCommands ?? [],
-    allowedForAgent,
-  };
-
-  return {
-    allowed: (call) => permissionAnswer(call, rules) === PERMISSION_ANSWER.ALLOW,
-    allowForAgent: (call) => {
-      const kind = kindOf(call);
-      const kept = allowedForAgent.get(kind) ?? new Set<string>();
-      kept.add(subjectOf(call));
-      allowedForAgent.set(kind, kept);
-    },
-  };
-}
 
 const sayQuota = Effect.fn("agent-runner/gemini/sayQuota")(function* (
   { sink }: LaunchContext<GeminiConfig>,
@@ -368,7 +306,9 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const executable =
-    login.kind === GEMINI_LOGIN.MACHINE ? config.executable : yield* installAgy(env);
+    login.kind === GEMINI_LOGIN.MACHINE
+      ? config.executable
+      : yield* installPinned("agy", agyInstallScript(), env);
 
   if (executable === undefined) {
     return yield* new AcpFailed({ detail: NO_EXECUTABLE });
@@ -444,9 +384,9 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
       cwd: config.cwd,
       env: agyEnvironment(env, login, bashEnv),
     },
-    authMethod: undefined,
+    signIn: undefined,
     mcpServers: [],
-    permissions: permissionsOf(config),
+    permissions: { ...permissionsOf(config, AGY_CALLS), denialMeta: () => undefined },
     efforts: Object.values(GEMINI_EFFORT),
     compactCommand: "/compact",
     silence: { afterMs: GEMINI_UNANSWERED.SILENCE_MS, detail: GEMINI_SILENT_DETAIL },
@@ -455,7 +395,12 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
     applyMode,
     applyModel,
     rewriteUpdate: (update) => withFiledAnswers(home, update),
+    answerRequest: () => undefined,
+    usageOf: acpUsageOf,
+    failureDetail: ({ detail }) => detail,
+    sessionLost: sessionNotFound,
     refusedSteer: ({ code, detail }) => code === JSON_RPC_INTERNAL && STEER_REFUSED.test(detail),
+    foldedSteer: () => false,
     errorSaid: agyErrorOf,
     afterPrompt: (failed) =>
       login.kind === GEMINI_LOGIN.PLAN

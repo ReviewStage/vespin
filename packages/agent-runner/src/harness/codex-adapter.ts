@@ -887,6 +887,7 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
           RUNNER_ENV.OPENAI_API_KEY,
           RUNNER_ENV.CURSOR_API_KEY,
           RUNNER_ENV.GEMINI_API_KEY,
+          RUNNER_ENV.XAI_API_KEY,
         ]),
       },
       inRunnerGroup: runsOnHost(env),

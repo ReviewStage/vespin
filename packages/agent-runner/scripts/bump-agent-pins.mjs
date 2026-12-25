@@ -77,6 +77,17 @@ const TOOLS = {
 
 const AGY = "agy";
 
+const GROK = "grok";
+
+const GROK_PACKAGE = "@xai-official/grok";
+
+const GROK_BUILDS = [
+  [`${GROK_PACKAGE}-linux-x64`, pins.GROK_PIN.BUILDS.x64],
+  [`${GROK_PACKAGE}-linux-arm64`, pins.GROK_PIN.BUILDS.arm64],
+  [`${GROK_PACKAGE}-darwin-arm64`, pins.GROK_PIN.MAC_BUILDS.arm64],
+  [`${GROK_PACKAGE}-darwin-x64`, pins.GROK_PIN.MAC_BUILDS.x64],
+];
+
 const AGY_PLATFORMS = {
   x64: { manifest: "linux_amd64", folder: "linux-x64" },
   arm64: { manifest: "linux_arm64", folder: "linux-arm" },
@@ -757,6 +768,55 @@ async function bumpAgy() {
   return { tool: AGY, from, to };
 }
 
+async function bumpGrok() {
+  const from = pins.GROK_PIN.VERSION;
+  const to = await chooseRelease(GROK_PACKAGE);
+
+  if (!newer(to, from)) {
+    say(`grok: ${from} is current (${to} is the newest settled release)`);
+
+    return undefined;
+  }
+
+  say(`grok: ${from} -> ${to}`);
+
+  const reads = await Promise.all(
+    GROK_BUILDS.map(async ([name, pinned]) => {
+      const archive = pinned.ARCHIVE.replaceAll(from, to);
+      const bytes = await fetchArchive(name, to, archive);
+
+      return {
+        pinned,
+        archive,
+        size: bytes.length,
+        sha512: createHash("sha512").update(bytes).digest("hex"),
+      };
+    }),
+  );
+
+  rewrite(PINS_FILE, (text) =>
+    reads.reduce(
+      (next, { pinned, archive, size, sha512 }) =>
+        [
+          [pinned.ARCHIVE, archive],
+          [`BYTES: ${sizeLiteral(pinned.BYTES)},`, `BYTES: ${sizeLiteral(size)},`],
+          [pinned.SHA512, sha512],
+        ].reduce((edited, [old, now]) => replaceOnce(edited, old, now, "pins.ts"), next),
+      replaceOnce(
+        text,
+        `export const GROK_PIN = {\n  VERSION: "${from}",`,
+        `export const GROK_PIN = {\n  VERSION: "${to}",`,
+        "pins.ts",
+      ),
+    ),
+  );
+  run("pnpm", ["exec", "biome", "format", "--write", PINS_FILE]);
+
+  return { tool: GROK, from, to };
+}
+
+const OWN_BUMPS = { [AGY]: bumpAgy, [GROK]: bumpGrok };
+
 function requested(args) {
   const asked = args.length > 0 ? args : Object.keys(TOOLS);
 
@@ -773,11 +833,12 @@ function requested(args) {
 }
 
 async function main(args) {
-  const others = args.filter((arg) => arg !== AGY);
+  const others = args.filter((arg) => !(arg in OWN_BUMPS));
   const asked = args.length > 0 && others.length === 0 ? [] : requested(others);
 
-  if (args.includes(AGY)) {
-    const bumped = await bumpAgy();
+  for (const [tool, bumpOwn] of Object.entries(OWN_BUMPS)) {
+    if (!args.includes(tool)) continue;
+    const bumped = await bumpOwn();
 
     if (bumped !== undefined) process.stdout.write(`${JSON.stringify(bumped)}\n`);
   }

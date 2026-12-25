@@ -3,6 +3,7 @@ import {
   type CodexConfig,
   type CursorConfig,
   type GeminiConfig,
+  type GrokConfig,
   MCP_SERVER,
   RUNNER_ENV,
 } from "./protocol.js";
@@ -29,7 +30,7 @@ export interface McpServer {
 
 export function mcpServersOf(
   config: Pick<
-    ClaudeCodeConfig | CodexConfig | CursorConfig | GeminiConfig,
+    ClaudeCodeConfig | CodexConfig | CursorConfig | GeminiConfig | GrokConfig,
     "mcpUrl" | "mcpToolTimeoutSeconds" | "integrations"
   >,
 ): readonly McpServer[] {

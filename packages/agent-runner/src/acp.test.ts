@@ -41,9 +41,13 @@ it.effect("signs an agent in by its auth method before it opens a session", () =
       Effect.succeed({
         name: "an agent",
         command: { executable: "agent", args: ["stdio"], cwd: "/repository", env: {} },
-        authMethod: "api_key",
+        signIn: { methodId: "api_key", _meta: { headless: true } },
         mcpServers: [],
-        permissions: { allowed: () => true, allowForAgent: () => undefined },
+        permissions: {
+          allowed: () => true,
+          allowForAgent: () => undefined,
+          denialMeta: () => undefined,
+        },
         efforts: [],
         compactCommand: "/compact",
         silence: { afterMs: 1000, detail: "silent" },
@@ -52,7 +56,12 @@ it.effect("signs an agent in by its auth method before it opens a session", () =
         applyMode: () => Effect.void,
         applyModel: () => Effect.void,
         rewriteUpdate: Effect.succeed,
+        answerRequest: () => undefined,
+        usageOf: () => undefined,
+        failureDetail: ({ detail }) => detail,
+        sessionLost: () => false,
         refusedSteer: () => false,
+        foldedSteer: () => false,
         errorSaid: () => undefined,
         afterPrompt: () => Effect.void,
         sessionMessage: () => ({ type: RUNNER_EVENT.IDLE }),
@@ -66,7 +75,7 @@ it.effect("signs an agent in by its auth method before it opens a session", () =
       fake.spawned[0]?.received.map(({ method, params }) => [method, params]),
       [
         ["initialize", { protocolVersion: 1, clientCapabilities: {} }],
-        ["authenticate", { methodId: "api_key" }],
+        ["authenticate", { methodId: "api_key", _meta: { headless: true } }],
         ["session/new", { cwd: "/repository", mcpServers: [] }],
       ],
     );

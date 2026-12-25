@@ -13,8 +13,8 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Option, Schema } from "effect";
-import { quoted } from "./agy-install.js";
 import type { RelayCommand } from "./agy-mcp.js";
+import { quoted } from "./pinned-install.js";
 import { AGY_FOLDER } from "./pins.js";
 
 export const AGY_CONTEXT_HOOK_ARG = "agents-md-hook";

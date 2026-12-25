@@ -16,6 +16,7 @@ export const RUNNER_ENV = {
   OPENAI_API_KEY: "OPENAI_API_KEY",
   CURSOR_API_KEY: "CURSOR_API_KEY",
   GEMINI_API_KEY: "GEMINI_API_KEY",
+  XAI_API_KEY: "XAI_API_KEY",
   AGY_TOKEN: "APP_RUNNER_AGY_TOKEN",
   AGY_AUTH_STATE: "APP_RUNNER_AGY_AUTH_STATE",
   PLACE: "APP_RUNNER_PLACE",
@@ -38,6 +39,7 @@ export const PROVIDER_CREDENTIALS = [
   RUNNER_ENV.OPENAI_API_KEY,
   RUNNER_ENV.CURSOR_API_KEY,
   RUNNER_ENV.GEMINI_API_KEY,
+  RUNNER_ENV.XAI_API_KEY,
 ] as const;
 
 export type ProviderCredential = (typeof PROVIDER_CREDENTIALS)[number];
@@ -586,10 +588,47 @@ export const GeminiConfigSchema = Schema.Struct({
 
 export type GeminiConfig = typeof GeminiConfigSchema.Type;
 
+export const GROK_EFFORT = {
+  DEFAULT: "default",
+  MINIMAL: "minimal",
+  LOW: EFFORT.LOW,
+  MEDIUM: EFFORT.MEDIUM,
+  HIGH: EFFORT.HIGH,
+  XHIGH: EFFORT.XHIGH,
+} as const;
+
+const GrokEffortSchema = Schema.Literals(Object.values(GROK_EFFORT));
+
+export const GrokConfigSchema = Schema.Struct({
+  harness: Schema.Literal(RUNNER_HARNESS.GROK_BUILD),
+  cwd: Schema.String,
+  manager: Schema.optionalKey(Schema.Literal(true)),
+  executable: Schema.optionalKey(Schema.String),
+  agentId: Schema.optionalKey(Schema.String),
+  session: Schema.optionalKey(Schema.String),
+  model: Schema.String,
+  effort: GrokEffortSchema,
+  instructions: Schema.String,
+  firstSequence: SequenceSchema,
+  eventsUrl: Schema.String,
+  mcpUrl: Schema.String,
+  mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
+  picturesUrl: Schema.optionalKey(Schema.String),
+  integrations: Schema.optionalKey(Schema.Array(IntegrationServerSchema)),
+  warm: Schema.optionalKey(Schema.Boolean),
+  trace: Schema.optionalKey(RunnerTraceSchema),
+  warmForMs: Schema.optionalKey(Schema.Number),
+  permissionMode: Schema.optionalKey(PermissionModeSchema),
+  allowedCommands: Schema.optionalKey(AllowedCommandsSchema),
+});
+
+export type GrokConfig = typeof GrokConfigSchema.Type;
+
 export const RunnerConfigSchema = Schema.Union([
   CodexConfigSchema,
   CursorConfigSchema,
   GeminiConfigSchema,
+  GrokConfigSchema,
   ClaudeCodeConfigSchema,
 ]);
 
@@ -859,6 +898,14 @@ export const GEMINI_PLAN_SIGNED_OUT_DETAIL =
 
 export const GEMINI_SESSION_LOST_DETAIL = "agy no longer holds the agent's session.";
 
+export const GROK_UNANSWERED = {
+  SILENCE_MS: 12 * 60 * 1_000,
+} as const;
+
+export const GROK_SILENT_DETAIL = `Grok Build stopped answering for ${GROK_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
+
+export const GROK_SESSION_LOST_DETAIL = "Grok Build no longer holds the agent's session.";
+
 export interface RunnerEndEvent {
   readonly type: typeof RUNNER_EVENT.END;
   readonly reason: RunnerEnd;
@@ -1009,11 +1056,34 @@ export type GeminiMessage =
   | GeminiPromptEnded
   | GeminiQuotaRead;
 
+export const GROK_EVENT = {
+  SESSION: "grok_session",
+  PROMPT_ENDED: "grok_prompt_ended",
+} as const;
+
+export interface GrokSessionOpened {
+  readonly type: typeof GROK_EVENT.SESSION;
+  readonly sessionId: string;
+  readonly made: boolean;
+  readonly modelId: string;
+}
+
+export interface GrokPromptEnded {
+  readonly type: typeof GROK_EVENT.PROMPT_ENDED;
+  readonly sessionId: string;
+  readonly stopReason: string;
+  readonly usage?: WireValue;
+  readonly compact?: true;
+}
+
+export type GrokMessage = AcpNotification | GrokSessionOpened | GrokPromptEnded;
+
 export type RunnerMessage =
   | ClaudeCodeMessage
   | CodexNotification
   | CursorMessage
   | GeminiMessage
+  | GrokMessage
   | RunnerAccepted
   | RunnerWaiting
   | RunnerConnectionLost

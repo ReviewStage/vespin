@@ -187,7 +187,7 @@ function shellEnvironment(env: Readonly<Record<string, string | undefined>>) {
   return {
     ...toolEnvOf(env),
     [RUNNER_ENV.BEARER]: undefined,
-    ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY]),
+    ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY, RUNNER_ENV.XAI_API_KEY]),
   };
 }
 

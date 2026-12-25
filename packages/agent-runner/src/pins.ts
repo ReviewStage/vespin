@@ -66,7 +66,7 @@ export const CURSOR_SDK_PIN = {
 
 export const CURSOR_SDK_ENTRY = `${CURSOR_SDK_PIN.DIRECTORY}/${CURSOR_SDK_PIN.ENTRY}`;
 
-export interface AgyBuild {
+export interface PinnedBuild {
   readonly ARCHIVE: string;
   readonly BYTES: number;
   readonly SHA512: string;
@@ -100,13 +100,53 @@ export const AGY_PIN = {
       SHA512:
         "285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474",
     },
-  } satisfies Record<string, AgyBuild>,
+  } satisfies Record<string, PinnedBuild>,
 } as const;
 
 export const AGY_FOLDER = {
   GEMINI: ".gemini",
   IN_HOME: ".gemini/antigravity-cli",
   SESSIONS: ["conversations", "brain"],
+} as const;
+
+export const GROK_PIN = {
+  VERSION: "1.0.116",
+  MEMBER: "package/bin/grok.br",
+  DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/grok`,
+  BINARY: "grok",
+  LINK: "/usr/local/bin/grok",
+  BUILDS: {
+    x64: {
+      ARCHIVE:
+        "https://registry.npmjs.org/@xai-official/grok-linux-x64/-/grok-linux-x64-1.0.116.tgz",
+      BYTES: 61_684_411,
+      SHA512:
+        "f2968603156b096951e795bb8562a5fae31a6e5ec19b6c58cd86977e1c85d7e98ff2fa08c971ed14503bf2d6028afa6eefc4c170f75bf47d4baf50520b3143d9",
+    },
+    arm64: {
+      ARCHIVE:
+        "https://registry.npmjs.org/@xai-official/grok-linux-arm64/-/grok-linux-arm64-1.0.116.tgz",
+      BYTES: 56_155_719,
+      SHA512:
+        "f1c0a7b4da191d7e688879c5387f0a932972846a4a7a7e71b2f7c2b0bd29e0b27cf27bc68d9aecd109ad482ad3242bea95714eb7ec368d48857efe9095bd59e2",
+    },
+  } satisfies Record<string, PinnedBuild>,
+  MAC_BUILDS: {
+    arm64: {
+      ARCHIVE:
+        "https://registry.npmjs.org/@xai-official/grok-darwin-arm64/-/grok-darwin-arm64-1.0.116.tgz",
+      BYTES: 54_811_316,
+      SHA512:
+        "8ac0d8ab53f87796b6095e930e8a4e98c81981d89d16e89a5c10e5dc545ea9a9ad6fe86fb9850afb2e893346e34f4a2c70239db5a8d4861f5f1576124d771470",
+    },
+    x64: {
+      ARCHIVE:
+        "https://registry.npmjs.org/@xai-official/grok-darwin-x64/-/grok-darwin-x64-1.0.116.tgz",
+      BYTES: 61_568_279,
+      SHA512:
+        "7612f0ce0dc73856001e18c52fff52b8318d09489f50e850d08f64087ec90bcd1bff9dc301cfe66d083c1d5afbf7bdb86e0785946fde3f4d65ea39268bca003c",
+    },
+  } satisfies Record<string, PinnedBuild>,
 } as const;
 
 export interface AgentToolPin {

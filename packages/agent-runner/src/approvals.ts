@@ -25,7 +25,7 @@ import {
 
 const readPrefix = Schema.decodeUnknownOption(CommandPrefixSchema);
 
-const DENIED = "The member denied this.";
+export const DENIED = "The member denied this.";
 
 type Settle = (
   decision: ApprovalDecision,

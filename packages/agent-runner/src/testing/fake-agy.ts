@@ -140,7 +140,7 @@ const MessageSchema = Schema.Struct({
 
 export type FakeMessage = typeof MessageSchema.Type;
 
-const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(MessageSchema));
+export const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(MessageSchema));
 
 function initializeResult(images: boolean): Schema.Json {
   return {
@@ -282,13 +282,16 @@ export interface SpawnedAgy {
 
 const encoder = new TextEncoder();
 
-export function receivedParams(process: SpawnedAgy | undefined, method: string): Schema.Json[] {
+export function receivedParams(
+  process: Pick<SpawnedAgy, "received"> | undefined,
+  method: string,
+): Schema.Json[] {
   return (process?.received ?? []).flatMap((message) =>
     message.method === method ? [message.params ?? null] : [],
   );
 }
 
-function handleOf(
+export function handleOf(
   pid: number,
   stdout: Queue.Queue<Uint8Array, PlatformError.PlatformError | Cause.Done>,
   isRunning: Effect.Effect<boolean>,
@@ -308,14 +311,14 @@ function handleOf(
   });
 }
 
-function installRun(stalls: boolean) {
+export function installRun(path: string, stalls = false) {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: stalls ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
     isRunning: Effect.succeed(stalls),
     kill: () => Effect.void,
     stdin: Sink.drain,
-    stdout: stalls ? Stream.never : Stream.make(encoder.encode(`${agyPath()}\n`)),
+    stdout: stalls ? Stream.never : Stream.make(encoder.encode(`${path}\n`)),
     stderr: Stream.empty,
     all: Stream.empty,
     getInputFd: () => Sink.drain,
@@ -358,7 +361,7 @@ export function fakeAgy(
         installs.push([...command.args]);
         yield* Deferred.succeed(installing, undefined);
 
-        return installRun(install.stalls === true);
+        return installRun(agyPath(), install.stalls === true);
       }
 
       if (command.args[0] === "usage") {

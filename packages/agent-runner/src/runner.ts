@@ -18,6 +18,7 @@ import { checkoutRefresher } from "./checkout-refresh.js";
 import { runCursor } from "./cursor.js";
 import { attachRunner, type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
+import { runGrok } from "./grok.js";
 import { claudeCodeAdapter } from "./harness/claude-code-adapter.js";
 import { codexAdapter } from "./harness/codex-adapter.js";
 import { type HarnessAdapter, type HarnessOpening, openingOf } from "./harness/harness-adapter.js";
@@ -303,10 +304,12 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
         ? yield* runCursor({ ...context, config })
         : config.harness === RUNNER_HARNESS.GEMINI
           ? yield* runGemini({ ...context, config })
-          : yield* runAdapter(claudeCodeAdapter, openingOf(config.resume, config), {
-              ...context,
-              config,
-            });
+          : config.harness === RUNNER_HARNESS.GROK_BUILD
+            ? yield* runGrok({ ...context, config })
+            : yield* runAdapter(claudeCodeAdapter, openingOf(config.resume, config), {
+                ...context,
+                config,
+              });
 
   const { end, failure, files } = outcome;
 
