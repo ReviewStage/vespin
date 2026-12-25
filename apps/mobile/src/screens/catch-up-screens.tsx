@@ -278,7 +278,7 @@ function DeckThreadCard({
   const sending = catchUpSend(messages, sentDraft ?? draft);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
-  const chat = useChatEarlier(item, thread.agentWriter);
+  const chat = useChatEarlier(item, readerId, thread.agentWriter);
   const fold = catchUpFold(item, readerId, shownFrom, chat?.thread);
 
   if (listed.reading !== true && fold.from !== shownFrom) setShownFrom(fold.from);

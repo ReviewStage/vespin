@@ -4051,6 +4051,14 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
   };
 });
 
+function digestSenderRead(): AppManagerChatThreads[string] {
+  const [root, ...replies] = DIGEST_SENDER_MESSAGES;
+
+  return root === undefined
+    ? {}
+    : { [root.id]: { rows: { root, messages: replies.toReversed() } } };
+}
+
 function digestSenderThread(): ManagerThreadView {
   const [root, ...replies] = DIGEST_SENDER_MESSAGES;
   const [staged] = MANAGER_THREADS.threads;
@@ -4606,9 +4614,11 @@ export function managerChatThreadsAppState(
 
   const { kept, landing } = TOP_RELEASE_MANAGER;
 
-  const top =
+  const more =
     state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP
-      ? undefined
+      ? state.run.profile === RUN_PROFILE.INBOX_ASKS
+        ? digestSenderRead()
+        : undefined
       : landed.has(TOP_LANDING.LONG_THREAD_WHOLE)
         ? { ...kept, [landing.root]: landing.whole }
         : landed.has(TOP_LANDING.LONG_THREAD)
@@ -4622,7 +4632,7 @@ export function managerChatThreadsAppState(
       ...Object.fromEntries(
         derived.map(([agentId, reads]) => [
           agentId,
-          agentId === AGENT.MANAGER && top !== undefined ? { ...reads, ...top } : reads,
+          agentId === AGENT.MANAGER && more !== undefined ? { ...reads, ...more } : reads,
         ]),
       ),
     },
@@ -5090,18 +5100,6 @@ function stagedInboxAppState(
               : reactedManagerThreads(),
       },
     },
-    ...(state.run.profile === RUN_PROFILE.INBOX_ASKS
-      ? {
-          [LIVE_READ.MANAGER_CHAT_THREAD]: {
-            ...state[LIVE_READ.MANAGER_CHAT_THREAD],
-            [AGENT.MANAGER]: {
-              [DIGEST_SENDER.ROOT]: {
-                rows: { messages: DIGEST_SENDER_MESSAGES.toReversed() },
-              },
-            },
-          },
-        }
-      : undefined),
     [LIVE_READ.MODELS]: {
       [DEAN.userId]: Object.fromEntries(
         FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),

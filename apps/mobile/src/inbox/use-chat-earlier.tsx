@@ -1,6 +1,6 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type CatchUpChat, catchUpChat } from "@repo/features/catch-up-model";
-import { INBOX_EARLIER_WORDS } from "@repo/features/inbox-list-model";
+import { INBOX_EARLIER_WORDS, inboxMemberName } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { chatAnswerShown } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
@@ -35,6 +35,7 @@ function doNothing(): void {}
 
 export function useChatEarlier(
   item: InboxItem,
+  readerId: string | undefined,
   agent: Pick<ThreadMessage["writer"], "name" | "harness" | "manager">,
 ): ChatEarlier | undefined {
   const { agentId, chatThread } = item;
@@ -123,7 +124,10 @@ export function useChatEarlier(
         writer: byAgent
           ? { ...agent, agent: true, onOpen }
           : {
-              name: message.authorName,
+              name:
+                userId === undefined
+                  ? message.authorName
+                  : inboxMemberName({ userId, name: message.authorName }, readerId),
               agent: false,
               id: userId,
               picture: pictureOf(userId),

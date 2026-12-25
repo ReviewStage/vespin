@@ -513,7 +513,15 @@ tags: [inbox]
 - assertVisible: "New"
 - assertVisible: "A test digest from each address.*"
 - assertNotVisible: "5 earlier messages"
+- assertNotVisible: "Loading earlier messages.*"
 - takeScreenshot: catch-up-manager-earlier-messages
+- swipe:
+    start: 50%, 30%
+    end: 50%, 70%
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Before the digest goes out.*"
+- assertVisible: "Set both up, then we can pick."
 
 - runFlow:
     when:
