@@ -217,3 +217,14 @@
   --ui-row-current-fill: var(--ui-color-surface);
   --ui-row-current-edge: 0 0 0 1px var(--ui-color-border), var(--ui-shadow-card);
 }
+
+[data-ui-profile] {
+  --ui-color-kbd: light-dark(
+    color-mix(in srgb, currentColor 7%, transparent),
+    color-mix(in srgb, currentColor 10%, transparent)
+  );
+  --ui-color-kbd-edge: light-dark(
+    color-mix(in srgb, currentColor 6%, transparent),
+    color-mix(in srgb, currentColor 8%, transparent)
+  );
+}

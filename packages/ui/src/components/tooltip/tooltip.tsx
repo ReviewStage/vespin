@@ -24,7 +24,8 @@ const HINT_COLLISION = { side: "flip", align: "shift", fallbackAxisSide: "none" 
 
 const BESIDE_COLLISION = { ...HINT_COLLISION, fallbackAxisSide: "end" } as const;
 
-export const TOOLTIP_CHORD = "ui-tooltip-chord [--ui-shortcut-ink:var(--ui-color-tooltip-chord)]";
+export const TOOLTIP_CHORD =
+  "ui-tooltip-chord -my-1 -me-1 h-4 min-w-4 rounded-(--ui-space-4) bg-tooltip-edge shadow-none [--ui-kbd-ink:var(--ui-color-tooltip-chord)]";
 
 interface TooltipBase {
   id: string;

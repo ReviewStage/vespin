@@ -1,0 +1,74 @@
+@layer components {
+  .ui-kbd {
+    --h: var(--ui-kbd-height);
+    --pad: var(--ui-kbd-inset);
+
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: var(--h);
+    height: var(--h);
+    margin: 0;
+    padding: 0 var(--pad);
+    border-radius: var(--ui-kbd-radius);
+    background: var(--ui-kbd-bg, var(--ui-color-kbd));
+    box-shadow: inset 0 0 0 0.5px var(--ui-kbd-edge, var(--ui-color-kbd-edge));
+    color: var(--ui-kbd-ink, var(--ui-color-text-muted));
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-kbd-text);
+    font-weight: var(--ui-weight-medium);
+    font-style: normal;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    vertical-align: middle;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  .ui-kbd[data-size="md"] {
+    --h: var(--ui-kbd-md-height);
+    --pad: var(--ui-kbd-md-inset);
+
+    border-radius: var(--ui-kbd-md-radius);
+    font-size: var(--ui-kbd-md-text);
+  }
+
+  .ui-kbd__keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .ui-kbd[data-os="other"] .ui-kbd__keys {
+    gap: var(--ui-kbd-words-gap);
+  }
+
+  .ui-kbd__key[data-glyph] {
+    font-size: var(--ui-kbd-glyph);
+  }
+
+  .ui-kbd__sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (forced-colors: active) {
+    .ui-kbd {
+      border: 1px solid CanvasText;
+    }
+  }
+}
