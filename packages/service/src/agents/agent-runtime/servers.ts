@@ -164,6 +164,32 @@ export function turnAccountNames(
   );
 }
 
+const connectionsOf = Effect.fnUntraced(function* (organizationId: string, userId: string) {
+  const connect = yield* accountIntegrationConnect(userId);
+  const github = yield* githubOffered;
+
+  const offered = INTEGRATION_PROVIDER_LIST.filter((provider) =>
+    INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
+      ? github
+      : connect[provider].configured,
+  );
+
+  const rows = yield* readIntegrationConnections({ organizationId, userId });
+  const handed = offered.flatMap((provider) => providerConnections(provider, rows, userId));
+
+  return { offered, handed };
+});
+
+export const everyServerNameOf = Effect.fnUntraced(function* (
+  organizationId: string,
+  userId: string,
+) {
+  const { handed } = yield* connectionsOf(organizationId, userId);
+  const custom = yield* listConnectedCustomMcpServers(userId);
+
+  return [...handed.map(({ connectionName }) => connectionName), ...custom.map(({ name }) => name)];
+});
+
 export function turnServers(
   admitted: AdmittedConversation,
   policy: ConnectionPolicy,
@@ -172,25 +198,11 @@ export function turnServers(
   return Effect.gen(function* () {
     const { caller } = admitted;
     const { userId, conversationId } = admitted.target;
-    const connect = yield* accountIntegrationConnect(caller);
-    const github = yield* githubOffered;
-
-    const offered = INTEGRATION_PROVIDER_LIST.filter((provider) =>
-      INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
-        ? github
-        : connect[provider].configured,
-    );
-
     const agent = yield* readAgentOfConversation(userId, conversationId);
 
     if (Option.isNone(agent)) return SERVERS_OFF;
 
-    const rows = yield* readIntegrationConnections({
-      organizationId: agent.value.organizationId,
-      userId: caller,
-    });
-
-    const handed = offered.flatMap((provider) => providerConnections(provider, rows, caller));
+    const { offered, handed } = yield* connectionsOf(agent.value.organizationId, caller);
 
     const unconnected = offered.filter(
       (provider) => !handed.some((each) => each.provider === provider),
@@ -208,7 +220,7 @@ export function turnServers(
 
     const allowance = yield* readServersOverAgent(caller, agent.value);
 
-    if (onPrivateSide(agent.value) && Option.isNone(allowance)) return SERVERS_OFF;
+    if (onPrivateSide(agent.value) && agent.value.privateManagerId === null) return SERVERS_OFF;
 
     const allowed = (connectionName: string) =>
       Option.isNone(allowance) || allowance.value.includes(connectionName);

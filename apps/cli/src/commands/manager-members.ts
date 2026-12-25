@@ -355,9 +355,7 @@ export const serversCommand = Command.make(
       yield* serversAnswer(id, allowed);
     }),
 ).pipe(
-  Command.withDescription(
-    "List which of its owner's MCP servers a private Manager, or one that was private, may use, and set them",
-  ),
+  Command.withDescription("List which of its owner's MCP servers a Manager may use, and set them"),
   Command.withSubcommands([setServersCommand]),
   Command.withExamples([
     { command: "vespin manager servers <id>", description: "The servers it may use" },
