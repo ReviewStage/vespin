@@ -664,7 +664,6 @@
   "packages/database/src/models/tool-result-purge.ts": ["purgeToolResults"],
   "packages/database/src/models/transcript-secret-scrub-store.ts": ["reachedConversationPage"],
   "packages/database/src/models/turn-state.ts": [
-    "forgetTurnSnapshotsOfAgent",
     "releasePlanWaitedTurns",
     "turnsWaitingOnDevice",
     "workspaceTurnQueued"

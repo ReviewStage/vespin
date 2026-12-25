@@ -53,7 +53,6 @@ import {
   type SessionSnapshotTake,
   type SessionSnapshotTaken,
 } from "./agent-session-sandboxes.js";
-import { forgetTurnSnapshotsOfAgent, forgetTurnSnapshotsOfSandbox } from "./turn-state.js";
 
 type SandboxUseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -720,10 +719,7 @@ export function recordAgentSandboxBootFailed(sandboxName: string): SandboxUseEff
 }
 
 export function recordAgentSandboxDiscarded(sandboxName: string): SandboxUseEffect<void> {
-  return Effect.andThen(
-    Effect.andThen(forgetTurnSnapshotsOfSandbox(sandboxName), forgetAgentSandboxHolds(sandboxName)),
-    markReleased({ sandboxName }),
-  );
+  return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markReleased({ sandboxName }));
 }
 
 export function recordAgentSandboxReplaced(sandboxName: string): SandboxUseEffect<void> {
@@ -744,12 +740,8 @@ export function recordAgentSandboxReplacedUndeleted(
 export function recordAgentSandboxOpen(
   agentId: string,
   use: AgentSandboxUse,
-  fresh = false,
 ): SandboxUseEffect<void> {
-  return Effect.andThen(
-    fresh ? forgetTurnSnapshotsOfAgent(agentId) : Effect.void,
-    upsertOpen({ ...use, agentId }),
-  );
+  return upsertOpen({ ...use, agentId });
 }
 
 export function recordAgentSandboxUse(use: AgentSandboxUse): SandboxUseEffect<void> {
@@ -809,15 +801,9 @@ export function settleDeletedHostSandboxReleases(
   const settled = Effect.gen(function* () {
     const rows = yield* settleDeletedHostReleases({ ...bounds, limit });
 
-    yield* Effect.forEach(
-      rows,
-      ({ sandboxName }) =>
-        Effect.andThen(
-          forgetTurnSnapshotsOfSandbox(sandboxName),
-          forgetAgentSandboxHolds(sandboxName),
-        ),
-      { discard: true },
-    );
+    yield* Effect.forEach(rows, ({ sandboxName }) => forgetAgentSandboxHolds(sandboxName), {
+      discard: true,
+    });
 
     return rows.length;
   });
@@ -850,12 +836,7 @@ export function settleAgentSandboxRelease(
   state: typeof AGENT_SANDBOX_STATE.LIVE | typeof AGENT_SANDBOX_STATE.RELEASED,
 ): SandboxUseEffect<void> {
   return Effect.andThen(
-    state === AGENT_SANDBOX_STATE.RELEASED
-      ? Effect.andThen(
-          forgetTurnSnapshotsOfSandbox(sandboxName),
-          forgetAgentSandboxHolds(sandboxName),
-        )
-      : Effect.void,
+    state === AGENT_SANDBOX_STATE.RELEASED ? forgetAgentSandboxHolds(sandboxName) : Effect.void,
     settleReleasing({ sandboxName, state }),
   );
 }

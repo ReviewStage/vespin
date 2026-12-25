@@ -8,16 +8,7 @@ import {
   type ProviderKeyStatus,
 } from "@repo/features/provider-key-wire";
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  doublePrecision,
-  foreignKey,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-} from "drizzle-orm/pg-core";
+import { boolean, foreignKey, index, integer, jsonb, pgTable, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { member, user } from "./auth.js";
 
@@ -53,9 +44,6 @@ export const accountProviderKey = pgTable(
     accessExpiresAt: timestamptz("access_expires_at"),
     forAgents: boolean("for_agents").notNull().default(true),
     limitResetsAt: timestamptz("limit_resets_at"),
-    usagePercent: doublePrecision("usage_percent"),
-    usageWindowMins: integer("usage_window_mins"),
-    usageResetsAt: timestamptz("usage_resets_at"),
     usageWindows: jsonb("usage_windows").$type<readonly StoredUsageWindow[]>(),
     usageHeardAt: timestamptz("usage_heard_at"),
     usageAskedAt: timestamptz("usage_asked_at"),
