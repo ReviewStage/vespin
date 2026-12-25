@@ -42,7 +42,7 @@ function TooltipContent({
           data-slot="tooltip-content"
           className={cn(
             TOOLTIP_SURFACE,
-            "pointer-events-none data-instant:animate-none data-leaving:animate-none flex w-fit max-w-tooltip items-baseline gap-icon-gap-regular rounded-tooltip border-0 bg-tooltip px-ui-8 py-ui-4 text-tooltip-foreground shadow-tooltip backdrop-blur-sm wrap-anywhere",
+            "data-instant:animate-none data-leaving:animate-none flex w-fit max-w-tooltip items-baseline gap-icon-gap-regular rounded-tooltip border-0 bg-tooltip px-ui-8 py-ui-4 text-tooltip-foreground shadow-tooltip backdrop-blur-sm wrap-anywhere",
             className,
           )}
           {...props}
