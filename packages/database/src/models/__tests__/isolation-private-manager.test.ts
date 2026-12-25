@@ -15,6 +15,7 @@ import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema, Stream } from "effect";
+import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
@@ -24,6 +25,7 @@ import { member, user } from "../../schemas/auth.js";
 import { automation, automationRun } from "../../schemas/automation.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
+import { managerEveryone } from "../../schemas/manager-everyone.js";
 import { managerMember } from "../../schemas/manager-member.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task as taskTable } from "../../schemas/task.js";
@@ -39,6 +41,7 @@ import {
   joinManager,
   joinWorkspace,
   leaveWorkspace,
+  migrationStatements,
   openAccount,
   openChiefOfStaff,
   openInboxItem,
@@ -894,6 +897,91 @@ it.layer(getTestDB())(
 
           expect(yield* memberIds(manager.id)).toEqual([[invited, MANAGER_MEMBER_ROLE.OWNER]]);
           expect(Option.isNone(yield* readVisibleAgent(creator, manager.id))).toBe(true);
+        }),
+      );
+    });
+
+    describe("its Everyone entry", () => {
+      const opensToEveryone = (managerId: string) =>
+        Effect.map(
+          Database.use((db) =>
+            db.select().from(managerEveryone).where(eq(managerEveryone.agentId, managerId)),
+          ),
+          (rows) => rows.length === 1,
+        );
+
+      const opens = (userId: string, managerId: string) =>
+        Effect.map(readVisibleAgent(userId, managerId), Option.isSome);
+
+      it.effect(
+        "opens the Manager to its workspace alone, and neither a stranger nor a member off the list changes it",
+        () =>
+          Effect.gen(function* () {
+            const { workspace, creator, manager: closed, others } = yield* openTeam;
+            const [, admin = "", teammate = ""] = others;
+            const stranger = yield* openAccount;
+            yield* openWorkspace(stranger);
+            const shared = yield* openManagerAgent(creator, workspace);
+
+            const work = yield* createTask(creator, {
+              organizationId: workspace,
+              name: "Shared work",
+              managerAgentId: shared.id,
+            });
+
+            const reads = (userId: string) =>
+              Effect.gen(function* () {
+                return [
+                  yield* opens(userId, shared.id),
+                  Option.isSome(yield* readTask(yield* memberDb(userId), work.id)),
+                ];
+              });
+
+            expect(shared.isPrivate).toBe(false);
+            expect(yield* opensToEveryone(shared.id)).toBe(true);
+            expect(yield* reads(teammate)).toEqual([true, true]);
+            expect(yield* reads(stranger)).toEqual([false, false]);
+            expect(Option.isNone(yield* addManagerMember(stranger, shared.id, stranger))).toBe(
+              true,
+            );
+
+            for (const userId of [stranger, teammate]) {
+              const refused = yield* Effect.flip(makeManagerPublic(userId, closed.id));
+              expect(refused._tag).toBe("ManagerNotMadePublic");
+            }
+
+            expect(yield* opensToEveryone(closed.id)).toBe(false);
+
+            yield* makeManagerPrivate(admin, shared.id);
+            expect(yield* opensToEveryone(shared.id)).toBe(false);
+            expect(yield* reads(teammate)).toEqual([false, false]);
+            expect(yield* reads(admin)).toEqual([true, true]);
+
+            yield* makeManagerPublic(admin, shared.id);
+            expect(yield* opensToEveryone(shared.id)).toBe(true);
+            expect(yield* reads(teammate)).toEqual([true, true]);
+          }),
+      );
+
+      it.effect("is filled in by the migration for public Managers alone, run twice or not", () =>
+        Effect.gen(function* () {
+          const client = yield* SqlClient.SqlClient;
+          const db = yield* Database;
+          const { workspace, creator, manager: closed, others } = yield* openTeam;
+          const [, , teammate = ""] = others;
+          const shared = yield* openManagerAgent(creator, workspace);
+          const chief = yield* openChiefOfStaff(creator, workspace);
+          yield* db.delete(managerEveryone);
+          expect(yield* opens(teammate, shared.id)).toBe(false);
+
+          const backfill = (yield* migrationStatements("20261225204633_manager_everyone")).at(-1);
+          yield* client.unsafe(backfill ?? "");
+          yield* client.unsafe(backfill ?? "");
+
+          expect(yield* opens(teammate, shared.id)).toBe(true);
+          expect(
+            yield* Effect.forEach([shared, closed, chief], ({ id }) => opensToEveryone(id)),
+          ).toEqual([true, false, false]);
         }),
       );
     });

@@ -2690,9 +2690,13 @@ export function createAgent(
           yield* insertManagerMembers({ agentId: row.id, ownerId: userId, memberIds, now });
         }
 
+        if (row.kind === AGENT_KIND.MANAGER) {
+          yield* pickManagerFace(row.id, organizationId, started.face);
+        }
+
         const made =
           row.kind === AGENT_KIND.MANAGER
-            ? { ...row, face: yield* pickManagerFace(row.id, organizationId, started.face) }
+            ? Option.getOrThrow(yield* findAgentHoldingId(row.id))
             : row;
 
         const extras = started.extraRepositories ?? [];

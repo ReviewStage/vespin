@@ -50,6 +50,7 @@ import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
@@ -671,7 +672,7 @@ function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
 export interface AgentReachColumns {
   readonly id: SQLWrapper;
   readonly taskId: SQLWrapper;
-  readonly visibility: SQLWrapper;
+  readonly kind: SQLWrapper;
   readonly githubAccess: SQLWrapper;
   readonly userId: SQLWrapper;
   readonly repository: SQLWrapper;
@@ -697,8 +698,33 @@ export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapp
   );
 }
 
+function everyoneOpens(managerId: SQLWrapper): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: managerEveryone.agentId })
+      .from(managerEveryone)
+      .where(eq(managerEveryone.agentId, managerId)),
+  );
+}
+
+const taskManager = alias(agentTable, "task_manager");
+
+const UNDER_CHIEF_OF_STAFF = exists(
+  queryBuilder
+    .select({ one: taskManager.id })
+    .from(taskManager)
+    .where(
+      and(
+        eq(taskManager.id, task.managerAgentId),
+        eq(taskManager.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF),
+      ),
+    ),
+);
+
+export const TASK_IS_PRIVATE = sql<boolean>`(case when ${task.managerAgentId} is null then ${task.visibility} <> ${VISIBILITY.PUBLIC} when ${everyoneOpens(task.managerAgentId)} then false else not ${UNDER_CHIEF_OF_STAFF} end)`;
+
 export function taskReadableBy(userId: string | SQLWrapper): SQL {
-  return sql`(${eq(task.visibility, VISIBILITY.PUBLIC)} or ${memberOfManager(userId, task.managerAgentId)})`;
+  return sql`(not ${TASK_IS_PRIVATE} or ${memberOfManager(userId, task.managerAgentId)})`;
 }
 
 const privateManager = alias(agentTable, "private_manager");
@@ -716,8 +742,6 @@ export function firstTaskReader(...people: readonly [SQLWrapper, ...SQLWrapper[]
   return sql<string>`coalesce(${sql.join(readers, sql`, `)}, (${managerOwner}))`;
 }
 
-export const TASK_IS_PRIVATE = sql<boolean>`${task.visibility} <> ${VISIBILITY.PUBLIC}`;
-
 const AGENT_TASK_IS_PRIVATE = exists(
   queryBuilder
     .select({ one: task.id })
@@ -725,9 +749,9 @@ const AGENT_TASK_IS_PRIVATE = exists(
     .where(and(eq(task.id, agentTable.taskId), TASK_IS_PRIVATE)),
 );
 
-const AGENT_ITSELF_IS_PRIVATE = sql<boolean>`(${agentTable.visibility} <> ${VISIBILITY.PUBLIC} or ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
+const AGENT_ITSELF_IS_PRIVATE = sql<boolean>`(${agentTable.kind} = ${AGENT_KIND.MANAGER} and not ${everyoneOpens(agentTable.id)})`;
 
-export const MANAGER_IS_PRIVATE = sql<boolean>`(${agentTable.kind} = ${AGENT_KIND.MANAGER} and ${agentTable.visibility} <> ${VISIBILITY.PUBLIC} and ${agentTable.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
+export const MANAGER_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} and ${agentTable.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
 
 export const AGENT_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} or ${AGENT_TASK_IS_PRIVATE})`;
 
@@ -742,13 +766,13 @@ const AGENT_TASK_PRIVATE_MANAGER_ID = queryBuilder
 
 export const AGENT_PRIVATE_MANAGER_ID = sql<
   string | null
->`(case when ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} then null when ${agentTable.visibility} <> ${VISIBILITY.PUBLIC} then ${agentTable.id} else (${AGENT_TASK_PRIVATE_MANAGER_ID}) end)`;
+>`(case when ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} then null when ${AGENT_ITSELF_IS_PRIVATE} then ${agentTable.id} else (${AGENT_TASK_PRIVATE_MANAGER_ID}) end)`;
 
 export function agentReadableBy(
   userId: string | SQLWrapper,
   agent: AgentReachColumns = agentTable,
 ): SQL {
-  const ownReadable = sql`((${agent.visibility} = ${VISIBILITY.PUBLIC} and ${agent.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF}) or ${agent.servesUserId} = ${userId} or ${memberOfManager(userId, agent.id)})`;
+  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${everyoneOpens(agent.id)} or ${agent.servesUserId} = ${userId} or ${memberOfManager(userId, agent.id)})`;
 
   const taskReadable = exists(
     queryBuilder
