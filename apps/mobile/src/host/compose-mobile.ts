@@ -123,6 +123,7 @@ type MobileSender = typeof APP_SCREENS;
 export interface MobileHost {
   readonly bridge: AppBridge;
   readonly count: RecordSurfaceEvent;
+  readonly begin: Effect.Effect<void>;
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
@@ -166,7 +167,7 @@ export interface MobileHostOptions {
   readonly device: DeviceSeams;
 }
 
-interface ComposedMobile extends Omit<MobileHost, "opened"> {
+interface ComposedMobile extends Omit<MobileHost, "begin" | "opened"> {
   readonly operator: OperatorClient;
   readonly state: AppStateStore;
 }
@@ -610,6 +611,7 @@ export function composeMobile(
           Effect.map(HostOpeningTag, (opening) => ({
             bridge: mobile.bridge,
             count: mobile.count,
+            begin: opening.begin,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
             acts:
@@ -628,9 +630,7 @@ export function composeMobile(
           ? Layer.empty
           : stagedFixture(fixtureHost, mobile.state, fixtureScenario, fixtureInbox);
 
-      const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
-
-      return Layer.provideMerge(opening, Layer.provideMerge(staged, standing));
+      return Layer.provideMerge(staged, standing);
     }),
   );
 
