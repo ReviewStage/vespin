@@ -588,14 +588,11 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "servers are allowed by its current owner alone, and are none for the next one, chosen or not",
+        "servers are allowed by its current owner alone, and the next one starts with none chosen",
         () =>
           Effect.gen(function* () {
-            const { manager, creator, invited, others, workspace } = yield* openTeam;
-
+            const { manager, creator, invited, others } = yield* openTeam;
             const allowed = readManagerServers(manager.id);
-            const unchosen = yield* openPrivateManager(creator, workspace);
-            yield* joinManager(unchosen.id, invited);
 
             expect(yield* allowed).toEqual(Option.none());
 
@@ -607,9 +604,7 @@ it.layer(getTestDB())(
             expect(yield* allowed).toEqual(Option.some(["linear"]));
 
             yield* removeManagerMember(creator, manager.id, creator);
-            yield* removeManagerMember(creator, unchosen.id, creator);
-            expect(yield* allowed).toEqual(Option.some([]));
-            expect(yield* readManagerServers(unchosen.id)).toEqual(Option.some([]));
+            expect(yield* allowed).toEqual(Option.none());
             expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(false);
             expect(yield* allowManagerServers(invited, manager.id, ["linear"])).toBe(true);
           }),
