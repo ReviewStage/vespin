@@ -29,7 +29,7 @@ const SLACK_MANAGER_PATH_LEAF = {
 
 type SlackManagerPathLeaf = (typeof SLACK_MANAGER_PATH_LEAF)[keyof typeof SLACK_MANAGER_PATH_LEAF];
 
-type SlackBotScope = (typeof SLACK_BOT_SCOPES)[number];
+type SlackManagerBotScope = (typeof SLACK_BOT_SCOPES)[number] | "chat:write.customize";
 
 export const SLACK_MANAGER_BOT_SCOPES = [
   "app_mentions:read",
@@ -49,7 +49,7 @@ export const SLACK_MANAGER_BOT_SCOPES = [
   "usergroups:read",
   "users:read",
   "users:read.email",
-] as const satisfies readonly SlackBotScope[];
+] as const satisfies readonly SlackManagerBotScope[];
 
 const SLACK_MANAGER_BOT_EVENT = {
   APP_MENTION: "app_mention",
@@ -96,7 +96,7 @@ export interface SlackManagerAppManifest {
   readonly oauth_config: {
     readonly redirect_urls: readonly string[];
     readonly scopes: {
-      readonly bot: readonly SlackBotScope[];
+      readonly bot: readonly SlackManagerBotScope[];
     };
   };
   readonly settings: {
