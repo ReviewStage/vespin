@@ -25,6 +25,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const GROUPS = [
@@ -155,4 +156,18 @@ test("a pick whose option is no longer offered can still be cleared", () => {
   const heard = openMenu({ creator: ["gone"] });
   press(named("Clear all"));
   assert.deepEqual(heard.mock.lastCall, [{}]);
+});
+
+test("chips that do not fit on the line are counted at its end", () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const at = [...(this.parentElement?.children ?? [])].indexOf(this);
+
+    return this.classList.contains("ui-filter-menu__chip")
+      ? new DOMRect(at * 100, 0, 100, 24)
+      : new DOMRect(0, 0, 250, 24);
+  });
+  openMenu({ status: ["todo", "done"], creator: ["ada"] });
+  assert.ok(named("Remove Todo"));
+  assert.throws(() => named("Remove Done"));
+  assert.match(dialog()?.textContent ?? "", /2 more/);
 });
