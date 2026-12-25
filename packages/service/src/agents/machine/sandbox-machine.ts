@@ -637,7 +637,7 @@ interface BoxBoot {
   readonly runner: readonly ImageFile[];
   readonly skills: readonly SandboxFile[];
   readonly setup: SandboxSetup | undefined;
-  readonly credential: RepositoryCredential | undefined;
+  readonly credentials: readonly RepositoryCredential[];
   readonly plan: AgentCheckoutPlan | undefined;
 }
 
@@ -960,13 +960,13 @@ const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: rea
     files.map((file) => ({ path: file.path, contents: homeFileContents(file) })),
   );
 
-const githubCredentialWritten = <E, R>(
+const githubCredentialsWritten = <E, R>(
   api: SandboxService,
   place: MachinePlace,
-  credential: Effect.Effect<RepositoryCredential | undefined, E, R>,
+  credentials: Effect.Effect<readonly RepositoryCredential[], E, R>,
 ) =>
   api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
-    ? Effect.flatMap(credential, (held) => homeFilesWritten(api, place, githubHeaderFiles(held)))
+    ? Effect.flatMap(credentials, (held) => homeFilesWritten(api, place, githubHeaderFiles(held)))
     : Effect.void;
 
 const boxEnv = (api: SandboxService, place: MachinePlace) =>
@@ -1063,7 +1063,8 @@ function lifecycleOver(
 
     recordRunner: recordedIn,
 
-    writeGitHubCredential: (place, credential) => githubCredentialWritten(api, place, credential),
+    writeGitHubCredentials: (place, credentials) =>
+      githubCredentialsWritten(api, place, credentials),
 
     wake: (found) =>
       Effect.asVoid(Effect.provideContext(pausedResumed(api, found.session), context)).pipe(
@@ -1418,7 +1419,7 @@ function machineOver(
 
       const credential =
         api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
-          ? githubHeaderFiles(boot.credential).map((file) => ({
+          ? githubHeaderFiles(boot.credentials).map((file) => ({
               path: file.path,
               contents: homeFileContents(file),
             }))
@@ -1844,10 +1845,10 @@ function machineOver(
                   runner: Effect.flatMap(AgentImage, (agentImage) => agentImage.runner),
                   skills: ask.skills ?? NO_SKILLS,
                   setup: ask.setup ?? Effect.succeed(undefined),
-                  credential:
+                  credentials:
                     api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
-                      ? (ask.credential ?? Effect.succeed(undefined))
-                      : Effect.succeed(undefined),
+                      ? (ask.credentials ?? Effect.succeed([]))
+                      : Effect.succeed([]),
                   plan: Effect.flatten(Fiber.join(identifying)),
                 },
                 { concurrency: "unbounded" },
@@ -2230,8 +2231,8 @@ export function sandboxLifecycle(
 
     recordRunner: recordedIn,
 
-    writeGitHubCredential: (place, credential) =>
-      at(place.session, (on) => on.writeGitHubCredential(place, credential)),
+    writeGitHubCredentials: (place, credentials) =>
+      at(place.session, (on) => on.writeGitHubCredentials(place, credentials)),
 
     wake: (found) => at(found.session, (on) => on.wake(found)),
 
