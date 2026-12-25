@@ -1209,9 +1209,6 @@ it.layer(SUITE)("our Slack route", (it) => {
             method === "files.getUploadURLExternal" ? [args.filename] : [],
           );
 
-        expect(yield* replied("On track.").pipe(Effect.provide(ownApp))).toBe(true);
-        expect([filesIn(ownCalls), filesIn(sharedCalls)]).toEqual([["plan.png"], []]);
-        expect((yield* roots)[0]?.slackUnsent).toBeNull();
         expect(yield* replied("App gone.").pipe(Effect.provide(noApp))).toBe(false);
         expect((yield* roots)[0]?.slackUnsent).toBe(SLACK_UNSENT.MANAGER);
 
@@ -1222,6 +1219,9 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         expect(yield* memberReply.pipe(Effect.provide(ownApp))).toBe(false);
         expect((yield* roots)[0]?.slackUnsent).toBe(SLACK_UNSENT.MEMBER);
+
+        expect(yield* replied("On track.").pipe(Effect.provide(ownApp))).toBe(true);
+        expect([filesIn(ownCalls), filesIn(sharedCalls)]).toEqual([["plan.png"], []]);
 
         const heardBefore = yield* conversationWords(conversationId);
 

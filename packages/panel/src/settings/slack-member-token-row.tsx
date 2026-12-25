@@ -69,9 +69,10 @@ export function useSlackMemberConnect(workspaceId: string) {
 
   useEffect(() => {
     const refetchOnFocus = () => {
-      void client.invalidateQueries({
-        queryKey: slackMemberTokenQuery(workspaceId, accountId).queryKey,
-      });
+      void client.invalidateQueries(
+        { queryKey: slackMemberTokenQuery(workspaceId, accountId).queryKey },
+        { cancelRefetch: false },
+      );
     };
 
     window.addEventListener("focus", refetchOnFocus);

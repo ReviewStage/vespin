@@ -325,7 +325,10 @@ export function useManagerSlackSetup(workspaceId: string, agentId: string) {
     if (installed) return;
 
     const refetchOnFocus = () => {
-      void client.invalidateQueries({ queryKey: listQueryKey(workspaceId) });
+      void client.invalidateQueries(
+        { queryKey: listQueryKey(workspaceId) },
+        { cancelRefetch: false },
+      );
     };
 
     window.addEventListener("focus", refetchOnFocus);

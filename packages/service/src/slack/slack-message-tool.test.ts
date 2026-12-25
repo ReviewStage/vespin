@@ -266,6 +266,33 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
     }),
   );
 
+  it.effect("a message Slack took is not marked unsent when its call runs again with no app", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.MANAGER);
+      const store = memoryBlobStore();
+      const clientKey = randomUUID();
+
+      const sendOver = (slack: SlackWebApi | undefined) =>
+        runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey },
+          unparsedWire({ text: "Here it is.", channel: CHANNEL }),
+          recordingSandbox(store, mp4Bytes(4, 3)),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)), Effect.provide(store.layer));
+
+      expect(yield* sendOver(slackWithChannel)).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+      });
+      yield* sendOver(undefined);
+
+      const said = yield* (yield* Database)
+        .select({ slackUnsent: inboxMessage.slackUnsent })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.agentId, agent.id));
+
+      expect(said).toEqual([{ slackUnsent: null }]);
+    }),
+  );
+
   it.effect("a video Vespin cannot play inline is still shared to Slack, and kept nowhere", () =>
     Effect.gen(function* () {
       const agent = yield* openAgent(AGENT_KIND.MANAGER);

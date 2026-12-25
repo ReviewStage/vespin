@@ -644,7 +644,20 @@ const setChatMessageUnsent = SqlSchema.void({
       db
         .update(inboxMessage)
         .set({ slackUnsent })
-        .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, chatId))),
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            eq(inboxMessage.chatId, chatId),
+            notExists(
+              db
+                .select({ chatId: slackChatMessage.chatId })
+                .from(slackChatMessage)
+                .where(
+                  and(eq(slackChatMessage.agentId, agentId), eq(slackChatMessage.chatId, chatId)),
+                ),
+            ),
+          ),
+        ),
     ),
 });
 
