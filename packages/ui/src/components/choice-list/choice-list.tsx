@@ -84,7 +84,7 @@ const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
 const CONTROL_TONE_FILL = "border-tone-ink bg-tone-ink";
 
 const CONTROL_MARK = {
-  radio: "after:size-1.5 after:rounded-[50%] after:content-['']",
+  radio: "after:size-1.5 after:rounded-ui-full after:content-['']",
   box: CHOICE_BOX_MARK,
 } as const;
 
@@ -285,7 +285,7 @@ function ChoiceControl({
     <span
       className={cn(
         CONTROL,
-        radio ? "rounded-[50%]" : CHOICE_BOX_CORNER,
+        radio ? "rounded-ui-full" : CHOICE_BOX_CORNER,
         inCard
           ? "mt-0 self-center [:disabled>&]:opacity-disabled"
           : "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",

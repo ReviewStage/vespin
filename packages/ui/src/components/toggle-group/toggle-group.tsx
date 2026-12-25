@@ -8,6 +8,7 @@ import {
   rovingItem,
   useRovingKeys,
 } from "../roving-keys/roving-keys.js";
+import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
 export const TOGGLE_GROUP_TYPE = {
   SINGLE: "single",
@@ -156,7 +157,10 @@ export function ToggleGroup<Value extends string>(
               </span>
             )}
             {label === undefined ? null : (
-              <span
+              <Text
+                as={TEXT_ELEMENT.SPAN}
+                variant={TEXT_VARIANT.INHERIT}
+                truncate={variant === TOGGLE_GROUP_VARIANT.TRAY}
                 className={cn(
                   "ui-toggle-group-label",
                   item.replayMasked === true && REPLAY_PRIVATE,
@@ -164,7 +168,7 @@ export function ToggleGroup<Value extends string>(
                 dir="auto"
               >
                 {label}
-              </span>
+              </Text>
             )}
             {item.badge === undefined ? null : (
               <span className="ui-toggle-group-badge">{item.badge}</span>

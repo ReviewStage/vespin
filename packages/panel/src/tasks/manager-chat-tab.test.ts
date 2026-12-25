@@ -1973,7 +1973,7 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
   expect(fieldsBox?.textContent).toContain("Delivery");
 
   const optionNamed = (label: string) =>
-    [...(fieldsBox?.querySelectorAll<HTMLButtonElement>("button[aria-pressed]") ?? [])].find(
+    [...(fieldsBox?.querySelectorAll<HTMLButtonElement>('button[role="radio"]') ?? [])].find(
       (button) => (button.textContent ?? "").includes(label),
     );
 
