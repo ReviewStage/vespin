@@ -5,7 +5,7 @@ import { CatalogSection } from "../section";
 const PERIOD = "vs prior 30 days";
 
 const CHANGES: readonly MetricChange[] = [
-  { label: "Tokens", change: "Up 20% to 80.3M from 67M" },
+  { label: "Tokens", change: "Up 20% to 80.3M from 67M", direction: "up" },
   { label: "Pull requests merged", change: "Up 18% to 20 from 17", tone: "good" },
   {
     label: "Cache hit rate",

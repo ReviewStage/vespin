@@ -293,6 +293,15 @@ function changeTone(
   return recent > prior ? "good" : "bad";
 }
 
+function changeDirection(
+  recent: number | null | undefined,
+  prior: number | null | undefined,
+): MetricChange["direction"] {
+  if (recent == null || prior == null) return TREND_DIRECTION.FLAT;
+
+  return trendDirection({ recent, prior });
+}
+
 function metricChange(metric: OverviewMetric, overview: Overview | undefined): MetricChange {
   const { label, hint, pick } = metric;
 
@@ -321,6 +330,7 @@ function metricChange(metric: OverviewMetric, overview: Overview | undefined): M
       ...(notes.length === 0 ? [] : [notes.join(" · ")]),
     ].join("\n"),
     tone: changeTone(metric, recent, prior),
+    direction: changeDirection(recent, prior),
     action:
       metric.ofActivity && retryActivity !== undefined ? (
         <RetryButton name={label} onRetry={retryActivity} />

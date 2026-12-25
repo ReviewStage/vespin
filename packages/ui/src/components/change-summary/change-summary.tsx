@@ -7,7 +7,7 @@ export type MetricChange = {
   hint?: string | undefined;
   change: string | undefined;
   tone?: "good" | "bad" | "neutral" | undefined;
-  direction?: "up" | "down" | undefined;
+  direction?: "up" | "down" | "flat" | undefined;
   action?: ReactNode;
 };
 
@@ -18,6 +18,12 @@ export type ChangeSummaryProps = {
   changes: readonly MetricChange[];
   className?: string | undefined;
 };
+
+const DEFAULT_DIRECTION = {
+  good: "up",
+  bad: "down",
+  neutral: "flat",
+} as const satisfies Record<"good" | "bad" | "neutral", NonNullable<MetricChange["direction"]>>;
 
 export function ChangeSummary({
   title = "What's changed",
@@ -47,7 +53,7 @@ export function ChangeSummary({
             <dl className="ui-cs__rows">
               {changes.map((c, i) => {
                 const tone = c.tone === "good" || c.tone === "bad" ? c.tone : "neutral";
-                const direction = c.direction ?? (tone === "bad" ? "down" : "up");
+                const direction = c.direction ?? DEFAULT_DIRECTION[tone];
 
                 return (
                   <div
@@ -59,8 +65,13 @@ export function ChangeSummary({
                       {c.label}
                     </dt>
                     <dd className="ui-cs__change">
-                      <span className="ui-cs__trend" data-tone={tone} aria-hidden="true">
-                        {tone === "neutral" ? (
+                      <span
+                        className="ui-cs__trend"
+                        data-tone={tone}
+                        data-direction={direction}
+                        aria-hidden="true"
+                      >
+                        {direction === "flat" ? (
                           <DashIcon />
                         ) : (
                           <ArrowIcon down={direction === "down"} />

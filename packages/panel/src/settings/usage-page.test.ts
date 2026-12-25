@@ -634,7 +634,7 @@ test("compares each figure with the days before, in its own unit from a zero bas
           status: FAKE_ANSWER.DONE,
           value: {
             ...activityAnswer(from, to, userId),
-            ...(from < "2026-11-01" && { pullRequestsMerged: 5 }),
+            ...(from < "2026-11-01" && { agentsStarted: 20, pullRequestsMerged: 5 }),
           },
         });
       }
@@ -656,10 +656,40 @@ test("compares each figure with the days before, in its own unit from a zero bas
     expect(container.textContent).toContain("vs prior 30 days");
     expect(container.textContent).toContain("Up to ~$1.20 from ~$0.00");
     expect(container.textContent).toContain("Up to 5 h from 0 h");
+    expect(container.textContent).toContain("Down 25% to 15 from 20");
   });
 
   const risen = [...container.querySelectorAll('[data-tone="good"]')];
   expect(risen.map((mark) => mark.parentElement?.textContent)).toEqual(["Up 40% to 7 from 5"]);
+
+  const neutralUp = [...container.querySelectorAll('[data-tone="neutral"][data-direction="up"]')];
+  expect(neutralUp.map((mark) => mark.parentElement?.textContent)).toEqual([
+    "Up to 60K from 0",
+    "Up to ~$1.20 from ~$0.00",
+    "Up to 5 h from 0 h",
+  ]);
+
+  for (const mark of neutralUp) {
+    expect(mark.querySelector("path")?.getAttribute("d")).toBe("M6 9.5v-7M3 5.5l3-3 3 3");
+  }
+
+  const neutralDown = [
+    ...container.querySelectorAll('[data-tone="neutral"][data-direction="down"]'),
+  ];
+
+  expect(neutralDown.map((mark) => mark.parentElement?.textContent)).toEqual([
+    "Down 25% to 15 from 20",
+  ]);
+  expect(neutralDown[0]?.querySelector("path")?.getAttribute("d")).toBe("M6 2.5v7M3 6.5l3 3 3-3");
+
+  const neutralFlat = [
+    ...container.querySelectorAll('[data-tone="neutral"][data-direction="flat"]'),
+  ];
+
+  expect(neutralFlat.map((mark) => mark.parentElement?.textContent)).toEqual([
+    "50%\n24K of 48K input tokens",
+  ]);
+  expect(neutralFlat[0]?.querySelector("path")?.getAttribute("d")).toBe("M3 6h6");
 
   expect(container.textContent).not.toContain("1,200,000");
   expect(container.textContent).not.toContain("+300");
