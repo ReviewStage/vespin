@@ -1704,7 +1704,7 @@ function openingHeld(
   opening: string | undefined,
   { newFrom, root }: { readonly newFrom: string | undefined; readonly root: string | undefined },
 ) {
-  if (opening === THREAD_NEW) return newFrom;
+  if (opening === undefined || opening === THREAD_NEW) return newFrom;
 
   return opening === THREAD_OLDER ? root : opening;
 }
