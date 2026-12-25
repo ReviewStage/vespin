@@ -16,8 +16,9 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
@@ -40,6 +41,7 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  migrationStatements,
   openAccount,
   openChiefOfStaff,
   openManagerAgent,
@@ -90,6 +92,7 @@ import {
   recordAgentRunnerToken,
   recordNativeHanded,
   taskNamesOf,
+  updateAgentBranch,
   updateAgentTargetDevice,
   updateManagerInstructionsCommitted,
 } from "../agent-store.js";
@@ -1421,8 +1424,9 @@ it.layer(getTestDB())(
         }),
       );
 
-      it.effect("name its first repository once when a row holds that one too", () =>
+      it.effect("hold the first at position 0, from its start or from the backfill", () =>
         Effect.gen(function* () {
+          const client = yield* SqlClient.SqlClient;
           const owner = yield* openAccount;
           const workspace = yield* openWorkspace(owner);
 
@@ -1430,10 +1434,47 @@ it.layer(getTestDB())(
             { repository: "acme/web" },
           ]);
 
+          const none = yield* startedIn(owner, workspace, null);
+          yield* updateAgentBranch(owner, agentId, "agent/bump");
+
+          const rowsOf = (id: string) =>
+            Database.use((db) =>
+              db
+                .select({
+                  position: agentRepository.position,
+                  repository: agentRepository.repository,
+                  baseBranch: agentRepository.baseBranch,
+                  headBranch: agentRepository.headBranch,
+                })
+                .from(agentRepository)
+                .where(eq(agentRepository.agentId, id))
+                .orderBy(asc(agentRepository.position)),
+            );
+
+          const rows = [
+            {
+              position: 0,
+              repository: "acme/api",
+              baseBranch: "release",
+              headBranch: "agent/bump",
+            },
+            { position: 1, repository: "acme/web", baseBranch: null, headBranch: null },
+          ];
+
+          assert.deepEqual(yield* rowsOf(agentId), rows);
+
           yield* Database.use((db) =>
-            db.insert(agentRepository).values({ agentId, position: 0, repository: "acme/api" }),
+            db
+              .delete(agentRepository)
+              .where(and(eq(agentRepository.agentId, agentId), eq(agentRepository.position, 0))),
           );
 
+          const statements = yield* migrationStatements("20261225220804_agent_repository_primary");
+
+          yield* Effect.forEach(statements, (statement) => client.unsafe(statement));
+
+          assert.deepEqual(yield* rowsOf(agentId), rows);
+          assert.deepEqual(yield* rowsOf(none), []);
           assert.deepEqual(
             (yield* readAgentRepositories(owner, agentId)).map((each) => each.repository),
             ["acme/api", "acme/web"],

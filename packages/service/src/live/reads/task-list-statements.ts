@@ -12,6 +12,7 @@ import {
 import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { agentWorksForSeenBy } from "@repo/database/models/origins";
+import { PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
@@ -301,7 +302,7 @@ export function agentsStatement(
         managerRole: agentTable.managerRole,
         isPrivate: MANAGER_IS_PRIVATE,
         brief: AGENT_BRIEF_OF_ROW,
-        repository: agentTable.repository,
+        repository: PRIMARY_REPOSITORY,
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
         starterId: agentTable.userId,
         starterName: outerJoined(starter.name),

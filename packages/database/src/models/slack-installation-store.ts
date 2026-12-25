@@ -8,6 +8,7 @@ import { findRowOption, type RowOf } from "../core/rows.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentRepository } from "../schemas/agent-repository.js";
 import { member, user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { integrationConnection } from "../schemas/integration.js";
@@ -20,6 +21,7 @@ import {
   slackMember,
 } from "../schemas/slack-installation.js";
 import { SLACK_THREAD_ORIGIN, type SlackThreadOrigin } from "../storage-vocabulary.js";
+import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
 import {
   type KeyRing,
   openSlackBotToken as openSealedBotToken,
@@ -356,15 +358,10 @@ const findLatestRepository = SqlSchema.findOneOption({
   execute: ({ organizationId, userId }) =>
     Database.use((db) =>
       db
-        .select({ repository: sql<string>`${agentTable.repository}` })
+        .select({ repository: agentRepository.repository })
         .from(agentTable)
-        .where(
-          and(
-            eq(agentTable.organizationId, organizationId),
-            eq(agentTable.userId, userId),
-            isNotNull(agentTable.repository),
-          ),
-        )
+        .innerJoin(agentRepository, JOINS_PRIMARY_REPOSITORY)
+        .where(and(eq(agentTable.organizationId, organizationId), eq(agentTable.userId, userId)))
         .orderBy(desc(agentTable.createdAt))
         .limit(1),
     ),

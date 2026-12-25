@@ -1,5 +1,5 @@
-import { and, asc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { findRows } from "../core/rows.js";
@@ -7,7 +7,6 @@ import { agentTable, type StoredPullRequest } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
 import {
   type AgentStoreEffect,
-  PULL_REQUEST_OF_AGENT_BRANCH,
   PublishedColumnSchema,
   pullRequestOfBranch,
 } from "./agent-store.js";
@@ -19,35 +18,23 @@ export interface AgentRepositoryEntry {
   readonly pullRequest: StoredPullRequest | null;
 }
 
-const AGENT_REPOSITORY_ROW_DECODERS = {
-  pullRequest: Schema.NullOr(PublishedColumnSchema),
-  extraPullRequest: Schema.NullOr(PublishedColumnSchema),
-};
-
 const findAgentRepositories = findRows({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  decode: AGENT_REPOSITORY_ROW_DECODERS,
+  decode: { pullRequest: Schema.NullOr(PublishedColumnSchema) },
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
       db
         .select({
-          repository: agentTable.repository,
-          headBranch: agentTable.branch,
-          pullRequest: PULL_REQUEST_OF_AGENT_BRANCH,
-          extraPosition: agentRepository.position,
-          extraRepository: agentRepository.repository,
-          extraHeadBranch: agentRepository.headBranch,
-          extraPullRequest: pullRequestOfBranch(
+          repository: agentRepository.repository,
+          headBranch: agentRepository.headBranch,
+          pullRequest: pullRequestOfBranch(
             agentTable.id,
             agentRepository.repository,
             agentRepository.headBranch,
           ),
         })
-        .from(agentTable)
-        .leftJoin(
-          agentRepository,
-          and(eq(agentRepository.agentId, agentTable.id), gt(agentRepository.position, 0)),
-        )
+        .from(agentRepository)
+        .innerJoin(agentTable, eq(agentTable.id, agentRepository.agentId))
         .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
         .orderBy(asc(agentRepository.position)),
     ),
@@ -57,31 +44,7 @@ export function readAgentRepositories(
   userId: string,
   agentId: string,
 ): AgentStoreEffect<readonly AgentRepositoryEntry[]> {
-  return Effect.map(findAgentRepositories({ userId, agentId }), (rows) => {
-    const [first] = rows;
-
-    if (first === undefined || first.repository === null) return [];
-
-    const primary: AgentRepositoryEntry = {
-      repository: first.repository,
-      headBranch: first.headBranch,
-      pullRequest: first.pullRequest,
-    };
-
-    const extras = rows.flatMap((row): AgentRepositoryEntry[] =>
-      row.extraRepository === null
-        ? []
-        : [
-            {
-              repository: row.extraRepository,
-              headBranch: row.extraHeadBranch,
-              pullRequest: row.extraPullRequest,
-            },
-          ],
-    );
-
-    return [primary, ...extras];
-  });
+  return findAgentRepositories({ userId, agentId });
 }
 
 function extraOf(userId: string, agentId: string, repository: string): SQL | undefined {

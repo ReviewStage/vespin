@@ -58,6 +58,7 @@ import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { INVITATION_STATUS, VISIBILITY } from "../storage-vocabulary.js";
+import { PRIMARY_REPOSITORY, primaryRepositoryOf } from "./primary-repository.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
@@ -293,7 +294,7 @@ const findWorkspaceAgentConversations = SqlSchema.findAll({
           userId: agentTable.userId,
           conversationId: agentTable.conversationId,
           sessionId: conversations.runtimeSessionId,
-          repository: agentTable.repository,
+          repository: PRIMARY_REPOSITORY,
           deviceId: sql<
             string | null
           >`case when ${agentTable.machine} = ${AGENT_MACHINE.DEVICE} then ${agentTable.deviceId} end`,
@@ -675,7 +676,6 @@ export interface AgentReachColumns {
   readonly kind: SQLWrapper;
   readonly githubAccess: SQLWrapper;
   readonly userId: SQLWrapper;
-  readonly repository: SQLWrapper;
   readonly organizationId: SQLWrapper;
   readonly managerRole: SQLWrapper;
   readonly servesUserId: SQLWrapper;
@@ -685,7 +685,7 @@ function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = age
   return seenThroughGitHub(userId, {
     access: agent.githubAccess,
     owner: agent.userId,
-    repository: agent.repository,
+    repository: primaryRepositoryOf(agent),
   });
 }
 
