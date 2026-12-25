@@ -1,5 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
-import { workspaceReachableBy } from "@repo/database/models/workspace-store";
+import { selfScope, workspaceScope } from "@repo/database/core/scope";
 import { integrationConnection } from "@repo/database/schemas/integration";
 import { TOPIC } from "@repo/database/sync/notification";
 import { integrationConnectionSync, memberSync } from "@repo/database/sync/tables";
@@ -13,12 +13,14 @@ import { storedStatusWord } from "../../integrations/integration-store.js";
 import { signInIssuedSince } from "../../integrations/integrations-app.js";
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, QUIET_LOOK } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 export const integrationStatusesRead = bindLiveRead(INTEGRATION_STATUSES_READ, {
+  scope: { of: LIVE_SCOPE.SELF },
   reads: [integrationConnectionSync, memberSync],
   look: QUIET_LOOK,
   topics: ({ userId }) => [[TOPIC.ACCOUNT_INTEGRATIONS, userId]],
-  statements: ({ userId, workspaceId, issuedSince }) => ({
+  statements: ({ userId, workspaceId, issuedSince }, viewer) => ({
     connections: liveRowsStatement(
       INTEGRATION_STATUSES_READ.parts.connections,
       {
@@ -38,13 +40,13 @@ export const integrationStatusesRead = bindLiveRead(INTEGRATION_STATUSES_READ, {
           .where(
             workspaceId === ""
               ? and(
-                  eq(integrationConnection.userId, userId),
+                  selfScope(viewer, integrationConnection.userId),
                   sql`${integrationConnection.organizationId} = home_workspace_of(${userId})`,
                 )
               : and(
                   eq(integrationConnection.organizationId, workspaceId),
-                  eq(integrationConnection.userId, userId),
-                  workspaceReachableBy(userId, workspaceId),
+                  selfScope(viewer, integrationConnection.userId),
+                  workspaceScope(viewer, workspaceId),
                 ),
           ),
     ),

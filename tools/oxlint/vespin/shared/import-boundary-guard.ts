@@ -23,7 +23,8 @@ const IMPORT_BOUNDARIES: readonly ImportBoundary[] = [
     instead: "Only `packages/ui` and `packages/panel` draw with the DOM.",
   },
   {
-    within: /^packages\/(?:features|gateway|host|service|sync|wire)\//u,
+    within: /^packages\/(?:device|features|gateway|host|service|sync|wire)\//u,
+    outside: /^packages\/sync\/src\/operation-hooks\.ts$/u,
     refuses: /^react(?:\/|$)/u,
     instead:
       "This package draws nothing: keep the logic here and the component in a package that draws.",
@@ -36,9 +37,9 @@ const IMPORT_BOUNDARIES: readonly ImportBoundary[] = [
   },
   {
     within: /^packages\/sync\/src\//u,
-    refuses: /^@repo\//u,
+    refuses: /^@repo\/(?!wire(?:\/|$))/u,
     instead:
-      "The sync engine names no entity kind and depends on `effect` and `@tanstack/db` alone: declare the kind or the write in its client, in `packages/host`.",
+      "The sync engine names no entity kind and imports no workspace package but `@repo/wire`: declare the kind or the write in its client, in `packages/host`.",
   },
 ];
 
@@ -50,8 +51,8 @@ export function crossedBoundary(file: string, source: string): string | undefine
   )?.instead;
 }
 
-const HOST_SOURCE = /^packages\/host\/src\//u;
-const HOST_EDGE = /^packages\/host\/src\/(?:node\/|fixture-)/u;
+const HOST_SOURCE = /^packages\/(?:device|host)\/src\//u;
+const HOST_EDGE = /^packages\/(?:device|host)\/src\/(?:node\/|fixture-)/u;
 
 const AMBIENT_READS: ReadonlySet<string> = new Set(["Date.now", "process.cwd", "process.env"]);
 

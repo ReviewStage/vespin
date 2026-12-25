@@ -1122,11 +1122,12 @@ export interface ActPortMessage<Port, Source> {
 export function actPortForwarder<Port, Source>(
   self: Source,
   forward: (port: Port) => void,
+  request: string = ACT_PORT.REQUEST,
 ): (message: ActPortMessage<Port, Source>) => void {
   let forwarded = false;
 
   return (message) => {
-    if (forwarded || message.source !== self || message.data !== ACT_PORT.REQUEST) return;
+    if (forwarded || message.source !== self || message.data !== request) return;
     const [port] = message.ports;
 
     if (port === undefined) return;

@@ -10,9 +10,11 @@ import {
   type ProcedureContractBuilderWithInputOutput,
 } from "@orpc/contract";
 import { getOpenAPIMeta } from "@orpc/openapi";
-import { Schema as EffectSchema } from "effect";
+import { bodyCap, exactBodyInput, exactInput, getBodyCap } from "@repo/wire/operation";
 import { HOSTED_API_ERROR, type HostedApiError } from "../service-wire.js";
 import { HOSTED_ERRORS } from "./errors.js";
+
+export { bodyCap, exactBodyInput, exactInput, getBodyCap };
 
 export const ANY_PROCEDURE_REFUSALS = [
   HOSTED_API_ERROR.INVALID_TOKEN,
@@ -33,11 +35,6 @@ export function refuses<const Slugs extends readonly HostedApiError[]>(
 }
 
 export const declaredProcedure = oc.errors(refuses(...ANY_PROCEDURE_REFUSALS));
-
-export const [bodyCap, getBodyCap] = defineMeta(
-  "bodyCap",
-  (incoming: number, _current: number | undefined) => incoming,
-);
 
 declare const NAVIGABLE: unique symbol;
 
@@ -82,27 +79,4 @@ export function navigationPath<Input extends AnySchema>(
 
     return encodeURIComponent(value);
   });
-}
-
-export function exactInput<Type, Encoded>(schema: EffectSchema.Codec<Type, Encoded>) {
-  return EffectSchema.toStandardSchemaV1(
-    EffectSchema.make<EffectSchema.Codec<Type, Encoded>>(schema.ast),
-    {
-      parseOptions: { onExcessProperty: "error" },
-    },
-  );
-}
-
-export function exactBodyInput<Params, ParamsEncoded, Body, BodyEncoded>(
-  params: EffectSchema.Codec<Params, ParamsEncoded>,
-  body: EffectSchema.Codec<Body, BodyEncoded>,
-) {
-  return exactInput(
-    EffectSchema.Struct({
-      params,
-      query: EffectSchema.optionalKey(EffectSchema.Unknown),
-      headers: EffectSchema.optionalKey(EffectSchema.Unknown),
-      body,
-    }),
-  );
 }

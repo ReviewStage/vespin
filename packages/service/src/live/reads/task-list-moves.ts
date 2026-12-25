@@ -1,9 +1,9 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { memberQueries } from "@repo/database/core/scoped-db";
 import {
   agentReadableBy,
   agentVisibleTo,
-  taskReachableBy,
   taskReadableBy,
 } from "@repo/database/models/workspace-store";
 import {
@@ -48,7 +48,6 @@ import {
 import { and, or, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { agentsStatement, tasksStatement } from "./task-list-statements.js";
-import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 export function movedPlans(moved: SyncMoved): SQL {
   const tasks = moved.keys(taskSync, task.id);
@@ -159,9 +158,11 @@ export interface TaskSubject {
 }
 
 export function subjectStatements(userId: string, subject: TaskSubject) {
+  const db = memberQueries(userId);
+
   return {
-    tasks: tasksStatement(userId, subject.tasks),
-    agents: agentsStatement(userId, subject.agents),
+    tasks: tasksStatement(db, userId, subject.tasks),
+    agents: agentsStatement(db, userId, subject.agents),
   };
 }
 
@@ -174,7 +175,7 @@ function touchedTasks(moved: SyncMoved): readonly string[] {
   ];
 }
 
-function unseenSubject(userId: string, moved: SyncMoved) {
+function unseenSubject(userId: string, reached: SQL, moved: SyncMoved) {
   const tasks = [
     ...moved.keys(taskSync, task.id),
     ...moved.keys(taskPinSync, taskPin.taskId),
@@ -191,7 +192,7 @@ function unseenSubject(userId: string, moved: SyncMoved) {
       queryBuilder
         .select({ id: task.id })
         .from(task)
-        .where(and(liveKeysIn(task.id, tasks), sql`${taskReachableBy(userId)} is not true`)),
+        .where(and(liveKeysIn(task.id, tasks), sql`${reached} is not true`)),
     ),
     agents: liveStatementOf(
       queryBuilder
@@ -214,10 +215,9 @@ function movedSubject(subject: TaskSubject, moved: SyncMoved): TaskSubject {
 }
 
 export function subjectDelta<Params extends { readonly userId: string }>(
-  movingOf: (params: Params) => TaskSubject,
+  movingOf: (params: Params, reached: SQL) => TaskSubject,
 ) {
   return {
-    whole: TASK_ADMISSION_TABLES,
     anyTopic: [messagesSync, conversationsSync],
     own: {
       tasks: [
@@ -229,10 +229,10 @@ export function subjectDelta<Params extends { readonly userId: string }>(
       ],
       agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
     },
-    withheld: ({ userId }: Params, moved: SyncMoved) => unseenSubject(userId, moved),
-    lost: ({ userId }: Params, moved: SyncMoved) => lostReach(userId, moved),
-    statements: (params: Params, moved: SyncMoved) =>
-      subjectStatements(params.userId, movedSubject(movingOf(params), moved)),
+    withheld: ({ userId }: Params, moved: SyncMoved, reached: SQL) =>
+      unseenSubject(userId, reached, moved),
+    statements: (params: Params, moved: SyncMoved, reached: SQL) =>
+      subjectStatements(params.userId, movedSubject(movingOf(params, reached), moved)),
   };
 }
 
