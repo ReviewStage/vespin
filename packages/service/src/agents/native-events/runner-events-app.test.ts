@@ -1506,7 +1506,11 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         });
 
         yield* TestClock.setTime(3_000);
-        yield* touchAgentRunnerLaunchedAt(agent.userId, agent.agentId, RECORDED_LAUNCH);
+        yield* touchAgentRunnerLaunchedAt(
+          yield* memberDb(agent.userId),
+          agent.agentId,
+          RECORDED_LAUNCH,
+        );
 
         const resetsAt = Date.UTC(2026, 9, 22, 9);
         yield* TestClock.setTime(3_500);

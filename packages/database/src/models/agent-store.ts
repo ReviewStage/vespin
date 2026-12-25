@@ -1409,21 +1409,29 @@ const updateAgentRunnerLaunch = SqlSchema.findAll({
     ),
 });
 
-const updateAgentRunnerLaunchedAt = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    agentId: Schema.String,
-    launch: Schema.Number,
-    launchedAt: Schema.Date,
-  }),
-  execute: ({ userId, agentId, launch, launchedAt }) =>
-    Database.use((db) =>
-      db
-        .update(agentTable)
-        .set({ runnerLaunchedAt: launchedAt })
-        .where(and(reachableAgent(userId, agentId), eq(agentTable.runnerLaunch, launch))),
-    ),
-});
+const updateAgentRunnerLaunchedAt = (db: ScopedDatabase) =>
+  SqlSchema.void({
+    Request: Schema.Struct({
+      agentId: Schema.String,
+      launch: Schema.Number,
+      launchedAt: Schema.Date,
+    }),
+    execute: ({ agentId, launch, launchedAt }) =>
+      Database.use((raw) =>
+        raw
+          .update(agentTable)
+          .set({ runnerLaunchedAt: launchedAt })
+          .where(
+            and(
+              inArray(
+                agentTable.id,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(agentTable.runnerLaunch, launch),
+            ),
+          ),
+      ),
+  });
 
 const updateRunnerTokenRestored = SqlSchema.void({
   Request: Schema.Struct({
@@ -3870,12 +3878,12 @@ export function recordAgentRunnerToken(
 }
 
 export function touchAgentRunnerLaunchedAt(
-  userId: string,
-  agentId: string,
+  db: ScopedDatabase,
+  id: string,
   launch: number,
 ): AgentStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (launchedAt) =>
-    updateAgentRunnerLaunchedAt({ userId, agentId, launch, launchedAt }),
+    updateAgentRunnerLaunchedAt(db)({ agentId: id, launch, launchedAt }),
   );
 }
 

@@ -275,6 +275,7 @@ it.layer(getTestDB())("the runner's token route", (it) => {
       assert.equal(answer.status, HOSTED_HTTP_STATUS.OK);
 
       const db = yield* Database;
+
       const [row] = yield* db
         .select({ runnerLaunchedAt: agentTable.runnerLaunchedAt })
         .from(agentTable)

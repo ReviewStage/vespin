@@ -65,7 +65,8 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const { target, launch } = (yield* admitRunnerRequest(request)).runner;
+  const { db, runner } = yield* admitRunnerRequest(request);
+  const { target, launch } = runner;
 
   const agent = yield* hostedStoreOrUnavailable(
     readAgentHeaderOfConversation(target.userId, target.conversationId),
@@ -110,9 +111,7 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
     return yield* Effect.fail(REFUSAL_OF_ACCESS[access.outcome]);
   }
 
-  yield* hostedStoreOrUnavailable(
-    touchAgentRunnerLaunchedAt(target.userId, agent.value.id, launch),
-  );
+  yield* hostedStoreOrUnavailable(touchAgentRunnerLaunchedAt(db, agent.value.id, launch));
 
   const { chatgptAccountId } = access.plan;
 
