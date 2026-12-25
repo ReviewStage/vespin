@@ -230,6 +230,7 @@ function SuggestionMark({
 function SuggestionRow({
   glyph,
   mark,
+  owner,
   title,
   detail,
   opens = false,
@@ -237,6 +238,7 @@ function SuggestionRow({
 }: {
   readonly glyph: Glyph;
   readonly mark?: ChipMark | undefined;
+  readonly owner?: ChipMark | undefined;
   readonly title: string;
   readonly detail?: string | undefined;
   readonly opens?: boolean | undefined;
@@ -261,15 +263,18 @@ function SuggestionRow({
       >
         <SuggestionMark glyph={glyph} mark={mark} />
         <VStack alignment="leading" spacing={0}>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
-              foregroundStyle(colors.TEXT),
-              ...lines,
-            ]}
-          >
-            {title}
-          </Text>
+          <HStack spacing={SPACE.S1}>
+            {owner === undefined ? null : <SuggestionMark glyph={GLYPH.PERSON} mark={owner} />}
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
+                foregroundStyle(colors.TEXT),
+                ...lines,
+              ]}
+            >
+              {title}
+            </Text>
+          </HStack>
           {detail === undefined || detail === "" ? null : (
             <Text
               modifiers={[
@@ -414,6 +419,7 @@ export function MentionSuggestions({
                 key={row.id}
                 glyph={row.glyph}
                 mark={row.mark}
+                owner={row.owner}
                 title={row.name}
                 detail={row.detail}
                 opens={row.opens}
