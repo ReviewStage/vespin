@@ -70,6 +70,37 @@ export function withThreadReplies(
   return [...laid, ...replies].toSorted((one, other) => other.seq - one.seq);
 }
 
+export const THREAD_ASK_SEAT = {
+  THREAD: "thread",
+  COMPOSER: "composer",
+  READING: "reading",
+} as const;
+
+export type ThreadAskSeat = (typeof THREAD_ASK_SEAT)[keyof typeof THREAD_ASK_SEAT];
+
+export function threadAskSeat({
+  askedAt,
+  drawn,
+  read,
+  failed,
+  seeking,
+}: {
+  readonly askedAt: number;
+  readonly drawn: boolean;
+  readonly read: ThreadRead | undefined;
+  readonly failed: boolean;
+  readonly seeking: boolean;
+}): ThreadAskSeat {
+  if (drawn) return THREAD_ASK_SEAT.THREAD;
+
+  if (failed) return THREAD_ASK_SEAT.COMPOSER;
+
+  const readPastAsk =
+    threadMessagesOf(read)?.some((message) => message.createdAt >= askedAt) === true;
+
+  return readPastAsk && !seeking ? THREAD_ASK_SEAT.COMPOSER : THREAD_ASK_SEAT.READING;
+}
+
 export function threadGapsOf(
   thread: ThreadRead | undefined,
   rootSeq: number | undefined,
