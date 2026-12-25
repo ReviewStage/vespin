@@ -15,6 +15,8 @@
     color: var(--ui-progress-ink);
     text-align: left;
     -webkit-font-smoothing: antialiased;
+  }
+  .ui-progress[data-arrival] {
     animation: ui-progress-in var(--ui-progress-enter-duration) var(--ui-progress-ease) both;
   }
   .ui-progress *,
@@ -52,6 +54,8 @@
   .ui-progress__digit {
     display: inline-block;
     color: var(--ui-progress-ink);
+  }
+  .ui-progress__digit[data-arrival] {
     animation: ui-progress-roll var(--ui-progress-pop-duration) var(--ui-progress-ease);
   }
 
@@ -73,11 +77,14 @@
     transition: transform var(--ui-progress-fill-duration) var(--ui-progress-ease);
   }
   .ui-progress__shine {
+    opacity: 0;
     position: absolute;
     inset: 0;
     background:
       linear-gradient(90deg, transparent 30%, var(--ui-progress-shine) 50%, transparent 70%) 0 0 /
       220% 100% no-repeat;
+  }
+  .ui-progress__shine[data-arrival] {
     animation: ui-progress-shine var(--ui-progress-shine-duration) var(--ui-progress-ease-out) both;
   }
 
@@ -91,6 +98,8 @@
   }
   .ui-progress__list > li {
     position: relative;
+  }
+  .ui-progress__list > li[data-arrival] {
     animation: ui-progress-row-in var(--ui-progress-row-duration) var(--ui-progress-ease) both;
   }
 
@@ -150,6 +159,8 @@
   .ui-progress__step[data-checked="true"] .ui-progress__check {
     background: var(--ui-progress-accent);
     box-shadow: inset 0 0 0 1px transparent;
+  }
+  .ui-progress__check[data-arrival] {
     animation: ui-progress-pop var(--ui-progress-pop-duration) var(--ui-progress-ease);
   }
   .ui-progress__step[data-checked="true"] .ui-progress__check svg {
