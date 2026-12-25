@@ -88,12 +88,14 @@ function handWrittenPages(userId: string, taskId: string, narrowed?: SQL) {
     .from(taskPageVersion)
     .where(
       and(
-        eq(taskPageVersion.taskId, taskId),
         pageReadableBy(userId),
-        exists(
-          queryBuilder.select({ one: sql`1` }).from(task).where(reachableTask(userId, taskId)),
+        and(
+          eq(taskPageVersion.taskId, taskId),
+          exists(
+            queryBuilder.select({ one: sql`1` }).from(task).where(reachableTask(userId, taskId)),
+          ),
+          narrowed,
         ),
-        narrowed,
       ),
     )
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
@@ -300,12 +302,22 @@ it("only a member's own viewer reaches the rows of an account", () => {
   const { Member, Agent, System } = Viewer.cases;
   const userId = "user-1";
   const scope = { taskId: null, repository: null };
+
+  const side = {
+    soleReader: null,
+    seesPrivate: false,
+    onPrivateSide: false,
+    privateManagerId: null,
+  };
+
   const written = (viewer: Viewer) => dialect.sqlToQuery(selfScope(viewer, laterItem.userId));
   const own = dialect.sqlToQuery(eq(laterItem.userId, userId));
 
   expect(written(Member.make({ userId }))).toEqual(own);
   expect(written(System.make({ job: "sweep" })).sql).toBe("false");
-  expect(written(Agent.make({ userId, agentId: randomUUID(), scope })).sql).toContain("false");
+  expect(written(Agent.make({ userId, agentId: randomUUID(), scope, side })).sql).toContain(
+    "false",
+  );
 });
 
 it("a task's inbox is lost when an item moves, not when its task does, and whole on a Manager's members alone", () => {

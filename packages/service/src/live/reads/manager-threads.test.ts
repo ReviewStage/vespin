@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
@@ -87,7 +88,7 @@ const say = (
   inReplyTo: string | null = null,
 ) =>
   Effect.gen(function* () {
-    const outcome = yield* writeManagerChatMessage(userId, {
+    const outcome = yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: randomUUID().slice(0, 8),
       clientKey: randomUUID(),
@@ -156,6 +157,35 @@ const askKeyedBy = (
 
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
+
+interface PlanNode {
+  readonly "Actual Loops": number;
+  readonly Plans?: readonly PlanNode[];
+}
+
+const PlanNode: Schema.Codec<PlanNode> = Schema.Struct({
+  "Actual Loops": Schema.Number,
+  Plans: Schema.optionalKey(Schema.Array(Schema.suspend(() => PlanNode))),
+});
+
+const Explained = Schema.Tuple([
+  Schema.Struct({ "QUERY PLAN": Schema.Tuple([Schema.Struct({ Plan: PlanNode })]) }),
+]);
+
+const mostLoopsIn = (node: PlanNode): number =>
+  Math.max(node["Actual Loops"], ...(node.Plans ?? []).map(mostLoopsIn));
+
+const mostLoopsOf = (statement: LiveStatement) =>
+  Effect.gen(function* () {
+    const explained = yield* runLive({
+      ...statement,
+      sql: `explain (analyze, format json) ${statement.sql}`,
+    });
+
+    const [{ "QUERY PLAN": plan }] = yield* Schema.decodeUnknownEffect(Explained)(explained);
+
+    return mostLoopsIn(plan[0].Plan);
+  });
 
 const threadsAsked = (reader: string, claims: string) =>
   Effect.gen(function* () {
@@ -265,6 +295,61 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           ],
         );
         assert.deepEqual(yield* pinnedOf(outsider, agentId), []);
+      }),
+  );
+
+  it.effect(
+    "lists every reply since an open ask in a pinned thread, looking at none of the Manager's unpinned messages one by one",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Someone");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const sql = yield* SqlClient.SqlClient;
+        const thread = yield* say(owner, agentId, "Cut the release?", 0);
+        yield* say(owner, agentId, "Before the ask", 1, thread);
+        const asked = yield* say(owner, agentId, "Ship it?", 2, thread);
+
+        for (const minutes of [3, 4, 5, 6, 7])
+          yield* say(owner, agentId, `Reply ${minutes}`, minutes, thread);
+
+        yield* askKeyedBy(owner, workspace, agentId, asked, owner);
+
+        yield* pinManagerChat(owner, {
+          agentId,
+          messageId: thread,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: at(20),
+        });
+
+        const unpinned = 2000;
+
+        yield* sql.unsafe(
+          `insert into inbox_message (author, user_id, author_name, text, agent_id, chat_id, thread_root, client_key, created_at)
+           select 'member', $1, 'Someone', 'Unpinned', $2::uuid, 'unpinned-' || n, case when n >= 20 then 'unpinned-' || (n % 20) end, 'unpinned-' || n, now()
+           from generate_series(0, $3::int - 1) as n order by n`,
+          [owner, agentId, unpinned],
+        );
+        yield* sql.unsafe("analyze inbox_message, inbox_item, manager_chat_pin");
+
+        const [pinned] = yield* pinnedOf(owner, agentId);
+
+        assert.deepEqual(
+          [...(pinned?.askedEarlier ?? []), ...(pinned?.replies ?? [])].map((reply) => reply.text),
+          ["Ship it?", "Reply 3", "Reply 4", "Reply 5", "Reply 6", "Reply 7"],
+        );
+
+        const { messages } = Option.getOrThrow(
+          managerChatPinsRead.statements({ userId: owner, id: agentId }),
+        );
+
+        const loops = yield* mostLoopsOf(messages);
+
+        assert.ok(
+          loops < 100,
+          `one step of the read ran ${loops} times for a thread of 8 messages`,
+        );
       }),
   );
 

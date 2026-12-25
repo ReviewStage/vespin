@@ -2,7 +2,7 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   DocumentOutline,
   minimapLinesOf,
@@ -182,9 +182,7 @@ test("an arrow key on the minimap opens the card on the current heading, then st
   act(() => minimap().focus());
 
   key(minimap(), "ArrowDown");
-  await settle();
-
-  expect(document.activeElement?.textContent).toBe("Schema");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Schema"));
 
   key(document.activeElement, "ArrowDown");
 

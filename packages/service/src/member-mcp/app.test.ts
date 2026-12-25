@@ -672,7 +672,9 @@ it.effect(
         };
       }).pipe(Effect.provide(services));
 
-      const askId = yield* readInboxItem(member.userId, rows.asked).pipe(
+      const askId = yield* Effect.flatMap(memberDb(member.userId), (db) =>
+        readInboxItem(db, rows.asked),
+      ).pipe(
         Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
         Effect.provide(services),
       );
@@ -734,10 +736,12 @@ it.effect(
 
       const read = yield* Effect.gen(function* () {
         const threads = yield* Effect.forEach([rows.replied, rows.asked], (itemId) =>
-          Effect.map(readInboxItem(member.userId, itemId), (stored) =>
-            (Option.getOrThrow(stored).item.thread ?? [])
-              .filter(({ author }) => author === INBOX_MESSAGE_AUTHOR.MEMBER)
-              .map(({ via }) => via),
+          Effect.map(
+            Effect.flatMap(memberDb(member.userId), (db) => readInboxItem(db, itemId)),
+            (stored) =>
+              (Option.getOrThrow(stored).item.thread ?? [])
+                .filter(({ author }) => author === INBOX_MESSAGE_AUTHOR.MEMBER)
+                .map(({ via }) => via),
           ),
         );
 
@@ -799,9 +803,9 @@ it.effect(
 
       yield* Effect.promise(() => client.close());
 
-      const threads = yield* readDescriptionCommentThreads(member.userId, taskId).pipe(
-        Effect.provide(services),
-      );
+      const threads = yield* Effect.flatMap(memberDb(member.userId), (db) =>
+        readDescriptionCommentThreads(db, taskId),
+      ).pipe(Effect.provide(services));
 
       expect(JSON.parse(answer.content[0].text)).toEqual({
         status: ACTION_RESULT_STATUS.REJECTED,
@@ -831,7 +835,9 @@ it.effect(
         };
       }).pipe(Effect.provide(services));
 
-      const askId = yield* readInboxItem(member.userId, rows.asked).pipe(
+      const askId = yield* Effect.flatMap(memberDb(member.userId), (db) =>
+        readInboxItem(db, rows.asked),
+      ).pipe(
         Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
         Effect.provide(services),
       );
@@ -952,7 +958,9 @@ it.effect(
         };
       }).pipe(Effect.provide(services));
 
-      const strangerAsk = yield* readInboxItem(stranger.userId, rows.strangerItem).pipe(
+      const strangerAsk = yield* Effect.flatMap(memberDb(stranger.userId), (db) =>
+        readInboxItem(db, rows.strangerItem),
+      ).pipe(
         Effect.map((stored) => Option.getOrThrow(stored).item),
         Effect.provide(services),
       );
@@ -1081,7 +1089,9 @@ it.effect(
         ([name, args]) => call(name, args),
       );
 
-      const ownAsk = yield* readInboxItem(member.userId, rows.ownItem).pipe(
+      const ownAsk = yield* Effect.flatMap(memberDb(member.userId), (db) =>
+        readInboxItem(db, rows.ownItem),
+      ).pipe(
         Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
         Effect.provide(services),
       );
@@ -1286,7 +1296,9 @@ it.effect(
         assert.equal(decodeWait(JSON.parse(wait.text)).outcome, AGENT_WAIT_OUTCOME.ASKED);
       }
 
-      const after = yield* readInboxItem(stranger.userId, rows.strangerItem).pipe(
+      const after = yield* Effect.flatMap(memberDb(stranger.userId), (db) =>
+        readInboxItem(db, rows.strangerItem),
+      ).pipe(
         Effect.map((stored) => Option.getOrThrow(stored).item),
         Effect.provide(services),
       );
@@ -1970,7 +1982,7 @@ it.effect(
           }),
           sections: yield* listTaskSections(yield* memberDb(stranger.userId)),
           agent: yield* readAgent(stranger.userId, agentId),
-          threads: yield* readDescriptionCommentThreads(stranger.userId, taskId),
+          threads: yield* readDescriptionCommentThreads(yield* memberDb(stranger.userId), taskId),
           memories: yield* listMemories(rows.elsewhere),
           ownMemories: yield* listMemories(rows.own),
           automation: yield* readAutomation(stranger.userId, automationId),

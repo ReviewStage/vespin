@@ -2,17 +2,15 @@ import type { AdminTrend } from "@repo/features/admin-answer-wire";
 import { formatCount } from "@repo/features/number-format";
 import {
   ALIGN,
-  Card,
   GAP,
-  Inline,
-  JUSTIFY,
   SKELETON_KIND,
   Skeleton,
   Stack,
-  TEXT_ELEMENT,
   TEXT_TONE,
-  TEXT_VARIANT,
   Text,
+  TrayCard,
+  TrayCardFooter,
+  TrayCardHeader,
 } from "@repo/ui";
 import { formatTrendMove, TREND_DIRECTION, trendDirection } from "@repo/ui/admin-format";
 import { CARD_GAP } from "./stat-card.js";
@@ -108,29 +106,12 @@ export function ChartFrame({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <Card ref={ref}>
-      <Stack gap={GAP.FIELD}>
-        {title === undefined ? null : (
-          <Inline justify={JUSTIFY.BETWEEN} align={ALIGN.BASELINE}>
-            <Text as={TEXT_ELEMENT.H3} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.MUTED}>
-              {title}
-            </Text>
-            {aside === undefined ? null : (
-              <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                {aside}
-              </Text>
-            )}
-          </Inline>
-        )}
-        {children}
-        {legend === undefined ? null : (
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {legend}
-          </Text>
-        )}
-      </Stack>
+    <TrayCard ref={ref}>
+      {title === undefined ? null : <TrayCardHeader title={title} description={aside} />}
+      {children}
+      {legend === undefined ? null : <TrayCardFooter>{legend}</TrayCardFooter>}
       {overlay}
-    </Card>
+    </TrayCard>
   );
 }
 
@@ -145,11 +126,7 @@ export function PlotBox({
 }
 
 export function AsideSkeleton(): React.JSX.Element {
-  return (
-    <Inline>
-      <Skeleton width={SKELETON_ASIDE_WIDTH} />
-    </Inline>
-  );
+  return <Skeleton width={SKELETON_ASIDE_WIDTH} />;
 }
 
 export function ChartFrameSkeleton({

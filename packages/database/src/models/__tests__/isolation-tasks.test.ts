@@ -46,7 +46,7 @@ import {
 import { addTaskBlock, readTaskBlocks, removeTaskBlock } from "../task-block-store.js";
 import { followTask, listTaskFollowers } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import { listPages, readPageById, readPageVersion, writePage } from "../task-pages.js";
+import { readPageById, readPageVersion, writePage } from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
 import {
   beginTaskWork,
@@ -847,14 +847,6 @@ it.layer(getTestDB())(
 
             assert.deepEqual([shown.home, revised.id, revised.version], [atManager, shown.id, 2]);
             assert.deepEqual(revised.home, atManager);
-            assert.deepEqual(
-              (yield* listPages(yield* memberDb(owner), atManager)).map((page) => [
-                page.id,
-                page.version,
-              ]),
-              [[shown.id, 2]],
-            );
-            assert.deepEqual(yield* listPages(yield* memberDb(owner), onTask(task.id)), []);
 
             assert.ok(
               Option.isNone(
@@ -875,7 +867,7 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "a page shown on a Chief of Staff's own home reads to the member it serves alone: a teammate neither reads, lists, nor revises it",
+        "a page shown on a Chief of Staff's own home reads to the member it serves alone: a teammate neither reads nor revises it",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
@@ -905,7 +897,6 @@ it.layer(getTestDB())(
                 yield* readPageVersion(yield* memberDb(teammate), atChief, shown.id, 1),
               ),
             ).toBe(true);
-            expect(yield* listPages(yield* memberDb(teammate), atChief)).toEqual([]);
             expect(
               Option.isNone(
                 yield* writePage(

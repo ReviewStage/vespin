@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   readManagerChatThread,
@@ -66,21 +67,23 @@ const said = (
   from: { readonly person: string } | undefined,
   inReplyTo: string | null = null,
 ) =>
-  writeManagerChatMessage(manager.userId, {
-    agentId: manager.id,
-    id,
-    clientKey: randomUUID(),
-    authorKind: from === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
-    authorUserId: from?.person ?? null,
-    authorName: from === undefined ? "Release" : "Ada Lovelace",
-    text,
-    attachments: [],
-    inReplyTo,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    now: new Date(at),
-  });
+  Effect.flatMap(memberDb(manager.userId), (db) =>
+    writeManagerChatMessage(db, {
+      agentId: manager.id,
+      id,
+      clientKey: randomUUID(),
+      authorKind: from === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: from?.person ?? null,
+      authorName: from === undefined ? "Release" : "Ada Lovelace",
+      text,
+      attachments: [],
+      inReplyTo,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: new Date(at),
+    }),
+  );
 
 it.effect(
   "a member reads their Manager's chat newest first with its threads and asks, and reads nothing of a teammate's private Chief of Staff",
@@ -325,8 +328,12 @@ it.effect(
       yield* Effect.promise(() => client.close());
 
       const threads = yield* Effect.all({
-        own: readManagerChatThread(member.userId, rows.manager.id, "a1a1a1a1"),
-        foreign: readManagerChatThread(stranger.userId, rows.foreign.id, "f9f9f9f9"),
+        own: Effect.flatMap(memberDb(member.userId), (db) =>
+          readManagerChatThread(db, rows.manager.id, "a1a1a1a1"),
+        ),
+        foreign: Effect.flatMap(memberDb(stranger.userId), (db) =>
+          readManagerChatThread(db, rows.foreign.id, "f9f9f9f9"),
+        ),
       }).pipe(Effect.provide(services));
 
       expect(refused.map(({ text }) => JSON.parse(text))).toEqual([

@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { listAutomations } from "@repo/database/models/automation-store";
@@ -56,8 +57,11 @@ const checkInOf = (member: Member) =>
   );
 
 const welcomesOf = (member: Member) =>
-  Effect.map(queryManagerChat(member.userId, member.chiefId, { limit: 50 }), (lines) =>
-    lines.filter((line) => line.text === IDLE_CHECK_IN.WELCOME_BACK),
+  Effect.map(
+    Effect.flatMap(memberDb(member.userId), (db) =>
+      queryManagerChat(db, member.chiefId, { limit: 50 }),
+    ),
+    (lines) => lines.filter((line) => line.text === IDLE_CHECK_IN.WELCOME_BACK),
   );
 
 it.layer(services)("a weekday check-in", (it) => {

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { SLACK_MANAGER_APP_STATE, type SlackManagerAppState } from "../storage-vocabulary.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
@@ -18,6 +18,7 @@ export const slackManagerApp = pgTable(
     appId: text("app_id").notNull(),
     clientId: text("client_id").notNull(),
     handle: text("handle"),
+    handlePicked: boolean("handle_picked").notNull().default(false),
     sealedClientSecret: text("sealed_client_secret").notNull(),
     sealedSigningSecret: text("sealed_signing_secret").notNull(),
     sealedBotToken: text("sealed_bot_token"),

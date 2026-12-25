@@ -5,7 +5,7 @@ import { decodeMention, homeLinksIn, MENTION_KIND } from "@repo/features/mention
 import { PAGE_FILE_EXTENSION, pageFileStem } from "@repo/features/page-wire";
 import { standalonePageDocument } from "@repo/features/standalone-page-document";
 import { Effect, Option } from "effect";
-import { type AnswerReach, seesPageOf } from "../agents/answer-reach.js";
+import { type AgentViewer, seesPageOf } from "../agents/answer-reach.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import type { SlackUpload } from "./slack-bot.js";
@@ -39,7 +39,7 @@ function pageUploadOf(
   userId: string,
   workspaceId: string,
   pageId: string,
-  reach: AnswerReach,
+  viewer: AgentViewer,
 ): Effect.Effect<
   Option.Option<{ readonly title: string; readonly bytes: Uint8Array }>,
   StoreFailure,
@@ -51,7 +51,7 @@ function pageUploadOf(
     if (Option.isNone(found) || found.value.workspaceId !== workspaceId) return Option.none();
     const { page, home } = found.value;
 
-    if (!(yield* seesPageOf(reach, userId, home))) return Option.none();
+    if (!(yield* seesPageOf(viewer, home))) return Option.none();
     const bytes = encoder.encode(standalonePageDocument(page.title, page.html));
 
     return Option.some({ title: page.title, bytes });
@@ -62,7 +62,7 @@ export function slackPageFilesOf(
   userId: string,
   workspaceId: string,
   text: string,
-  reach: AnswerReach,
+  viewer: AgentViewer,
 ): Effect.Effect<readonly SlackUpload[], never, DatabaseServices> {
   return Effect.gen(function* () {
     const taken = new Set<string>();
@@ -70,7 +70,7 @@ export function slackPageFilesOf(
     let room = SANDBOX_DOOR_MAX_BYTES;
 
     for (const pageId of pageIdsIn(text).slice(0, MAX_PAGE_FILES)) {
-      const page = yield* pageUploadOf(userId, workspaceId, pageId, reach).pipe(
+      const page = yield* pageUploadOf(userId, workspaceId, pageId, viewer).pipe(
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => Option.none()),
       );

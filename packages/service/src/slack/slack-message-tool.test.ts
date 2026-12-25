@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { managerChatIdsOf, readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import {
@@ -156,7 +157,7 @@ const keptIn = (agent: Agent) =>
         .where(eq(attachment.conversationId, agent.conversationId)),
     );
 
-    const chat = yield* readManagerChatPage(agent.userId, agent.id, { limit: 10 });
+    const chat = yield* readManagerChatPage(yield* memberDb(agent.userId), agent.id, { limit: 10 });
     const lines = chat.map((line) => line.id);
 
     const onChat = chat.flatMap((line) =>
@@ -621,7 +622,11 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
 
         const opened = yield* send({ text: "Pricing ships Friday." });
         const replied = yield* send({ text: "Friday it is.", thread: String(opened.answer.ts) });
-        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        const chat = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
+
         const root = opened.chatId ?? "";
 
         assert.deepEqual(

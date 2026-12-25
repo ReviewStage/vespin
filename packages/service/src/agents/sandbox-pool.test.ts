@@ -63,7 +63,7 @@ const swept = ({ registry }: Pool) =>
   sweepSandboxPool().pipe(
     Effect.provideService(SandboxRegistry, registry),
     Effect.provideService(AgentImage, fixtureAgentImage()),
-    deployedAs(PRODUCTION),
+    deployedAs({ ...PRODUCTION, SANDBOX_POOL_SIZE: "1" }),
   );
 
 const rowsOf = ({ api }: Pool) =>

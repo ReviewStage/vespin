@@ -77,17 +77,17 @@ interface Heard {
 interface SlackAnswers {
   readonly refusal?: string;
   readonly refusalMessages?: readonly string[];
-  readonly refusedCreates?: number;
   readonly iconRefusal?: string;
   readonly updateRefusal?: string;
+  readonly updateRefusedAt?: string;
 }
 
 function slackApi({
   refusal,
   refusalMessages,
-  refusedCreates = Number.POSITIVE_INFINITY,
   iconRefusal,
   updateRefusal,
+  updateRefusedAt,
 }: SlackAnswers = {}) {
   const appId = `A${randomUUID().slice(0, 8).toUpperCase()}`;
   const heard: Heard[] = [];
@@ -113,9 +113,28 @@ function slackApi({
         return Response.json({ ok: false, error: "no_permission" });
       }
 
-      if (updateRefusal !== undefined) return Response.json({ ok: false, error: updateRefusal });
+      const manifest: Heard["manifest"] = JSON.parse(form.get("manifest") ?? "null");
 
-      updated.push(JSON.parse(form.get("manifest") ?? "null"));
+      if (manifest.display_information.name.includes("&")) {
+        return Response.json({
+          ok: false,
+          error: "invalid_manifest",
+          errors: [{ message: "is invalid", pointer: "/display_information/name" }],
+        });
+      }
+
+      if (updateRefusal !== undefined) {
+        return Response.json({
+          ok: false,
+          error: updateRefusal,
+          errors:
+            updateRefusedAt === undefined
+              ? []
+              : [{ message: "is invalid", pointer: updateRefusedAt }],
+        });
+      }
+
+      updated.push(manifest);
       updatedBy.push(authorization);
 
       return Response.json({ ok: true, app_id: form.get("app_id") });
@@ -128,7 +147,7 @@ function slackApi({
       manifest: JSON.parse(form.get("manifest") ?? "null"),
     });
 
-    if (refusal !== undefined && heard.length <= refusedCreates) {
+    if (refusal !== undefined) {
       return Response.json({
         ok: false,
         error: refusal,
@@ -422,7 +441,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
   );
 
   it.effect(
-    "answers Slack's refusal of a typed handle with its reason, never retrying under another name and storing nothing",
+    "answers Slack's refusal of a typed handle without Slack's own words, never retrying under another name and storing nothing",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManagerWithToken(
@@ -443,8 +462,6 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
             {
               app: null,
               failure: "slack_refused",
-              detail:
-                "invalid_manifest: [ERROR] must be a valid URL [json-pointer:/settings/event_subscriptions/request_url]",
             },
           ],
         );
@@ -454,10 +471,14 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
       }),
   );
 
-  it.effect('creates the app under "<title> Manager" when Slack refuses the generated name', () =>
+  it.effect("answers that Slack refused the suggested name, trying no other", () =>
     Effect.gen(function* () {
-      const slack = slackApi({ refusal: "invalid_manifest", refusedCreates: 1 });
-      const manager = yield* openManagerWithToken(slack.layer, "Product");
+      const slack = slackApi({
+        refusal: "invalid_manifest",
+        refusalMessages: ["is invalid [json-pointer:/display_information/name]"],
+      });
+
+      const manager = yield* openManagerWithToken(slack.layer, "Growth & Customers");
       const created = yield* manager.create();
       const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
 
@@ -465,13 +486,9 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
         [
           JSON.parse(created.text),
           slack.heard.map(({ manifest }) => manifest.features.bot_user.display_name),
-          Option.map(stored, ({ handle }) => handle),
+          Option.isNone(stored),
         ],
-        [
-          { app: { appId: slack.appId, state: "created" } },
-          ["Product", "Product Manager"],
-          Option.some("Product Manager"),
-        ],
+        [{ app: null, failure: "name_refused" }, ["Growth & Customers"], true],
       );
     }),
   );
@@ -521,31 +538,59 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
           manifest.display_information.name,
           manifest.features.bot_user.display_name,
         ]),
-        [["Releases", "release-bot"]],
+        [["release-bot", "release-bot"]],
       );
     }),
   );
 
-  it.effect("moves a handle that matches the title along with a rename", () =>
+  it.effect(
+    "moves a name nobody picked along with every retitle, even after one Slack refused, and keeps its suffix where the title is taken",
+    () =>
+      Effect.gen(function* () {
+        const slack = slackApi();
+        const manager = yield* openManagerWithToken(slack.layer);
+
+        yield* manager.create();
+        yield* manager.renamed("Growth");
+        yield* manager.renamed("Quarterly release coordination and triage");
+        yield* manager.renamed("Releases");
+        yield* manager.renamed("Growth & Customers");
+        const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+
+        assert.deepEqual(
+          [
+            slack.heard.map(({ manifest }) => manifest.features.bot_user.display_name),
+            slack.updated.map((manifest) => manifest.features.bot_user.display_name),
+            Option.map(stored, ({ handle }) => handle),
+          ],
+          [
+            ["Test Manager"],
+            ["Growth", "Quarterly release coordination and", "Releases Manager"],
+            Option.some("Releases Manager"),
+          ],
+        );
+
+        yield* manager.renamed("Growth and Customers");
+
+        assert.equal(slack.updated.at(-1)?.features.bot_user.display_name, "Growth and Customers");
+      }),
+  );
+
+  it.effect("keeps a name the member typed, even one that matches the title", () =>
     Effect.gen(function* () {
       const slack = slackApi();
       const manager = yield* openManagerWithToken(slack.layer, "Product");
 
       yield* manager.create();
-      yield* manager.renamed("Releases");
-      const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+      yield* manager.rename("Growth");
+      yield* manager.renamed("Growth");
+      yield* manager.renamed("Support");
 
-      assert.deepEqual(
-        [
-          slack.updated.map((manifest) => manifest.features.bot_user.display_name),
-          Option.map(stored, ({ handle }) => handle),
-        ],
-        [["Releases"], Option.some("Releases")],
-      );
+      assert.equal(slack.updated.at(-1)?.features.bot_user.display_name, "Growth");
     }),
   );
 
-  it.effect("leaves an unset handle unset when an untitled Manager is named", () =>
+  it.effect("names an app that stored no handle after its Manager", () =>
     Effect.gen(function* () {
       const slack = slackApi();
       const manager = yield* openManagerWithToken(slack.layer, null);
@@ -560,7 +605,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
         signingSecret: Redacted.make(SIGNING_SECRET),
         createdByUserId: yield* openAccount,
       });
-      yield* manager.renamed("Releases");
+      yield* manager.renamed("Growth");
       const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
 
       assert.deepEqual(
@@ -568,7 +613,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
           slack.updated.map((manifest) => manifest.features.bot_user.display_name),
           Option.map(stored, ({ handle }) => handle),
         ],
-        [["Releases"], Option.some(null)],
+        [["Growth"], Option.some("Growth")],
       );
     }),
   );
@@ -604,7 +649,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
             manifest.display_information.name,
             slack.updatedBy[index],
           ]),
-          [["Releases", `Bearer ${ACCESS_TOKEN}`]],
+          [["Releases Manager", `Bearer ${ACCESS_TOKEN}`]],
         );
       }),
   );
@@ -626,7 +671,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
 
 it.layer(getTestDB())("renaming a Manager's Slack app", (it) => {
   it.effect(
-    "pushes the new handle to Slack as the bot's display name and lists it, with a link to open the app once installed",
+    "pushes the new handle to Slack as the app's name and its bot's, whatever the title, and lists it, with a link to open the app once installed",
     () =>
       Effect.gen(function* () {
         const slack = slackApi();
@@ -644,7 +689,7 @@ it.layer(getTestDB())("renaming a Manager's Slack app", (it) => {
             manifest.display_information.name,
             manifest.features.bot_user.display_name,
           ]),
-          [["Test (Vespin)", "Ship captain"]],
+          [["Ship captain", "Ship captain"]],
         );
         assert.deepEqual(
           [created, after].map(({ managers }) =>
@@ -662,7 +707,11 @@ it.layer(getTestDB())("renaming a Manager's Slack app", (it) => {
     "keeps the old handle when it would block a public channel's name or Slack refuses it",
     () =>
       Effect.gen(function* () {
-        const slack = slackApi({ updateRefusal: "invalid_manifest" });
+        const slack = slackApi({
+          updateRefusal: "invalid_manifest",
+          updateRefusedAt: "/display_information/name",
+        });
+
         const manager = yield* openManagerWithToken(slack.layer);
 
         yield* manager.create("release-bot");
@@ -674,7 +723,7 @@ it.layer(getTestDB())("renaming a Manager's Slack app", (it) => {
           [clashing, refused, Option.map(stored, ({ handle }) => handle)],
           [
             { handle: null, clashingChannel: "releases" },
-            { handle: null, failure: "slack_refused", detail: "invalid_manifest" },
+            { handle: null, failure: "name_refused" },
             Option.some("release-bot"),
           ],
         );

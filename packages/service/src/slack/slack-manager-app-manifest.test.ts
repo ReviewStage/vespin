@@ -88,18 +88,18 @@ describe("slackManagerAppManifest", () => {
     expect(manifest.display_information.name).toBe("Quarterly release coordination and");
   });
 
-  it("names the bot user by the handle the member picked, keeping the app's name", () => {
+  it("names the app and its bot user by the handle the member picked, whatever the title", () => {
     const manifest = slackManagerAppManifest({
       agentId: AGENT_ID,
-      title: "Releases",
-      handle: "release-bot",
+      title: "Growth & Customers",
+      handle: "Growth and Customers",
       memberNames: [],
       origin: ORIGIN,
     });
 
     expect([manifest.display_information.name, manifest.features.bot_user.display_name]).toEqual([
-      "Releases",
-      "release-bot",
+      "Growth and Customers",
+      "Growth and Customers",
     ]);
   });
 });

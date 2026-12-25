@@ -10,7 +10,6 @@ import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-fa
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import {
   BUTTON_VARIANT,
   Button,
@@ -381,7 +380,7 @@ function GeneralSection({
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onReread} />
-        {agent.workspaceId === undefined || isChiefOfStaff(agent) ? null : (
+        {agent.workspaceId === undefined ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
         )}
       </SettingsSection>

@@ -26,6 +26,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, keptFailureWords } from "./agent-log.js";
+import type { FailedBoot } from "./boot-failure-report.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import { CheckoutRefused } from "./checkout.js";
 import type { RunnerContext } from "./runner-context.js";
@@ -74,6 +75,12 @@ export function bootFailureOf(failure: { readonly _tag: string }): BootFailure {
   }
 
   return BOOT_FAILURE.MACHINE_UNAVAILABLE;
+}
+
+export const FIRST_BOOT_ATTEMPT = 1;
+
+export function bootRetriedByItself({ attempt, failure }: FailedBoot): boolean {
+  return attempt === FIRST_BOOT_ATTEMPT && failure === BOOT_FAILURE.MACHINE_UNAVAILABLE;
 }
 
 export function failureWords(failure: { readonly _tag: string }): string {

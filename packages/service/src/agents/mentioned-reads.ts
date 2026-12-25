@@ -11,7 +11,7 @@ import { Effect, Option, Schema } from "effect";
 import { listMembers } from "../accounts/workspace-members.js";
 import { wireUuidSchema } from "../core.js";
 import {
-  type AnswerReach,
+  type AgentViewer,
   answerableTaskIds,
   privateToAnother,
   publicOrOwnAgentIds,
@@ -27,7 +27,7 @@ import {
 export interface MentionPlace {
   readonly task: Task | undefined;
   readonly workspaceId: string;
-  readonly reach: AnswerReach | undefined;
+  readonly viewer: AgentViewer | undefined;
 }
 
 const uuidOf = Schema.decodeUnknownOption(wireUuidSchema);
@@ -52,8 +52,8 @@ const readPages = (userId: string, place: MentionPlace, named: readonly string[]
       home?.kind === PAGE_OWNER.AGENT ? [home.agentId] : [],
     );
 
-    const reachedTasks = yield* answerableTaskIds(place.reach, userId, taskIds);
-    const reachedAgents = yield* publicOrOwnAgentIds(place.reach, agentIds);
+    const reachedTasks = yield* answerableTaskIds(place.viewer, taskIds);
+    const reachedAgents = yield* publicOrOwnAgentIds(place.viewer, agentIds);
 
     const reached = (home: PageOwner | null) =>
       home === null ||
@@ -76,7 +76,7 @@ const readAgents = (userId: string, place: MentionPlace, named: readonly string[
 
     const standing = read.filter(
       ({ agent }) =>
-        agent.organizationId === place.workspaceId && !privateToAnother(place.reach, agent),
+        agent.organizationId === place.workspaceId && !privateToAnother(place.viewer, agent),
     );
 
     const tasks = yield* taskNamesOf(

@@ -1,10 +1,10 @@
 :root {
   --ui-tpk-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ui-tpk-time-edge: 160ms;
-  --ui-tpk-time-toggle: 140ms;
+  --ui-tpk-time-edge: 140ms;
+  --ui-tpk-time-toggle: 120ms;
   --ui-tpk-time-turn: 240ms;
   --ui-tpk-time-list: 200ms;
-  --ui-tpk-time-glow: 180ms;
+  --ui-tpk-time-glow: 160ms;
   --ui-tpk-time-tick: 280ms;
   --ui-tpk-time-tick-delay: 40ms;
   --ui-tpk-time-message: 260ms;
@@ -32,44 +32,43 @@
     --ui-tpk-icon: var(--ui-color-text-soft);
     --ui-tpk-surface: var(--ui-color-surface);
     --ui-tpk-menu: var(--ui-color-overlay);
-    --ui-tpk-line: var(--ui-color-chip-edge);
-    --ui-tpk-edge: color-mix(
-      in srgb,
-      var(--ui-color-chip-edge),
-      var(--ui-color-chip-edge-strong) 55%
-    );
-    --ui-tpk-edge-focus: color-mix(
-      in srgb,
-      var(--ui-color-chip-edge-strong) 92%,
-      var(--ui-color-text)
-    );
     --ui-tpk-glow: var(--ui-color-fill-hover);
     --ui-tpk-readonly: color-mix(in srgb, var(--ui-color-surface), var(--ui-color-well) 20%);
-    --ui-tpk-shadow-field: 0 1px 2px
-      color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
+    --ui-tpk-shadow:
+      0 0 0 0.5px var(--ui-color-border),
+      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
+    --ui-tpk-shadow-hover:
+      0 0 0 0.5px var(--ui-color-border-strong),
+      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 60%, transparent);
+    --ui-tpk-shadow-focus:
+      0 0 0 1px var(--ui-color-border-selected),
+      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 60%, transparent);
+    --ui-tpk-shadow-invalid:
+      0 0 0 1px var(--ui-tpk-danger-edge),
+      0 1px 2px 0 color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent);
+    --ui-tpk-shadow-disabled: 0 0 0 0.5px var(--ui-color-border);
     --ui-tpk-shadow-menu:
-      0 0 0 1px var(--ui-color-fill-hover), 0 18px 40px -12px var(--ui-color-shadow-deep),
-      0 4px 12px -4px var(--ui-color-shadow-soft);
+      0 0 0 0.5px var(--ui-color-border), 0 8px 24px -6px var(--ui-color-shadow-deep),
+      0 2px 6px -2px var(--ui-color-shadow-soft);
     --ui-tpk-danger: var(--ui-color-danger-text);
-    --ui-tpk-danger-edge: color-mix(in srgb, var(--ui-color-danger) 50%, transparent);
-    --ui-tpk-danger-wash: color-mix(in srgb, var(--ui-color-danger) 5%, transparent);
+    --ui-tpk-danger-edge: color-mix(in srgb, var(--ui-color-danger) 55%, transparent);
     --ui-tpk-focus: var(--ui-color-focus-ring);
 
-    --ui-tpk-text-size: 13.5px;
+    --ui-tpk-text-size: 13px;
     --ui-tpk-label-size: 13px;
     --ui-tpk-optional-size: 12px;
-    --ui-tpk-message-size: 12.5px;
-    --ui-tpk-option-size: 13.5px;
-    --ui-tpk-option-radius: 9px;
-    --ui-tpk-toggle-radius: 7px;
-    --h: 36px;
-    --px: 12px;
-    --fs: 13.5px;
-    --radius: var(--ui-radius-10);
+    --ui-tpk-message-size: 12px;
+    --ui-tpk-option-size: 13px;
+    --ui-tpk-option-radius: var(--ui-radius-6);
+    --ui-tpk-toggle-radius: 5px;
+    --h: var(--ui-space-32);
+    --px: var(--ui-space-10);
+    --fs: 13px;
+    --radius: calc(var(--ui-radius-6) + 1px);
 
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: var(--ui-space-6);
     min-width: 0;
     font-family: var(--ui-font-sans);
     font-size: var(--ui-tpk-text-size);
@@ -78,16 +77,16 @@
     -webkit-font-smoothing: antialiased;
   }
   .ui-tpk[data-size="sm"] {
-    --h: 32px;
-    --px: 10px;
+    --h: calc(var(--ui-space-32) - var(--ui-space-4));
+    --px: var(--ui-space-8);
     --fs: 13px;
-    --radius: calc(var(--ui-radius-10) - 1px);
+    --radius: var(--ui-radius-6);
   }
   .ui-tpk[data-size="lg"] {
-    --h: 40px;
-    --px: 14px;
+    --h: calc(var(--ui-space-32) + var(--ui-space-4));
+    --px: var(--ui-space-12);
     --fs: 14px;
-    --radius: calc(var(--ui-radius-10) + 2px);
+    --radius: var(--ui-radius-8);
   }
 
   @media (pointer: coarse) {
@@ -95,13 +94,13 @@
       --fs: 16px;
     }
     .ui-tpk[data-size="sm"] {
-      --h: 36px;
+      --h: calc(var(--ui-space-32) + var(--ui-space-2));
     }
     .ui-tpk[data-size="md"] {
-      --h: 40px;
+      --h: calc(var(--ui-space-32) + var(--ui-space-6));
     }
     .ui-tpk[data-size="lg"] {
-      --h: 44px;
+      --h: var(--ui-space-40);
     }
   }
   .ui-tpk *,
@@ -113,9 +112,8 @@
   .ui-tpk__head {
     display: flex;
     align-items: baseline;
-    gap: 6px;
+    gap: var(--ui-space-6);
     min-width: 0;
-    padding: 0 2px;
   }
   .ui-tpk__label {
     min-width: 0;
@@ -142,34 +140,25 @@
     padding: 0 calc(var(--px) - 6px) 0 var(--px);
     border-radius: var(--radius);
     background: var(--ui-tpk-surface);
-    box-shadow:
-      0 0 0 1px var(--ui-tpk-line),
-      var(--ui-tpk-shadow-field);
+    box-shadow: var(--ui-tpk-shadow);
     cursor: text;
     transition:
       box-shadow var(--ui-tpk-time-edge),
       background-color var(--ui-tpk-time-edge);
   }
   .ui-tpk__box:hover {
-    box-shadow:
-      0 0 0 1px var(--ui-tpk-edge),
-      var(--ui-tpk-shadow-field);
+    box-shadow: var(--ui-tpk-shadow-hover);
   }
   .ui-tpk__box:focus-within,
   .ui-tpk[data-open] .ui-tpk__box {
-    box-shadow:
-      0 0 0 1px var(--ui-tpk-edge-focus),
-      var(--ui-tpk-shadow-field);
+    box-shadow: var(--ui-tpk-shadow-focus);
   }
   .ui-tpk[data-invalid] .ui-tpk__box {
-    background: var(--ui-tpk-danger-wash);
-    box-shadow:
-      0 0 0 1px var(--ui-tpk-danger-edge),
-      var(--ui-tpk-shadow-field);
+    box-shadow: var(--ui-tpk-shadow-invalid);
   }
   .ui-tpk[data-disabled] .ui-tpk__box {
     background: var(--ui-tpk-readonly);
-    box-shadow: 0 0 0 1px var(--ui-tpk-line);
+    box-shadow: var(--ui-tpk-shadow-disabled);
     cursor: not-allowed;
   }
   .ui-tpk[data-disabled] {
@@ -214,8 +203,8 @@
     flex: none;
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: var(--ui-space-24);
+    height: var(--ui-space-24);
     margin: 0;
     padding: 0;
     border: 0;
@@ -252,9 +241,9 @@
     inset: auto;
     z-index: var(--ui-z-menu);
     margin: 0;
-    padding: 5px;
+    padding: var(--ui-space-4);
     border: 0;
-    border-radius: var(--ui-radius-14);
+    border-radius: var(--ui-radius-10);
     background: var(--ui-tpk-menu);
     box-shadow: var(--ui-tpk-shadow-menu);
     color: var(--ui-tpk-ink);
@@ -276,8 +265,8 @@
   .ui-tpk__glow {
     position: absolute;
     top: 0;
-    left: 5px;
-    right: 5px;
+    left: var(--ui-space-4);
+    right: var(--ui-space-4);
     border-radius: var(--ui-tpk-option-radius);
     background: var(--ui-tpk-glow);
     pointer-events: none;
@@ -288,9 +277,9 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 10px;
+    gap: var(--ui-space-8);
+    height: var(--ui-space-32);
+    padding: 0 var(--ui-space-8);
     border-radius: var(--ui-tpk-option-radius);
     font-size: var(--ui-tpk-option-size);
     line-height: 20px;
@@ -326,20 +315,19 @@
   }
   @media (pointer: coarse) {
     .ui-tpk__option {
-      height: 40px;
+      height: var(--ui-space-40);
       --ui-tpk-option-size: 15px;
     }
     .ui-tpk__toggle {
-      width: 34px;
-      height: 34px;
+      width: var(--ui-space-32);
+      height: var(--ui-space-32);
     }
   }
 
   .ui-tpk__message {
     margin: 0;
-    padding: 0 2px;
     font-size: var(--ui-tpk-message-size);
-    line-height: 17px;
+    line-height: var(--ui-space-16);
     color: var(--ui-tpk-subtle);
     overflow-wrap: anywhere;
     animation: ui-tpk-message var(--ui-tpk-time-message) var(--ui-tpk-ease);

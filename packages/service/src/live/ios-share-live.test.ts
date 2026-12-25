@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import {
@@ -14,6 +15,7 @@ import { CLIENT_PLATFORM } from "@repo/features/client-identity";
 import {
   readShareChat,
   readShareDestinations,
+  readShareThread,
   type ShareReader,
 } from "@repo/features/ios-share-live";
 import { SHARE_DESTINATION_KIND } from "@repo/features/ios-share-wire";
@@ -36,6 +38,8 @@ import { liveProcedures } from "./live-procedures.js";
 
 const ORIGIN = "https://app.test";
 
+const ROOT = "a1b2c3d4";
+
 const seeded = Effect.gen(function* () {
   const member = yield* openGithubUser();
   const workspaceId = yield* openWorkspace(member);
@@ -43,9 +47,11 @@ const seeded = Effect.gen(function* () {
   const agentId = yield* openAgentOnOwnTask(member, workspaceId);
   const agent = Option.getOrThrow(yield* readAgent(member, agentId));
 
-  yield* writeManagerChatMessage(member, {
+  const db = yield* memberDb(member);
+
+  yield* writeManagerChatMessage(db, {
     agentId: manager.id,
-    id: "a1b2c3d4",
+    id: ROOT,
     clientKey: randomUUID(),
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: member,
@@ -57,6 +63,21 @@ const seeded = Effect.gen(function* () {
     turnId: null,
     lineId: null,
     now: new Date("2026-11-24T12:00:00Z"),
+  });
+  yield* writeManagerChatMessage(db, {
+    agentId: manager.id,
+    id: "b2c3d4e5",
+    clientKey: randomUUID(),
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: member,
+    authorName: "Dana",
+    text: "Only the small one.",
+    attachments: [],
+    inReplyTo: ROOT,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    now: new Date("2026-11-24T12:01:00Z"),
   });
   yield* transcriptRow(
     { userId: member, conversationId: agent.conversationId },
@@ -114,18 +135,23 @@ it.layer(getTestDB())("the share sheet's live reads against the service", (it) =
       const { member, workspaceId, managerId, agentId } = yield* seeded;
       const reader = readerFor(member);
 
-      const [places, managerChat, agentChat] = yield* Effect.all([
+      const [places, managerChat, agentChat, thread] = yield* Effect.all([
         readShareDestinations(workspaceId, reader),
         readShareChat({ id: managerId, kind: SHARE_DESTINATION_KIND.MANAGER }, reader),
         readShareChat({ id: agentId, kind: SHARE_DESTINATION_KIND.AGENT }, reader),
+        readShareThread({ to: managerId, root: ROOT }, reader),
       ]).pipe(Effect.provide(yield* service));
 
       expect(places?.managers.map(({ id }) => id)).toContain(managerId);
       expect(places?.agents.map(({ id }) => id)).toEqual([agentId]);
       expect(places?.tasks.map(({ name }) => name)).toEqual(["Flaky tests"]);
       expect(managerChat?.messages).toMatchObject([
-        { text: "Ship the table?", authorUserId: member },
+        { text: "Ship the table?", authorUserId: member, thread: { count: 1 } },
       ]);
+      expect(thread).toMatchObject({
+        messages: [{ text: "Only the small one.", threadRoot: ROOT }],
+        root: { id: ROOT, text: "Ship the table?" },
+      });
       expect(agentChat?.messages).toMatchObject([
         { parts: [{ type: "text", text: "The table is ready." }] },
       ]);
@@ -141,9 +167,10 @@ it.layer(getTestDB())("the share sheet's live reads against the service", (it) =
         readShareDestinations(workspaceId, reader),
         readShareChat({ id: managerId, kind: SHARE_DESTINATION_KIND.MANAGER }, reader),
         readShareChat({ id: agentId, kind: SHARE_DESTINATION_KIND.AGENT }, reader),
+        readShareThread({ to: managerId, root: ROOT }, reader),
       ]).pipe(Effect.provide(yield* service));
 
-      expect(read).toEqual([undefined, undefined, undefined]);
+      expect(read).toEqual([undefined, undefined, undefined, undefined]);
     }),
   );
 });

@@ -47,6 +47,7 @@ import {
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { sudoLogCleared } from "./sandbox-credentials.js";
 import { sandboxHome } from "./sandbox-home.js";
 import { leftBehindRecorded } from "./sandbox-left-behind.js";
 import { onProviderSandbox } from "./sandbox-placement.js";
@@ -592,6 +593,7 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     const held = [...new Set([...builder.held, ...landed])];
 
     yield* copiesCleared(api, place);
+    yield* sudoLogCleared(api, place);
     const { id: snapshotId } = yield* api.snapshot(place);
     const now = yield* DateTime.nowAsDate;
 

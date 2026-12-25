@@ -150,6 +150,7 @@ test("a recording shows every word but those under the private mark, in code, ty
   typeInto(".typed", TYPED);
   typeInto(".ignored", IGNORED);
   await vi.advanceTimersByTimeAsync(10_000);
+  window.dispatchEvent(new Event("beforeunload"));
   const recording = opened(sent.filter((event) => event.event === "$snapshot"));
 
   for (const shown of [

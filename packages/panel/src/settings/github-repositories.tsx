@@ -19,6 +19,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   Badge,
+  CHECKBOX_SIZE,
   CHOICE_BAR_LOOK,
   CHOICE_DENSITY,
   CHOICE_LOOK,
@@ -383,12 +384,14 @@ function RepositoryChecklist({
         {readOnly || choosable.length === 0 ? null : (
           <div className="box-content flex min-h-ui-24 items-center px-settings-row-inline py-row-inset">
             <Checkbox
-              label={SELECTION_WORDS.SELECT_ALL}
+              size={CHECKBOX_SIZE.CHOICE}
               checked={every}
-              indeterminate={chosen.length > 0 && !every}
+              mixed={chosen.length > 0 && !every}
               disabled={disabled}
-              onChange={(event) => chooseEvery(event.target.checked)}
-            />
+              onChange={chooseEvery}
+            >
+              {SELECTION_WORDS.SELECT_ALL}
+            </Checkbox>
           </div>
         )}
         {options.length === 0 ? (

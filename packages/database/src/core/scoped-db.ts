@@ -6,6 +6,8 @@ import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
+import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { composerDraft } from "../schemas/composer-draft.js";
@@ -29,6 +31,7 @@ import {
   automationScope,
   deviceRequestScope,
   itemScope,
+  pageReadScope,
   pageScope,
   selfScope,
   taskScope,
@@ -52,7 +55,7 @@ function agentTaskReached(viewer: Viewer): SQL | undefined {
 
   return Viewer.match(viewer, {
     Member: throughItsTask,
-    Agent: throughItsTask,
+    Agent: ({ agentId }) => or(eq(agentTable.id, agentId), throughItsTask()),
     Runner: ownRow,
     Device: ownRow,
     Webhook: throughItsTask,
@@ -119,6 +122,11 @@ function scopedReads(db: DatabaseClient, viewer: Viewer) {
         .select(fields)
         .from(inboxItem)
         .where(and(itemScope(viewer), where)),
+  };
+}
+
+function scopedParentReads(db: DatabaseClient, viewer: Viewer) {
+  return {
     selectConversations: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
@@ -180,6 +188,11 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
         .update(deviceAgentRequest)
         .set(set)
         .where(and(deviceRequestScope(viewer), where)),
+    updateInboxItems: (set: PgUpdateSetSource<typeof inboxItem>, where?: SQL) =>
+      db
+        .update(inboxItem)
+        .set(set)
+        .where(and(itemScope(viewer), where)),
     updateTasks: (set: PgUpdateSetSource<typeof task>, where?: SQL) =>
       db
         .update(task)
@@ -190,6 +203,7 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
 }
 
 export type ScopedDatabase = ReturnType<typeof scopedReads> &
+  ReturnType<typeof scopedParentReads> &
   ReturnType<typeof scopedCollectionReads> &
   ReturnType<typeof scopedWrites>;
 
@@ -208,6 +222,7 @@ function unscopedFor(db: DatabaseClient, job: string): SystemDatabase {
 export function scopedDb(db: DatabaseClient) {
   const scoped = (viewer: Viewer): ScopedDatabase => ({
     ...scopedReads(db, viewer),
+    ...scopedParentReads(db, viewer),
     ...scopedCollectionReads(db, viewer),
     ...scopedWrites(db, viewer),
   });
@@ -305,6 +320,26 @@ function formerOf(organizationId: string): SQL | undefined {
 
 function workQueries(viewer: Viewer) {
   return {
+    selectAgentFollowers: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(agentFollower)
+        .where(and(throughAgent(viewer, eq(agentTable.id, agentFollower.agentId)), where)),
+    selectBrowserTabs: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(agentBrowserTab)
+        .where(
+          and(
+            throughAgent(viewer, eq(agentTable.conversationId, agentBrowserTab.conversationId)),
+            where,
+          ),
+        ),
+    selectNewestPages: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .selectDistinctOn([taskPageVersion.pageId], fields)
+        .from(taskPageVersion)
+        .where(and(pageReadScope(viewer), where)),
     selectAutomations: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
         .select(fields)

@@ -12,6 +12,8 @@ export * from "./scrubbed-output.js";
 
 export * from "./standing-env.js";
 
+export * from "./sudo-command.js";
+
 export * from "./vercel-snapshots.js";
 
 export * from "./vocabulary.js";

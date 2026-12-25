@@ -548,7 +548,7 @@ test("a card's box and X on the card in hand each put it in and take it out, ope
   const box = (name: string) => {
     const found = page
       .querySelector(`[data-select-key="${name}"]`)
-      ?.parentElement?.querySelector<HTMLElement>('input[type="checkbox"]');
+      ?.parentElement?.querySelector<HTMLElement>('[role="checkbox"]');
 
     if (found === null || found === undefined) throw new Error(`no box for ${name}`);
 
@@ -580,8 +580,8 @@ test("an unavailable card offers no box to choose it by, as no other way chooses
   const card = (name: string) =>
     page.querySelector(`[data-select-key="${name}"]`)?.parentElement ?? document.body;
 
-  expect(card("Tasks").querySelector('input[type="checkbox"]')).not.toBeNull();
-  expect(card("Board").querySelector('input[type="checkbox"]')).toBeNull();
+  expect(card("Tasks").querySelector('[role="checkbox"]')).not.toBeNull();
+  expect(card("Board").querySelector('[role="checkbox"]')).toBeNull();
 });
 
 test.each([
