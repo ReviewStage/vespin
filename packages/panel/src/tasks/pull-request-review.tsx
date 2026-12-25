@@ -22,7 +22,6 @@ import { CONFIRM_STAGE } from "@repo/ui/confirm-state";
 import { useState } from "react";
 import { confirmFailure } from "../failure-report.js";
 import { overCommentBound } from "./comment-editor.js";
-import { ToGitHub } from "./comment-recipients.js";
 import type { PendingReview } from "./line-comment.js";
 import { PullRequestWriteNote, type PullRequestWrites } from "./pull-request-writes.js";
 import {
@@ -93,7 +92,6 @@ export function PullRequestReview({
     <TaskMentions value={undefined}>
       <ReviewPress
         className="pull-request-review"
-        to={<ToGitHub />}
         words={{ ...REVIEW_WORDS, placeholder: placeholderOf(event) }}
         count={pending?.comments ?? 0}
         open={open}
