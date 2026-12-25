@@ -27,9 +27,10 @@ import {
   Inline,
   JUSTIFY,
   type MenuRow,
+  POPOVER_CLOSE,
   POPOVER_WIDTH,
-  PopoverPanel,
-  RectFloat,
+  Popover,
+  type PopoverAnchor,
   SEARCHABLE_MENU_LAYER,
   SETTINGS_ROW_DENSITY,
   SearchableMenu,
@@ -110,7 +111,6 @@ const WORDS = {
   END_TIME: "End time",
   MOMENT_TIME: "Time",
   CLEAR: "Clear",
-  CLOSE: "Close",
 } as const;
 
 const DATE_END = {
@@ -333,26 +333,23 @@ function openingWall(
 }
 
 function DatePickerPanel({
-  open,
+  at,
   date,
   moment,
   onClose,
-  onExited,
 }: {
-  open: boolean;
+  at: DatePickerAnchor;
   date: DateSpan | undefined;
   moment: DatePickerMoment | undefined;
   onClose: (picked: DatePicked) => void;
-  onExited: () => void;
-}): React.JSX.Element | null {
+}): React.JSX.Element {
+  const anchor = useRef<PopoverAnchor>({ getBoundingClientRect: () => boxOf(at) });
   const single = moment !== undefined;
   const now = useMinute();
   const chosenZone = useRef(readerZone());
   const [zone, setZone] = useState(chosenZone.current);
   const [page, setPage] = useState<DatePickerPage>(DATE_PICKER_PAGE.DATE);
-  const turning = useRef(false);
   const [from, setFrom] = useState<DatePickerPage | undefined>(undefined);
-  const zoneMenu = useRef<HTMLElement | null>(null);
   const zoneField = useRef<HTMLButtonElement>(null);
   const zoneMenuId = useId();
   const today = dateToday(now, zone) ?? new Date(now).toISOString().slice(0, 10);
@@ -390,12 +387,7 @@ function DatePickerPanel({
     });
   };
 
-  const leave = () => {
-    if (!turning.current) finish(DATE_PICKER_CLOSE.LEAVE);
-  };
-
   const turnTo = (next: DatePickerPage) => {
-    turning.current = true;
     setFrom(page);
     setPage(next);
   };
@@ -411,11 +403,8 @@ function DatePickerPanel({
   };
 
   useEffect(() => {
-    turning.current = false;
-  }, [page]);
-  useEffect(() => {
-    if (!open && page === DATE_PICKER_PAGE.ZONE) onExited();
-  }, [open, page, onExited]);
+    if (from === DATE_PICKER_PAGE.ZONE) zoneField.current?.focus({ preventScroll: true });
+  }, [from]);
 
   const zones = useMemo(
     () => (page === DATE_PICKER_PAGE.ZONE ? zoneRows(zone, now) : []),
@@ -502,16 +491,28 @@ function DatePickerPanel({
     />
   );
 
-  if (page === DATE_PICKER_PAGE.ZONE) {
-    if (!open) return null;
+  const popover = (children: React.ReactNode) => (
+    <Popover
+      open
+      anchor={anchor}
+      width={POPOVER_WIDTH.REGULAR}
+      unstyled={page === DATE_PICKER_PAGE.ZONE}
+      title={page === DATE_PICKER_PAGE.ZONE ? undefined : (moment?.title ?? WORDS.TITLE)}
+      aria-label={page === DATE_PICKER_PAGE.ZONE ? WORDS.ZONE : undefined}
+      replayUnmasked
+      onClose={(by) =>
+        finish(by === POPOVER_CLOSE.ESCAPE ? DATE_PICKER_CLOSE.KEY : DATE_PICKER_CLOSE.LEAVE)
+      }
+    >
+      {children}
+    </Popover>
+  );
 
-    return (
+  if (page === DATE_PICKER_PAGE.ZONE) {
+    return popover(
       <SearchableMenu
         replayUnmasked
         id={zoneMenuId}
-        ref={(element) => {
-          zoneMenu.current = element;
-        }}
         label={WORDS.ZONE}
         placeholder={WORDS.ZONE_SEARCH}
         rows={zones}
@@ -520,24 +521,13 @@ function DatePickerPanel({
         layer={SEARCHABLE_MENU_LAYER.EMBEDDED}
         onPick={zonePicked}
         onClose={() => turnTo(DATE_PICKER_PAGE.DATE)}
-        onLeave={(left) => {
-          if (!(left instanceof Node && zoneMenu.current?.contains(left))) leave();
-        }}
-      />
+        onLeave={() => undefined}
+      />,
     );
   }
 
-  return (
-    <PopoverPanel
-      open={open}
-      title={moment?.title ?? WORDS.TITLE}
-      replayUnmasked
-      closeLabel={WORDS.CLOSE}
-      initialFocus={from === DATE_PICKER_PAGE.ZONE ? zoneField : field}
-      onDismiss={() => finish(DATE_PICKER_CLOSE.KEY)}
-      onLeave={leave}
-      onExited={onExited}
-    >
+  return popover(
+    <Stack gap={GAP.BLOCK}>
       <Stack gap={GAP.TIGHT}>
         {timed ? (
           <>
@@ -619,7 +609,7 @@ function DatePickerPanel({
           />
         </Inline>
       )}
-    </PopoverPanel>
+    </Stack>,
   );
 }
 
@@ -635,8 +625,7 @@ function boxOf(
 
 export function useDatePicker(room: RefObject<HTMLElement | null>): DatePicker {
   const [opened, setOpened] = useState<
-    | { readonly opening: DatePickerOpening; readonly key: number; readonly standing: boolean }
-    | undefined
+    { readonly opening: DatePickerOpening; readonly key: number } | undefined
   >(undefined);
 
   const counted = useRef(0);
@@ -644,26 +633,21 @@ export function useDatePicker(room: RefObject<HTMLElement | null>): DatePicker {
   const open = (opening: DatePickerOpening) => {
     if (room.current === null) return;
     counted.current += 1;
-    setOpened({ opening, key: counted.current, standing: true });
+    setOpened({ opening, key: counted.current });
   };
 
   const popover =
     opened === undefined ? null : (
-      <RectFloat open anchor={() => boxOf(opened.opening.at)} width={POPOVER_WIDTH.REGULAR}>
-        <DatePickerPanel
-          key={opened.key}
-          open={opened.standing}
-          date={opened.opening.date}
-          moment={opened.opening.moment}
-          onClose={(picked) => {
-            setOpened((was) => (was?.key === opened.key ? { ...was, standing: false } : was));
-            opened.opening.onClose(picked);
-          }}
-          onExited={() =>
-            setOpened((was) => (was?.key === opened.key && !was.standing ? undefined : was))
-          }
-        />
-      </RectFloat>
+      <DatePickerPanel
+        key={opened.key}
+        at={opened.opening.at}
+        date={opened.opening.date}
+        moment={opened.opening.moment}
+        onClose={(picked) => {
+          setOpened((was) => (was?.key === opened.key ? undefined : was));
+          opened.opening.onClose(picked);
+        }}
+      />
     );
 
   return { popover, open };

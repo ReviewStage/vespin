@@ -22,7 +22,6 @@ import {
 } from "@repo/features/integration-wire";
 import {
   AccountWords,
-  AnchoredPopover,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -37,13 +36,13 @@ import {
   ListRow,
   type ListRowHint,
   McpIcon,
+  MenuCardFrame,
   type MenuPanel,
   MenuSection,
   OneLine,
   type OneLineHint,
-  POPOVER_ALIGN,
-  POPOVER_PANEL_LOOK,
-  PopoverPanel,
+  POPOVER_WIDTH,
+  Popover,
   PROVIDER_MARK_SIZE,
   ProviderMark,
   SCROLL_SIZE,
@@ -258,26 +257,14 @@ const PointerHighlight: ListRowHint = ({ children }) => {
   });
 };
 
-function ServersPopover({
-  open: standing,
-  id,
+function ServersMenu({
   servers,
   statuses,
   onClose,
-  onBack = onClose,
-  takesFocus = true,
-  onLeave,
-  onExited,
 }: {
-  open: boolean;
-  id: string;
   servers: AgentServersControl;
   statuses: IntegrationStatuses;
   onClose: () => void;
-  onBack?: (() => void) | undefined;
-  takesFocus?: boolean | undefined;
-  onLeave: (left: EventTarget | null) => void;
-  onExited: () => void;
 }): React.JSX.Element {
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -509,17 +496,7 @@ function ServersPopover({
     );
 
   return (
-    <PopoverPanel
-      open={standing}
-      id={id}
-      look={POPOVER_PANEL_LOOK.MENU}
-      title={SERVERS_LABEL}
-      takesFocus={takesFocus}
-      initialFocus={field}
-      onDismiss={onBack}
-      onLeave={onLeave}
-      onExited={onExited}
-    >
+    <MenuCardFrame className="flex flex-col">
       <div className="agent-servers-menu contents">
         <SearchRow
           field={field}
@@ -587,37 +564,7 @@ function ServersPopover({
           </Button>
         </div>
       </div>
-    </PopoverPanel>
-  );
-}
-
-function ServersMenuPanel({
-  servers,
-  statuses,
-  entered,
-  onBack,
-  onClose,
-}: {
-  servers: AgentServersControl;
-  statuses: IntegrationStatuses;
-  entered: boolean;
-  onBack: () => void;
-  onClose: () => void;
-}): React.JSX.Element {
-  const id = useId();
-
-  return (
-    <ServersPopover
-      open
-      id={id}
-      servers={servers}
-      statuses={statuses}
-      onClose={onClose}
-      onBack={onBack}
-      takesFocus={entered}
-      onLeave={() => undefined}
-      onExited={() => undefined}
-    />
+    </MenuCardFrame>
   );
 }
 
@@ -628,15 +575,7 @@ export function serversMenuPanel(
   return {
     label: SERVERS_LABEL,
     icon: <McpIcon />,
-    panel: ({ back, close, entered }) => (
-      <ServersMenuPanel
-        servers={servers}
-        statuses={statuses}
-        entered={entered}
-        onBack={back}
-        onClose={close}
-      />
-    ),
+    panel: ({ close }) => <ServersMenu servers={servers} statuses={statuses} onClose={close} />,
   };
 }
 
@@ -653,11 +592,7 @@ export function AgentServersButton({
   const popoverId = useId();
   const labelId = useId();
   const faceId = useId();
-  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [drawn, setDrawn] = useState(open);
-
-  if (open && !drawn) setDrawn(true);
 
   const close = () => {
     setOpen(false);
@@ -665,7 +600,7 @@ export function AgentServersButton({
   };
 
   return (
-    <div className="agent-servers relative flex min-w-0" ref={root}>
+    <div className="agent-servers relative flex min-w-0">
       <VisuallyHidden id={labelId}>{SERVERS_LABEL}</VisuallyHidden>
       <Chip
         ref={trigger}
@@ -681,23 +616,17 @@ export function AgentServersButton({
       >
         {face}
       </Chip>
-      <AnchoredPopover open={open} align={POPOVER_ALIGN.END}>
-        {drawn ? (
-          <ServersPopover
-            open={open}
-            id={popoverId}
-            servers={servers}
-            statuses={statuses}
-            onClose={close}
-            onLeave={(left) => {
-              if (!document.hasFocus()) return;
-
-              if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-            }}
-            onExited={() => setDrawn(false)}
-          />
-        ) : null}
-      </AnchoredPopover>
+      <Popover
+        open={open}
+        id={popoverId}
+        unstyled
+        align="end"
+        aria-label={SERVERS_LABEL}
+        width={POPOVER_WIDTH.REGULAR}
+        onClose={() => setOpen(false)}
+      >
+        <ServersMenu servers={servers} statuses={statuses} onClose={close} />
+      </Popover>
     </div>
   );
 }

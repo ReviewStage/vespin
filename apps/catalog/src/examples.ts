@@ -125,7 +125,7 @@ import { PERMISSION_ROWS_EXAMPLE } from "./examples/permission-rows";
 import { PICK_OUTLINE_EXAMPLE } from "./examples/pick-outline";
 import { PICTURE_SETS_EXAMPLE } from "./examples/picture-sets";
 import { PICTURE_TILES_EXAMPLE } from "./examples/picture-tiles";
-import { POPOVER_PANELS_EXAMPLE } from "./examples/popover-panels";
+import { POPOVERS_EXAMPLE } from "./examples/popovers";
 import { PORT_TABLES_EXAMPLE } from "./examples/port-tables";
 import { PORTAL_FENCE_EXAMPLE } from "./examples/portal-fence";
 import { PRESS_SHORTCUTS_EXAMPLE } from "./examples/press-shortcuts";
@@ -337,7 +337,7 @@ export const EXAMPLES: readonly Example[] = [
   PERMISSION_ROWS_EXAMPLE,
   PICTURE_SETS_EXAMPLE,
   PICTURE_TILES_EXAMPLE,
-  POPOVER_PANELS_EXAMPLE,
+  POPOVERS_EXAMPLE,
   PORT_TABLES_EXAMPLE,
   PRESS_SHORTCUTS_EXAMPLE,
   PROGRESS_EXAMPLE,

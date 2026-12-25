@@ -1137,7 +1137,7 @@ body,
 }
 
 [data-ui-profile="desktop"] .tab-add-anchor .ui-anchored-popover,
-[data-ui-profile="desktop"] .title-bar-controls .ui-anchored-popover {
+[data-ui-profile="desktop"] .title-bar-controls :is(.ui-anchored-popover, .ui-pop) {
   -webkit-app-region: no-drag;
 }
 

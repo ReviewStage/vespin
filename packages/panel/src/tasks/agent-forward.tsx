@@ -18,7 +18,6 @@ import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import {
-  AnchoredPopover,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -27,12 +26,10 @@ import {
   Chip,
   ChipName,
   IconButton,
+  MenuCardFrame,
   MenuSection,
-  POPOVER_ALIGN,
-  POPOVER_PANEL_LOOK,
-  POPOVER_SIDE,
   POPOVER_WIDTH,
-  PopoverPanel,
+  Popover,
   PortTable,
   PortTableCell,
   type PortTableColumn,
@@ -460,8 +457,6 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
   if (shown && !kept) setKept(true);
   const copy = useCopyToast();
   const popoverId = useId();
-  const root = useRef<HTMLSpanElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
 
   if (!cloud) return null;
 
@@ -496,11 +491,6 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
     );
 
   const stopSharing = (port: number) => void pressing(port, PLACE.TEAM, view.unshare);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
 
   const { shared } = view;
 
@@ -624,7 +614,6 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
 
   const chip = (
     <Chip
-      ref={trigger}
       look={CHIP_LOOK.TOOLBAR}
       iconOnly
       aria-label={words === WORDS.PORTS ? words : `${WORDS.PORTS}: ${words}`}
@@ -645,25 +634,18 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
   );
 
   return (
-    <span className="agent-forward relative inline-flex min-w-0" ref={root}>
+    <span className="agent-forward relative inline-flex min-w-0">
       {lit ? chip : <Tooltip label={words}>{chip}</Tooltip>}
-      <AnchoredPopover
+      <Popover
         open={open}
-        align={POPOVER_ALIGN.START}
-        side={POPOVER_SIDE.ABOVE}
+        id={popoverId}
+        unstyled
+        side="top"
+        aria-label={WORDS.PORTS}
         width={POPOVER_WIDTH.FIT}
+        onClose={() => setOpen(false)}
       >
-        <PopoverPanel
-          open={open}
-          id={popoverId}
-          look={POPOVER_PANEL_LOOK.MENU}
-          title={WORDS.PORTS}
-          replayUnmasked
-          onDismiss={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        >
+        <MenuCardFrame>
           <div className="agent-forward-ports max-w-popover-wide p-menu-inset">
             <MenuSection heading={WORDS.PORTS}>
               <PortTable
@@ -684,8 +666,8 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
               </PortTable>
             </MenuSection>
           </div>
-        </PopoverPanel>
-      </AnchoredPopover>
+        </MenuCardFrame>
+      </Popover>
     </span>
   );
 }

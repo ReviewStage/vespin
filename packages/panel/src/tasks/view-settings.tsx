@@ -16,14 +16,13 @@ import {
 } from "@repo/settings/diff-view";
 import { FILES_CHANGED_KEY, FILES_CHANGED_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
-  AnchoredPopover,
   CHOICE_BAR_LOOK,
   ChoiceBar,
   Dialog,
   DialogActions,
   IconButton,
-  POPOVER_ALIGN,
-  PopoverPanel,
+  POPOVER_WIDTH,
+  Popover,
   SETTINGS_ROW_DENSITY,
   SETTINGS_SECTION_FRAME,
   SettingsRow,
@@ -33,7 +32,7 @@ import {
 } from "@repo/ui";
 import { drawnDark } from "@repo/ui/appearance";
 import { SlidersHorizontalIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { PickerRow } from "../settings/picker-row.js";
 import { useSettingRowWrite } from "../settings/row-write.js";
@@ -362,26 +361,24 @@ function ViewSettingsPopover({
   id,
   scope,
   onClose,
-  onLeave,
 }: {
   open: boolean;
   id: string;
   scope: ViewSettingsScope;
   onClose: () => void;
-  onLeave: (left: EventTarget | null) => void;
 }): React.JSX.Element {
   return (
-    <PopoverPanel
+    <Popover
       open={open}
       id={id}
+      align="end"
+      width={POPOVER_WIDTH.REGULAR}
       title={VIEW_SETTINGS_LABEL}
       replayUnmasked
-      closeLabel="Close"
-      onDismiss={onClose}
-      onLeave={onLeave}
+      onClose={onClose}
     >
       <ViewSettingsRows scope={scope} />
-    </PopoverPanel>
+    </Popover>
   );
 }
 
@@ -416,19 +413,11 @@ export function useViewSettingsSheet(scope: ViewSettingsScope): UseViewSettingsS
 export function ViewSettingsButton({ scope }: { scope: ViewSettingsScope }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const popoverId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
 
   return (
-    <div className="view-settings relative flex" ref={root}>
+    <div className="view-settings relative flex">
       <Tooltip label={VIEW_SETTINGS_LABEL} fixedCopy>
         <IconButton
-          ref={trigger}
           icon={<SlidersHorizontalIcon aria-hidden="true" />}
           label={VIEW_SETTINGS_LABEL}
           aria-haspopup="dialog"
@@ -437,17 +426,12 @@ export function ViewSettingsButton({ scope }: { scope: ViewSettingsScope }): Rea
           onClick={() => setOpen(!open)}
         />
       </Tooltip>
-      <AnchoredPopover open={open} align={POPOVER_ALIGN.END}>
-        <ViewSettingsPopover
-          open={open}
-          id={popoverId}
-          scope={scope}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        />
-      </AnchoredPopover>
+      <ViewSettingsPopover
+        open={open}
+        id={popoverId}
+        scope={scope}
+        onClose={() => setOpen(false)}
+      />
     </div>
   );
 }

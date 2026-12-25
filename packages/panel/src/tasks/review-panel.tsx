@@ -1,6 +1,5 @@
 import { pendingCommentsWords } from "@repo/features/pull-request-model";
 import {
-  AnchoredPopover,
   BLOCK_LIST_ELEMENT,
   BlockList,
   BlockListItem,
@@ -9,9 +8,11 @@ import {
   COMPOSER_LOOK,
   CornerCount,
   FoldingButton,
+  GAP,
   IconButton,
-  POPOVER_ALIGN,
-  PopoverPanel,
+  POPOVER_CLOSE,
+  Popover,
+  Stack,
   Tooltip,
 } from "@repo/ui";
 import { GLYPH, ListChecksIcon } from "@repo/ui/icons";
@@ -33,7 +34,6 @@ export interface ReviewWords {
 
 export const REVIEW_PANEL_WORDS = {
   TITLE: "Finish your review",
-  CLOSE: "Close",
   CANCEL: "Cancel",
   DISCARD: "Discard",
   BODY: "Review comment",
@@ -46,12 +46,6 @@ export interface PendingItem {
 }
 
 const PANEL_WIDTH = 480;
-
-function overPanel(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element && target.closest('[role="alertdialog"], [role="menu"]') !== null
-  );
-}
 
 interface ReviewDraft {
   readonly body: string;
@@ -86,7 +80,7 @@ function ReviewPanel({
   note: ReactNode;
   onDiscard: (() => void) | undefined;
   onClose: () => void;
-  onLeave: (left: EventTarget | null) => void;
+  onLeave: () => void;
 }): React.JSX.Element {
   const box = useMessageBox({
     draft: useHandedWords(draft.body),
@@ -116,57 +110,61 @@ function ReviewPanel({
   );
 
   return (
-    <PopoverPanel
+    <Popover
       open={open}
       id={id}
+      align="end"
+      width={PANEL_WIDTH}
       title={words.title}
       replayUnmasked
-      closeLabel={REVIEW_PANEL_WORDS.CLOSE}
       initialFocus={field}
-      onDismiss={onClose}
-      onLeave={onLeave}
+      onClose={(by) => {
+        if (by === POPOVER_CLOSE.ESCAPE || !sending) onLeave();
+      }}
     >
-      {to}
-      {pending.length === 0 ? null : (
-        <BlockList as={BLOCK_LIST_ELEMENT.OL} label={PENDING_WORDS.PENDING}>
-          {pending.map((item) => (
-            <BlockListItem key={item.key}>{item.comment}</BlockListItem>
-          ))}
-        </BlockList>
-      )}
-      {choices}
-      <MessageBox
-        box={box}
-        look={COMPOSER_LOOK.INPUT}
-        className="review-summary"
-        tools={
-          onDiscard === undefined ? undefined : (
-            <Tooltip label={REVIEW_PANEL_WORDS.DISCARD} fixedCopy>
-              <IconButton
-                variant={BUTTON_VARIANT.DANGER_QUIET}
-                icon={<GLYPH.DELETE />}
-                label={REVIEW_PANEL_WORDS.DISCARD}
-                disabled={sending}
-                onClick={onDiscard}
-              />
-            </Tooltip>
-          )
-        }
-        beforeSend={
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
-            {REVIEW_PANEL_WORDS.CANCEL}
-          </Button>
-        }
-        send={{
-          label: words.send,
-          inWords: true,
-          empty: draft.over,
-          busy: sending,
-          busyLabel: words.sending,
-        }}
-      />
-      {note}
-    </PopoverPanel>
+      <Stack gap={GAP.BLOCK}>
+        {to}
+        {pending.length === 0 ? null : (
+          <BlockList as={BLOCK_LIST_ELEMENT.OL} label={PENDING_WORDS.PENDING}>
+            {pending.map((item) => (
+              <BlockListItem key={item.key}>{item.comment}</BlockListItem>
+            ))}
+          </BlockList>
+        )}
+        {choices}
+        <MessageBox
+          box={box}
+          look={COMPOSER_LOOK.INPUT}
+          className="review-summary"
+          tools={
+            onDiscard === undefined ? undefined : (
+              <Tooltip label={REVIEW_PANEL_WORDS.DISCARD} fixedCopy>
+                <IconButton
+                  variant={BUTTON_VARIANT.DANGER_QUIET}
+                  icon={<GLYPH.DELETE />}
+                  label={REVIEW_PANEL_WORDS.DISCARD}
+                  disabled={sending}
+                  onClick={onDiscard}
+                />
+              </Tooltip>
+            )
+          }
+          beforeSend={
+            <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
+              {REVIEW_PANEL_WORDS.CANCEL}
+            </Button>
+          }
+          send={{
+            label: words.send,
+            inWords: true,
+            empty: draft.over,
+            busy: sending,
+            busyLabel: words.sending,
+          }}
+        />
+        {note}
+      </Stack>
+    </Popover>
   );
 }
 
@@ -200,7 +198,6 @@ export function ReviewPress({
   onSent: (done: () => void) => void;
 }): React.JSX.Element {
   const panelId = useId();
-  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
   const close = () => {
@@ -217,7 +214,7 @@ export function ReviewPress({
   };
 
   return (
-    <div className={`${className} relative flex`} ref={root}>
+    <div className={`${className} relative flex`}>
       <FoldingButton
         ref={trigger}
         label={words.open}
@@ -232,32 +229,20 @@ export function ReviewPress({
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen(!open)}
       />
-      <AnchoredPopover
+      <ReviewPanel
         open={open}
-        align={POPOVER_ALIGN.END}
-        width={PANEL_WIDTH}
-        onPressAway={sending ? undefined : () => setOpen(false)}
-        holds={overPanel}
-      >
-        <ReviewPanel
-          open={open}
-          id={panelId}
-          words={words}
-          to={to}
-          draft={{ ...draft, submit }}
-          sending={sending}
-          pending={pending}
-          choices={choices}
-          note={note}
-          onDiscard={onDiscard}
-          onClose={close}
-          onLeave={(left) => {
-            if (sending || overPanel(left)) return;
-
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        />
-      </AnchoredPopover>
+        id={panelId}
+        words={words}
+        to={to}
+        draft={{ ...draft, submit }}
+        sending={sending}
+        pending={pending}
+        choices={choices}
+        note={note}
+        onDiscard={onDiscard}
+        onClose={close}
+        onLeave={() => setOpen(false)}
+      />
     </div>
   );
 }

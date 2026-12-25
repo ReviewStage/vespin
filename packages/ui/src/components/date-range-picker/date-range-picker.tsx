@@ -9,17 +9,13 @@ import {
 import { formatDayRange } from "@repo/features/time-format";
 import { type ReactNode, useRef, useState } from "react";
 import { BackIcon, ForwardIcon } from "../../icons/lucide-glyphs.js";
-import {
-  AnchoredPopover,
-  POPOVER_ALIGN,
-  POPOVER_WIDTH,
-} from "../anchored-popover/anchored-popover.js";
+import { POPOVER_WIDTH } from "../anchored-popover/anchored-popover.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { Calendar } from "../calendar/calendar.js";
 import { CHIP_LOOK, CHIP_WIDTH, Chip, ChipName } from "../chip/chip.js";
 import { CHOICE_DENSITY, CHOICE_LOOK, ChoiceList } from "../choice-list/choice-list.js";
 import { ALIGN, GAP, Inline, Stack } from "../layout/layout.js";
-import { PopoverPanel } from "../popover-panel/popover-panel.js";
+import { Popover } from "../popover/popover.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export interface DateRangePreset<Value extends string> {
@@ -134,54 +130,51 @@ function RangePopover<Value extends string>({
   const chosen = value === undefined ? cleared?.value : preset?.value;
 
   return (
-    <AnchoredPopover open={state.open} align={POPOVER_ALIGN.END} width={POPOVER_WIDTH.FIT}>
-      <PopoverPanel
-        open={state.open}
-        title={choice.label}
-        replayUnmasked
-        onDismiss={state.close}
-        onLeave={(left) => {
-          if (!(left instanceof Node && state.box.current?.contains(left))) state.shut();
-        }}
-      >
-        <Inline gap={GAP.BLOCK} align={ALIGN.START}>
-          <ChoiceList
-            legend={WORDS.PRESETS}
-            options={options}
-            value={chosen === undefined ? [] : [chosen]}
-            look={CHOICE_LOOK.ROWS}
-            density={CHOICE_DENSITY.COMPACT}
-            onChange={(picked) => {
-              if (cleared !== undefined && picked[0] === cleared.value) {
-                state.choose(undefined);
+    <Popover
+      open={state.open}
+      align="end"
+      width={POPOVER_WIDTH.FIT}
+      title={choice.label}
+      replayUnmasked
+      onClose={state.shut}
+    >
+      <Inline gap={GAP.BLOCK} align={ALIGN.START}>
+        <ChoiceList
+          legend={WORDS.PRESETS}
+          options={options}
+          value={chosen === undefined ? [] : [chosen]}
+          look={CHOICE_LOOK.ROWS}
+          density={CHOICE_DENSITY.COMPACT}
+          onChange={(picked) => {
+            if (cleared !== undefined && picked[0] === cleared.value) {
+              state.choose(undefined);
 
-                return;
-              }
+              return;
+            }
 
-              const named = presets.find((each) => each.value === picked[0]);
+            const named = presets.find((each) => each.value === picked[0]);
 
-              if (named !== undefined) state.choose(named.range);
-            }}
+            if (named !== undefined) state.choose(named.range);
+          }}
+        />
+        <Stack gap={GAP.TIGHT}>
+          <Calendar
+            month={state.month}
+            today={today}
+            start={state.pending ?? value?.from}
+            end={state.pending === undefined ? value?.to : undefined}
+            latest={today}
+            onPick={state.pick}
+            onShowMonth={state.setMonth}
           />
-          <Stack gap={GAP.TIGHT}>
-            <Calendar
-              month={state.month}
-              today={today}
-              start={state.pending ?? value?.from}
-              end={state.pending === undefined ? value?.to : undefined}
-              latest={today}
-              onPick={state.pick}
-              onShowMonth={state.setMonth}
-            />
-            {note === undefined ? null : (
-              <p className={NOTE} aria-live="polite">
-                {note}
-              </p>
-            )}
-          </Stack>
-        </Inline>
-      </PopoverPanel>
-    </AnchoredPopover>
+          {note === undefined ? null : (
+            <p className={NOTE} aria-live="polite">
+              {note}
+            </p>
+          )}
+        </Stack>
+      </Inline>
+    </Popover>
   );
 }
 

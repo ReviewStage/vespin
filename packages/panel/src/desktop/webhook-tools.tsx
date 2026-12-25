@@ -6,7 +6,6 @@ import {
 } from "@repo/features/automation-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
-  AnchoredPopover,
   BUTTON_VARIANT,
   Button,
   COPY_FIELD_WIDTH,
@@ -18,9 +17,9 @@ import {
   GAP,
   Inline,
   JUSTIFY,
-  POPOVER_ALIGN,
+  POPOVER_CLOSE,
   POPOVER_WIDTH,
-  PopoverPanel,
+  Popover,
   RetryIcon,
   SettingsRow,
   Stack,
@@ -150,7 +149,6 @@ function SendTestButton({
   const [body, setBody] = useState(DEFAULT_TEST_BODY);
   const sending = useAsyncAction(rejectionWords);
   const popoverId = useId();
-  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const bodyField = useRef<HTMLTextAreaElement>(null);
   const problem = webhookBodyProblem(body);
@@ -173,7 +171,7 @@ function SendTestButton({
   };
 
   return (
-    <div className="webhook-test-popover relative flex min-w-0" ref={root}>
+    <div className="webhook-test-popover relative flex min-w-0">
       <Button
         ref={trigger}
         variant={BUTTON_VARIANT.PRIMARY}
@@ -189,80 +187,70 @@ function SendTestButton({
         {WEBHOOK_WORDS.SEND_TEST}
       </Button>
 
-      <AnchoredPopover
+      <Popover
         open={open}
-        align={POPOVER_ALIGN.START}
+        id={popoverId}
         width={POPOVER_WIDTH.WIDE}
-        onPressAway={() => setOpen(false)}
+        title={WEBHOOK_WORDS.SEND_TEST_TITLE}
+        description={WEBHOOK_WORDS.SEND_TEST_BODY_HINT}
+        replayUnmasked
+        onClose={(by) => {
+          if (by === POPOVER_CLOSE.ESCAPE) sending.clear();
+          setOpen(false);
+        }}
       >
-        <PopoverPanel
-          open={open}
-          id={popoverId}
-          title={WEBHOOK_WORDS.SEND_TEST_TITLE}
-          replayUnmasked
-          closeLabel="Close"
-          initialFocus={bodyField}
-          onDismiss={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        >
-          <Stack gap={GAP.CONTROL}>
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {WEBHOOK_WORDS.SEND_TEST_BODY_HINT}
-            </Text>
-            <ReplayPrivate>
-              <TextArea
-                ref={bodyField}
-                label={WEBHOOK_WORDS.SEND_TEST_BODY_LABEL}
-                font={TEXT_FIELD_FONT.MONO}
-                rows={6}
-                expandable
-                spellCheck={false}
-                value={body}
-                invalid={problem !== undefined}
-                busy={sending.running}
-                onChange={(next) => {
-                  setBody(next);
-                  sending.clear();
-                }}
-                onEscape={close}
-                onSubmit={send}
-                submitKey={TEXT_AREA_SUBMIT.MOD_ENTER}
-              />
-            </ReplayPrivate>
-            {problem === undefined ? null : (
-              <ErrorState failure={UNREPORTED.INPUT}>{problem}</ErrorState>
-            )}
-            {sending.refusal === undefined ? null : (
-              <ErrorState
-                failure={failureShown({
-                  surface: FAILURE_SURFACE.AUTOMATION_RUN,
-                  cause: FAILURE_CONDITION.REFUSED,
-                  about: { automationId },
-                  refused: true,
-                })}
-              >
-                {sending.refusal}
-              </ErrorState>
-            )}
-            <Inline gap={GAP.CONTROL} justify={JUSTIFY.END}>
-              <Button variant={BUTTON_VARIANT.OUTLINE} onClick={close}>
-                Cancel
-              </Button>
-              <Button
-                variant={BUTTON_VARIANT.PRIMARY}
-                busy={sending.running}
-                busyLabel={WEBHOOK_WORDS.SEND_TEST_RUNNING}
-                disabled={problem !== undefined}
-                onClick={send}
-              >
-                {WEBHOOK_WORDS.SEND_TEST_VERB}
-              </Button>
-            </Inline>
-          </Stack>
-        </PopoverPanel>
-      </AnchoredPopover>
+        <Stack gap={GAP.CONTROL}>
+          <ReplayPrivate>
+            <TextArea
+              ref={bodyField}
+              label={WEBHOOK_WORDS.SEND_TEST_BODY_LABEL}
+              font={TEXT_FIELD_FONT.MONO}
+              rows={6}
+              expandable
+              spellCheck={false}
+              value={body}
+              invalid={problem !== undefined}
+              busy={sending.running}
+              onChange={(next) => {
+                setBody(next);
+                sending.clear();
+              }}
+              onEscape={close}
+              onSubmit={send}
+              submitKey={TEXT_AREA_SUBMIT.MOD_ENTER}
+            />
+          </ReplayPrivate>
+          {problem === undefined ? null : (
+            <ErrorState failure={UNREPORTED.INPUT}>{problem}</ErrorState>
+          )}
+          {sending.refusal === undefined ? null : (
+            <ErrorState
+              failure={failureShown({
+                surface: FAILURE_SURFACE.AUTOMATION_RUN,
+                cause: FAILURE_CONDITION.REFUSED,
+                about: { automationId },
+                refused: true,
+              })}
+            >
+              {sending.refusal}
+            </ErrorState>
+          )}
+          <Inline gap={GAP.CONTROL} justify={JUSTIFY.END}>
+            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              variant={BUTTON_VARIANT.PRIMARY}
+              busy={sending.running}
+              busyLabel={WEBHOOK_WORDS.SEND_TEST_RUNNING}
+              disabled={problem !== undefined}
+              onClick={send}
+            >
+              {WEBHOOK_WORDS.SEND_TEST_VERB}
+            </Button>
+          </Inline>
+        </Stack>
+      </Popover>
     </div>
   );
 }

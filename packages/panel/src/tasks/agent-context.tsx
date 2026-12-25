@@ -1,13 +1,12 @@
 import type { AgentBrief, AgentContext } from "@repo/features/agent-wire";
 import {
-  AnchoredPopover,
   Fact,
   Facts,
   GAP,
   IconButton,
   LAYOUT_ELEMENT,
-  POPOVER_ALIGN,
-  PopoverPanel,
+  POPOVER_WIDTH,
+  Popover,
   PROGRESS_RING_TONE,
   ProgressRing,
   type ProgressRingTone,
@@ -16,7 +15,7 @@ import {
   useMinute,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   CONTEXT_LEVEL,
   CONTEXT_PART,
@@ -118,7 +117,6 @@ function ContextPopover({
   brief,
   payer,
   onClose,
-  onLeave,
 }: {
   open: boolean;
   id: string;
@@ -126,20 +124,19 @@ function ContextPopover({
   brief: AgentBrief | undefined;
   payer: ReactNode;
   onClose: () => void;
-  onLeave: (left: EventTarget | null) => void;
 }): React.JSX.Element {
   return (
-    <PopoverPanel
+    <Popover
       open={open}
       id={id}
+      align="end"
+      width={POPOVER_WIDTH.REGULAR}
       title={CONTEXT_LABEL}
       replayUnmasked
-      closeLabel="Close"
-      onDismiss={onClose}
-      onLeave={onLeave}
+      onClose={onClose}
     >
       <ContextBody context={context} brief={brief} payer={payer} />
-    </PopoverPanel>
+    </Popover>
   );
 }
 
@@ -160,22 +157,14 @@ export function AgentContextRing({
   const open = heldOpen ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
   const popoverId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
 
   if (context === undefined) return null;
 
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-
   return (
-    <div className="agent-context relative flex min-w-0" ref={root}>
+    <div className="agent-context relative flex min-w-0">
       <span className="agent-context-button flex" data-level={contextLevel(context)}>
         <Tooltip label={contextHint(context)}>
           <IconButton
-            ref={trigger}
             icon={<ContextRingIcon context={context} />}
             label={CONTEXT_LABEL}
             aria-haspopup="dialog"
@@ -185,19 +174,14 @@ export function AgentContextRing({
           />
         </Tooltip>
       </span>
-      <AnchoredPopover open={open} align={POPOVER_ALIGN.END}>
-        <ContextPopover
-          open={open}
-          id={popoverId}
-          context={context}
-          brief={brief}
-          payer={payer}
-          onClose={close}
-          onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
-          }}
-        />
-      </AnchoredPopover>
+      <ContextPopover
+        open={open}
+        id={popoverId}
+        context={context}
+        brief={brief}
+        payer={payer}
+        onClose={() => setOpen(false)}
+      />
     </div>
   );
 }

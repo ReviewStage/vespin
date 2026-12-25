@@ -2,14 +2,13 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { ReplayWords } from "../../session-replay-marks.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import {
-  AnchoredPopover,
   POPOVER_ALIGN,
   POPOVER_WIDTH,
   type PopoverWidth,
 } from "../anchored-popover/anchored-popover.js";
 import { CHIP_LOOK, CHIP_WIDTH, Chip, ChipName } from "../chip/chip.js";
 import { Fact, Facts } from "../facts/facts.js";
-import { PopoverPanel } from "../popover-panel/popover-panel.js";
+import { Popover } from "../popover/popover.js";
 import {
   type FootRow,
   type MenuLastLine,
@@ -160,18 +159,15 @@ export function ChipPopover({
       </Chip>
       {menu === undefined ? (
         head === undefined ? null : (
-          <AnchoredPopover open={open} align={POPOVER_ALIGN.START}>
-            <PopoverPanel
-              open={open}
-              id={popoverId}
-              title={head.title}
-              replayUnmasked
-              onDismiss={close}
-              onLeave={left}
-            >
-              <PopoverFacts facts={head.facts} />
-            </PopoverPanel>
-          </AnchoredPopover>
+          <Popover
+            open={open}
+            id={popoverId}
+            title={head.title}
+            replayUnmasked
+            onClose={() => setOpen(false)}
+          >
+            <PopoverFacts facts={head.facts} />
+          </Popover>
         )
       ) : drawn.mounted ? (
         <SearchableMenu
