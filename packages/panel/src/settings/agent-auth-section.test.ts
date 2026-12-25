@@ -91,24 +91,15 @@ function requireElement<Element extends HTMLElement>(
   return found;
 }
 
-test("a key the provider rejects stays open while it is checked, shows the refusal, and logs provider and reason without the secret", async () => {
-  const warnings = captureSentryWarnings();
-  const saved = Promise.withResolvers<FakeActAnswer>();
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> =>
-      request.kind === ACT_KIND.PROVIDER_KEYS_SAVE
-        ? saved.promise
-        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
-  });
+const otherWorkspaces = [
+  {
+    workspaceId: "ws-personal",
+    workspaceName: "Personal",
+    providers: [PROVIDER_KEY_PROVIDER.OPENAI],
+  },
+];
 
-  const otherWorkspaces = [
-    {
-      workspaceId: "ws-personal",
-      workspaceName: "Personal",
-      providers: [PROVIDER_KEY_PROVIDER.CURSOR],
-    },
-  ];
-
+async function openCursorSettings() {
   handState(
     {},
     {
@@ -154,6 +145,65 @@ test("a key the provider rejects stays open while it is checked, shows the refus
     "password input",
   );
 
+  return { container, field };
+}
+
+test("Add all in Settings preserves a key being typed for another provider", async () => {
+  const copied = {
+    keys: [
+      {
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        hint: "…1234",
+        addedAt: 1,
+        status: PROVIDER_KEY_STATUS.VERIFIED,
+        statusAt: 1,
+      },
+    ],
+    connectedFromSource: [PROVIDER_KEY_PROVIDER.OPENAI],
+  };
+
+  fakeActs({
+    act: async (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind !== ACT_KIND.PROVIDER_KEYS_SAVE)
+        return { status: FAKE_ANSWER.DONE, value: undefined };
+
+      writeExperiments(
+        {},
+        {
+          account: signedInAs(ACCOUNT).account,
+          [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: copied }) },
+        },
+      );
+
+      return { status: FAKE_ANSWER.DONE, value: copied };
+    },
+  });
+
+  const { container, field } = await openCursorSettings();
+  act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
+
+  const addAll = requireElement(
+    [...container.querySelectorAll("button")].find((each) => each.textContent === "Add all"),
+    "Add all",
+  );
+
+  await act(async () => addAll.click());
+  await vi.waitFor(() => expect(container.textContent).not.toContain("Add all"));
+  expect(field.isConnected).toBe(true);
+  expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
+});
+
+test("a key the provider rejects stays open while it is checked, shows the refusal, and logs provider and reason without the secret", async () => {
+  const warnings = captureSentryWarnings();
+  const saved = Promise.withResolvers<FakeActAnswer>();
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> =>
+      request.kind === ACT_KIND.PROVIDER_KEYS_SAVE
+        ? saved.promise
+        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
+  });
+
+  const { container, field } = await openCursorSettings();
   act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
   act(() =>
     requireElement(
@@ -190,7 +240,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
       },
     ),
   );
-  await vi.waitFor(() => expect(container.textContent).not.toContain("Connections from Personal"));
+  await vi.waitFor(() => expect(container.textContent).not.toContain("Add all"));
   expect(field.isConnected).toBe(true);
   expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
   expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking");
@@ -824,7 +874,17 @@ test.each([
       sources: [second],
     } as const;
 
-    const availableConnections = [plan, key];
+    const googlePlan = {
+      id: "personal-google",
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+      addedAt: 3,
+      email: "alice@example.com",
+      hint: "",
+      sources: [source],
+    } as const;
+
+    const availableConnections = [plan, key, googlePlan];
 
     const keys = manual
       ? [{ provider: ANTHROPIC, hint: "…", addedAt: 1, status, statusAt: 1 }]
@@ -848,7 +908,7 @@ test.each([
             subscriptions: complete
               ? [{ ...plan, status, statusAt: 1, position: 1, forAgents: true }]
               : [],
-            availableConnections: [key],
+            availableConnections: [key, googlePlan],
             connectedFromSource: complete ? [ANTHROPIC] : [],
           };
 
@@ -861,15 +921,14 @@ test.each([
       },
     });
     handState({}, state({ keys: [], availableConnections }));
+    const onClose = vi.fn();
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
     roots.push(root);
     act(() =>
       root.render(
-        withQueryClient(
-          createElement(NewWorkspaceSteps, { tasks: tasksControl(), onClose: () => undefined }),
-        ),
+        withQueryClient(createElement(NewWorkspaceSteps, { tasks: tasksControl(), onClose })),
       ),
     );
 
@@ -893,11 +952,25 @@ test.each([
     await act(async () => button("Create").click());
     await vi.waitFor(() =>
       expect(container.textContent).toMatch(
-        /Claude.*Engineering.*Codex.*Builds.*…1234.*Gemini.*Cursor/,
+        /Claude.*Engineering.*Codex.*Builds.*…1234.*Gemini.*alice@example\.com.*Cursor/,
       ),
     );
     expect(button("Skip").disabled).toBe(false);
     expect(container.textContent).not.toContain("Connect another provider");
+
+    await chooseAdd(container, "Claude");
+
+    const item = await vi.waitFor(() =>
+      requireElement(document.querySelector<HTMLElement>('[role="menuitem"]'), "Add menu item"),
+    );
+
+    act(() => {
+      item.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
 
     const cursor = requireElement(
       container.querySelector<HTMLButtonElement>('button[aria-label="Add to Cursor"]'),

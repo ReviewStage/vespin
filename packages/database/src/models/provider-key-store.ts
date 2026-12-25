@@ -934,6 +934,7 @@ const COPY_COLUMNS = {
   id: accountProviderKey.id,
   hint: accountProviderKey.hint,
   label: accountProviderKey.label,
+  accountEmail: accountProviderKey.accountEmail,
   baseUrl: accountProviderKey.baseUrl,
   createdAt: accountProviderKey.createdAt,
   provider: accountProviderKey.provider,
@@ -1161,6 +1162,11 @@ export function listOtherWorkspaceProviderKeys({
           addedAt: row.createdAt.getTime(),
           hint: row.kind === PROVIDER_KEY_KIND.API_KEY ? row.hint : "",
           ...(row.label === null ? undefined : { label: row.label }),
+          ...(row.kind === PROVIDER_KEY_KIND.API_KEY ||
+          row.label !== null ||
+          row.accountEmail === null
+            ? undefined
+            : { email: row.accountEmail }),
           ...(row.baseUrl === null ? undefined : { baseUrl: row.baseUrl }),
           sources,
         },

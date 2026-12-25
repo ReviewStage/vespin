@@ -310,6 +310,7 @@ const availableConnectionSchema = EffectSchema.Struct({
   kind: itemKind(providerKeyKindSchema),
   addedAt: countedNumber,
   label: EffectSchema.optionalKey(EffectSchema.String),
+  email: EffectSchema.optionalKey(EffectSchema.String),
   hint: EffectSchema.String,
   baseUrl: EffectSchema.optionalKey(EffectSchema.String),
   sources: EffectSchema.NonEmptyArray(connectionWorkspaceSchema),

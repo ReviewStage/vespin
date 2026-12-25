@@ -1980,7 +1980,7 @@ function CredentialLists({
 
   const [open, setOpen] = useState<(OpenSteps & { joined: boolean }) | undefined>(undefined);
 
-  const copying = useCopyConnections(workspaceId, folds ? undefined : () => setOpen(undefined));
+  const copying = useCopyConnections(workspaceId);
 
   if (!signedIn) {
     return (

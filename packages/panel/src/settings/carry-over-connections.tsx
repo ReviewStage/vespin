@@ -36,7 +36,7 @@ export function connectionSources(
   return answer === undefined || hasConnectedProvider(answer) ? [] : (answer.otherWorkspaces ?? []);
 }
 
-export function useCopyConnections(workspaceId: string | undefined, onCopied?: () => void) {
+export function useCopyConnections(workspaceId: string | undefined) {
   const mutation = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_SAVE));
 
   const pending =
@@ -71,8 +71,6 @@ export function useCopyConnections(workspaceId: string | undefined, onCopied?: (
                 rejectedWith("Some connections are no longer available. Check your providers."),
               );
             }
-
-            if (hasConnectedProvider(answer)) onCopied?.();
           },
         },
       );

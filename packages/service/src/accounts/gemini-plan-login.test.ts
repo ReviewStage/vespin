@@ -410,7 +410,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
 
   it.effect("a code answers with the keys of the workspace its login was started in", () =>
     Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts();
+      const { owner, other, workspace, ask } = yield* openAccounts();
       const db = yield* Database;
       const second = `org-${randomUUID()}`;
       const createdAt = new Date(Date.now() + 60_000);
@@ -437,6 +437,13 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(answer.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
         assert.ok(answer.text.includes(`"id":"${kept[0]?.id}"`));
       }
+
+      const path = `/api/account/provider-keys?workspaceId=${workspace}`;
+      const offers = yield* ask(owner, path, undefined, "GET");
+      expect(offers.body.availableConnections).toMatchObject([
+        { id: kept[0]?.id, email: "alice@example.com", sources: [{ workspaceId: second }] },
+      ]);
+      expect((yield* ask(other, path, undefined, "GET")).text).not.toContain("alice@example.com");
     }),
   );
 
