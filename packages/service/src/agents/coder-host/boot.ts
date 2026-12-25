@@ -28,9 +28,8 @@ import { agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
 import { type FailedBoot, reportBootFailureToStarter } from "./boot-failure-report.js";
 import { outsideTransaction } from "./outside-transaction.js";
+import { bootRetriedByItself, FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
-
-const FIRST_ATTEMPT = 1;
 
 export interface FirstLine {
   readonly id: string;
@@ -40,8 +39,12 @@ export interface FirstLine {
   readonly line: QueuedLine;
 }
 
-const booted = (sessions: AgentSessions, agent: Agent): Effect.Effect<MachineBoot> =>
-  sessions.boot(agent.conversationId).pipe(Effect.annotateLogs(agentLogIds(agent)));
+const booted = (
+  sessions: AgentSessions,
+  agent: Agent,
+  attempt: number,
+): Effect.Effect<MachineBoot> =>
+  sessions.boot(agent.conversationId, attempt).pipe(Effect.annotateLogs(agentLogIds(agent)));
 
 const claimedFor = (agent: Agent, sessionId: string) =>
   Effect.flatMap(DateTime.nowAsDate, (now) =>
@@ -67,7 +70,7 @@ export const bootBecameReady = Effect.fn("web/bootBecameReady")(function* (
 
 const retriedOrReported = (agent: Agent, boot: FailedBoot, sessionsFor: QueueSessions) =>
   Effect.gen(function* () {
-    if (boot.attempt === FIRST_ATTEMPT && boot.failure === BOOT_FAILURE.MACHINE_UNAVAILABLE) {
+    if (bootRetriedByItself(boot)) {
       const rebooted = yield* rebootAgent(agent.id, yield* DateTime.nowAsDate);
 
       if (Option.isNone(rebooted)) return;
@@ -132,7 +135,7 @@ const machineCameUp = (
 
 const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSessions) =>
   Effect.gen(function* () {
-    const boot = yield* booted(yield* sessionsFor(agent.userId), agent);
+    const boot = yield* booted(yield* sessionsFor(agent.userId), agent, attempt);
 
     if (boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
       yield* hostedStoreOrUnavailable(
@@ -178,11 +181,11 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
   yield* hostedStoreOrUnavailable(
     beginAgentBoot(agent.id, agent.createdAt, { userId: agent.userId, ...first }),
   );
-  const boot = yield* booted(sessions, agent);
+  const boot = yield* booted(sessions, agent, FIRST_BOOT_ATTEMPT);
 
   if (boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return boot;
   yield* claimedFor(agent, boot.sessionId);
-  yield* machineCameUp(agent, boot.up, FIRST_ATTEMPT, () => Effect.succeed(sessions));
+  yield* machineCameUp(agent, boot.up, FIRST_BOOT_ATTEMPT, () => Effect.succeed(sessions));
 
   return { outcome: boot.outcome, sessionId: boot.sessionId } as const;
 });

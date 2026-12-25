@@ -88,7 +88,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
     const sessions: NativeSessions<Turn> = {
       open: (message) => openSession(ctx, message),
-      boot: (conversationId) => bootSession(ctx, conversationId),
+      boot: (conversationId, attempt) => bootSession(ctx, conversationId, attempt),
       send: (sessionId, message) => sendToSession(ctx, sessionId, message),
       retry: (sessionId, message, replayed) => retrySend(ctx, sessionId, message, replayed),
       cancel: (sessionId, turnId) => cancelTurn(ctx, sessionId, turnId),
