@@ -14,8 +14,8 @@ import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
 import type { HandedFile } from "./attached-file-parts.js";
 import { StoredAttachmentSchema } from "./attachment-body.js";
+import { LineSenderSchema } from "./line-sender.js";
 import { agentReachableBy } from "./workspace-store.js";
-import { LineSenderSchema } from "./writer.js";
 
 type AgentQueueEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 

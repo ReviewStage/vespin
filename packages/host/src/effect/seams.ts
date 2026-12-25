@@ -33,8 +33,6 @@ import type { HttpClient } from "effect/http/HttpClient";
 import type { ChildProcessSpawner } from "effect/process";
 import type { AccountSourceSeam } from "../account-source.js";
 import type { ComputerUseHelperSeam } from "../computer-use-helper.js";
-import type { HostVmsCommand } from "../daemon/app-host-command.js";
-import type { LaunchdJob } from "../daemon/launchd-job.js";
 import type { FreshFileFailed } from "../fresh-file-failed.js";
 import type { OpenExternal } from "../host-kernel.js";
 import type { MirrorMatcher } from "../mirror-match-remote.js";
@@ -244,6 +242,20 @@ export const THIS_MAC_AGENT_STATUS = {
 } as const;
 
 export type ThisMacAgentStatus = (typeof THIS_MAC_AGENT_STATUS)[keyof typeof THIS_MAC_AGENT_STATUS];
+
+export interface LaunchdJob {
+  readonly runs: number;
+  readonly lastExit: number | undefined;
+  readonly lastSignal: number | undefined;
+}
+
+export const HOST_VMS_COMMAND = {
+  STOP: "stop-vms",
+  DELETE: "delete-vms",
+  CHECK: "check-vms",
+} as const;
+
+export type HostVmsCommand = (typeof HOST_VMS_COMMAND)[keyof typeof HOST_VMS_COMMAND];
 
 export interface ThisMacHostSeam {
   readonly stateRoot: string;

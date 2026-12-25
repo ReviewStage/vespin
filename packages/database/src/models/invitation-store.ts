@@ -12,7 +12,7 @@ export { invitationRoleOf } from "@repo/features/workspace-invitation-wire";
 
 export type InvitationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-export type InvitationRow = RowOf<typeof findInvitations>;
+export type InvitationRow = RowOf<typeof findPending>;
 
 export type AddressedInvitation = RowOf<typeof findInvitation>;
 
@@ -35,17 +35,6 @@ const INVITATION_COLUMNS = {
   status: invitation.status,
   expiresAt: invitation.expiresAt,
 } as const;
-
-const findInvitations = findRows({
-  Request: Schema.String,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select(INVITATION_COLUMNS)
-        .from(invitation)
-        .where(eq(invitation.organizationId, organizationId)),
-    ),
-});
 
 const findInvitation = findRowOption({
   Request: Schema.String,
@@ -164,12 +153,6 @@ export function invitationOfId(
   id: string,
 ): InvitationStoreEffect<Option.Option<AddressedInvitation>> {
   return findInvitation(id);
-}
-
-export function listWorkspaceInvitations(
-  organizationId: string,
-): InvitationStoreEffect<readonly InvitationRow[]> {
-  return findInvitations(organizationId);
 }
 
 export function pendingWorkspaceInvitations(
