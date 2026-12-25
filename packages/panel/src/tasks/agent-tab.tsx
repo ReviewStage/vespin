@@ -26,6 +26,7 @@ import {
   callUsageLimit,
   computerAppsOf,
   delegates,
+  holdsOnlyNotices,
   isTodos,
   messageWords,
   nativeSubagent,
@@ -262,7 +263,6 @@ import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
-import { TranscriptAgentOn, TranscriptUsageLimitNotice } from "../reset-credit.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
@@ -1149,7 +1149,7 @@ function AgentPartView({
 }): ReactNode {
   switch (part.kind) {
     case AGENT_PART.USAGE_LIMIT:
-      return <TranscriptUsageLimitNotice notice={part.notice} />;
+      return <UsageLimitNotice notice={part.notice} />;
     case AGENT_PART.CONNECTION_LOST:
       return (
         <div className="agent-log-box">
@@ -1631,6 +1631,7 @@ function turnStretchesOf(
       workers,
       arrived: arrived.map((line) => line.message),
       delegated,
+      holdDocked: true,
     }),
   );
 }
@@ -1856,24 +1857,28 @@ function AgentMessage({
 
   const copyable = words !== "";
 
-  const foot = moving ? null : (
-    <TurnFoot
-      workedFor={workedFor}
-      copy={
-        copyable || (forkable && forkOffered) ? (
-          <CopyMessageAction
-            words={words}
-            copyable={copyable}
-            messageId={message.id}
-            forkable={forkable}
-            rewind={REWIND_ACTION.REVERT}
-          />
-        ) : null
-      }
-    />
-  );
+  const onlyNotices = holdsOnlyNotices(message);
 
-  if (moving && stretches.every((stretch) => stretch.rows?.length === 0)) return null;
+  const foot =
+    moving || onlyNotices ? null : (
+      <TurnFoot
+        workedFor={workedFor}
+        copy={
+          copyable || (forkable && forkOffered) ? (
+            <CopyMessageAction
+              words={words}
+              copyable={copyable}
+              messageId={message.id}
+              forkable={forkable}
+              rewind={REWIND_ACTION.REVERT}
+            />
+          ) : null
+        }
+      />
+    );
+
+  if ((moving || onlyNotices) && stretches.every((stretch) => stretch.rows?.length === 0))
+    return null;
 
   return stretches.map((stretch, index) => {
     if (stretch.line !== undefined) {
@@ -2434,14 +2439,12 @@ function AgentTranscriptView({
   bringIn,
   boot,
   starting,
-  payerSubscriptionId,
 }: {
   messages: readonly AgentTranscriptMessage[];
   standingCalls?: readonly AgentStandingCall[];
   persistent?: boolean;
   boot?: ReactNode;
   starting?: ReactNode;
-  payerSubscriptionId?: string | undefined;
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
   brief?: AgentBrief | undefined;
   lead?: TranscriptLead;
@@ -2720,7 +2723,7 @@ function AgentTranscriptView({
     });
 
     return (
-      <TranscriptAgentOn agentId={agentId} planId={payerSubscriptionId}>
+      <TranscriptAgent value={agentId}>
         <LiveDoors value={live}>
           <ConnectionNames needed={callsServer}>
             <Conversation
@@ -2832,7 +2835,7 @@ function AgentTranscriptView({
             </Conversation>
           </ConnectionNames>
         </LiveDoors>
-      </TranscriptAgentOn>
+      </TranscriptAgent>
     );
   }
 
@@ -3278,7 +3281,6 @@ function AgentTabView({
                                 origin={origin}
                                 readerId={readerId}
                                 agentId={agent.id}
-                                payerSubscriptionId={transcript.payerSubscriptionId}
                                 taskId={agent.taskId ?? undefined}
                                 replay={replay}
                                 delegation={{

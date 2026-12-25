@@ -683,6 +683,66 @@ test("a turn that stops at a usage limit right after a failover says both", asyn
   );
 });
 
+test("a turn held at a usage limit says so in its dock alone, and its work keeps its place in the transcript", async () => {
+  const resetsAt = Date.now() + 60 * 60_000;
+
+  const held: AgentSummary = {
+    ...AGENT_SUMMARY,
+    status: AGENT_STATUS.RUNNING,
+    turnId: "turn-2",
+    turn: { id: "turn-2", queuedAt: 90_000, status: TURN_STATUS.PAUSED, waitsUntil: resetsAt },
+  };
+
+  const hold = { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt } };
+
+  for (const said of [[], [{ type: "text", text: "Read the tile." }]]) {
+    const turn: AgentTranscriptMessage = {
+      id: "turn-2",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: "step-start" }, ...said, hold],
+      startedAt: 90_000,
+    };
+
+    const tab = await drawnTab([turn], held, [AGENT_STATUS.RUNNING, AGENT_STATUS.RUNNING]);
+    await tab.landRow();
+
+    expect(tab.container.querySelector("[data-usage-limit]")).toBeNull();
+    expect(tab.container.textContent).not.toContain("hit its limit");
+    expect(tab.container.querySelector(".usage-hold-dock")?.textContent).toContain(
+      "Claude at usage limit. Resets ",
+    );
+    expect(tab.container.querySelectorAll('[data-message-id="turn-2"]')).toHaveLength(said.length);
+  }
+});
+
+test("a turn that drew only a notice has no foot, where one that said something keeps its own", async () => {
+  const notice = { type: "data-compacted", data: { tokensBefore: 120_000 } };
+
+  const turn = (id: string, parts: AgentTranscriptMessage["parts"]): AgentTranscriptMessage => ({
+    id,
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts,
+    startedAt: 90_000,
+    finishedAt: 95_000,
+  });
+
+  const tab = await drawnTab([
+    turn("notice-only", [{ type: "step-start" }, notice]),
+    turn("notice-and-words", [notice, { type: "text", text: "Read the tile." }]),
+  ]);
+
+  await tab.landRow();
+
+  const foot = (id: string) =>
+    tab.container.querySelector(`[data-message-id="${id}"] [data-turn-foot]`);
+
+  expect(tab.container.querySelector('[data-message-id="notice-only"]')?.textContent).toContain(
+    "Compacted the conversation",
+  );
+  expect(foot("notice-only")).toBeNull();
+  expect(foot("notice-and-words")).not.toBeNull();
+});
+
 test("a message from another agent draws the reaction this agent gave it", async () => {
   const lineId = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
 
