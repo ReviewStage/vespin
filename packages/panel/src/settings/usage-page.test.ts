@@ -73,6 +73,10 @@ function wordsRead(container: HTMLElement): string {
   return copy.textContent;
 }
 
+function sentence(mark: Element): string {
+  return mark.parentElement === null ? "" : wordsRead(mark.parentElement);
+}
+
 function tokensAnswer(
   from: string,
   to: string,
@@ -432,7 +436,7 @@ test("filters Overview, caption, and Breakdown by provider and resets empty filt
   await vi.waitFor(() => {
     expect(container.textContent).toContain("10K");
     expect(container.querySelector('button[aria-label="Provider: OpenAI"]')).not.toBeNull();
-    expect(container.textContent).toContain("· all providers");
+    expect(wordsRead(container)).toContain("15\nAll providers");
     expect(container.textContent).toContain("GPT 6 Astra");
     expect(container.textContent).not.toContain("Opus 5.5");
   });
@@ -617,7 +621,7 @@ test("shows filtered empty state with one-click reset when a person has no usage
   });
 });
 
-test("formats zero-baseline Est. API value trends in dollars, not microdollars", async () => {
+test("compares each figure with the days before, in its own unit from a zero baseline", async () => {
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
@@ -641,7 +645,10 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
 
         return Promise.resolve({
           status: FAKE_ANSWER.DONE,
-          value: activityAnswer(from, to, userId),
+          value: {
+            ...activityAnswer(from, to, userId),
+            ...(from < "2026-11-01" && { agentsStarted: 20, pullRequestsMerged: 5 }),
+          },
         });
       }
 
@@ -659,13 +666,92 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("~$1.20");
-    expect(wordsRead(container)).toContain("+$1.20 vs 30 days before");
-    expect(container.textContent).toContain("5 h");
-    expect(wordsRead(container)).toContain("+5 h vs 30 days before");
+    expect(wordsRead(container)).toContain("vs 30 days before");
+    expect(wordsRead(container)).toContain("Up to ~$1.20 from ~$0.00");
+    expect(wordsRead(container)).toContain("Up to 5 h from 0 h");
+    expect(wordsRead(container)).toContain("Down 25% to 15 from 20");
   });
 
+  const risen = [...container.querySelectorAll('[data-tone="good"]')];
+  expect(risen.map((mark) => sentence(mark))).toEqual(["Up 40% to 7 from 5"]);
+
+  const neutralUp = [...container.querySelectorAll('[data-tone="neutral"][data-direction="up"]')];
+  expect(neutralUp.map((mark) => sentence(mark))).toEqual([
+    "Up to 60K from 0",
+    "Up to ~$1.20 from ~$0.00",
+    "Up to 5 h from 0 h",
+  ]);
+
+  for (const mark of neutralUp) {
+    expect(mark.querySelector("path")?.getAttribute("d")).toBe("M6 9.5v-7M3 5.5l3-3 3 3");
+  }
+
+  const neutralDown = [
+    ...container.querySelectorAll('[data-tone="neutral"][data-direction="down"]'),
+  ];
+
+  expect(neutralDown.map((mark) => sentence(mark))).toEqual(["Down 25% to 15 from 20"]);
+  expect(neutralDown[0]?.querySelector("path")?.getAttribute("d")).toBe("M6 2.5v7M3 6.5l3 3 3-3");
+
+  const neutralFlat = [
+    ...container.querySelectorAll('[data-tone="neutral"][data-direction="flat"]'),
+  ];
+
+  expect(neutralFlat.map((mark) => sentence(mark))).toEqual(["50%\n24K of 48K input tokens"]);
+  expect(neutralFlat[0]?.querySelector("path")?.getAttribute("d")).toBe("M3 6h6");
+
   expect(container.textContent).not.toContain("1,200,000");
-  expect(wordsRead(container)).not.toContain("+300 vs");
+  expect(wordsRead(container)).not.toContain("+300");
+});
+
+test("an unread activity figure is retried from its own row", async () => {
+  let failing = true;
+
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: tokensAnswer(from, to, userId),
+        });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        return failing
+          ? Promise.reject(new Error("unread"))
+          : Promise.resolve({
+              status: FAKE_ANSWER.DONE,
+              value: activityAnswer(from, to, userId),
+            });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+
+  handState({}, LISTED_ACME);
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace: ACME }))));
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Couldn't load"));
+
+  failing = false;
+
+  const retry = container.querySelector<HTMLButtonElement>(
+    'button[aria-label*="Pull requests merged"]',
+  );
+
+  act(() => retry?.click());
+
+  await vi.waitFor(() => expect(wordsRead(container)).toContain("Pull requests merged7"));
 });
 
 test("switching between members holds the last figures, busy, and flashes no false empty state while loading", async () => {

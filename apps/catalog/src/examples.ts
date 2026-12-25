@@ -25,6 +25,7 @@ import { CAPTION_FIELDS_EXAMPLE } from "./examples/caption-fields";
 import { CARD_PRESSES_EXAMPLE } from "./examples/card-presses";
 import { CARD_STACKS_EXAMPLE } from "./examples/card-stacks";
 import { CARDS_EXAMPLE } from "./examples/cards";
+import { CHANGE_SUMMARIES_EXAMPLE } from "./examples/change-summaries";
 import { CHECK_GLYPHS_EXAMPLE } from "./examples/check-glyphs";
 import { CHECKBOXES_EXAMPLE } from "./examples/checkboxes";
 import { CHIP_POPOVERS_EXAMPLE } from "./examples/chip-popovers";
@@ -252,6 +253,7 @@ export const EXAMPLES: readonly Example[] = [
   COMMAND_DIALOG_EXAMPLE,
   COMMENTS_EXAMPLE,
   COMPLETION_SOUNDS_EXAMPLE,
+  CHANGE_SUMMARIES_EXAMPLE,
   DAILY_BARS_EXAMPLE,
   DATA_TABLE_EXAMPLE,
   DETAIL_PAGE_EXAMPLE,

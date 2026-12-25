@@ -14,7 +14,7 @@ import {
 } from "@repo/features/day-range";
 import { modelLabel } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
+import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -23,17 +23,21 @@ import {
   Button,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
+  ChangeSummary,
   ChoiceBar,
   GAP,
   Inline,
+  type MetricChange,
+  RetryButton,
+  RollingNumber,
+  SETTINGS_SECTION_FRAME,
   SettingsBlock,
   SettingsSection,
-  TrendBadge,
 } from "@repo/ui";
+import { TREND_DIRECTION, trendDirection } from "@repo/ui/admin-format";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
-import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../admin/charts/stat-card.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -80,7 +84,7 @@ const WORDS = {
   TOKENS: "Tokens",
   API_VALUE: "Est. API value",
   API_VALUE_HINT: `Public API list rates · not billed by ${PRODUCT_NAME}`,
-  ALL_PROVIDERS_SCOPE: "all providers",
+  ALL_PROVIDERS_SCOPE: "All providers",
   AGENTS_STARTED: "Coding agents started",
   PULL_REQUESTS_MERGED: "Pull requests merged",
   SANDBOX_HOURS: "Cloud sandbox hours",
@@ -173,153 +177,187 @@ function figuresOf(
   };
 }
 
-function scoped(words: string, scope: string | undefined): string {
-  return scope === undefined ? words : `${words} · ${scope}`;
+interface OverviewMetric {
+  readonly label: string;
+  readonly hint?: string | undefined;
+  readonly moreIsBetter: boolean;
+  readonly ofActivity: boolean;
+  readonly pick: (figures: RangeFigures) => number | null | undefined;
+  readonly format: (amount: number | null) => string;
+  readonly formatMove: (recent: number, prior: number) => string | undefined;
+  readonly note?: ((shown: RangeFigures) => string) | undefined;
 }
 
-function TrendHint({
-  recent,
-  prior,
-  move,
-  range,
-  scope,
-}: {
-  recent: number;
-  prior: number;
-  move?: string | undefined;
-  range: DayRange;
-  scope?: string | undefined;
-}): React.JSX.Element {
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-(--ui-space-8) gap-y-(--ui-space-4)">
-      <TrendBadge recent={recent} prior={prior} text={move} />{" "}
-      <span>{scoped(WORDS.against(rangeLength(range)), scope)}</span>
-    </span>
-  );
+function relativeMove(recent: number, prior: number): string | undefined {
+  return prior === 0 ? undefined : formatPercent(Math.abs((recent - prior) / prior));
 }
 
-function againstPrior(
-  overview: Overview,
-  pick: (figures: RangeFigures) => number | undefined,
-  scope?: string,
-): ReactNode {
-  const recent = pick(overview.shown);
-  const { range, figures } = overview.prior;
-  const prior = figures === undefined ? undefined : pick(figures);
+function pointsMove(recent: number, prior: number): string {
+  const points = Math.abs(recent - prior);
 
-  if (recent === undefined) return scoped(WORDS.UNREAD, scope);
-
-  if (range === undefined) return scoped(WORDS.NO_PRIOR, scope);
-
-  if (prior === undefined) return scoped(WORDS.notCompared(rangeLength(range)), scope);
-
-  return <TrendHint recent={recent} prior={prior} range={range} scope={scope} />;
+  return `${points} ${points === 1 ? "pt" : "pts"}`;
 }
 
-function apiValueHint(overview: Overview): ReactNode {
-  const recent = overview.shown.listPriceMicroUsd;
-
-  if (recent === null) return undefined;
-
-  const { range, figures } = overview.prior;
-  const prior = figures?.listPriceMicroUsd ?? undefined;
-
-  if (range === undefined || prior === undefined) return undefined;
-
-  if (recent === 0 && prior === 0) return undefined;
-
-  const move = prior === 0 ? `+${formatUsd(recent / MICRO_USD_PER_USD)}` : undefined;
-
-  return <TrendHint recent={recent} prior={prior} move={move} range={range} />;
+function cacheHitPercent({ cachedInputTokens, inputTokens }: RangeFigures): number | null {
+  return inputTokens === 0 ? null : Math.round((cachedInputTokens / inputTokens) * 100);
 }
 
-function sandboxHoursHint(overview: Overview): ReactNode {
-  const recent = overview.shown.sandboxMinutes;
-
-  if (recent === undefined) return WORDS.UNREAD;
-
-  const { range, figures } = overview.prior;
-  const prior = figures?.sandboxMinutes;
-
-  if (range === undefined || prior === undefined) return undefined;
-
-  if (recent === 0 && prior === 0) return undefined;
-
-  const move = prior === 0 ? `+${formatSandboxHours(recent)}` : undefined;
-
-  return <TrendHint recent={recent} prior={prior} move={move} range={range} />;
+function shownCount(amount: number | null): string {
+  return amount === null ? WORDS.UNKNOWN : formatCount(amount);
 }
 
-function shownCount(value: number | undefined): string {
-  return value === undefined ? WORDS.UNKNOWN : formatCount(value);
-}
-
-function activityHint(
-  overview: Overview,
-  pick: (figures: RangeFigures) => number | undefined,
-): ReactNode {
-  return againstPrior(
-    overview,
-    pick,
-    overview.providerFiltered ? WORDS.ALL_PROVIDERS_SCOPE : undefined,
-  );
-}
-
-function cacheHitRate({ cachedInputTokens, inputTokens }: RangeFigures): number | null {
-  return inputTokens === 0 ? null : cachedInputTokens / inputTokens;
-}
-
-const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
+const OVERVIEW_METRICS: readonly OverviewMetric[] = [
   {
-    key: "tokens",
-    label: () => WORDS.TOKENS,
-    value: (overview) => formatCompact(overview.shown.tokens),
-    amount: (overview) => overview.shown.tokens,
-    hint: (overview) => againstPrior(overview, (figures) => figures.tokens),
+    label: WORDS.TOKENS,
+    moreIsBetter: false,
+    ofActivity: false,
+    pick: (figures) => figures.tokens,
+    format: (amount) => (amount === null ? WORDS.UNKNOWN : formatCompact(amount)),
+    formatMove: relativeMove,
   },
   {
-    key: "api-value",
-    label: () => WORDS.API_VALUE,
-    value: (overview) => formatEstimatedUsd(overview.shown.listPriceMicroUsd),
-    amount: (overview) => overview.shown.listPriceMicroUsd,
-    hint: apiValueHint,
-    title: () => WORDS.API_VALUE_HINT,
+    label: WORDS.API_VALUE,
+    hint: WORDS.API_VALUE_HINT,
+    moreIsBetter: false,
+    ofActivity: false,
+    pick: (figures) => figures.listPriceMicroUsd,
+    format: formatEstimatedUsd,
+    formatMove: relativeMove,
   },
   {
-    key: "cache",
-    label: () => WORDS.CACHE_HIT,
-    value: ({ shown }) => formatPercent(cacheHitRate(shown)),
-    amount: ({ shown }) => cacheHitRate(shown),
-    hint: ({ shown }) =>
+    label: WORDS.CACHE_HIT,
+    moreIsBetter: true,
+    ofActivity: false,
+    pick: cacheHitPercent,
+    format: (amount) => formatPercent(amount === null ? null : amount / 100),
+    formatMove: pointsMove,
+    note: (shown) =>
       shown.inputTokens === 0
         ? WORDS.NO_INPUT
         : WORDS.cached(shown.cachedInputTokens, shown.inputTokens),
   },
   {
-    key: "agents",
-    label: () => WORDS.AGENTS_STARTED,
-    value: (overview) => shownCount(overview.shown.activity?.agentsStarted),
-    amount: (overview) => overview.shown.activity?.agentsStarted,
-    hint: (overview) => activityHint(overview, (figures) => figures.activity?.agentsStarted),
-    retry: (overview) => overview.retryActivity,
+    label: WORDS.AGENTS_STARTED,
+    moreIsBetter: false,
+    ofActivity: true,
+    pick: (figures) => figures.activity?.agentsStarted,
+    format: shownCount,
+    formatMove: relativeMove,
   },
   {
-    key: "merged",
-    label: () => WORDS.PULL_REQUESTS_MERGED,
-    value: (overview) => shownCount(overview.shown.activity?.pullRequestsMerged),
-    amount: (overview) => overview.shown.activity?.pullRequestsMerged,
-    hint: (overview) => activityHint(overview, (figures) => figures.activity?.pullRequestsMerged),
-    retry: (overview) => overview.retryActivity,
+    label: WORDS.PULL_REQUESTS_MERGED,
+    moreIsBetter: true,
+    ofActivity: true,
+    pick: (figures) => figures.activity?.pullRequestsMerged,
+    format: shownCount,
+    formatMove: relativeMove,
   },
   {
-    key: "sandbox-hours",
-    label: () => WORDS.SANDBOX_HOURS,
-    value: (overview) => formatSandboxHours(overview.shown.sandboxMinutes),
-    amount: (overview) => overview.shown.sandboxMinutes,
-    hint: sandboxHoursHint,
-    title: () => WORDS.SANDBOX_HOURS_HINT,
+    label: WORDS.SANDBOX_HOURS,
+    hint: WORDS.SANDBOX_HOURS_HINT,
+    moreIsBetter: false,
+    ofActivity: false,
+    pick: (figures) => figures.sandboxMinutes,
+    format: (amount) => formatSandboxHours(amount ?? undefined),
+    formatMove: relativeMove,
   },
 ];
+
+interface WordsAround {
+  readonly before: string;
+  readonly after: string;
+}
+
+function wordsAround(
+  { format, formatMove }: OverviewMetric,
+  recent: number | null | undefined,
+  prior: number | null | undefined,
+): WordsAround {
+  if (recent == null || prior == null) return { before: "", after: "" };
+
+  const direction = trendDirection({ recent, prior });
+
+  if (direction === TREND_DIRECTION.FLAT) return { before: "Flat at ", after: "" };
+
+  const move = formatMove(recent, prior);
+  const way = direction === TREND_DIRECTION.UP ? "Up" : "Down";
+
+  return {
+    before: `${way}${move === undefined ? "" : ` ${move}`} to `,
+    after: ` from ${format(prior)}`,
+  };
+}
+
+function changeTone(
+  { moreIsBetter }: OverviewMetric,
+  recent: number | null | undefined,
+  prior: number | null | undefined,
+): MetricChange["tone"] {
+  if (!moreIsBetter || recent == null || prior == null || recent === prior) return "neutral";
+
+  return recent > prior ? "good" : "bad";
+}
+
+function changeDirection(
+  recent: number | null | undefined,
+  prior: number | null | undefined,
+): MetricChange["direction"] {
+  if (recent == null || prior == null) return TREND_DIRECTION.FLAT;
+
+  return trendDirection({ recent, prior });
+}
+
+function metricChange(metric: OverviewMetric, overview: Overview | undefined): MetricChange {
+  const { label, hint, pick } = metric;
+
+  if (overview === undefined) return { label, hint, change: undefined };
+
+  const { shown, prior: before, providerFiltered, retryActivity } = overview;
+  const recent = pick(shown);
+  const prior = before.figures === undefined ? undefined : pick(before.figures);
+
+  const notes = [
+    recent === undefined ? WORDS.UNREAD : metric.note?.(shown),
+    recent !== undefined &&
+    prior === undefined &&
+    before.range !== undefined &&
+    before.figures !== undefined
+      ? WORDS.notCompared(rangeLength(before.range))
+      : undefined,
+    metric.ofActivity && providerFiltered ? WORDS.ALL_PROVIDERS_SCOPE : undefined,
+  ].filter((note) => note !== undefined);
+
+  const value = metric.format(recent ?? null);
+  const { before: lead, after } = wordsAround(metric, recent, prior);
+  const rest = notes.length === 0 ? after : `${after}\n${notes.join(" · ")}`;
+
+  return {
+    label,
+    hint,
+    change: (
+      <>
+        {lead}
+        {recent == null ? value : <RollingNumber value={recent} text={value} />}
+        {rest}
+      </>
+    ),
+    changeTitle: `${lead}${value}${rest}`,
+    tone: changeTone(metric, recent, prior),
+    direction: changeDirection(recent, prior),
+    action:
+      metric.ofActivity && retryActivity !== undefined ? (
+        <RetryButton name={label} onRetry={retryActivity} />
+      ) : undefined,
+  };
+}
+
+function comparisonWords({ range, figures }: PriorFigures): string {
+  if (range === undefined) return WORDS.NO_PRIOR;
+
+  return figures === undefined
+    ? WORDS.notCompared(rangeLength(range))
+    : WORDS.against(rangeLength(range));
+}
 
 function useLastSettled(overview: Overview | undefined): Overview | undefined {
   const last = useRef(overview);
@@ -329,26 +367,30 @@ function useLastSettled(overview: Overview | undefined): Overview | undefined {
   return last.current;
 }
 
-function OverviewTiles({
+function OverviewSummary({
+  range,
   overview,
-  action,
 }: {
+  range: DayRange;
   overview: Overview | undefined;
-  action: ReactNode;
 }): React.JSX.Element {
   const shown = useLastSettled(overview);
 
   return (
-    <AdminSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)} action={action}>
-      <div
-        className="transition-opacity aria-busy:opacity-disabled"
-        aria-busy={overview === undefined && shown !== undefined}
-      >
-        <ReplayPrivate>
-          <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={shown} />
-        </ReplayPrivate>
-      </div>
-    </AdminSection>
+    <div
+      className="transition-opacity aria-busy:opacity-disabled"
+      aria-busy={overview === undefined && shown !== undefined}
+    >
+      <ReplayPrivate>
+        <ChangeSummary
+          className="max-w-none"
+          period={
+            shown === undefined ? WORDS.against(rangeLength(range)) : comparisonWords(shown.prior)
+          }
+          changes={OVERVIEW_METRICS.map((metric) => metricChange(metric, shown))}
+        />
+      </ReplayPrivate>
+    </div>
   );
 }
 
@@ -637,7 +679,7 @@ function useOverview(
     : undefined;
 }
 
-function MemberTiles({
+function MemberSummary({
   workspaceId,
   range,
   answer,
@@ -652,11 +694,7 @@ function MemberTiles({
 }): React.JSX.Element {
   const overview = useOverview(workspaceId, range, answer, manages, userId, undefined);
 
-  return (
-    <ReplayPrivate>
-      <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
-    </ReplayPrivate>
-  );
+  return <OverviewSummary range={range} overview={overview} />;
 }
 
 function OverviewControls({
@@ -713,10 +751,13 @@ export function UsageOverview({
 
   return (
     <>
-      <OverviewTiles
-        overview={overview}
+      <SettingsSection
+        {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
         action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
-      />
+        frame={SETTINGS_SECTION_FRAME.NONE}
+      >
+        <OverviewSummary range={range} overview={overview} />
+      </SettingsSection>
       <TokensByDay
         answer={answer}
         member={member}
@@ -743,7 +784,7 @@ export function MemberUsage({
 
   if (tokens.data !== undefined) {
     return (
-      <MemberTiles
+      <MemberSummary
         workspaceId={workspaceId}
         range={range}
         answer={tokens.data}
@@ -764,5 +805,5 @@ export function MemberUsage({
     );
   }
 
-  return <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={undefined} />;
+  return <OverviewSummary range={range} overview={undefined} />;
 }

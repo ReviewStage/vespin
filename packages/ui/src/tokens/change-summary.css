@@ -1,0 +1,32 @@
+[data-ui-profile] {
+  --ui-cs-card: var(--ui-color-surface);
+  --ui-cs-ink: var(--ui-color-text);
+  --ui-cs-text: var(--ui-color-text-muted);
+  --ui-cs-muted: var(--ui-color-text-soft);
+  --ui-cs-line: var(--ui-color-border);
+  --ui-cs-hover: color-mix(in srgb, var(--ui-color-text) 2%, transparent);
+  --ui-cs-good: var(--ui-color-complete);
+  --ui-cs-good-tint: var(--ui-color-complete-tint);
+  --ui-cs-bad: var(--ui-color-danger-text);
+  --ui-cs-bad-tint: var(--ui-color-danger-tint);
+  --ui-cs-neutral: var(--ui-color-text-soft);
+  --ui-cs-neutral-tint: var(--ui-color-fill-hover);
+  --ui-cs-hairline: 0.5px;
+  --ui-cs-shadow:
+    0 0 0 var(--ui-cs-hairline) var(--ui-color-border),
+    0 1px 2px color-mix(in srgb, var(--ui-color-shadow-soft) 60%, transparent);
+  --ui-cs-ease: var(--ui-motion-roll);
+  --ui-cs-duration-in: 520ms;
+  --ui-cs-duration-hover: var(--ui-duration-quick);
+  --ui-cs-radius: var(--ui-radius-10);
+  --ui-cs-mark-radius: calc(var(--ui-radius-6) - 1px);
+  --ui-cs-inset: var(--ui-space-16);
+  --ui-cs-inset-narrow: calc(var(--ui-space-16) - var(--ui-space-2));
+  --ui-cs-head-height: calc(var(--ui-space-40) + var(--ui-space-4));
+  --ui-cs-row-height: var(--ui-space-48);
+  --ui-cs-row-height-touch: calc(var(--ui-space-48) + var(--ui-space-4));
+  --ui-cs-size: 13px;
+  --ui-cs-leading: var(--ui-space-20);
+  --ui-cs-size-small: 12px;
+  --ui-cs-leading-small: var(--ui-space-16);
+}
