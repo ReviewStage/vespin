@@ -11,7 +11,7 @@ import {
 import { TUNNEL_CLOSE, TUNNEL_FRAME } from "@repo/features/sandbox-tunnel-wire";
 import { GATEWAY_CLIENT_ROLE, GATEWAY_METHOD } from "@repo/gateway";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Duration, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Deferred, Duration, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { composeMirrors } from "./compose-mirrors.js";
 import { mirrorMatchInProcess } from "./mirror-match-remote.js";
@@ -197,5 +197,62 @@ it.effect("a closed mirror's hashes are dropped, and its root matches again from
     yield* openedAndClosed;
 
     expect(matches).toEqual([[], ["file.txt"]]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a reset closes an open mirror's tunnel", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fileSystem.makeTempDirectoryScoped();
+    const agentId = randomUUID();
+    yield* fileSystem.makeDirectory(path.join(folder, agentId, "repository", ".git"), {
+      recursive: true,
+    });
+    const opened = yield* Deferred.make<void>();
+    let open = false;
+
+    const mirrors = yield* composeMirrors({
+      kernel: {
+        hostedServiceBaseUrl: "https://app.test",
+        emit: () => undefined,
+        runMode: { sendsNetwork: true },
+      },
+      account: { credential: fixedBearer("token-fixture") },
+      openSocket: () =>
+        Effect.gen(function* () {
+          open = true;
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              open = false;
+            }),
+          );
+          yield* Deferred.succeed(opened, undefined);
+
+          return { socket: { arrivals: Stream.never, send: () => Effect.void } };
+        }),
+      platform: {
+        folder,
+        prefetchScript: SCRIPT_FAILS,
+        worktreeScript: SCRIPT_FAILS,
+        listScript: SCRIPT_FAILS,
+        removeScript: SCRIPT_FAILS,
+      },
+      agentListed: () => ({ repository: null }),
+      listDrawn: () => true,
+      listings: Effect.succeed(Stream.never),
+      recordProductEvent: () => undefined,
+    });
+
+    yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE](
+      { agentId },
+      { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
+    );
+    yield* Deferred.await(opened);
+    expect(open).toBe(true);
+
+    yield* mirrors.reset;
+
+    expect(open).toBe(false);
   }).pipe(Effect.provide(NodeServices.layer)),
 );

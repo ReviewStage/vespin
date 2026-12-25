@@ -302,7 +302,7 @@ const scripted = (step: MirrorStep, script: string, within: Duration.Duration) =
 export function composeMirrors(
   dependencies: MirrorsDependencies,
 ): Effect.Effect<
-  Composer & { readonly methods: MirrorMethods },
+  Composer & { readonly methods: MirrorMethods; readonly reset: Effect.Effect<void> },
   never,
   Scope.Scope | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > {
@@ -851,6 +851,15 @@ export function composeMirrors(
       yield* Effect.forkScoped(leftoversChecked);
     });
 
-    return { methods, lifetime };
+    const reset = Effect.gen(function* () {
+      const ended = [...mirrors.values()];
+      mirrors.clear();
+      yield* FiberMap.clear(fibers);
+
+      for (const mirror of ended) yield* Deferred.fail(mirror.made, new MirrorGone());
+      yield* told;
+    });
+
+    return { methods, lifetime, reset };
   });
 }
