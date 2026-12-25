@@ -6,6 +6,7 @@ import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentRepository } from "../schemas/agent-repository.js";
 import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import { usageChargeTable } from "../schemas/usage-charge.js";
 import {
@@ -16,6 +17,7 @@ import {
 } from "../usage-vocabulary.js";
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
+import { JOINS_PRIMARY_REPOSITORY, PRIMARY_REPOSITORY } from "./primary-repository.js";
 
 const WRITE_CHUNK = 1000;
 
@@ -314,7 +316,7 @@ const findRepositoryTotals = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
-          repository: agentTable.repository,
+          repository: agentRepository.repository,
           amountMicroUsd: SUMMED,
           sessions: COUNTED,
           billedMinutes: MINUTES,
@@ -328,8 +330,9 @@ const findRepositoryTotals = SqlSchema.findAll({
             eq(agentTable.organizationId, usageChargeTable.organizationId),
           ),
         )
+        .leftJoin(agentRepository, JOINS_PRIMARY_REPOSITORY)
         .where(inMemberMonth(month))
-        .groupBy(agentTable.repository)
+        .groupBy(agentRepository.repository)
         .orderBy(desc(SUMMED)),
     ),
 });
@@ -344,7 +347,7 @@ const findAgentTotals = SqlSchema.findAll({
           agentId: agentTable.id,
           title: agentTable.title,
           taskId: agentTable.taskId,
-          repository: agentTable.repository,
+          repository: PRIMARY_REPOSITORY,
           userId: agentTable.userId,
           amountMicroUsd: SUMMED,
           sessions: COUNTED,

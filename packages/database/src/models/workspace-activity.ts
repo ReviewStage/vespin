@@ -5,8 +5,10 @@ import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
+import { agentRepository } from "../schemas/agent-repository.js";
 import { PULL_REQUEST_IDENTITY, PULL_REQUEST_MERGED_AT_MS } from "./agent-pull-requests.js";
 import type { AgentStoreEffect } from "./agent-store.js";
+import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
 
 const MonthSchema = Schema.Struct({
   organizationId: Schema.String,
@@ -66,10 +68,11 @@ const findStarted = SqlSchema.findAll({
       db
         .select({
           userId: agentTable.userId,
-          repository: agentTable.repository,
+          repository: agentRepository.repository,
           agents: count(),
         })
         .from(agentTable)
+        .leftJoin(agentRepository, JOINS_PRIMARY_REPOSITORY)
         .where(
           and(
             ofWorkspace(organizationId, member),
@@ -78,7 +81,7 @@ const findStarted = SqlSchema.findAll({
             lt(agentTable.createdAt, to),
           ),
         )
-        .groupBy(agentTable.userId, agentTable.repository),
+        .groupBy(agentTable.userId, agentRepository.repository),
     ),
 });
 
