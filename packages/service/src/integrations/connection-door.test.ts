@@ -10,7 +10,7 @@ import {
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
-import { answerApproval, listPendingApprovals } from "@repo/database/models/agent-approvals";
+import { answerApproval } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { allowManagerServers } from "@repo/database/models/manager-member-store";
@@ -28,6 +28,7 @@ import {
   joinWorkspace,
   openRunningTurn,
   openWorkspace,
+  pendingApprovalsOf,
   startTask,
 } from "@repo/database/testing";
 import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
@@ -504,10 +505,10 @@ function declaredElicitation(call: GoogleCall | undefined): boolean {
 
 const ASK_TRIES = 30;
 
-function askedOf(member: { readonly userId: string; readonly agentId: string }) {
+function askedOf(member: { readonly agentId: string }) {
   return Effect.gen(function* () {
     for (let tries = 0; tries < ASK_TRIES; tries += 1) {
-      const asked = yield* listPendingApprovals(member.userId, member.agentId);
+      const asked = yield* pendingApprovalsOf(member.agentId);
 
       if (asked.length > 0) return asked;
       yield* TestClock.adjust(Duration.seconds(1));
@@ -867,7 +868,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.deepEqual(yield* Fiber.join(called), Result.succeed(THREAD));
         assert.equal(calls.length, 1);
         assert.ok(!declaredElicitation(calls[0]));
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        assert.deepEqual(yield* pendingApprovalsOf(member.agentId), []);
       }),
   );
 
@@ -924,7 +925,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.ok(Result.isFailure(answered));
         assert.match(answered.failure.error, /^Not run: Gmail asked the member to confirm/);
         assert.equal(calls.length, 1);
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        assert.deepEqual(yield* pendingApprovalsOf(member.agentId), []);
       }),
   );
 });

@@ -29,8 +29,9 @@ import {
   type AgentPlace,
   type AgentStarted,
   createAgent,
+  listAgentLines,
   listAgents,
-  listPublishedAgents,
+  listPublishedAgentsById,
   type NewAgent,
   readAgent,
   readAgentBriefSizeOfConversation,
@@ -161,18 +162,20 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         yield* openedPullRequest(userId, agent.id, PULL_REQUEST, "acme/web", "agent/invitations");
         yield* updateAgentBranch(userId, theirs.id, "agent/invitations");
         yield* openedPullRequest(userId, theirs.id, PULL_REQUEST, "acme/web", "agent/invitations");
-        const standing = { ...listedLine(agent), branch: "agent/invitations" };
-        assert.deepEqual(yield* listPublishedAgents(userId, [taskId, other.taskId]), [
+        const standing = { ...agent, branch: "agent/invitations" };
+        assert.deepEqual(yield* listAgentLines(userId, taskId), [listedLine(standing)]);
+        assert.deepEqual(yield* listAgentLines(userId, other.taskId), []);
+        assert.deepEqual(yield* listPublishedAgentsById(userId, [agent.id, theirs.id]), [
           { agent: standing, published: PULL_REQUEST, pullRequests: [PULL_REQUEST] },
         ]);
-        assert.deepEqual(yield* listPublishedAgents(other.userId, [other.taskId]), [
-          { agent: listedLine(theirs), published: null, pullRequests: [] },
+        assert.deepEqual(yield* listPublishedAgentsById(other.userId, [theirs.id]), [
+          { agent: theirs, published: null, pullRequests: [] },
         ]);
 
         yield* updateAgentBranch(userId, agent.id, "agent/next");
-        assert.deepEqual(yield* listPublishedAgents(userId, [taskId]), [
+        assert.deepEqual(yield* listPublishedAgentsById(userId, [agent.id]), [
           {
-            agent: { ...listedLine(agent), branch: "agent/next" },
+            agent: { ...agent, branch: "agent/next" },
             published: null,
             pullRequests: [PULL_REQUEST],
           },
@@ -207,8 +210,9 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         assert.equal(agent.userId, starter);
 
         assert.deepEqual(yield* listAgents(teammate, task.id), [agent]);
-        assert.deepEqual(yield* listPublishedAgents(teammate, [task.id]), [
-          { agent: listedLine(agent), published: null, pullRequests: [] },
+        assert.deepEqual(yield* listAgentLines(teammate, task.id), [listedLine(agent)]);
+        assert.deepEqual(yield* listPublishedAgentsById(teammate, [agent.id]), [
+          { agent, published: null, pullRequests: [] },
         ]);
         assert.deepEqual(yield* readAgent(teammate, agent.id), Option.some(agent));
         assert.deepEqual(
@@ -253,7 +257,8 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         assert.equal(found(yield* createAgent(starter, asked)).id, agent.id);
 
         assert.deepEqual(yield* listAgents(stranger, task.id), []);
-        assert.deepEqual(yield* listPublishedAgents(stranger, [task.id]), []);
+        assert.deepEqual(yield* listAgentLines(stranger, task.id), []);
+        assert.deepEqual(yield* listPublishedAgentsById(stranger, [agent.id]), []);
         assert.deepEqual(yield* readAgent(stranger, agent.id), Option.none());
         assert.deepEqual(
           yield* readAgentOfConversation(stranger, agent.conversationId),
