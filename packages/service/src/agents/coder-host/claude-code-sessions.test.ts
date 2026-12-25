@@ -3967,7 +3967,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
   const pausedADay = Effect.gen(function* () {
     yield* Database.use((db) =>
-      db.update(agentSandboxTable).set({ state: AGENT_SANDBOX_STATE.RELEASED }),
+      db
+        .update(agentSandboxTable)
+        .set({ state: AGENT_SANDBOX_STATE.RELEASED })
+        .where(eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE)),
     );
 
     const placed = runnerSandboxApi({
@@ -4228,9 +4231,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* TestClock.adjust(Duration.minutes(7));
         yield* at.swept;
         yield* at.openedElsewhere;
+
         const deadlines = [...at.placed.memory.state.sandboxes.values()].map(
           (each) => each.expiresAt,
         );
+
         yield* TestClock.adjust(Duration.days(3));
         yield* at.swept;
 
