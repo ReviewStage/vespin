@@ -311,6 +311,7 @@ import { PrivateLock } from "./private-name.js";
 import { usePlaceSkills } from "./repository-skills.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
+import { SlackUnsentLine } from "./slack-unsent-line.js";
 import { useFeedTitle } from "./stored-title.js";
 import {
   AgentPlaceMentions,
@@ -1846,6 +1847,14 @@ function ThreadMessageLine({
       actions={actions}
       under={
         <>
+          <SlackUnsentLine
+            message={message}
+            manager={{
+              agentId: thread.agentId,
+              name: manager === undefined ? thread.root.authorName : agentName(manager, models),
+            }}
+            readerId={readerId}
+          />
           <ChatMessageAsk messageId={message.id} />
           <ChatReactions
             message={message}

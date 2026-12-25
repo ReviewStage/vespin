@@ -53,7 +53,7 @@ import {
   useSignedInAccountId,
   useSlackConfigTokenForm,
 } from "./slack-config-token.js";
-import { ConnectButton, useSlackConnect } from "./workspace-integrations.js";
+import { type Connect, ConnectButton, useSlackConnect } from "./workspace-integrations.js";
 
 const WORDS = {
   ...SLACK_MANAGER_APP_WORDS,
@@ -188,11 +188,13 @@ function useRenameDialog({
   };
 }
 
-function ConnectSlackRow({ workspaceId }: { workspaceId: string }): React.JSX.Element {
-  const workspace = useAppStateSlice(selectWorkspaces)?.find(({ id }) => id === workspaceId);
-  const manages = workspace !== undefined && managesWorkspace(workspace);
-  const installing = useSlackConnect(workspaceId);
-
+function ConnectSlackRow({
+  manages,
+  installing,
+}: {
+  manages: boolean;
+  installing: Connect;
+}): React.JSX.Element {
   return (
     <SettingsRow
       leading={SLACK_MARK}
@@ -251,17 +253,10 @@ function TokenRow({
   );
 }
 
-export function ManagerSlackAppRow({
-  workspaceId,
-  agentId,
-}: {
-  workspaceId: string;
-  agentId: string;
-}): React.JSX.Element | null {
+export function useManagerSlackSetup(workspaceId: string, agentId: string) {
   const client = useQueryClient();
   const key = listQueryKey(workspaceId);
   const [problem, setProblem] = useState<string>();
-  const [typed, setTyped] = useState<string>();
   const [tokenRefusal, setTokenRefusal] = useState<SlackTokenFailure>();
   const [ownAppAsked, setOwnAppAsked] = useState<string>();
 
@@ -323,18 +318,8 @@ export function ManagerSlackAppRow({
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
 
-  const openLink = useOpenLink();
-
-  const failed = readFailed(read);
   const standing = slackManagerAppStandingOf(read.data, agentId);
   const installed = standing?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
-
-  const rename = useRenameDialog({
-    workspaceId,
-    agentId,
-    handle: standing?.handle,
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
-  });
 
   useEffect(() => {
     if (installed) return;
@@ -348,6 +333,76 @@ export function ManagerSlackAppRow({
     return () => window.removeEventListener("focus", refetchOnFocus);
   }, [client, installed, workspaceId]);
 
+  const workspace = useAppStateSlice(selectWorkspaces)?.find(({ id }) => id === workspaceId);
+  const manages = workspace !== undefined && managesWorkspace(workspace);
+  const connectingWorkspace = useSlackConnect(workspaceId);
+
+  const install = (handle: string | undefined) => {
+    setProblem(undefined);
+    installing.mutate(handle);
+  };
+
+  const begin = () => {
+    setOwnAppAsked(agentId);
+
+    if (standing?.state === SLACK_MANAGER_APP_ROW_STATE.CREATED) install(undefined);
+    else if (slack !== undefined && slack.team === undefined && manages) {
+      connectingWorkspace.connect();
+    }
+  };
+
+  return {
+    workspaceId,
+    agentId,
+    slack,
+    standing,
+    installed,
+    manages,
+    connectingWorkspace,
+    ownAppAsked: ownAppAsked === agentId,
+    tokensMissing: slackConfigTokenMissing(tokenRead.data),
+    tokenRefusal,
+    tokensSaved: () => settle(undefined, undefined),
+    installing,
+    install,
+    begin,
+    problem,
+    clearProblem: () => setProblem(undefined),
+    read,
+    reread: () => client.invalidateQueries({ queryKey: key }),
+  };
+}
+
+export type ManagerSlackSetup = ReturnType<typeof useManagerSlackSetup>;
+
+export function ManagerSlackAppRow({
+  workspaceId,
+  agentId,
+}: {
+  workspaceId: string;
+  agentId: string;
+}): React.JSX.Element | null {
+  return <ManagerSlackSetupRow setup={useManagerSlackSetup(workspaceId, agentId)} />;
+}
+
+export function ManagerSlackSetupRow({
+  setup,
+}: {
+  setup: ManagerSlackSetup;
+}): React.JSX.Element | null {
+  const { workspaceId, agentId, slack, standing, installed, installing, problem, read } = setup;
+  const { tokenRefusal, install, clearProblem } = setup;
+  const [typed, setTyped] = useState<string>();
+  const openLink = useOpenLink();
+  const failed = readFailed(read);
+
+  const rename = useRenameDialog({
+    workspaceId,
+    agentId,
+    handle: standing?.handle,
+    onSettled: setup.reread,
+  });
+
   if (slack?.configured === false) return null;
 
   if (!failed && standing === undefined) return null;
@@ -357,14 +412,12 @@ export function ManagerSlackAppRow({
   if (unmade && slack === undefined) return null;
 
   if (unmade && slack?.team === undefined) {
-    return <ConnectSlackRow workspaceId={workspaceId} />;
+    return <ConnectSlackRow manages={setup.manages} installing={setup.connectingWorkspace} />;
   }
 
-  if (unmade && ownAppAsked !== agentId) {
-    return <OwnAppRow onOwnApp={() => setOwnAppAsked(agentId)} />;
-  }
+  if (unmade && !setup.ownAppAsked) return <OwnAppRow onOwnApp={setup.begin} />;
 
-  const tokenMissing = unmade && slackConfigTokenMissing(tokenRead.data);
+  const tokenMissing = unmade && setup.tokensMissing;
 
   const team = slack?.team;
 
@@ -374,15 +427,10 @@ export function ManagerSlackAppRow({
         workspaceId={workspaceId}
         teamName={team.name}
         refused={tokenRefusal === SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED}
-        onSaved={() => settle(undefined, undefined)}
+        onSaved={setup.tokensSaved}
       />
     );
   }
-
-  const install = (handle: string | undefined) => () => {
-    setProblem(undefined);
-    installing.mutate(handle);
-  };
 
   const shown = failed ? WORDS.READ_FAILED : problem;
   const prefilled = standing?.defaultHandle ?? standing?.title ?? "";
@@ -394,7 +442,7 @@ export function ManagerSlackAppRow({
 
   const change = (next: string) => {
     setTyped(next);
-    setProblem(undefined);
+    clearProblem();
   };
 
   const handleWords = clash === undefined ? WORDS.HANDLE_HINT : slackHandleClashWords(clash);
@@ -417,7 +465,7 @@ export function ManagerSlackAppRow({
             label: WORDS.RENAME,
             icon: <PencilIcon />,
             onSelect: () => {
-              setProblem(undefined);
+              clearProblem();
               rename.ask();
             },
           },
@@ -440,7 +488,7 @@ export function ManagerSlackAppRow({
           label: WORDS.REINSTALL,
           icon: <RefreshCwIcon />,
           disabled: installing.isPending,
-          onSelect: install(undefined),
+          onSelect: () => install(undefined),
         },
       ]
     : [];
@@ -466,7 +514,7 @@ export function ManagerSlackAppRow({
         busy={installing.isPending}
         busyLabel={WORDS.OPENING}
         disabled={handle.trim() === ""}
-        onClick={install(typed)}
+        onClick={() => install(typed)}
       >
         {WORDS.CREATE}
       </Button>
@@ -476,7 +524,7 @@ export function ManagerSlackAppRow({
       variant={BUTTON_VARIANT.OUTLINE}
       busy={installing.isPending}
       busyLabel={WORDS.OPENING}
-      onClick={install(undefined)}
+      onClick={() => install(undefined)}
     >
       {WORDS.INSTALL}
     </Button>

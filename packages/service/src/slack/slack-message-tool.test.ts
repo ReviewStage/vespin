@@ -13,6 +13,7 @@ import {
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -21,6 +22,7 @@ import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { SLACK_UNSENT } from "@repo/features/manager-chat-live";
 import {
   RECORDING_MARK_KIND,
   type RecordingComparisonWire,
@@ -235,6 +237,33 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
         assert.deepEqual(kept.onChat, kind === AGENT_KIND.MANAGER ? kept.ids : []);
         assert.equal(kept.lines.length, kind === AGENT_KIND.MANAGER ? 1 : 0);
       }),
+  );
+
+  it.effect("a Manager with no Slack app keeps its unsent message and file in its chat, once", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.MANAGER);
+      const store = memoryBlobStore();
+
+      const send = runSendSlackMessage(
+        { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+        unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
+        recordingSandbox(store, mp4Bytes(4, 3)),
+      ).pipe(Effect.provideService(SlackBot, slackBotOver(undefined)), Effect.provide(store.layer));
+
+      expect(yield* send).toMatchObject({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: expect.stringContaining("stands in your chat"),
+      });
+      yield* send;
+
+      const said = yield* (yield* Database)
+        .select({ text: inboxMessage.text, slackUnsent: inboxMessage.slackUnsent })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.agentId, agent.id));
+
+      expect(said).toEqual([{ text: "Here it is.", slackUnsent: SLACK_UNSENT.MANAGER }]);
+      expect((yield* keptIn(agent)).onChat).toHaveLength(1);
+    }),
   );
 
   it.effect("a video Vespin cannot play inline is still shared to Slack, and kept nowhere", () =>

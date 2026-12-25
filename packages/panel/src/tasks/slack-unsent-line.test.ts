@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+
+import { AGENT_KIND, AGENT_STATUS } from "@repo/features/agent-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+  SLACK_UNSENT,
+} from "@repo/features/manager-chat-live";
+import {
+  SLACK_MANAGER_APP_ROW_STATE,
+  type SlackManagerAppRowState,
+} from "@repo/features/slack-manager-app-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { taskListFollowing } from "@repo/host/task-list-following";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { fakeActPort } from "../testing/app-bridge.js";
+import { handState } from "../testing/app-state.js";
+import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { listedAgent } from "../testing/tasks-control.js";
+import { SlackUnsentLine } from "./slack-unsent-line.js";
+
+const MANAGER = listedAgent({
+  id: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+  taskId: null,
+  kind: AGENT_KIND.MANAGER,
+  model: "anthropic/claude-opus-5.6",
+  effort: "medium",
+  title: "Release manager",
+  createdAt: 1,
+  status: AGENT_STATUS.COMPLETED,
+  turnId: null,
+});
+
+const READER = "user-dana";
+
+const BY_MANAGER: ManagerChatLiveMessage = {
+  id: "00000001",
+  seq: 1,
+  clientKey: "key-00000001",
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Release manager",
+  text: "The release is out.",
+  attachments: [],
+  threadRoot: null,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: 1,
+  editedAt: null,
+  slackUnsent: SLACK_UNSENT.MANAGER,
+};
+
+const BY_READER: ManagerChatLiveMessage = {
+  ...BY_MANAGER,
+  authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+  authorUserId: READER,
+  authorName: "Dana",
+  slackUnsent: SLACK_UNSENT.MEMBER,
+};
+
+let root: Root | undefined;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.innerHTML = "";
+});
+
+function mountLine(
+  message: ManagerChatLiveMessage,
+  { app, connected }: { app: SlackManagerAppRowState; connected: boolean },
+) {
+  const connect = vi.fn(() => Promise.resolve(undefined));
+
+  const reads = {
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: vi.fn(() => Promise.resolve({ saved: true })),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: vi.fn(() =>
+      Promise.resolve({
+        managers: [{ agentId: MANAGER.id, title: "Release manager", state: app }],
+      }),
+    ),
+    [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: vi.fn(() => Promise.resolve({ connected })),
+  };
+
+  fakeActPort({ ...reads, [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect });
+  handState(
+    {},
+    {
+      [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
+        [MANAGER.workspaceId]: {
+          rows: {
+            linear: { configured: false, organizations: [] },
+            slack: { configured: true, team: { id: "T0ACME", name: "Acme" } },
+            sentry: { configured: false, installations: [] },
+          },
+        },
+      },
+    },
+  );
+
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [MANAGER] });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(TaskListCollectionsProvider, {
+          collections: following.collections,
+          children: createElement(SlackUnsentLine, {
+            message,
+            manager: { agentId: MANAGER.id, name: "Release manager" },
+            readerId: READER,
+          }),
+        }),
+      ),
+    ),
+  );
+
+  return { container, connect, reads };
+}
+
+async function pressConnect(container: HTMLElement): Promise<void> {
+  const button = await vi.waitFor(() => {
+    const found = container.querySelector("button");
+    expect(found?.textContent).toContain("Connect");
+
+    return found;
+  });
+
+  await act(async () => button?.click());
+}
+
+const { NONE, INSTALLED } = SLACK_MANAGER_APP_ROW_STATE;
+
+test("a Manager's unsent message offers its Slack setup in place", async () => {
+  const { container } = mountLine(BY_MANAGER, { app: NONE, connected: true });
+
+  await pressConnect(container);
+
+  expect(container.textContent).toContain(
+    "Not sent to Slack. Connect Release manager so it can post there.",
+  );
+  expect(document.querySelector("dialog, [role=dialog]")?.textContent).toContain(
+    "Connect Release manager to Slack",
+  );
+});
+
+test("a member's unsent reply opens Your Slack from its line", async () => {
+  const { container, connect } = mountLine(BY_READER, { app: INSTALLED, connected: false });
+
+  await pressConnect(container);
+
+  expect(connect).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ["a Manager whose app is installed", BY_MANAGER, { app: INSTALLED, connected: false }],
+  ["a member who connected since", BY_READER, { app: NONE, connected: true }],
+  [
+    "another member's reply",
+    { ...BY_READER, authorUserId: "user-sam" },
+    { app: NONE, connected: false },
+  ],
+])("no line stands under %s", async (_, message, standing) => {
+  const { container } = mountLine(message, standing);
+
+  await settleQueries();
+
+  expect(container.textContent).toBe("");
+});
