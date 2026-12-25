@@ -39,7 +39,10 @@ export const CONNECT_APP: Readonly<Record<ConnectAgent, ConnectApp>> = {
     name: CONNECT_APP_NAME[CONNECT_AGENT.CLAUDE],
     mark: <ProviderMark provider={MARK_PROVIDER.CLAUDE} />,
   },
-  [CONNECT_AGENT.CHATGPT]: { name: CONNECT_APP_NAME[CONNECT_AGENT.CHATGPT] },
+  [CONNECT_AGENT.CHATGPT]: {
+    name: CONNECT_APP_NAME[CONNECT_AGENT.CHATGPT],
+    mark: <HarnessMark provider={MODEL_PROVIDER.OPENAI} />,
+  },
   [CONNECT_AGENT.OTHER]: { name: CONNECT_APP_NAME[CONNECT_AGENT.OTHER] },
 };
 
