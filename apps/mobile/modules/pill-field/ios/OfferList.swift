@@ -54,6 +54,7 @@ struct OfferRowData: Decodable, Equatable {
   let opens: Bool
   let mark: OfferMarkData
   let owner: OfferMarkData?
+  let heard: String?
   let leading: Bool?
 }
 
@@ -428,6 +429,7 @@ struct OfferListView: View {
     .listRowSeparator(.hidden)
     .listRowBackground(model.chosen == flat ? offerColor(tree.inks.selected) : Color.clear)
     .accessibilityLabel(item.title)
+    .accessibilityValue(item.heard ?? "")
   }
 }
 

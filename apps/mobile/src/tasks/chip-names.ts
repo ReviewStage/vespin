@@ -49,7 +49,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { useMemberMachines } from "../member-machines.js";
-import { useMemberFaces } from "../member-pictures.js";
+import { useHeldMembers, useMemberFaces } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useLinkWorkspaceId } from "./link-workspace.js";
 import { useAgentRow, useTaskRow } from "./task-windows.js";
@@ -111,6 +111,7 @@ function useNamedMachine(machineId: string | undefined): MachineNamed {
   const router = useRouter();
   const workspaceId = useLinkWorkspaceId();
   const machines = useMemberMachines(machineId === undefined ? undefined : workspaceId);
+  useHeldMembers(machineId === undefined ? undefined : workspaceId);
   const member = useMemberFaces(workspaceId);
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });

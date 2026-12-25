@@ -4,6 +4,7 @@ import {
   accessibilityHidden,
   accessibilityHint,
   accessibilityLabel,
+  accessibilityValue,
   buttonStyle,
   foregroundStyle,
   frame,
@@ -231,6 +232,7 @@ function SuggestionRow({
   glyph,
   mark,
   owner,
+  heard,
   title,
   detail,
   opens = false,
@@ -239,6 +241,7 @@ function SuggestionRow({
   readonly glyph: Glyph;
   readonly mark?: ChipMark | undefined;
   readonly owner?: ChipMark | undefined;
+  readonly heard?: string | undefined;
   readonly title: string;
   readonly detail?: string | undefined;
   readonly opens?: boolean | undefined;
@@ -249,7 +252,14 @@ function SuggestionRow({
   const colors = useColors();
 
   return (
-    <Button onPress={onPress} modifiers={[buttonStyle("plain"), accessibilityLabel(title)]}>
+    <Button
+      onPress={onPress}
+      modifiers={[
+        buttonStyle("plain"),
+        accessibilityLabel(title),
+        ...(heard === undefined ? [] : [accessibilityValue(heard)]),
+      ]}
+    >
       <HStack
         spacing={GLYPH_GAP.ROW}
         modifiers={[
@@ -359,6 +369,7 @@ export type MentionSuggestion = {
   readonly name: string;
   readonly detail?: string | undefined;
   readonly owner?: ChipMark | undefined;
+  readonly heard?: string | undefined;
   readonly opens?: boolean | undefined;
   readonly leading?: boolean | undefined;
 };
@@ -420,6 +431,7 @@ export function MentionSuggestions({
                 glyph={row.glyph}
                 mark={row.mark}
                 owner={row.owner}
+                heard={row.heard}
                 title={row.name}
                 detail={row.detail}
                 opens={row.opens}
