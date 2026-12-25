@@ -39,6 +39,14 @@
   --ui-display-phone-screen-radius: 15.7cqw;
   --ui-display-island-radius: 0.75rem;
 
+  --ui-display-wheel-ink: light-dark(#171717, #ededed);
+  --ui-display-wheel-muted: light-dark(#8f8f8f, #8a8a8f);
+  --ui-display-wheel-fill: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.07));
+  --ui-display-wheel-radius: 11px;
+  --ui-display-wheel-size: 16px;
+  --ui-display-wheel-weight: 450;
+  --ui-display-wheel-glide: 420ms cubic-bezier(0.22, 1, 0.36, 1);
+
   --ui-display-wordmark-size: 1rem;
   --ui-display-wordmark-weight: 700;
   --ui-display-wordmark-tracking: -0.01em;

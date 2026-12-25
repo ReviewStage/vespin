@@ -74,6 +74,7 @@ import {
   TaskRef,
   TeamMessage,
 } from "./landing-team.js";
+import { ModelWheel } from "./model-wheel.js";
 
 export const LANDING_SCENE = {
   CHIEF: "chief",
@@ -81,6 +82,7 @@ export const LANDING_SCENE = {
   INBOX: "inbox",
   STARTS: "starts",
   KEYS: "keys",
+  MODELS: "models",
   DEVICES: "devices",
 } as const;
 
@@ -886,12 +888,17 @@ function DevicesScene(): React.JSX.Element {
   );
 }
 
+function ModelsScene(): React.JSX.Element {
+  return <ModelWheel className="ui-landing-scene" />;
+}
+
 const SCENES: Readonly<Record<LandingScene, () => React.JSX.Element>> = {
   [LANDING_SCENE.CHIEF]: ChiefScene,
   [LANDING_SCENE.MANAGERS]: ManagersScene,
   [LANDING_SCENE.INBOX]: InboxScene,
   [LANDING_SCENE.STARTS]: StartsScene,
   [LANDING_SCENE.KEYS]: KeysScene,
+  [LANDING_SCENE.MODELS]: ModelsScene,
   [LANDING_SCENE.DEVICES]: DevicesScene,
 };
 
