@@ -33,7 +33,6 @@ import {
 import { Cause, Clock, Data, DateTime, Effect, ErrorReporter, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
-import { afterResponse } from "../../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { SlackBot } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
@@ -180,9 +179,7 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
     );
   }
 
-  if (outcome === STEER_OUTCOME.SENT) {
-    yield* afterResponse("a queued chat reply's Slack post", queuedReplyOnSlack(agent, message));
-  }
+  if (outcome === STEER_OUTCOME.SENT) yield* queuedReplyOnSlack(agent, message);
 
   if (Option.isNone(handedOff)) return outcome;
   yield* dropQueuedMessage(agent.id, message).pipe(

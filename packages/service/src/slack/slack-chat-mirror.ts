@@ -60,9 +60,9 @@ import {
   slackOpenInBlock,
 } from "./slack-markdown.js";
 import { slackMentionNaming, slackMentionsNamed } from "./slack-mention-names.js";
-import { withSlackMentions } from "./slack-message-tool.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
 import { slackReaderOf } from "./slack-reach.js";
+import { withSlackMentions } from "./slack-written-mentions.js";
 
 const NOTIFICATION_CHARS = 2_500;
 
