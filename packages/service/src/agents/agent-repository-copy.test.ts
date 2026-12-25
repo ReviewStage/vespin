@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
@@ -492,7 +493,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
 });
 
 it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
-  it.effect("marks the checkout failed so its setup and the agent stop waiting for it", () =>
+  it.effect("marks every repository no copy reaches as failed, so nothing waits for it", () =>
     Effect.gen(function* () {
       const id = randomInt(100_000, 1_000_000_000);
 
@@ -507,6 +508,8 @@ it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
       const workspaceId = yield* openWorkspace(owner);
       yield* connectWorkspaceGitHub(workspaceId, installation);
       const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+      yield* recordAgentRepositoryHead(owner, agentId, "Acme/Monolith", "agent/work");
+      yield* recordAgentRepositoryHead(owner, agentId, "Acme/Gone", "agent/work");
 
       const sandbox = memorySandbox({
         run: (command) =>
@@ -530,10 +533,13 @@ it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
 
       expect({
         copied: started?.copies.map(({ folder }) => folder),
-        marked: sandbox.state.commands.some((each) =>
-          each.ask.args.some((arg) => arg.includes("/workspace/.agent/checkout-failed")),
-        ),
-      }).toEqual({ copied: ["acme/monolith"], marked: true });
+        marked: sandbox.state.commands
+          .flatMap((each) => each.ask.args)
+          .filter((arg) => arg.startsWith("/workspace/.agent/")),
+      }).toEqual({
+        copied: ["acme/monolith"],
+        marked: ["/workspace/.agent/checkout-failed", "/workspace/.agent/copy-failed/acme/gone"],
+      });
     }),
   );
 });

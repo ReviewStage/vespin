@@ -41,10 +41,7 @@ import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { CHECKOUT_IDENTITY_SCRIPT, checkoutIdentityEnv } from "@repo/features/checkout-identity";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
-import {
-  CLOUD_SETUP_SCRIPT,
-  type CloudSetupScript,
-} from "@repo/features/workspace-sandbox-setup-wire";
+import { CLOUD_SETUP_SCRIPT } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   type CommandAsk,
   type OpenedSandbox,
@@ -94,6 +91,7 @@ import {
   startSnapshotReleased,
   withRecordedSandbox,
 } from "../agent-sandbox-open.js";
+import { agentSetupRecorded, setupResultsFile } from "../agent-setup-record.js";
 import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { keptFailureWords } from "../coder-host/agent-log.js";
@@ -122,11 +120,11 @@ import {
   cloneCommandEnv,
   githubCommandEnv,
   githubHeaderFiles,
-  githubSecrets,
   type RepositoryCredential,
 } from "../github-credential.js";
 import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
 import { BURN_LAYOUT } from "../recording-burn.js";
+import { copyFailedMarkOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   bootCheckoutScript,
@@ -160,7 +158,6 @@ import {
   recordedSandboxDiscarded,
   recordedSandboxOpen,
 } from "../sandbox-use.js";
-import { scriptRanIn } from "../script-runs.js";
 import { seedGoneForgotten, seedStanding, workspaceFolderOf } from "../workspace-drive.js";
 import { seedBuilderLiveSince } from "../workspace-drive-build.js";
 import { DRIVE_BUILD_LIMIT } from "../workspace-drive-build-vocabulary.js";
@@ -301,23 +298,18 @@ const CHECKOUT_AWAIT = {
   IDENTITY_TRIES: 10,
 } as const;
 
-const CHECKOUT_FAILED_PATH = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT_FAILED}`;
-
-const CHECKOUT_AWAIT_STOP = { ON_FAILURE: "on-failure", ON_LANDING: "on-landing" } as const;
-
-type CheckoutAwaitStop = (typeof CHECKOUT_AWAIT_STOP)[keyof typeof CHECKOUT_AWAIT_STOP];
-
 function checkoutAwaited(
   script: string,
-  stop: CheckoutAwaitStop,
-  gitPath: string = CHECKOUT_GIT_PATH,
+  { folder, failedMark }: { readonly folder: string; readonly failedMark?: string },
 ): string {
   return [
     "waited=0",
-    `until [ -e ${gitPath} ]; do`,
-    ...(stop === CHECKOUT_AWAIT_STOP.ON_FAILURE
-      ? [`  if [ -e ${CHECKOUT_FAILED_PATH} ]; then exit 1; fi`]
-      : []),
+    `until [ -e ${shellQuoted(`${folder}/.git`)} ]; do`,
+    ...(failedMark === undefined
+      ? []
+      : [
+          `  if [ -e ${shellQuoted(failedMark)} ]; then echo "the repository was not copied:"; cat ${shellQuoted(failedMark)}; exit 1; fi`,
+        ]),
     `  if [ "$waited" -ge ${CHECKOUT_AWAIT.SECONDS} ]; then exit 1; fi`,
     `  sleep ${CHECKOUT_AWAIT.STEP_SECONDS}`,
     `  waited=$((waited + ${CHECKOUT_AWAIT.STEP_SECONDS}))`,
@@ -335,7 +327,7 @@ const IDENTITY_AWAITED_SCRIPT = checkoutAwaited(
     `  sleep ${CHECKOUT_AWAIT.STEP_SECONDS}`,
     "done",
   ].join("\n"),
-  CHECKOUT_AWAIT_STOP.ON_LANDING,
+  { folder: CODER.CHECKOUT_PATH },
 );
 
 const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not be read";
@@ -463,8 +455,6 @@ function readyScript(uploaded: boolean): string {
   ].join("\n");
 }
 
-const SETUP_EXIT_MARK = "vespin-setup-exit";
-
 const SETUP_FOLDER = "/tmp/vespin-setup";
 
 const INSTALL_FILE = `${SETUP_FOLDER}/install.sh`;
@@ -483,7 +473,11 @@ function setupRanMarkOf({ repository, folder }: RepositorySetup): string {
     : `${SETUP_RAN_MARK}-${workspaceFolderOf(repository).replace("/", "+")}`;
 }
 
-function repositorySetupLines(setup: RepositorySetup, index: number): readonly string[] {
+function repositorySetupLines(
+  setup: RepositorySetup,
+  index: number,
+  results: string,
+): readonly string[] {
   const mark = shellQuoted(setupRanMarkOf(setup));
   const folder = shellQuoted(setup.folder);
 
@@ -492,13 +486,12 @@ function repositorySetupLines(setup: RepositorySetup, index: number): readonly s
     `  echo ${shellQuoted(`--- setup script ${setup.repository}`)} >> ${SETUP_LOG}`,
     "  ran=0",
     "  (",
-    checkoutAwaited(
-      `cd ${folder} && exec bash -e -o pipefail ${setupFileOf(index)}`,
-      CHECKOUT_AWAIT_STOP.ON_LANDING,
-      `${folder}/.git`,
-    ),
+    checkoutAwaited(`cd ${folder} && exec bash -e -o pipefail ${setupFileOf(index)}`, {
+      folder: setup.folder,
+      failedMark: copyFailedMarkOf(setup.folder),
+    }),
     `  ) >> ${SETUP_LOG} 2>&1 || ran=$?`,
-    `  echo "${SETUP_EXIT_MARK} ${index} $ran" >&2`,
+    `  echo "${index} $ran" >> ${results}`,
     `  if [ "$ran" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${mark}; else status=$ran; fi`,
     "fi",
   ];
@@ -507,6 +500,8 @@ function repositorySetupLines(setup: RepositorySetup, index: number): readonly s
 function setupRunScript(
   repositories: readonly RepositorySetup[],
   preserved: readonly string[],
+  results: string,
+  awaitsCheckout: boolean,
 ): string {
   const install = sudoCommand(["-n"], preserved, ["bash", "-e", "-o", "pipefail", INSTALL_FILE])
     .map(shellQuoted)
@@ -516,45 +511,25 @@ function setupRunScript(
     GROUP_WRITES,
     `: > ${SETUP_LOG}`,
     "installed=0",
-    `if [ -f ${INSTALL_FILE} ]; then echo "--- install script" >> ${SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${install}) >> ${SETUP_LOG} 2>&1 || installed=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $installed" >&2; fi`,
+    ...(awaitsCheckout
+      ? [
+          "(",
+          checkoutAwaited(":", {
+            folder: CODER.CHECKOUT_PATH,
+            failedMark: copyFailedMarkOf(CODER.CHECKOUT_PATH),
+          }),
+          ") > /dev/null || :",
+        ]
+      : []),
+    `if [ -f ${INSTALL_FILE} ]; then echo "--- install script" >> ${SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${install}) >> ${SETUP_LOG} 2>&1 || installed=$?; echo "${CLOUD_SETUP_SCRIPT.INSTALL} $installed" >> ${results}; fi`,
     "status=$installed",
-    ...repositories.flatMap(repositorySetupLines),
+    ...repositories.flatMap((setup, index) => repositorySetupLines(setup, index, results)),
     `echo "--- exit $status" >> ${SETUP_LOG}`,
     'exit "$status"',
   ].join("\n");
 }
 
-const SETUP_RECORD_WAIT = Duration.minutes(3);
-
-const SETUP_EXIT_LINE = new RegExp(
-  `${SETUP_EXIT_MARK} (${CLOUD_SETUP_SCRIPT.INSTALL}|\\d+) (\\d+)\\b`,
-  "gu",
-);
-
-interface SetupExit {
-  readonly script: CloudSetupScript;
-  readonly repository: string | null;
-  readonly exitCode: number;
-}
-
-function setupExits(
-  stderr: string,
-  repositories: readonly RepositorySetup[],
-): readonly SetupExit[] {
-  return [...stderr.matchAll(SETUP_EXIT_LINE)].flatMap(([, ran, exit]): readonly SetupExit[] => {
-    const exitCode = Number(exit);
-
-    if (ran === CLOUD_SETUP_SCRIPT.INSTALL) {
-      return [{ script: CLOUD_SETUP_SCRIPT.INSTALL, repository: null, exitCode }];
-    }
-
-    const repository = repositories[Number(ran)]?.repository;
-
-    return repository === undefined
-      ? []
-      : [{ script: CLOUD_SETUP_SCRIPT.SETUP, repository, exitCode }];
-  });
-}
+const IDENTITY_RECORD_WAIT = Duration.minutes(3);
 
 const workspaceVcpusOf = (
   agent: Agent,
@@ -1366,43 +1341,9 @@ function machineOver(
     running: opened.running,
   });
 
-  const recordedSetup = (
-    agent: Agent,
-    opened: SandboxRunning,
-    commandId: string,
-    ranAt: Date,
-    repositories: readonly RepositorySetup[],
-    secrets: readonly string[],
-  ) =>
-    Effect.gen(function* () {
-      if (Option.isNone(yield* Effect.serviceOption(AfterResponse))) return;
-      yield* afterResponse(
-        "A cloud setup's run record",
-        Effect.gen(function* () {
-          const exit = yield* api.commandExit(opened, commandId, SETUP_RECORD_WAIT);
-
-          if (!Predicate.isNumber(exit)) {
-            return yield* Effect.logDebug("A cloud setup outlived its record's wait");
-          }
-
-          const stderr = yield* api.commandStderrTail(opened, commandId, secrets);
-
-          yield* Effect.forEach(
-            setupExits(stderr ?? "", repositories),
-            ({ script, repository, exitCode }) =>
-              scriptRanIn(agent, script, repository, exitCode, ranAt),
-          );
-        }).pipe(
-          Effect.catch((failure) =>
-            Effect.logDebug(`A cloud setup's run was not read: ${failure._tag}`),
-          ),
-        ),
-      );
-    });
-
   const setUp = (
     agent: Agent,
-    opened: SandboxRunning,
+    opened: MachinePlace,
     setup: SandboxSetup | undefined,
     github?: RepositoryCredential,
     landed?: { readonly awaitsCheckout: boolean },
@@ -1412,30 +1353,37 @@ function machineOver(
       const ranAt = yield* DateTime.nowAsDate;
       const held = github === undefined ? {} : githubCommandEnv(github);
       const environment = { ...setup.environment, ...held };
-
-      const secrets = [
-        ...Object.values(setup.environment),
-        ...(github === undefined ? [] : githubSecrets(github)),
-      ];
+      const results = setupResultsFile();
 
       if (landed === undefined) yield* api.writeFiles(opened, setupFilesOf(setup));
 
-      const script = setupRunScript(setup.repositories, Object.keys(held));
+      const script = setupRunScript(
+        setup.repositories,
+        Object.keys(held),
+        results,
+        landed?.awaitsCheckout === true,
+      );
 
       const commandId = yield* api.start(opened, {
         command: "bash",
-        args: [
-          "-c",
-          landed?.awaitsCheckout === true
-            ? checkoutAwaited(script, CHECKOUT_AWAIT_STOP.ON_FAILURE)
-            : script,
-        ],
+        args: ["-c", script],
         cwd: CODER.CHECKOUT_PATH,
         env: environment,
         user: AGENT_USER,
       });
 
-      yield* recordedSetup(agent, opened, commandId, ranAt, setup.repositories, secrets);
+      yield* agentSetupRecorded({
+        agentId: agent.id,
+        organizationId: agent.organizationId,
+        sessionId: opened.session,
+        running: opened.running,
+        commandId,
+        results,
+        ranAt: ranAt.getTime(),
+        repositories: setup.repositories.map(({ repository }) => repository),
+        recorded: 0,
+        done: false,
+      });
     }).pipe(
       Effect.catch((failure) =>
         Effect.logWarning(`A sandbox's cloud setup did not start: ${failure._tag}`),
@@ -1445,7 +1393,7 @@ function machineOver(
 
   const setUpAgain = (
     agent: Agent,
-    opened: SandboxRunning,
+    opened: MachinePlace,
     setup: Effect.Effect<SandboxSetup | undefined> | undefined,
     github?: RepositoryCredential,
   ) =>
@@ -1586,7 +1534,7 @@ function machineOver(
       if (Option.isNone(later)) return;
       yield* afterResponse(
         "A background checkout's identity",
-        api.commandExit(opened, commandId, SETUP_RECORD_WAIT).pipe(
+        api.commandExit(opened, commandId, IDENTITY_RECORD_WAIT).pipe(
           Effect.flatMap((exit) =>
             exit === 0
               ? recorded
@@ -1969,7 +1917,7 @@ function machineOver(
                     [
                       setUp(
                         agent,
-                        opened,
+                        sandboxPlace(ask.session, name, running),
                         booted.setup,
                         read === undefined ? undefined : repositoryCredentialOf(read),
                         { awaitsCheckout: cloning },

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -1337,7 +1337,7 @@ it.effect(
 );
 
 it.effect(
-  "each repository's setup runs in its own folder, and only the one that failed runs again",
+  "each repository's setup runs in its own folder, one whose copy failed fails at once, and only the failed run again",
   (t) =>
     Effect.gen(function* () {
       const root = yield* Effect.promise(() => temporaryDirectory(t, "setup-"));
@@ -1345,6 +1345,7 @@ it.effect(
       const { sandboxes } = yield* freshBoot(BOOTED, {
         repositories: [
           setupOf("/workspace/repository", "Acme/Api", "pwd; exit 7"),
+          setupOf("/workspace/acme/gone", "Acme/Gone", "pwd"),
           setupOf("/workspace/acme/web", "Acme/Web", "pwd"),
         ],
         environment: {},
@@ -1365,26 +1366,38 @@ it.effect(
         mkdirSync(`${here(folder)}/.git`, { recursive: true });
       }
 
+      const failedMark = here("/workspace/.agent/copy-failed/acme/gone");
+      mkdirSync(dirname(failedMark), { recursive: true });
+      writeFileSync(failedMark, "fatal: not found\n");
+
       const started = sandboxes.state.commands.find(
         (each) => each.detached && each.ask.command === "bash",
       );
 
       const setUp = () => {
-        const ran = spawnSync("bash", (started?.ask.args ?? []).map(here), { encoding: "utf8" });
+        spawnSync("bash", (started?.ask.args ?? []).map(here), { timeout: 10_000 });
+
+        const results = readdirSync(root)
+          .filter((name) => name.startsWith("vespin-setup-results-"))
+          .map((name) => join(root, name));
+
+        const exits = results.map((path) => readFileSync(path, "utf8")).join("");
+
+        for (const path of results) rmSync(path);
 
         return {
-          exits: ran.stderr,
+          exits,
           log: readFileSync(here("/tmp/vespin-setup.log"), "utf8").replaceAll(root, ""),
         };
       };
 
       expect(setUp()).toEqual({
-        exits: "vespin-setup-exit 0 7\nvespin-setup-exit 1 0\n",
-        log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Web\n/workspace/acme/web\n--- exit 7\n",
+        exits: "0 7\n1 1\n2 0\n",
+        log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Gone\nthe repository was not copied:\nfatal: not found\n--- setup script Acme/Web\n/workspace/acme/web\n--- exit 1\n",
       });
       expect(setUp()).toEqual({
-        exits: "vespin-setup-exit 0 7\n",
-        log: "--- setup script Acme/Api\n/workspace/repository\n--- exit 7\n",
+        exits: "0 7\n1 1\n",
+        log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Gone\nthe repository was not copied:\nfatal: not found\n--- exit 1\n",
       });
     }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
 );
