@@ -13,6 +13,7 @@ import {
 } from "../disclosure/disclosure.js";
 import { useTenth } from "../time/time-clock.js";
 import { Tooltip } from "../tooltip/hint.js";
+import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export const TOOL_CALL_STATUS = {
   RUNNING: "running",
@@ -138,6 +139,9 @@ export function ToolCallCard({
       data-status={status}
       data-open={(folds ? open : failure !== null) || undefined}
     >
+      <VisuallyHidden role="status" aria-live="polite" aria-atomic="true">
+        {cardAnnouncement(name, status, error)}
+      </VisuallyHidden>
       {folds ? (
         <DisclosureScope state={state}>
           <details {...marks} {...details}>
@@ -262,8 +266,46 @@ export function ToolCallGroup({
           <div className="ui-tcl-group__list">{children}</div>
         </Body>
       </details>
+      <VisuallyHidden role="status" aria-live="polite" aria-atomic="true">
+        {groupAnnouncement(running, calls.length)}
+      </VisuallyHidden>
     </DisclosureScope>
   );
+}
+
+function cardAnnouncement(
+  name: ReactNode,
+  status: ToolCallStatus | undefined,
+  error: string | undefined,
+): ReactNode {
+  if (status === undefined) return null;
+  const named = name !== undefined && name !== null && name !== false && name !== "";
+  const detail = error?.trim() ?? "";
+
+  switch (status) {
+    case TOOL_CALL_STATUS.RUNNING:
+      return named ? <>{name} running</> : "Running";
+    case TOOL_CALL_STATUS.SUCCESS:
+      return named ? <>{name} finished</> : "Finished";
+    case TOOL_CALL_STATUS.ERROR:
+      if (detail === "") return named ? <>{name} failed</> : "Failed";
+
+      return named ? (
+        <>
+          {name} failed: <ReplayPrivate>{detail}</ReplayPrivate>
+        </>
+      ) : (
+        <>
+          Failed: <ReplayPrivate>{detail}</ReplayPrivate>
+        </>
+      );
+  }
+}
+
+function groupAnnouncement(running: boolean, count: number): string {
+  if (running) return "Using tools…";
+
+  return count === 1 ? "Used 1 tool" : `Used ${count} tools`;
 }
 
 function Head({
