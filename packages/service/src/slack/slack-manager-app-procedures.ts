@@ -38,7 +38,6 @@ import {
   type SlackManagerAppManifest,
   slackManagerAppManifest,
   slackManagerDefaultHandle,
-  slackManagerFallbackHandle,
   slackManagerShownHandle,
   slackManagerTitle,
 } from "./slack-manager-app-manifest.js";
@@ -284,45 +283,32 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
   if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const naming = yield* managerNaming(agent);
   const token = yield* memberConfigToken(ring, organizationId, userId);
-  const fallback = slackManagerFallbackHandle(naming.title);
   const channelNames = handle === null ? yield* workspaceChannelNames(organizationId) : undefined;
 
   const named =
     handle ?? slackManagerDefaultHandle(naming.title, naming.memberNames, channelNames ?? []);
 
-  const createNamed = (picked: string) =>
-    createFromManifest(
-      token,
-      slackManagerAppManifest({ agentId: agent.id, ...naming, handle: picked, origin }),
-    ).pipe(Effect.map((app) => ({ app, handle: picked })));
-
-  const created = yield* createNamed(named).pipe(
-    Effect.catchIf(
-      ({ failure }) =>
-        handle === null &&
-        named !== fallback &&
-        (failure === SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED ||
-          failure === SLACK_MANAGER_APP_FAILURE.NAME_REFUSED),
-      () => createNamed(fallback),
-    ),
+  const created = yield* createFromManifest(
+    token,
+    slackManagerAppManifest({ agentId: agent.id, ...naming, handle: named, origin }),
   );
 
   yield* hostedStoreOrUnavailable(
     createSlackManagerApp(ring, {
       organizationId,
       agentId: agent.id,
-      appId: created.app.appId,
+      appId: created.appId,
       teamId: installation.value.teamId,
-      clientId: created.app.clientId,
-      clientSecret: created.app.clientSecret,
-      signingSecret: created.app.signingSecret,
+      clientId: created.clientId,
+      clientSecret: created.clientSecret,
+      signingSecret: created.signingSecret,
       createdByUserId: userId,
-      handle: created.handle,
+      handle: named,
       handlePicked: handle !== null,
     }),
   );
 
-  if (agent.face) yield* setManagerAppIcon(token, created.app.appId, origin, agent.face);
+  if (agent.face) yield* setManagerAppIcon(token, created.appId, origin, agent.face);
 
   const stored = yield* hostedStoreOrUnavailable(
     slackManagerAppOfAgent(ring, organizationId, agent.id),

@@ -77,7 +77,6 @@ interface Heard {
 interface SlackAnswers {
   readonly refusal?: string;
   readonly refusalMessages?: readonly string[];
-  readonly refusedCreates?: number;
   readonly iconRefusal?: string;
   readonly updateRefusal?: string;
   readonly updateRefusedAt?: string;
@@ -86,7 +85,6 @@ interface SlackAnswers {
 function slackApi({
   refusal,
   refusalMessages,
-  refusedCreates = Number.POSITIVE_INFINITY,
   iconRefusal,
   updateRefusal,
   updateRefusedAt,
@@ -149,7 +147,7 @@ function slackApi({
       manifest: JSON.parse(form.get("manifest") ?? "null"),
     });
 
-    if (refusal !== undefined && heard.length <= refusedCreates) {
+    if (refusal !== undefined) {
       return Response.json({
         ok: false,
         error: refusal,
@@ -473,10 +471,14 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
       }),
   );
 
-  it.effect('creates the app under "<title> Manager" when Slack refuses the generated name', () =>
+  it.effect("answers that Slack refused the suggested name, trying no other", () =>
     Effect.gen(function* () {
-      const slack = slackApi({ refusal: "invalid_manifest", refusedCreates: 1 });
-      const manager = yield* openManagerWithToken(slack.layer, "Product");
+      const slack = slackApi({
+        refusal: "invalid_manifest",
+        refusalMessages: ["is invalid [json-pointer:/display_information/name]"],
+      });
+
+      const manager = yield* openManagerWithToken(slack.layer, "Growth & Customers");
       const created = yield* manager.create();
       const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
 
@@ -484,13 +486,9 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
         [
           JSON.parse(created.text),
           slack.heard.map(({ manifest }) => manifest.features.bot_user.display_name),
-          Option.map(stored, ({ handle }) => handle),
+          Option.isNone(stored),
         ],
-        [
-          { app: { appId: slack.appId, state: "created" } },
-          ["Product", "Product Manager"],
-          Option.some("Product Manager"),
-        ],
+        [{ app: null, failure: "name_refused" }, ["Growth & Customers"], true],
       );
     }),
   );
