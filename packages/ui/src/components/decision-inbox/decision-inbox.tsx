@@ -130,19 +130,19 @@ const AlertIcon = () => (
       d="M6.7 2.3a1.5 1.5 0 0 1 2.6 0l5.4 9.4A1.5 1.5 0 0 1 13.4 14H2.6a1.5 1.5 0 0 1-1.3-2.3Z"
       fill="currentColor"
     />
-    <path d="M8 5.6v3.6" stroke="var(--ui-color-on-veil)" strokeWidth="1.5" strokeLinecap="round" />
-    <circle cx="8" cy="11.4" r="0.85" fill="var(--ui-color-on-veil)" />
+    <path d="M8 5.8v3.2" stroke="var(--ui-di-cut)" strokeWidth="1.4" strokeLinecap="round" />
+    <circle cx="8" cy="11.3" r="0.8" fill="var(--ui-di-cut)" />
   </svg>
 );
 
 const DoneIcon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-    <circle cx="8" cy="8" r="7" fill="currentColor" />
+    <circle cx="8" cy="8" r="6.5" fill="currentColor" />
     <path
-      d="m5 8.2 2 2 4-4.2"
+      d="m5.3 8.2 1.8 1.8 3.6-3.8"
       fill="none"
-      stroke="var(--ui-color-on-veil)"
-      strokeWidth="1.6"
+      stroke="var(--ui-di-cut)"
+      strokeWidth="1.4"
       strokeLinecap="round"
       strokeLinejoin="round"
     />

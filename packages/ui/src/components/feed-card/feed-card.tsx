@@ -145,7 +145,7 @@ function FeedCardFrame({
         </div>
         {drawn || kept ? (
           <div hidden={!drawn}>
-            <div ref={body?.rest} className="ui-feed-card-rest ui-di__card">
+            <div ref={body?.rest} className="ui-feed-card-rest">
               <div className="ui-feed-card-body ui-di__item flex min-w-0 flex-col gap-tight-gap">
                 <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
               </div>

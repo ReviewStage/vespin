@@ -50,8 +50,8 @@
     inset: 0 0 var(--ui-card-stack-reserve);
     z-index: 0;
     border: 1px solid var(--ui-color-card-edge);
-    border-radius: calc(2 * var(--ui-radius-8) + var(--ui-space-6));
-    background: var(--ui-color-decision-tray);
+    border-radius: var(--ui-radius-10);
+    background: var(--ui-color-surface);
     pointer-events: none;
   }
 
