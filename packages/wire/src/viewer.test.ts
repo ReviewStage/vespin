@@ -9,7 +9,6 @@ const scope = { taskId: "task-1", repository: { ownerId: "user-1", repository: "
 const side = {
   soleReader: null,
   seesPrivate: false,
-  onPrivateSide: false,
   privateManagerId: null,
 };
 

@@ -23,7 +23,12 @@ import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskFollower } from "../schemas/task-follower.js";
 import { MANAGER_MEMBER_ROLE, VISIBILITY } from "../storage-vocabulary.js";
-import { agentReachableBy, isWorkspaceMember, memberOfManager } from "./workspace-store.js";
+import {
+  agentReachableBy,
+  everyoneOpens,
+  isWorkspaceMember,
+  memberOfManager,
+} from "./workspace-store.js";
 
 export type ManagerMemberEffect<A, E = never> = Effect.Effect<
   A,
@@ -49,16 +54,15 @@ export const SHARED_MANAGER = and(
   sql`${agentTable.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF}`,
 );
 
-const PUBLIC_MANAGER = and(SHARED_MANAGER, eq(agentTable.visibility, VISIBILITY.PUBLIC));
+const PUBLIC_MANAGER = and(SHARED_MANAGER, everyoneOpens(agentTable.id));
 
-const PRIVATE_MANAGER = and(SHARED_MANAGER, eq(agentTable.visibility, VISIBILITY.PRIVATE));
+const PRIVATE_MANAGER = and(SHARED_MANAGER, not(everyoneOpens(agentTable.id)));
 
 export const lockReachedManager = SqlSchema.findOneOption({
   Request: MemberKeySchema,
   Result: Schema.Struct({
     organizationId: Schema.String,
     ownerId: Schema.String,
-    visibility: Schema.Literals(Object.values(VISIBILITY)),
   }),
   execute: ({ managerId, userId }) =>
     Database.use((db) =>
@@ -66,7 +70,6 @@ export const lockReachedManager = SqlSchema.findOneOption({
         .select({
           organizationId: agentTable.organizationId,
           ownerId: agentTable.userId,
-          visibility: agentTable.visibility,
         })
         .from(agentTable)
         .where(and(eq(agentTable.id, managerId), SHARED_MANAGER, agentReachableBy(userId)))
@@ -92,26 +95,7 @@ const findPublicOwner = findRowOption({
     ),
 });
 
-const deletePublicMemberships = SqlSchema.void({
-  Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
-  execute: ({ organizationId, userId }) =>
-    Database.use((db) =>
-      db.delete(managerMember).where(
-        and(
-          eq(managerMember.userId, userId),
-          inArray(
-            managerMember.agentId,
-            queryBuilder
-              .select({ id: agentTable.id })
-              .from(agentTable)
-              .where(and(eq(agentTable.organizationId, organizationId), PUBLIC_MANAGER)),
-          ),
-        ),
-      ),
-    ),
-});
-
-const lockPrivateManagersOf = SqlSchema.findAll({
+const lockManagersOf = SqlSchema.findAll({
   Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ organizationId, userId }) =>
@@ -122,7 +106,7 @@ const lockPrivateManagersOf = SqlSchema.findAll({
         .where(
           and(
             eq(agentTable.organizationId, organizationId),
-            PRIVATE_MANAGER,
+            SHARED_MANAGER,
             memberOfManager(userId, agentTable.id),
           ),
         )
@@ -166,6 +150,10 @@ const findPublicManager = SqlSchema.findOneOption({
         .where(and(eq(agentTable.id, managerId), PUBLIC_MANAGER)),
     ),
 });
+
+function opensToEveryone(managerId: string): ManagerMemberEffect<boolean> {
+  return Effect.map(findPublicManager(managerId), Option.isSome);
+}
 
 const lockManager = SqlSchema.findAll({
   Request: Schema.String,
@@ -469,6 +457,12 @@ const departed = Effect.fnUntraced(function* (
   managerId: string,
   userId: string,
 ): Effect.fn.Return<ManagerDeparture, StoreFailure, DatabaseServices> {
+  if (yield* opensToEveryone(managerId)) {
+    yield* deleteMember({ managerId, userId });
+
+    return { managerId, heirId: null };
+  }
+
   const left = yield* deleteMember({ managerId, userId });
   const [longest] = yield* findMembers(managerId);
   yield* outsidersLetGo(managerId);
@@ -647,12 +641,6 @@ export function removeManagerMember(
 
       if (Option.isNone(locked)) return Option.none();
 
-      if (locked.value.visibility === VISIBILITY.PUBLIC) {
-        yield* deleteMember({ managerId, userId: removedId });
-
-        return Option.some({ managerId, heirId: null });
-      }
-
       return Option.some(yield* departed(managerId, removedId));
     }),
   );
@@ -664,8 +652,7 @@ export function leaveWorkspaceManagers(
 ): ManagerMemberEffect<readonly ManagerDeparture[]> {
   return inTransaction(
     Effect.gen(function* () {
-      yield* deletePublicMemberships({ organizationId, userId });
-      const managers = yield* lockPrivateManagersOf({ organizationId, userId });
+      const managers = yield* lockManagersOf({ organizationId, userId });
 
       return yield* Effect.forEach(managers, ({ id }) => departed(id, userId));
     }),
@@ -722,7 +709,7 @@ export function makeManagerPublic(
 
       if (Option.isNone(locked)) return yield* new ManagerNotMadePublic();
 
-      if (locked.value.visibility === VISIBILITY.PRIVATE) {
+      if (!(yield* opensToEveryone(managerId))) {
         yield* updateManagerPublic(managerId);
         yield* deleteMember({ managerId, userId: locked.value.ownerId });
       }
@@ -750,12 +737,12 @@ export function handOverManager(
 
       const role = MANAGER_MEMBER_ROLE.MEMBER;
 
-      if (locked.value.visibility === VISIBILITY.PRIVATE) {
-        yield* updateRole({ managerId, userId: ownerId, role });
-      } else {
+      if (yield* opensToEveryone(managerId)) {
         const now = yield* DateTime.nowAsDate;
         yield* deleteMember({ managerId, userId: heirId });
         yield* insertMember({ managerId, userId: ownerId, role, addedBy: ownerId, now });
+      } else {
+        yield* updateRole({ managerId, userId: ownerId, role });
       }
 
       yield* handedTo(managerId, heirId);

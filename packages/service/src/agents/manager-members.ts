@@ -47,7 +47,6 @@ import {
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import { archivedAgent } from "./agent-change.js";
 import { everyServerNameOf } from "./agent-runtime/servers.js";
-import { onPrivateSide } from "./answer-reach.js";
 import { MANAGER_SAID, writeManagerSaid } from "./coder-host/manager-chat-row.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
 import { everyTurnStoppedByStarter } from "./coder-host/stop.js";
@@ -239,7 +238,7 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
   removedId: string,
 ) {
   const manager = yield* visibleManager(userId, managerId);
-  const isPrivate = onPrivateSide(manager);
+  const isPrivate = manager.privateManagerId !== null;
   const members = yield* hostedStoreOrUnavailable(listManagerPeople(managerId));
   const removed = members.find((member) => member.userId === removedId);
 
@@ -285,7 +284,7 @@ export const managerMadePrivateAsked = Effect.fn("web/makeManagerPrivate")(funct
 ) {
   const manager = yield* visibleManager(userId, managerId);
 
-  if (onPrivateSide(manager)) return yield* listManagerMembersAsked(userId, managerId);
+  if (manager.privateManagerId !== null) return yield* listManagerMembersAsked(userId, managerId);
   yield* permitted(managerToMakePrivate(managerId));
 
   return answerOf(managerId, yield* permitted(makeManagerPrivate(userId, managerId)));
@@ -297,7 +296,7 @@ export const managerMadePublicAsked = Effect.fn("web/makeManagerPublic")(functio
 ) {
   const manager = yield* visibleManager(userId, managerId);
 
-  if (!onPrivateSide(manager)) return yield* listManagerMembersAsked(userId, managerId);
+  if (manager.privateManagerId === null) return yield* listManagerMembersAsked(userId, managerId);
 
   return answerOf(managerId, yield* permitted(makeManagerPublic(userId, managerId)));
 });
