@@ -15,11 +15,11 @@ import {
   Stream,
 } from "effect";
 import { checkoutRefresher } from "./checkout-refresh.js";
-import { runCodex } from "./codex.js";
 import { runCursor } from "./cursor.js";
 import { attachRunner, type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
 import { claudeCodeAdapter } from "./harness/claude-code-adapter.js";
+import { codexAdapter } from "./harness/codex-adapter.js";
 import { type HarnessAdapter, type HarnessOpening, openingOf } from "./harness/harness-adapter.js";
 import {
   harnessEnvOf,
@@ -207,7 +207,7 @@ const runAdapter = Effect.fn("agent-runner/runAdapter")(function* <Config, Servi
   const { config, env, bearer, trace, lines, sink, cutOff } = context;
 
   const launched = yield* adapter
-    .launch({ config, env, bearer, trace, opening })
+    .launch({ config, env, bearer, trace, opening, withhold: sink.withhold })
     .pipe(Effect.result);
 
   if (Result.isFailure(launched)) return ended(RUNNER_END.FAILED, launched.failure.detail);
@@ -298,7 +298,7 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
 
   const outcome: LaunchOutcome =
     config.harness === RUNNER_HARNESS.CODEX
-      ? yield* runCodex({ ...context, config })
+      ? yield* runAdapter(codexAdapter, openingOf(config.threadId, config), { ...context, config })
       : config.harness === RUNNER_HARNESS.CURSOR
         ? yield* runCursor({ ...context, config })
         : config.harness === RUNNER_HARNESS.GEMINI
