@@ -2614,7 +2614,7 @@ const runsOnOfStart = Effect.fnUntraced(function* (
   if (runsOn === undefined) return Result.succeed(undefined);
 
   if ("device" in runsOn) {
-    const devices = yield* devicesSeenSince(userId, new Date(0));
+    const devices = yield* devicesSeenSince(yield* memberDb(userId), new Date(0));
     const matched = namedMachines(devices, runsOn.device);
     const [only] = matched;
 

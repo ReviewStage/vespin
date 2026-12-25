@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, latestTurnsOf } from "@repo/database/models/agent-store";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
@@ -8,7 +9,7 @@ import { enrollOwnDevice } from "@repo/database/models/host-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { conversations } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, openAccount } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB, openAccount } from "@repo/database/testing";
 import { DEVICE_LEASE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -114,9 +115,13 @@ const localAgent = Effect.gen(function* () {
     }).pipe(Effect.provide(reached));
 
   const beats = (id = deviceId, owner = userId) =>
-    hostWriteCarriedOn(routedSessions, owner, id, () => Effect.void, beatDevice(owner, id)).pipe(
-      Effect.provide(reached),
-    );
+    hostWriteCarriedOn(
+      routedSessions,
+      owner,
+      id,
+      () => Effect.void,
+      Effect.flatMap(deviceDb(owner, id), (db) => beatDevice(db)),
+    ).pipe(Effect.provide(reached));
 
   return { userId, deviceId, agent, reached, sent, beats, beforeSend };
 });
@@ -130,9 +135,9 @@ const wordsHanded = (userId: string, deviceId: string) =>
   Effect.gen(function* () {
     const words: string[] = [];
 
-    for (const line of yield* deviceAgentLinesWaiting(userId, deviceId)) {
+    for (const line of yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId))) {
       const claimed = Option.getOrThrow(
-        yield* claimedDeviceAgentLine(userId, deviceId, line.id).pipe(
+        yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), line.id).pipe(
           Effect.provide(Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT)),
         ),
       );
@@ -243,7 +248,7 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
   it.effect("fails at once when that Mac is removed", () =>
     Effect.gen(function* () {
       const { userId, deviceId, agent, sent } = yield* localAgent;
-      yield* enrollOwnDevice(userId, {
+      yield* enrollOwnDevice(yield* memberDb(userId), {
         id: deviceId,
         version: "0.1.0",
         secretHash: `secret-${randomUUID()}`,
@@ -252,7 +257,7 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
       yield* sent("Fix the invitations.");
       expect(yield* turnOf(agent)).toMatchObject({ status: TURN_STATUS.PAUSED });
 
-      expect(yield* removeAccountHost(userId, deviceId)).toBeDefined();
+      expect(yield* removeAccountHost(yield* memberDb(userId), deviceId)).toBeDefined();
       expect(yield* turnOf(agent)).toMatchObject({ status: TURN_STATUS.FAILED });
     }),
   );
@@ -285,7 +290,7 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
       expect(yield* sent("Then tidy up.")).toBe(STEER_OUTCOME.SENT);
       yield* beats();
 
-      const launches = (yield* deviceAgentLinesWaiting(userId, deviceId)).filter(
+      const launches = (yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId))).filter(
         (line) => line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
       );
 
@@ -327,7 +332,7 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
 
         while (sending.pollUnsafe() === undefined) {
           yield* TestClock.adjust(Duration.millis(100));
-          yield* deviceAgentLinesWaiting(userId, deviceId);
+          yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
         }
       }).pipe(Effect.provide(services), Effect.orDie);
 

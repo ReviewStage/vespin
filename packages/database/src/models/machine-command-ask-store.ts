@@ -25,7 +25,9 @@ import {
 } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING } from "../core/txid.js";
 import { device } from "../schemas/device.js";
 import { machineCommand } from "../schemas/machine-command.js";
@@ -33,7 +35,7 @@ import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { changeMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
-const AskKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
+const AskKeySchema = Schema.Struct({ db: MemberDatabaseSchema, id: Schema.String });
 
 const DecisionSchema = Schema.NullOr(machineAskDecisionSchema);
 
@@ -65,32 +67,32 @@ function sameSubject(subject: MachineAskSubject): SQL {
 const insertAsk = SqlSchema.findAll({
   Request: PostedRowSchema,
   Result: Schema.Struct({ agentId: Schema.NullOr(Schema.String) }),
-  execute: (row) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, id, deviceId, subject, now, expiresAt }) =>
+    Database.use((all) =>
+      all
         .insert(machineCommandAsk)
-        .select((qb) =>
-          qb
-            .select({
-              id: sql<string>`${machineCommand.id}`.as("id"),
-              userId: sql<string>`${machineCommand.userId}`.as("user_id"),
-              deviceId: sql<string>`${device.id}`.as("device_id"),
-              agentId: sql<string | null>`${machineCommand.agentId}`.as("agent_id"),
-              subject: sql<MachineAskSubject>`${JSON.stringify(row.subject)}::jsonb`.as("subject"),
-              askedAt: sql<Date>`${row.now}::timestamptz`.as("asked_at"),
-              expiresAt: sql<Date>`${row.expiresAt}::timestamptz`.as("expires_at"),
-            })
-            .from(machineCommand)
-            .innerJoin(device, eq(device.id, row.deviceId))
-            .where(
+        .select(
+          db
+            .selectMachineCommands(
+              {
+                id: sql<string>`${machineCommand.id}`.as("id"),
+                userId: sql<string>`${machineCommand.userId}`.as("user_id"),
+                deviceId: sql<string>`${device.id}`.as("device_id"),
+                agentId: sql<string | null>`${machineCommand.agentId}`.as("agent_id"),
+                subject: sql<MachineAskSubject>`${JSON.stringify(subject)}::jsonb`.as("subject"),
+                askedAt: sql<Date>`${now}::timestamptz`.as("asked_at"),
+                expiresAt: sql<Date>`${expiresAt}::timestamptz`.as("expires_at"),
+              },
               and(
-                eq(machineCommand.id, row.id),
-                eq(machineCommand.userId, row.userId),
+                eq(machineCommand.id, id),
                 isNotNull(machineCommand.claimedAt),
                 or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, device.id)),
-                eq(device.userId, row.userId),
                 isNull(device.removedAt),
               ),
+            )
+            .innerJoin(
+              device,
+              and(eq(device.id, deviceId), eq(device.userId, machineCommand.userId)),
             ),
         )
         .onConflictDoNothing({ target: machineCommandAsk.id })
@@ -107,35 +109,30 @@ const takeGrant = SqlSchema.findAll({
     standsAfter: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, id, deviceId, agentId, subject, standsAfter }) =>
-    Database.use((db) =>
-      db
-        .delete(machineCommandAsk)
-        .where(
-          inArray(
-            machineCommandAsk.id,
-            db
-              .select({ id: machineCommandAsk.id })
-              .from(machineCommandAsk)
-              .where(
-                and(
-                  eq(machineCommandAsk.userId, userId),
-                  eq(machineCommandAsk.deviceId, deviceId),
-                  eq(machineCommandAsk.agentId, agentId),
-                  ne(machineCommandAsk.id, id),
-                  isNotNull(machineCommandAsk.lapsedAt),
-                  eq(machineCommandAsk.decision, MACHINE_ASK_DECISION.ALLOW_ONCE),
-                  sameSubject(subject),
-                  standing(standsAfter),
-                ),
-              )
-              .orderBy(asc(machineCommandAsk.askedAt))
-              .limit(1)
-              .for("update", { skipLocked: true }),
-          ),
-        )
-        .returning({ id: machineCommandAsk.id }),
-    ),
+  execute: ({ db, id, deviceId, agentId, subject, standsAfter }) =>
+    db
+      .deleteMachineAsks(
+        inArray(
+          machineCommandAsk.id,
+          db
+            .selectMachineAsks(
+              { id: machineCommandAsk.id },
+              and(
+                eq(machineCommandAsk.deviceId, deviceId),
+                eq(machineCommandAsk.agentId, agentId),
+                ne(machineCommandAsk.id, id),
+                isNotNull(machineCommandAsk.lapsedAt),
+                eq(machineCommandAsk.decision, MACHINE_ASK_DECISION.ALLOW_ONCE),
+                sameSubject(subject),
+                standing(standsAfter),
+              ),
+            )
+            .orderBy(asc(machineCommandAsk.askedAt))
+            .limit(1)
+            .for("update", { skipLocked: true }),
+        ),
+      )
+      .returning({ id: machineCommandAsk.id }),
 });
 
 const writeAnswer = SqlSchema.findAll({
@@ -156,112 +153,73 @@ const writeAnswer = SqlSchema.findAll({
     late: Schema.Boolean,
     txid: Schema.String,
   }),
-  execute: ({ userId, id, decision, note, now, lateBefore, standsAfter }) =>
-    Database.use((db) =>
-      db
-        .update(machineCommandAsk)
-        .set({
+  execute: ({ db, id, decision, note, now, lateBefore, standsAfter }) =>
+    db
+      .updateMachineAsks(
+        {
           decision,
           note,
           lapsedAt: sql`coalesce(${machineCommandAsk.lapsedAt}, case when ${machineCommandAsk.expiresAt} < ${lateBefore}::timestamptz then ${now}::timestamptz end)`,
-        })
-        .where(
-          and(
-            eq(machineCommandAsk.id, id),
-            eq(machineCommandAsk.userId, userId),
-            isNull(machineCommandAsk.decision),
-            standing(standsAfter),
-          ),
-        )
-        .returning({
-          decision: machineCommandAsk.decision,
-          note: machineCommandAsk.note,
-          deviceId: machineCommandAsk.deviceId,
-          agentId: machineCommandAsk.agentId,
-          subject: machineCommandAsk.subject,
-          late: sql<boolean>`${machineCommandAsk.lapsedAt} is not null`,
-          ...TXID_RETURNING,
-        }),
-    ),
+        },
+        and(
+          eq(machineCommandAsk.id, id),
+          isNull(machineCommandAsk.decision),
+          standing(standsAfter),
+        ),
+      )
+      .returning({
+        decision: machineCommandAsk.decision,
+        note: machineCommandAsk.note,
+        deviceId: machineCommandAsk.deviceId,
+        agentId: machineCommandAsk.agentId,
+        subject: machineCommandAsk.subject,
+        late: sql<boolean>`${machineCommandAsk.lapsedAt} is not null`,
+        ...TXID_RETURNING,
+      }),
 });
 
 const writeLapse = SqlSchema.findAll({
   Request: Schema.Struct({ ...AskKeySchema.fields, now: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, id, now }) =>
-    Database.use((db) =>
-      db
-        .update(machineCommandAsk)
-        .set({ lapsedAt: now })
-        .where(
-          and(
-            eq(machineCommandAsk.id, id),
-            eq(machineCommandAsk.userId, userId),
-            isNull(machineCommandAsk.decision),
-          ),
-        )
-        .returning({ id: machineCommandAsk.id }),
-    ),
+  execute: ({ db, id, now }) =>
+    db
+      .updateMachineAsks(
+        { lapsedAt: now },
+        and(eq(machineCommandAsk.id, id), isNull(machineCommandAsk.decision)),
+      )
+      .returning({ id: machineCommandAsk.id }),
 });
 
 const StandingKeySchema = Schema.Struct({ ...AskKeySchema.fields, standsAfter: Schema.Date });
 
+const ANSWER_COLUMNS = { decision: machineCommandAsk.decision, note: machineCommandAsk.note };
+
 const findAnswer = SqlSchema.findOneOption({
   Request: StandingKeySchema,
   Result: Schema.Struct({ decision: DecisionSchema, note: Schema.NullOr(Schema.String) }),
-  execute: ({ userId, id, standsAfter }) =>
-    Database.use((db) =>
-      db
-        .select({ decision: machineCommandAsk.decision, note: machineCommandAsk.note })
-        .from(machineCommandAsk)
-        .where(
-          and(
-            eq(machineCommandAsk.id, id),
-            eq(machineCommandAsk.userId, userId),
-            standing(standsAfter),
-          ),
-        ),
-    ),
+  execute: ({ db, id, standsAfter }) =>
+    db.selectMachineAsks(ANSWER_COLUMNS, and(eq(machineCommandAsk.id, id), standing(standsAfter))),
 });
 
 const findAnswerInTime = SqlSchema.findOneOption({
   Request: StandingKeySchema,
   Result: Schema.Struct({ decision: DecisionSchema, note: Schema.NullOr(Schema.String) }),
-  execute: ({ userId, id, standsAfter }) =>
-    Database.use((db) =>
-      db
-        .select({ decision: machineCommandAsk.decision, note: machineCommandAsk.note })
-        .from(machineCommandAsk)
-        .where(
-          and(
-            eq(machineCommandAsk.id, id),
-            eq(machineCommandAsk.userId, userId),
-            isNull(machineCommandAsk.lapsedAt),
-            standing(standsAfter),
-          ),
-        ),
+  execute: ({ db, id, standsAfter }) =>
+    db.selectMachineAsks(
+      ANSWER_COLUMNS,
+      and(eq(machineCommandAsk.id, id), isNull(machineCommandAsk.lapsedAt), standing(standsAfter)),
     ),
 });
 
 const writeGranted = SqlSchema.void({
   Request: Schema.Struct({ ...AskKeySchema.fields, decision: machineAskDecisionSchema }),
-  execute: ({ userId, id, decision }) =>
-    Database.use((db) =>
-      db
-        .update(machineCommandAsk)
-        .set({ decision })
-        .where(and(eq(machineCommandAsk.id, id), eq(machineCommandAsk.userId, userId))),
-    ),
+  execute: ({ db, id, decision }) =>
+    db.updateMachineAsks({ decision }, eq(machineCommandAsk.id, id)),
 });
 
 const deleteAsk = SqlSchema.void({
   Request: AskKeySchema,
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .delete(machineCommandAsk)
-        .where(and(eq(machineCommandAsk.id, id), eq(machineCommandAsk.userId, userId))),
-    ),
+  execute: ({ db, id }) => db.deleteMachineAsks(eq(machineCommandAsk.id, id)),
 });
 
 const deleteStale = SqlSchema.findAll({
@@ -287,9 +245,9 @@ function standingOf(row: {
     : { decision: row.decision, note: row.note };
 }
 
-const standingAnswer = (userId: string, id: string) =>
+const standingAnswer = (db: MemberDatabase, id: string) =>
   Effect.flatMap(nowStandsAfter, (standsAfter) =>
-    Effect.map(findAnswer({ userId, id, standsAfter }), (found) =>
+    Effect.map(findAnswer({ db, id, standsAfter }), (found) =>
       Option.isNone(found) ? undefined : standingOf(found.value),
     ),
   );
@@ -307,7 +265,7 @@ export interface MachineAskStands {
 }
 
 export function postMachineAsk(
-  userId: string,
+  db: MemberDatabase,
   ask: PostedMachineAsk,
 ): TaskStoreEffect<MachineAskStands> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -317,7 +275,7 @@ export function postMachineAsk(
         const standsAfter = standsAfterOf(now);
 
         const [posted] = yield* insertAsk({
-          userId,
+          db,
           id: ask.id,
           deviceId: ask.deviceId,
           subject: ask.subject,
@@ -326,7 +284,7 @@ export function postMachineAsk(
         });
 
         if (posted === undefined) {
-          const found = yield* findAnswer({ userId, id: ask.id, standsAfter });
+          const found = yield* findAnswer({ db, id: ask.id, standsAfter });
 
           if (Option.isNone(found)) return { stands: false };
           const answer = standingOf(found.value);
@@ -337,7 +295,7 @@ export function postMachineAsk(
         if (posted.agentId === null) return { stands: true };
 
         const taken = yield* takeGrant({
-          userId,
+          db,
           id: ask.id,
           deviceId: ask.deviceId,
           agentId: posted.agentId,
@@ -347,7 +305,7 @@ export function postMachineAsk(
 
         if (taken.length === 0) return { stands: true };
         const answer = { decision: MACHINE_ASK_DECISION.ALLOW_ONCE };
-        yield* writeGranted({ userId, id: ask.id, decision: answer.decision });
+        yield* writeGranted({ db, id: ask.id, decision: answer.decision });
 
         return { stands: true, answer };
       }),
@@ -356,16 +314,16 @@ export function postMachineAsk(
 }
 
 export function lapseMachineAsk(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): TaskStoreEffect<MachineAskStandingAnswer | undefined> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const [lapsed] = yield* writeLapse({ userId, id, now });
+    const [lapsed] = yield* writeLapse({ db, id, now });
 
     if (lapsed !== undefined) return undefined;
 
-    const found = yield* findAnswerInTime({ userId, id, standsAfter: standsAfterOf(now) });
+    const found = yield* findAnswerInTime({ db, id, standsAfter: standsAfterOf(now) });
 
     return Option.isNone(found) ? undefined : standingOf(found.value);
   });
@@ -377,9 +335,9 @@ export interface MachineAskStanding {
   readonly late?: { readonly agentId?: string; readonly subject: MachineAskSubject };
 }
 
-const allowedAlways = (userId: string, deviceId: string, subject: MachineAskSubject) =>
+const allowedAlways = (db: MemberDatabase, deviceId: string, subject: MachineAskSubject) =>
   changeMachine(
-    userId,
+    db,
     deviceId,
     "command" in subject
       ? { commandMode: MACHINE_COMMAND_MODE.ALWAYS }
@@ -387,7 +345,7 @@ const allowedAlways = (userId: string, deviceId: string, subject: MachineAskSubj
   );
 
 const answered = (
-  userId: string,
+  db: MemberDatabase,
   answer: { readonly id: string; readonly decision: MachineAskDecision; readonly note?: string },
 ) =>
   Effect.gen(function* () {
@@ -396,7 +354,7 @@ const answered = (
     const lateBefore = new Date(now.getTime() - MACHINE_ASK_BOUNDS.LAPSE_GRACE_SECONDS * 1000);
 
     const [written] = yield* writeAnswer({
-      userId,
+      db,
       id: answer.id,
       decision: answer.decision,
       note,
@@ -406,7 +364,7 @@ const answered = (
     });
 
     if (written === undefined) {
-      const standing = yield* standingAnswer(userId, answer.id);
+      const standing = yield* standingAnswer(db, answer.id);
 
       return standing === undefined ? undefined : { answer: standing };
     }
@@ -416,11 +374,11 @@ const answered = (
     if (!written.late) return { answer: given, txid: written.txid };
 
     if (written.decision === MACHINE_ASK_DECISION.ALLOW_ALWAYS) {
-      yield* allowedAlways(userId, written.deviceId, written.subject);
+      yield* allowedAlways(db, written.deviceId, written.subject);
     }
 
     if (written.decision !== MACHINE_ASK_DECISION.ALLOW_ONCE) {
-      yield* deleteAsk({ userId, id: answer.id });
+      yield* deleteAsk({ db, id: answer.id });
     }
 
     return {
@@ -434,16 +392,16 @@ const answered = (
   });
 
 export function answerMachineAsk(
-  userId: string,
+  db: MemberDatabase,
   answer: { readonly id: string; readonly decision: MachineAskDecision; readonly note?: string },
 ): TaskStoreEffect<MachineAskStanding | undefined> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(answered(userId, answer)),
+    client.withTransaction(answered(db, answer)),
   );
 }
 
-export function closeMachineAsk(userId: string, id: string): TaskStoreEffect<void> {
-  return deleteAsk({ userId, id });
+export function closeMachineAsk(db: MemberDatabase, id: string): TaskStoreEffect<void> {
+  return deleteAsk({ db, id });
 }
 
 export function pruneMachineAsks(now: number): TaskStoreEffect<number> {

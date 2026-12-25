@@ -287,25 +287,18 @@
     "readServedDescriptionAttachment"
   ],
   "packages/database/src/models/device-agent-store.ts": [
-    "answerDeviceAgentRequest",
-    "claimDeviceAgentLine",
     "deviceAgentAwaitsUpdate",
     "deviceAgentLineQueuedAfter",
     "deviceAgentLineStanding",
-    "deviceAgentLinesWaiting",
     "deviceAgentPin",
     "deviceAgentRequestAnswer",
-    "deviceAgentRequestsWaiting",
     "latestDeviceAgentLaunch",
     "liveDeviceAgents",
-    "openDeviceAgentLaunches",
     "queueDeviceAgentLine",
     "queueDeviceAgentRequest",
     "queueGoneDeviceAgentDiscard",
-    "settleDeviceAgentLine",
     "settleGoneDeviceAgentLaunches",
     "settleLapsedDeviceAgentLine",
-    "stepDeviceAgentLaunch",
     "withdrawDeviceAgentRequest",
     "withdrawExpiredDeviceAgentRows",
     "withdrawUnclaimedDeviceAgentInput",
@@ -315,18 +308,7 @@
     "deviceLoginLimitedUntil",
     "recordDeviceLoginLimit"
   ],
-  "packages/database/src/models/device-store.ts": [
-    "allowedAppsOf",
-    "beatDevice",
-    "changeMachine",
-    "deviceLayout",
-    "devicesSeenSince",
-    "joinCommandDevice",
-    "registerDevice",
-    "removeMachine",
-    "saveCommandDeviceSettings",
-    "saveDeviceAppLooks"
-  ],
+  "packages/database/src/models/device-store.ts": ["registerDevice"],
   "packages/database/src/models/from-message.ts": ["fromMessageReachedBy", "threadFromMessage"],
   "packages/database/src/models/gemini-plan-login-store.ts": ["dropGeminiPlanLogins"],
   "packages/database/src/models/github-approval-request-store.ts": [
@@ -361,26 +343,12 @@
     "takeAbsentHoldsOf"
   ],
   "packages/database/src/models/home-workspace.ts": ["homeWorkspaceOf"],
-  "packages/database/src/models/host-pairing-store.ts": [
-    "approveHostPairing",
-    "denyHostPairing",
-    "readHostPairing"
-  ],
   "packages/database/src/models/host-sandboxes.ts": [
     "hostAgentOf",
     "hostMachineOf",
-    "hostSandboxesWantedOn",
     "markHostSandboxesOnDeviceDeleted",
     "moveHostSandboxes",
     "standingHostSandboxesOf"
-  ],
-  "packages/database/src/models/host-store.ts": [
-    "enrollOwnDevice",
-    "hostAgentConversations",
-    "hostRemoved",
-    "hostsOf",
-    "registerHost",
-    "removeHost"
   ],
   "packages/database/src/models/host-workspace-seeds.ts": [
     "hostWorkspaceSeedKeyOfMac",
@@ -441,23 +409,11 @@
     "keepMacAppIconUnlessMoved",
     "readMacAppIcon"
   ],
-  "packages/database/src/models/machine-command-ask-store.ts": [
-    "answerMachineAsk",
-    "closeMachineAsk",
-    "lapseMachineAsk",
-    "postMachineAsk"
-  ],
   "packages/database/src/models/machine-command-store.ts": [
-    "claimMachineCommand",
-    "claimMachineCommands",
-    "keepMachineCommandRecording",
     "macListeningSince",
     "machineCommandRecording",
     "machineCommandResult",
-    "machineCommandsWaiting",
-    "markMachineListening",
     "queueMachineCommand",
-    "settleMachineCommand",
     "withdrawMachineCommand"
   ],
   "packages/database/src/models/manager-chat-messages.ts": [
@@ -602,10 +558,7 @@
     "seedBuildersSince"
   ],
   "packages/database/src/models/sandbox-request-store.ts": [
-    "answerSandboxRequest",
-    "claimSandboxRequest",
     "queueSandboxRequest",
-    "sandboxRequestsWaiting",
     "takeSandboxRequestOutcome",
     "withdrawExpiredSandboxRequests",
     "withdrawSandboxRequest",

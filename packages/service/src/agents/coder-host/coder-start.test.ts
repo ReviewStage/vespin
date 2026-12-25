@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { readAgent, readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
@@ -535,7 +536,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         yield* joinWorkspace(workspaceId, teammate);
         const studio = randomUUID();
         yield* registerDevice(teammate, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
-        yield* saveCommandDeviceSettings(teammate, studio, {
+        yield* saveCommandDeviceSettings(yield* memberDb(teammate), studio, {
           commandMode: MACHINE_COMMAND_MODE.ASK,
           alwaysAllowedApps: [],
         });

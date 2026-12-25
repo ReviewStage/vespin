@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -576,7 +577,7 @@ const runsOnOfAutomation = Effect.fnUntraced(function* (
   lead: string,
 ): Effect.fn.Return<Result.Result<AgentRunsOnRequest, string>, StoreFailure, DatabaseServices> {
   if (runsOn.machine === AGENT_MACHINE.VERCEL) return Result.succeed(runsOn);
-  const devices = yield* devicesSeenSince(creatorId, new Date(0));
+  const devices = yield* devicesSeenSince(yield* memberDb(creatorId), new Date(0));
 
   if (devices.length === 0) {
     return Result.fail(

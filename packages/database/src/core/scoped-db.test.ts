@@ -7,14 +7,16 @@ import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Viewer } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
-import { DateTime, Effect, Option } from "effect";
+import { DateTime, Effect, Option, Record } from "effect";
 import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
+import { registerDevice } from "../models/device-store.js";
 import { writePage } from "../models/task-pages.js";
 import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
+import { device } from "../schemas/device.js";
 import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
@@ -25,6 +27,7 @@ import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import {
   createTask,
+  DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -478,6 +481,86 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       );
       expect(yield* claimedBy(Member.make({ userId: own.userId }))).toBe(false);
       expect(yield* claimedBy(viewer)).toBe(true);
+    }),
+  );
+
+  it.effect("lends a machine to its owner's teammates until the owner pauses it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openTenant;
+      const teammate = yield* openTenant;
+      const outsider = yield* openTenant;
+      yield* joinWorkspace(owner.workspace, teammate.userId);
+      const db = yield* Database;
+      const id = randomUUID();
+      yield* registerDevice(owner.userId, { id, name: "Studio", ...DEVICE_LAYOUT });
+
+      const pause = (agentsPausedAt: Date | null) =>
+        db.update(device).set({ agentsPausedAt }).where(eq(device.id, id));
+
+      const mayUse = (viewer: Viewer) =>
+        Effect.map(
+          scopedDb(db).for(viewer).selectDevices({ id: device.id }, eq(device.id, id)),
+          (rows) => rows.length === 1,
+        );
+
+      const mayChange = (viewer: Viewer) =>
+        Effect.map(
+          scopedDb(db)
+            .for(viewer)
+            .updateOwnDevices({ name: "Studio" }, eq(device.id, id))
+            .returning({ id: device.id }),
+          (rows) => rows.length === 1,
+        );
+
+      const agentOf = ({ userId }: { userId: string }, on: { agent: string; task: string }) =>
+        Agent.make({
+          agentId: on.agent,
+          userId,
+          scope: { taskId: on.task, repository: null },
+          side: PUBLIC_SIDE,
+        });
+
+      const viewers = {
+        owner: Member.make({ userId: owner.userId }),
+        teammate: Member.make({ userId: teammate.userId }),
+        outsider: Member.make({ userId: outsider.userId }),
+        ownersAgent: agentOf(owner, owner),
+        teammatesAgent: agentOf(teammate, owner),
+        teammatesAgentElsewhere: agentOf(teammate, teammate),
+        itself: Device.make({ userId: owner.userId, deviceId: id }),
+        ownersOtherDevice: Device.make({ userId: owner.userId, deviceId: randomUUID() }),
+        runner: Runner.make(yield* targetOf(owner.userId, owner.agent)),
+        webhook: Webhook.make({ source: "github" }),
+      };
+
+      const nobody = {
+        owner: false,
+        teammate: false,
+        outsider: false,
+        ownersAgent: false,
+        teammatesAgent: false,
+        teammatesAgentElsewhere: false,
+        itself: false,
+        ownersOtherDevice: false,
+        runner: false,
+        webhook: false,
+      };
+
+      const ownersAlone = { ...nobody, owner: true, ownersAgent: true, itself: true };
+
+      expect(yield* Effect.all(Record.map(viewers, mayUse))).toEqual({
+        ...ownersAlone,
+        teammate: true,
+        teammatesAgent: true,
+      });
+      yield* pause(yield* DateTime.nowAsDate);
+      expect(yield* Effect.all(Record.map(viewers, mayUse))).toEqual(ownersAlone);
+      yield* pause(null);
+      expect(yield* Effect.all(Record.map(viewers, mayChange))).toEqual({
+        ...nobody,
+        owner: true,
+        itself: true,
+      });
     }),
   );
 

@@ -14,7 +14,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Logger, Option, Redacted, References, Result, Tracer } from "effect";
 import { Database } from "../../core/query.js";
 import { sandboxRequest } from "../../schemas/device-agent.js";
-import { DEVICE_LAYOUT, getTestDB, openAccounts } from "../../testing/index.js";
+import { DEVICE_LAYOUT, deviceDb, getTestDB, openAccounts } from "../../testing/index.js";
 import { registerDevice } from "../device-store.js";
 import { parseKeyRing } from "../provider-key-seal.js";
 import {
@@ -299,15 +299,19 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
           yield* queueSandboxRequest(ring, owner, { id, deviceId, sandboxName, request }),
           true,
         );
-        assert.deepEqual(yield* sandboxRequestsWaiting(owner, deviceId), [
+        assert.deepEqual(yield* sandboxRequestsWaiting(yield* deviceDb(owner, deviceId)), [
           { id, sandboxName, kind: request.kind },
         ]);
         assert.deepEqual(
-          yield* claimSandboxRequest(ring, owner, deviceId, id),
+          yield* claimSandboxRequest(ring, yield* deviceDb(owner, deviceId), id),
           Option.some({ id, sandboxName, kind: request.kind, args: wireArgs }),
         );
         const outcome = { outcome: SANDBOX_OUTCOME.DONE, answer } as const;
-        assert.ok(Option.isSome(yield* answerSandboxRequest(ring, owner, deviceId, id, outcome)));
+        assert.ok(
+          Option.isSome(
+            yield* answerSandboxRequest(ring, yield* deviceDb(owner, deviceId), id, outcome),
+          ),
+        );
         const stored = yield* storedColumns(id);
 
         for (const plain of [JSON.stringify(wireArgs), JSON.stringify(answer)]) {
@@ -349,10 +353,14 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
             .update(sandboxRequest)
             .set({ sealedArgs: "1:corrupt" })
             .where(eq(sandboxRequest.id, corrupt));
-          const claimed = yield* claimSandboxRequest(ring, owner, deviceId, id);
+          const claimed = yield* claimSandboxRequest(ring, yield* deviceDb(owner, deviceId), id);
           assert.ok(JSON.stringify(claimed).includes(ENV_MARKER));
           assert.ok(!(yield* storedColumns(id)).includes(ENV_MARKER));
-          assert.ok(Option.isNone(yield* claimSandboxRequest(ring, owner, deviceId, corrupt)));
+          assert.ok(
+            Option.isNone(
+              yield* claimSandboxRequest(ring, yield* deviceDb(owner, deviceId), corrupt),
+            ),
+          );
         }),
       );
 
@@ -373,7 +381,9 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         .set({ sealedArgs: "1:corrupt" })
         .where(eq(sandboxRequest.id, id));
 
-      assert.ok(Option.isNone(yield* claimSandboxRequest(ring, owner, deviceId, id)));
+      assert.ok(
+        Option.isNone(yield* claimSandboxRequest(ring, yield* deviceDb(owner, deviceId), id)),
+      );
       const settled = yield* takeSandboxRequestOutcome(ring, owner, id);
       assert.deepEqual(
         Option.map(settled, ({ outcome }) => outcome),
@@ -403,19 +413,31 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         yield* withdrawSandboxRequest(other, id);
         yield* withdrawExpiredSandboxRequests(other, LATER);
 
-        assert.deepEqual(yield* sandboxRequestsWaiting(other, deviceId), []);
-        assert.deepEqual(yield* sandboxRequestsWaiting(other, theirDevice), []);
-        assert.ok(Option.isNone(yield* claimSandboxRequest(ring, other, deviceId, id)));
-        assert.ok(Option.isNone(yield* claimSandboxRequest(ring, other, theirDevice, id)));
-        assert.ok(Option.isSome(yield* claimSandboxRequest(ring, owner, deviceId, id)));
+        assert.deepEqual(yield* sandboxRequestsWaiting(yield* deviceDb(other, deviceId)), []);
+        assert.deepEqual(yield* sandboxRequestsWaiting(yield* deviceDb(other, theirDevice)), []);
         assert.ok(
-          Option.isNone(yield* answerSandboxRequest(ring, other, theirDevice, id, unsupported)),
+          Option.isNone(yield* claimSandboxRequest(ring, yield* deviceDb(other, deviceId), id)),
         );
         assert.ok(
-          Option.isNone(yield* answerSandboxRequest(ring, other, deviceId, id, unsupported)),
+          Option.isNone(yield* claimSandboxRequest(ring, yield* deviceDb(other, theirDevice), id)),
         );
         assert.ok(
-          Option.isSome(yield* answerSandboxRequest(ring, owner, deviceId, id, unsupported)),
+          Option.isSome(yield* claimSandboxRequest(ring, yield* deviceDb(owner, deviceId), id)),
+        );
+        assert.ok(
+          Option.isNone(
+            yield* answerSandboxRequest(ring, yield* deviceDb(other, theirDevice), id, unsupported),
+          ),
+        );
+        assert.ok(
+          Option.isNone(
+            yield* answerSandboxRequest(ring, yield* deviceDb(other, deviceId), id, unsupported),
+          ),
+        );
+        assert.ok(
+          Option.isSome(
+            yield* answerSandboxRequest(ring, yield* deviceDb(owner, deviceId), id, unsupported),
+          ),
         );
         assert.ok(Option.isNone(yield* takeSandboxRequestOutcome(ring, other, id)));
         assert.deepEqual(
@@ -424,7 +446,11 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         );
         yield* queueSandboxRequest(ring, owner, { ...queued, id: randomUUID() });
         yield* withdrawExpiredSandboxRequests(owner, LATER);
-        assert.deepEqual(yield* sandboxRequestsWaiting(owner, deviceId), [], "its own expiry");
+        assert.deepEqual(
+          yield* sandboxRequestsWaiting(yield* deviceDb(owner, deviceId)),
+          [],
+          "its own expiry",
+        );
       }),
   );
 
@@ -440,7 +466,7 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         queueSandboxRequest(ring, owner, { id, deviceId, sandboxName, request });
 
       yield* queue("agent-1", stop, claimed);
-      yield* claimSandboxRequest(ring, owner, deviceId, claimed);
+      yield* claimSandboxRequest(ring, yield* deviceDb(owner, deviceId), claimed);
       yield* queue("agent-1", stop);
       yield* queue("agent-1", start);
       yield* queue("agent-2", stop);

@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { devicesSeenSince } from "@repo/database/models/device-store";
 import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -64,7 +65,7 @@ function computerUseOf(switched: boolean | null) {
 
 const runsOnOf = (userId: string) =>
   Effect.gen(function* () {
-    const devices = yield* devicesSeenSince(userId, new Date(0));
+    const devices = yield* devicesSeenSince(yield* memberDb(userId), new Date(0));
     const now = yield* Clock.currentTimeMillis;
 
     return [

@@ -931,7 +931,7 @@ export function demoHostSecret(): MintedSecret {
 
 function seedHost(host: DemoHost) {
   return Effect.gen(function* () {
-    const enrolled = yield* enrollOwnDevice(DEMO_DEAN.id, {
+    const enrolled = yield* enrollOwnDevice(yield* memberDb(DEMO_DEAN.id), {
       id: DEMO_HOST.id,
       version: HOST_VERSION.FLOOR,
       secretHash: host.secretHash,

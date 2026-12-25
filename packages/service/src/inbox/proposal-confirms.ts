@@ -75,7 +75,10 @@ const ownsRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   runsOn: AgentRunsOnRequest | null,
 ) {
   if (runsOn === null || runsOn.machine !== AGENT_MACHINE.DEVICE) return true;
-  const devices = yield* hostedStoreOrUnavailable(devicesSeenSince(userId, new Date(0)));
+
+  const devices = yield* hostedStoreOrUnavailable(
+    devicesSeenSince(yield* memberDb(userId), new Date(0)),
+  );
 
   return devices.some((device) => device.id === runsOn.deviceId);
 });
