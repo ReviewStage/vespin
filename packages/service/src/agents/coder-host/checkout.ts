@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
@@ -22,6 +23,7 @@ import {
   type CommitAuthor,
   coAuthorCredited,
 } from "@repo/settings";
+import { sameRepository } from "@repo/wire";
 import { Data, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -32,6 +34,7 @@ import {
   noreplyAddress,
   REPOSITORY_SET_UNREACHED,
 } from "../../github/github-app.js";
+import { installationsOfWorkspace } from "../../github/github-installations.js";
 import { GITHUB_API_FAILURE_TAGS } from "../../github/github-refusal.js";
 import {
   agentMember,
@@ -370,13 +373,60 @@ export const agentGitHubCredential = /* @__PURE__ */ Effect.fn("web/agentGitHubC
     target: ConversationTarget,
     agent: Agent,
     level: GitCredentialAccess = GIT_CREDENTIAL_ACCESS.WRITE,
-    owner?: string,
+    asked?: string,
   ): Effect.fn.Return<RepositoryCredential | undefined, CheckoutRefused, CheckoutServices> {
-    if (hasRepository(agent) && agent.githubAccess === GITHUB_ACCESS.TOKEN) {
+    if (
+      hasRepository(agent) &&
+      agent.githubAccess === GITHUB_ACCESS.TOKEN &&
+      (asked === undefined || sameRepository(asked, agent.repository))
+    ) {
       return repositoryCredentialOf(yield* agentRepositoryToken(target, agent, undefined, level));
     }
 
-    return yield* workspaceCredential(agent, level, owner ?? repositoryOwner(agent.repository));
+    return yield* workspaceCredential(
+      agent,
+      level,
+      repositoryOwner(asked) ?? repositoryOwner(agent.repository),
+    );
+  },
+);
+
+export const agentGitHubCredentials = /* @__PURE__ */ Effect.fn("web/agentGitHubCredentials")(
+  function* (
+    agent: Agent,
+    own: Effect.Effect<RepositoryCredential | undefined, CheckoutRefused, CheckoutServices>,
+  ): Effect.fn.Return<readonly RepositoryCredential[], CheckoutRefused, CheckoutServices> {
+    const first = yield* own;
+
+    const linked = yield* installationsOfWorkspace(agent.organizationId).pipe(
+      Effect.mapError(refusedBy),
+    );
+
+    const covered =
+      first?.access.kind === GITHUB_ACCESS.APP ? first.fullName.toLowerCase() : undefined;
+
+    const owners = linked
+      .filter((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE)
+      .map((one) => one.accountLogin)
+      .filter((owner) => owner.toLowerCase() !== covered);
+
+    const others = yield* Effect.forEach(
+      owners,
+      (owner) =>
+        workspaceCredential(agent, GIT_CREDENTIAL_ACCESS.WRITE, owner).pipe(
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.logWarning(
+                `an agent went without another installation's token: ${failure.reason}`,
+              ),
+              undefined,
+            ),
+          ),
+        ),
+      { concurrency: "unbounded" },
+    );
+
+    return [first, ...others].filter((one) => one !== undefined);
   },
 );
 

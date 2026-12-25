@@ -582,7 +582,7 @@ it.effect(
 
       const before = [sandboxes.state.commands.length, sandboxes.state.files.length];
 
-      yield* sandboxLifecycle(context).writeGitHubCredential(
+      yield* sandboxLifecycle(context).writeGitHubCredentials(
         place,
         Effect.die(new Error("a ComputeSDK launch never waits on a GitHub token")),
       );

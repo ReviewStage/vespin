@@ -28,6 +28,7 @@ import {
   GITHUB_FIXTURE_INSTALLATION_TOKEN,
   GITHUB_FIXTURE_MEMBER,
   githubReaching,
+  handedRepositoryMint,
   type InstallationFixture,
   openGithubUser,
   openTokenMember,
@@ -217,7 +218,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
       id,
       login: "Acme",
       accountId: id + 1,
-      repositories: [{ owner: "Acme", name: "Relay" }],
+      repositories: [{ owner: "Acme", name: options.memberToken ? "Api" : "Relay" }],
     };
 
     const owner = options.memberToken ? yield* openTokenMember() : yield* openGithubUser();
@@ -243,9 +244,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const agent = Option.getOrThrow(created).agent;
 
-    if (!options.memberToken) {
-      yield* connectWorkspaceGitHub(workspaceId, installation);
-    }
+    yield* connectWorkspaceGitHub(workspaceId, installation);
 
     const sandbox = memorySandbox();
 
@@ -257,23 +256,31 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
     const record = sandbox.stand({ name: options.name });
 
     const github = options.memberToken
-      ? githubReaching([], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
-          if (new URL(sent.url).pathname === "/repos/Acme/Relay") {
-            return Response.json({
-              id: 12_345,
-              name: "Relay",
-              full_name: "Acme/Relay",
-              owner: { login: "Acme", type: "Organization" },
-              private: true,
-              default_branch: "main",
-              updated_at: "2026-10-01T00:00:00Z",
-              pushed_at: "2026-10-01T00:00:00Z",
-              html_url: "https://github.com/Acme/Relay",
-              permissions: { admin: false, push: true, pull: true },
-            });
+      ? githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
+          const { pathname } = new URL(sent.url);
+          const named = /^\/repos\/([^/]+)\/([^/]+)$/u.exec(pathname);
+
+          if (
+            named === null ||
+            !sent.headers.get("authorization")?.endsWith(` ${GITHUB_FIXTURE_MEMBER.TOKEN}`)
+          ) {
+            return undefined;
           }
 
-          return undefined;
+          const [, login, name] = named;
+
+          return Response.json({
+            id: 12_345,
+            name,
+            full_name: `${login}/${name}`,
+            owner: { login, type: "Organization" },
+            private: true,
+            default_branch: "main",
+            updated_at: "2026-10-01T00:00:00Z",
+            pushed_at: "2026-10-01T00:00:00Z",
+            html_url: `https://github.com/${login}/${name}`,
+            permissions: { admin: false, push: true, pull: true },
+          });
         })
       : githubReaching([installation]);
 
@@ -353,8 +360,12 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const mints = () => github.sent.filter((sent) => sent.url.endsWith("/access_tokens")).length;
 
+    const mintedRepositories = () =>
+      github.sent.filter(handedRepositoryMint).map((sent) => JSON.parse(sent.body).repositories);
+
     return {
       send,
+      mintedRepositories,
       forwarded,
       logs,
       reports,
@@ -1114,7 +1125,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
   );
 
   it.effect(
-    "scopes a member's own token to its agent's repository only, sending any other repository to GitHub with no credential",
+    "scopes a member's own token to its agent's repository, reaches the workspace's other repositories on the App's token, and hands a repository outside the workspace no token that reaches it, though the member's own would",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1135,17 +1146,24 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
             { headers: { authorization: `Bearer ${token}` } },
           );
 
-          const other = yield* box.send(
-            `${GIT_PROXY_PATH}/Acme/Other.git/info/refs?service=git-upload-pack`,
-            { headers: { authorization: `Bearer ${token}` } },
+          const others = yield* Effect.forEach(["Acme/Api", "Outside/Secret"], (repository) =>
+            box.send(`${GIT_PROXY_PATH}/${repository}.git/info/refs?service=git-upload-pack`, {
+              headers: { authorization: `Bearer ${token}` },
+            }),
           );
 
           expect({
-            statuses: [allowed.status, other.status],
+            statuses: [allowed, ...others].map((each) => each.status),
             authorizations: box.forwarded.map((each) => each.headers.get("authorization")),
+            appTokenNames: [...new Set(box.mintedRepositories().flat())],
           }).toEqual({
-            statuses: [200, 200],
-            authorizations: [expectedBasic(GITHUB_FIXTURE_MEMBER.TOKEN), null],
+            statuses: [200, 200, 200],
+            authorizations: [
+              expectedBasic(GITHUB_FIXTURE_MEMBER.TOKEN),
+              expectedBasic(box.installationToken),
+              expectedBasic(box.installationToken),
+            ],
+            appTokenNames: ["Api"],
           });
         }),
       ),

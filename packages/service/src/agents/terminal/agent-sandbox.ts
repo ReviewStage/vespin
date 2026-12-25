@@ -805,7 +805,7 @@ function agentSandboxOver(
           const place = { name: session.name, running: session.sandboxSessionId };
 
           if (api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE) {
-            return yield* api.writeFiles(place, terminalFiles(githubHeaderFiles(credential)));
+            return yield* api.writeFiles(place, terminalFiles(githubHeaderFiles([credential])));
           }
 
           const helper = yield* boxGitCredential({

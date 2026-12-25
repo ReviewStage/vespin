@@ -28,7 +28,7 @@ import { runningLogId } from "./agent-log.js";
 import { agentRepositoryRead, type CheckoutServices } from "./checkout.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import type { PaidLaunch, RunnerContext } from "./runner-context.js";
-import { launch, launchCredential, noteFolded, prepared } from "./runner-launch.js";
+import { launch, launchCredentials, noteFolded, prepared } from "./runner-launch.js";
 import type { OpenedLine } from "./runner-lines.js";
 import type { RunnerMessage } from "./runner-message.js";
 import { type ResumedSession, resumedSessionOf, resumedSessionWhen } from "./runner-resume.js";
@@ -129,8 +129,8 @@ export const openedPlace = (
         Effect.provideContext(installedSkillFiles(target, agent, layout), services),
       );
 
-      const credential = yield* Effect.cached(
-        Effect.provideContext(launchCredential(ctx, agent, repositoryToken), services),
+      const credentials = yield* Effect.cached(
+        Effect.provideContext(launchCredentials(ctx, agent, repositoryToken), services),
       );
 
       yield* ctx.machine.open(
@@ -142,7 +142,7 @@ export const openedPlace = (
           repositoryToken,
           setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
           skills: skillFiles,
-          credential,
+          credentials,
           beside: Effect.all(
             [
               skillFiles,
@@ -157,7 +157,7 @@ export const openedPlace = (
                   paid,
                   resumedSessionOf(ctx, agent, layout, ctx.harness.sessionsInPlace !== true),
                   queuedFirst,
-                  credential,
+                  credentials,
                 ),
               ),
             ],
