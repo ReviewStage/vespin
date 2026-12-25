@@ -30,7 +30,6 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
-import type { ComposerDraftClear } from "./composer-draft-clear.js";
 import { accountContract } from "./contract/account.js";
 import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
 import { agentsContract } from "./contract/agents.js";
@@ -97,6 +96,7 @@ import {
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,
+  providerKeysCopyRequestSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
@@ -491,6 +491,10 @@ export const providerKeySaveParamsSchema = providerKeySaveInWorkspaceSchema;
 
 export type ProviderKeySaveParams = typeof providerKeySaveParamsSchema.Type;
 
+export const providerKeysCopyParamsSchema = providerKeysCopyRequestSchema;
+
+export type ProviderKeysCopyParams = typeof providerKeysCopyParamsSchema.Type;
+
 export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
   provider: EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER)),
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
@@ -750,7 +754,6 @@ export interface SendingMessage {
   readonly taskId?: string;
   readonly sentBy?: string;
   readonly comment?: MessageComment;
-  readonly clearsDraft?: ComposerDraftClear;
   readonly refused?: AgentMessageRefusal;
 }
 
@@ -782,7 +785,6 @@ export interface ManagerChatSending {
   readonly sentAt: number;
   readonly threadRoot?: string;
   readonly sentBy?: string;
-  readonly clearsDraft?: ComposerDraftClear;
   readonly refused?: ManagerChatRefusal;
 }
 

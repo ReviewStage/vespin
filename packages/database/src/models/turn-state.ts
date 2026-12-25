@@ -32,9 +32,9 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
-import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
@@ -970,20 +970,6 @@ const releasePlanWaits = SqlSchema.findAll({
     ),
 });
 
-const findSuperseded = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String, launch: Schema.Number }),
-  Result: IdSchema,
-  execute: ({ conversationId, launch }) =>
-    Database.use((db) =>
-      db
-        .select({ id: turns.id })
-        .from(turns)
-        .where(
-          and(eq(turns.conversationId, conversationId), startedTurn(), lt(turns.attempt, launch)),
-        ),
-    ),
-});
-
 const LapsedTurnSchema = Schema.Struct({
   id: Schema.String,
   status: TurnStatusSchema,
@@ -1396,55 +1382,6 @@ export function dropAwaitingNothing(
   );
 }
 
-const NO_SNAPSHOT = { snapshotCommit: null, snapshotHead: null, snapshotBranch: null } as const;
-
-const forgetSnapshotsOfSandbox = SqlSchema.void({
-  Request: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ sandboxName }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set(NO_SNAPSHOT)
-        .where(
-          inArray(
-            turns.conversationId,
-            db
-              .select({ conversationId: agentTable.conversationId })
-              .from(agentSandboxTable)
-              .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
-              .where(eq(agentSandboxTable.sandboxName, sandboxName)),
-          ),
-        ),
-    ),
-});
-
-const forgetSnapshotsOfAgent = SqlSchema.void({
-  Request: Schema.Struct({ agentId: Schema.String }),
-  execute: ({ agentId }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set(NO_SNAPSHOT)
-        .where(
-          inArray(
-            turns.conversationId,
-            db
-              .select({ conversationId: agentTable.conversationId })
-              .from(agentTable)
-              .where(eq(agentTable.id, agentId)),
-          ),
-        ),
-    ),
-});
-
-export function forgetTurnSnapshotsOfSandbox(sandboxName: string): TurnStateEffect<void> {
-  return forgetSnapshotsOfSandbox({ sandboxName });
-}
-
-export function forgetTurnSnapshotsOfAgent(agentId: string): TurnStateEffect<void> {
-  return forgetSnapshotsOfAgent({ agentId });
-}
-
 export function stopTurn(
   target: TurnTarget,
   stop: {
@@ -1535,12 +1472,13 @@ export function turnsAwaitingRunner(
   return findAwaitingRunner({ before, at, limit });
 }
 
-export function supersededTurnsOf(
-  conversationId: string,
+export function supersededTurns(
+  db: ScopedDatabase,
   launch: number,
 ): TurnStateEffect<readonly string[]> {
-  return Effect.map(findSuperseded({ conversationId, launch }), (rows) =>
-    rows.map((row) => row.id),
+  return Effect.map(
+    db.selectTurns({ id: turns.id }, and(startedTurn(), lt(turns.attempt, launch))),
+    (rows) => rows.map((row) => row.id),
   );
 }
 

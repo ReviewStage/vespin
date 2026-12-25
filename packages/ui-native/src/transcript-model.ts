@@ -26,6 +26,7 @@ import {
   callUsageLimit,
   computerAppsOf,
   cutPartText,
+  holdsOnlyNotices,
   isDelegation,
   isTodos,
   messageWords,
@@ -444,6 +445,7 @@ export interface ChatThreadMark {
   readonly root: string;
   readonly said: readonly string[];
   readonly replies: number;
+  readonly repliedAt: number | undefined;
   readonly repliers: readonly ChatSender[];
   readonly words: string;
   readonly unread: boolean;
@@ -2450,7 +2452,7 @@ export function transcriptItems(
     const { startedAt, finishedAt } = message;
 
     const foot: readonly TranscriptItem[] =
-      moving || startedAt === undefined || finishedAt === undefined
+      moving || startedAt === undefined || finishedAt === undefined || holdsOnlyNotices(message)
         ? []
         : [
             {
@@ -2809,6 +2811,7 @@ function threadMarkOf(
     root,
     said: [...ids],
     replies: replies.count,
+    repliedAt: replies.lastAt,
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
     unread: replies.count > 0 && readerThreadOf(threads.reader, root)?.unread === true,

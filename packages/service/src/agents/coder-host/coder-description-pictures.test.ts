@@ -3,15 +3,16 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   readDescriptionAttachment,
   type StoredDescriptionFile,
 } from "@repo/database/models/description-attachments";
-import { createTask, readTask } from "@repo/database/models/task-store";
+import { readTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import { descriptionSections } from "@repo/features/description-sections";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
@@ -23,7 +24,11 @@ import { ACTION_RESULT_STATUS } from "../../core.js";
 import { BlobStore } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { CODER } from "./bounds.js";
-import { recordDescriptionEdit } from "./description-edit.js";
+import {
+  DESCRIPTION_EDIT_REFUSAL,
+  EDIT_DESCRIPTION_TOOL,
+  recordDescriptionEdit,
+} from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 
 const SCREENSHOT = Uint8Array.from([
@@ -126,7 +131,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("edit_description's pictures", (
 
         assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 2 });
         assert.equal(JSON.stringify(answer).includes(Base64.encode(SCREENSHOT)), false);
-        const stored = Option.getOrThrow(yield* readTask(owner, taskId));
+        const stored = Option.getOrThrow(yield* readTask(yield* memberDb(owner), taskId));
 
         const approach = descriptionSections(stored.text).find(
           ({ heading }) => heading === "Approach",
@@ -206,6 +211,32 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("edit_description's pictures", (
         status: ACTION_RESULT_STATUS.REJECTED,
         reason:
           "Not saved: file storage is not configured on this server, so no picture or file can be added. Do not retry with pictures; save the notes without them.",
+      });
+    }),
+  );
+
+  it.effect("the turn's cap on notes is the one the tool's description states", () =>
+    Effect.gen(function* () {
+      const { owner, taskId, agentId } = yield* openAgentTask;
+      const stated = Number(/at most (\d+) notes/u.exec(EDIT_DESCRIPTION_TOOL.description)?.[1]);
+      const input = { notes: [{ kind: "add", section: "Approach", text: "- One more." }] };
+
+      const editAfter = (taken: number) =>
+        recordDescriptionEdit(
+          { userId: owner, taskId },
+          { agentId },
+          unparsedWire(input),
+          taken,
+          sandboxWith({}),
+        );
+
+      assert.deepEqual(yield* editAfter(stated), {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: DESCRIPTION_EDIT_REFUSAL.TOO_MANY,
+      });
+      assert.deepEqual(yield* editAfter(stated - 1), {
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        taken: 1,
       });
     }),
   );

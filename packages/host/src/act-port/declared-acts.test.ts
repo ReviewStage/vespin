@@ -8,6 +8,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Effect } from "effect";
+import { expect } from "vitest";
 import { ACCOUNT_ASK_ACT_KIND } from "../contract/index.js";
 import { hostActPort } from "../testing/host-act-port.js";
 import type { ActSender } from "./base.js";
@@ -148,6 +149,20 @@ it.effect(
       );
 
       assert.deepEqual(saved, { answer: { keys: [KEPT] } });
+
+      const copy = {
+        sourceWorkspaceId: "workspace-b",
+        sourceCredentialId: "engineering",
+        providers: [PROVIDER_KEY_PROVIDER.OPENAI],
+        workspaceId: KEYS_IN,
+      };
+
+      const copied = yield* port.perform(
+        { kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_SAVE, payload: copy },
+        PANEL,
+      );
+
+      expect(copied).toEqual({ answer: { keys: [KEPT] } });
       assert.deepEqual(
         asksSent(requests).map((request) => [request.method, request.body]),
         [
@@ -159,6 +174,7 @@ it.effect(
               key: PROVIDER_KEY,
             }),
           ],
+          ["POST", JSON.stringify(copy)],
         ],
       );
     }),

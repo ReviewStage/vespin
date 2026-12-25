@@ -6,6 +6,9 @@ import {
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
 import {
+  copyProviderKeysToWorkspace,
+  type KeysReader,
+  listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
   type ProviderKeyRow,
   removeProviderKey,
@@ -18,6 +21,7 @@ import {
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import {
+  type AvailableConnection,
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDeviceLoginOutcome,
@@ -27,6 +31,8 @@ import {
   type GeminiPlanLoginOutcome,
   type GeminiPlanLoginPollAnswer,
   gatewayTokenHint,
+  hasConnectedProvider,
+  type OtherWorkspaceProviders,
   type PlanUsage,
   PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
@@ -159,12 +165,6 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 });
 
-interface KeysReader {
-  readonly userId: string;
-  readonly workspaceId: string;
-  readonly ring: KeyRing;
-}
-
 export const keysWorkspaceOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   asked: string | undefined,
@@ -196,6 +196,27 @@ const readerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return reader;
 });
+
+function otherWorkspacesOf(
+  rows: readonly AvailableConnection[],
+): readonly OtherWorkspaceProviders[] {
+  const byWorkspace = new Map<
+    string,
+    { workspaceId: string; workspaceName: string; providers: ProviderKeyProvider[] }
+  >();
+
+  for (const { provider, sources } of rows) {
+    for (const source of sources) {
+      const existing = byWorkspace.get(source.workspaceId);
+
+      if (existing === undefined)
+        byWorkspace.set(source.workspaceId, { ...source, providers: [provider] });
+      else if (!existing.providers.includes(provider)) existing.providers.push(provider);
+    }
+  }
+
+  return [...byWorkspace.values()];
+}
 
 const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   reader: KeysReader,
@@ -230,9 +251,21 @@ const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
   }
 
+  const availableConnections = yield* hostedStoreOrUnavailable(
+    listOtherWorkspaceProviderKeys(reader),
+  );
+
+  const otherWorkspaces = otherWorkspacesOf(
+    availableConnections.filter(
+      ({ provider }) => !hasConnectedProvider({ keys, subscriptions }, provider),
+    ),
+  );
+
   return {
     keys,
     ...(subscriptions.length === 0 ? undefined : { subscriptions }),
+    ...(availableConnections.length === 0 ? undefined : { availableConnections }),
+    ...(otherWorkspaces.length === 0 ? undefined : { otherWorkspaces }),
     ...(rejected === undefined ? undefined : { rejected }),
     ...(revocationUnconfirmed ? { revocationUnconfirmed: true as const } : undefined),
   };
@@ -458,6 +491,37 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       yield* settleProviderKeyAsks(userId, workspaceId, provider);
 
       return yield* keysAnswer(reader);
+    }),
+
+    copyProviderKeys: keyed.copyProviderKeys.effect(function* ({ context, input }) {
+      const { userId, ring } = context;
+      const { workspaceId, sourceWorkspaceId } = input;
+
+      if (sourceWorkspaceId === workspaceId) {
+        return yield* keysAnswer(yield* readerOf(context, workspaceId));
+      }
+
+      const now = yield* DateTime.nowAsDate;
+
+      const result = yield* hostedStoreOrUnavailable(
+        copyProviderKeysToWorkspace({ ...input, userId, ring, now }),
+      );
+
+      if (Option.isNone(result)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      const { copied, connected } = result.value;
+
+      for (const provider of copied) {
+        yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+      }
+
+      for (const provider of connected) {
+        yield* settleProviderKeyAsks(userId, workspaceId, provider);
+      }
+
+      return {
+        ...(yield* keysAnswer({ userId, workspaceId, ring })),
+        connectedFromSource: connected,
+      };
     }),
 
     removeProviderKey: keyed.removeProviderKey.effect(function* ({ context, input }) {

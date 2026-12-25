@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   APP_COMMAND,
-  APP_SHORTCUT_GROUPS,
   APP_SHORTCUTS,
   installBrowserChords,
   shortcutMatches,
@@ -49,11 +48,5 @@ describe("APP_COMMAND.DRAFTS", () => {
     } finally {
       restore();
     }
-  });
-
-  it("is listed in APP_SHORTCUT_GROUPS alongside the other place shortcuts", () => {
-    const listed = APP_SHORTCUT_GROUPS.flatMap((group) => group.commands);
-
-    expect(listed).toContain(APP_COMMAND.DRAFTS);
   });
 });

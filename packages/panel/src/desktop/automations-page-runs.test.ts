@@ -17,13 +17,15 @@ import {
 } from "@repo/features/automation-wire";
 import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { SLACK_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import {
   automation,
   button,
+  layIntegrations,
   MADE_SECRET,
   mountPages,
   pick,
@@ -32,6 +34,7 @@ import {
   SWEEP,
   settle,
   type,
+  WORKSPACE,
   world,
   writePrompt,
 } from "../testing/automations-page.js";
@@ -423,4 +426,87 @@ test("without Slack's channel list, a channel saved by its id can still be unpic
   expect(world.changes).toEqual([
     { automationId: listening.id, change: { trigger: slackTrigger(["G0123456789"]) } },
   ]);
+});
+
+test("an automation that runs once saves the day picked from the calendar, which offers none before today", async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-20T12:00:00.000Z"), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
+  await settle();
+
+  const day = (wanted: string) => {
+    const found = page.querySelector<HTMLButtonElement>(`[data-day="${wanted}"]`);
+    assert.ok(found, `no day ${wanted}`);
+
+    return found;
+  };
+
+  pick(page, "Runs", "Once");
+  type(page.querySelector("input[aria-label='Automation name']"), "Ship the release");
+  writePrompt(page, "Ship the release.");
+  act(() => button("Date, Saturday, November 21, 2026").click());
+  const yesterday = day("2026-11-19").getAttribute("aria-disabled");
+  act(() => day("2026-11-27").click());
+  act(() => button("Create automation").click());
+  await settle();
+
+  expect([yesterday, world.creates.map((created) => created.trigger)]).toEqual([
+    "true",
+    [expect.objectContaining({ at: expect.stringMatching(/^2026-11-27T/u) })],
+  ]);
+});
+
+const slackOption = () =>
+  [...document.querySelectorAll<HTMLElement>("[role=option]")].find((each) =>
+    each.textContent?.startsWith("Slack"),
+  );
+
+test("picking Slack while the workspace hasn't connected it starts the install, again on a second pick, and connecting leaves the picked trigger standing", async () => {
+  const page = mountPages(
+    { kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id },
+    { ...WORKSPACE, role: WORKSPACE_ROLE.OWNER },
+  );
+
+  await settle();
+  act(() => button("Type").click());
+  expect(slackOption()?.textContent).toBe("SlackConnect");
+  act(() => slackOption()?.click());
+  await settle();
+  expect(world.slackInstalls).toEqual([WORKSPACE.id]);
+  expect(page.textContent).toContain("Slack isn't connected.");
+
+  pick(page, "Type", "Slack");
+  await settle();
+  expect(world.slackInstalls).toEqual([WORKSPACE.id, WORKSPACE.id]);
+
+  act(() => button("Connect").click());
+  await settle();
+  expect(world.slackInstalls).toHaveLength(3);
+
+  world.slackChannels = [];
+  act(() => layIntegrations(WORKSPACE.id));
+  await settle();
+  expect(page.textContent).not.toContain("Slack isn't connected.");
+
+  act(() => button("Type").click());
+  expect(slackOption()?.textContent).toBe("Slack");
+  act(() => slackOption()?.click());
+  await settle();
+  expect(world.slackInstalls).toHaveLength(3);
+});
+
+test("a member who can't connect Slack is told who can, and picking it installs nothing", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
+  await settle();
+
+  act(() => button("Type").click());
+  expect(slackOption()?.textContent).toBe("Slack");
+  act(() => slackOption()?.click());
+  await settle();
+
+  expect(page.textContent).toContain("An owner or admin needs to connect Slack to this workspace.");
+  expect(() => button("Connect")).toThrow();
+  expect(world.slackInstalls).toEqual([]);
 });

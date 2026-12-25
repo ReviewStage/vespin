@@ -540,7 +540,6 @@ export const INBOX_ITEMS_READ = liveRead({
     [INBOX_THREADS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    recent: LIVE_PARAM.SERVED,
     threadsPaged: LIVE_PARAM.SERVED,
   },
   query: {
@@ -568,7 +567,6 @@ export const INBOX_OLDER_READ = liveRead({
     [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     workspaceId: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    recent: LIVE_PARAM.SERVED,
     pageKeys: LIVE_PARAM.SERVED,
     pageNext: LIVE_PARAM.SERVED,
   },

@@ -14,7 +14,6 @@ import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization, user } from "@repo/database/schemas/auth";
-import { automation as automationTable } from "@repo/database/schemas/automation";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -34,7 +33,7 @@ import {
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
   automationRunsOfLiveRows,
-  automationsOfLiveRows,
+  automationSummaryOf,
   automationWorkspaceRunsOfLiveRows,
 } from "@repo/features/automation-live";
 import {
@@ -290,7 +289,7 @@ const lastRunStanding = (reader: string, workspace: string) =>
       automations: yield* sql.unsafe(automations.sql, [...automations.params]),
     });
 
-    const [only] = automationsOfLiveRows(rows, 5_000, "https://vespin.test");
+    const [only] = rows.automations.map((row) => automationSummaryOf(row, 5_000));
 
     return automationRunStanding(only?.lastRun ?? null);
   });
@@ -481,36 +480,27 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         );
       }),
   );
-  it.effect(
-    "an automation still reads slackDelivery false, which released clients require, though its stored column is true",
-    () =>
-      Effect.gen(function* () {
-        const reader = yield* openAccount;
-        const workspace = yield* openWorkspace(reader);
-        yield* ranOnce(reader, workspace, "Legacy", AUTOMATION_SCOPE.PERSONAL, new Date(1_000));
+  it.effect("an automation still reads slackDelivery false, which released clients require", () =>
+    Effect.gen(function* () {
+      const reader = yield* openAccount;
+      const workspace = yield* openWorkspace(reader);
+      yield* ranOnce(reader, workspace, "Legacy", AUTOMATION_SCOPE.PERSONAL, new Date(1_000));
 
-        yield* Database.use((db) =>
-          db
-            .update(automationTable)
-            .set({ slackDelivery: true })
-            .where(eq(automationTable.organizationId, workspace)),
-        );
+      const sql = yield* SqlClient.SqlClient;
 
-        const sql = yield* SqlClient.SqlClient;
+      const { automations } = Option.getOrThrow(
+        automationsRead.statements({ userId: reader, workspaceId: workspace }),
+      );
 
-        const { automations } = Option.getOrThrow(
-          automationsRead.statements({ userId: reader, workspaceId: workspace }),
-        );
+      const rows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+        automations: yield* sql.unsafe(automations.sql, [...automations.params]),
+      });
 
-        const rows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
-          automations: yield* sql.unsafe(automations.sql, [...automations.params]),
-        });
-
-        assert.deepEqual(
-          rows.automations.map((row) => row.slackDelivery),
-          [false],
-        );
-      }),
+      assert.deepEqual(
+        rows.automations.map((row) => row.slackDelivery),
+        [false],
+      );
+    }),
   );
 
   it.effect(
@@ -581,8 +571,8 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
 
             return {
               listAgent:
-                automationsOfLiveRows(listRows, 5_000, "https://vespin.test")[0]?.lastRun?.agent ??
-                null,
+                listRows.automations.map((row) => automationSummaryOf(row, 5_000))[0]?.lastRun
+                  ?.agent ?? null,
               workspaceRunAgent:
                 automationWorkspaceRunsOfLiveRows(wsRunsRows, 5_000)[0]?.agent ?? null,
               runAgent: automationRunsOfLiveRows(runsRows, 5_000)[0]?.agent ?? null,
@@ -648,7 +638,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         });
 
         const reads = [
-          automationsOfLiveRows(listRows, 5_000, "https://vespin.test")[0]?.lastRun,
+          listRows.automations.map((row) => automationSummaryOf(row, 5_000))[0]?.lastRun,
           automationWorkspaceRunsOfLiveRows(workspaceRows, 5_000)[0],
           automationRunsOfLiveRows(runRows, 5_000)[0],
           (yield* listAutomationRuns(reader, made.id))[0],

@@ -563,6 +563,8 @@ export function fakeAgy(
               });
 
               return;
+            case "authenticate":
+              return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
             case "session/new":
             case "session/load":
               if (script.signedOut === true) {

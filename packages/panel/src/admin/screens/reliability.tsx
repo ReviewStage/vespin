@@ -18,7 +18,6 @@ import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import { formatDate } from "@repo/features/time-format";
 import { readFailedWords } from "@repo/features/words";
 import {
-  Card,
   Inline,
   List,
   ListRow,
@@ -29,6 +28,7 @@ import {
   TEXT_TONE,
   Text,
   TextLink,
+  TrayCard,
 } from "@repo/ui";
 import { RATE_PLACES } from "@repo/ui/admin-format";
 import {
@@ -469,11 +469,11 @@ function ReliabilityBody({
         <ReliabilityRecords reliability={reliability} onOpenAccount={onOpenAccount} />
       ) : (
         <AdminSection title="Failures">
-          <Card>
+          <TrayCard>
             <Text tone={TEXT_TONE.MUTED}>
               The database did not answer its probe, so no failure count or account could be read.
             </Text>
-          </Card>
+          </TrayCard>
         </AdminSection>
       )}
       <SystemHealth health={reliability?.systemHealth} />

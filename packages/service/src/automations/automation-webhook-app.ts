@@ -1,5 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import { readWebhookAutomation } from "@repo/database/models/automation-store";
 import { wireUuidSchema } from "@repo/features";
 import { AUTOMATION_FIRING, AUTOMATION_WEBHOOK } from "@repo/features/automation-wire";
@@ -17,8 +18,11 @@ import {
   hostedStoreOrUnavailable,
   readBodyBytesEffect,
 } from "../http/http-effect.js";
+import { webhookJob } from "../intake/webhook-ingress.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { AutomationCadence, cadenceOrUnavailable } from "./automation-cadence.js";
+
+const SOURCE = "automation";
 
 const PATH = "/api/automations/webhook";
 
@@ -39,7 +43,7 @@ function webhookViewer(secret: string, kept: string): Viewer | undefined {
   const wanted = Buffer.from(kept, "hex");
 
   return offered.length === wanted.length && timingSafeEqual(offered, wanted)
-    ? Viewer.cases.Webhook.make({ source: "automation" })
+    ? Viewer.cases.Webhook.make({ source: SOURCE })
     : undefined;
 }
 
@@ -107,7 +111,11 @@ const webhookEndpoint = /* @__PURE__ */ Effect.fn("web/automationWebhookEndpoint
 
 export function automationWebhookApp(): WebRoutes<DatabaseServices> {
   return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, PATH, hostedRefusing(webhookEndpoint())),
+    HttpRouter.add(
+      ANY_METHOD,
+      PATH,
+      hostedRefusing(webhookEndpoint().pipe(runAsSystem(webhookJob(SOURCE)))),
+    ),
     hostedNotFoundRoute,
   );
 }

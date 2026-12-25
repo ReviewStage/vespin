@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import {
+  openProviderKey,
+  parseKeyRing,
+  sealProviderKey,
+} from "@repo/database/models/provider-key-seal";
+import { setPlanUsage } from "@repo/database/models/provider-key-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
-import { user } from "@repo/database/schemas/auth";
+import { member, organization, user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import {
   CHATGPT_DEVICE_LOGIN,
@@ -28,8 +34,19 @@ import {
   type RecordedRequest,
   recordingHttpClient,
 } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
-import { Cause, Clock, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import { and, eq } from "drizzle-orm";
+import {
+  Cause,
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Result,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
@@ -1173,6 +1190,805 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           outcome: CHATGPT_DEVICE_LOGIN.CANCELED,
           message: "This connection was canceled. Start again for a new code.",
         });
+      }),
+  );
+
+  it.effect(
+    "lists other workspaces with connected providers without secrets, copies and re-seals into target workspace idempotently, and enforces isolation",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, other, ask } = yield* openAccounts({ ring: KEK.ONE });
+
+        const sourceWorkspaceId = `ws-src-${randomUUID()}`;
+        const targetWorkspaceId = `ws-dst-${randomUUID()}`;
+        const otherOnlyWorkspaceId = `ws-other-${randomUUID()}`;
+        const now = yield* DateTime.nowAsDate;
+
+        yield* db.insert(organization).values([
+          {
+            id: sourceWorkspaceId,
+            name: "Personal Studio",
+            slug: sourceWorkspaceId,
+            createdAt: now,
+          },
+          { id: targetWorkspaceId, name: "Acme Team", slug: targetWorkspaceId, createdAt: now },
+          {
+            id: otherOnlyWorkspaceId,
+            name: "Other Org",
+            slug: otherOnlyWorkspaceId,
+            createdAt: now,
+          },
+        ]);
+
+        yield* db.insert(member).values([
+          {
+            id: randomUUID(),
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            role: "owner",
+            createdAt: now,
+          },
+          {
+            id: randomUUID(),
+            organizationId: sourceWorkspaceId,
+            userId: other,
+            role: "member",
+            createdAt: now,
+          },
+          {
+            id: randomUUID(),
+            organizationId: targetWorkspaceId,
+            userId: owner,
+            role: "owner",
+            createdAt: now,
+          },
+          {
+            id: randomUUID(),
+            organizationId: otherOnlyWorkspaceId,
+            userId: other,
+            role: "owner",
+            createdAt: now,
+          },
+        ]);
+
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              workspaceId: sourceWorkspaceId,
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+              key: SETUP_TOKEN,
+            },
+          }),
+        );
+
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              workspaceId: sourceWorkspaceId,
+              provider: PROVIDER_KEY_PROVIDER.OPENAI,
+              key: KEY.OPENAI,
+            },
+          }),
+        );
+
+        yield* ask(
+          request(other, {
+            method: "PUT",
+            body: {
+              workspaceId: sourceWorkspaceId,
+              provider: PROVIDER_KEY_PROVIDER.CURSOR,
+              key: KEY.CURSOR,
+            },
+          }),
+        );
+
+        yield* ask(
+          request(other, {
+            method: "PUT",
+            body: {
+              workspaceId: otherOnlyWorkspaceId,
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              key: KEY.ANTHROPIC,
+            },
+          }),
+        );
+
+        const resetsAt = now.getTime() + Duration.toMillis(Duration.hours(1));
+        const usageWindows = [{ usedPercent: 85, resetsAt }];
+        yield* db
+          .update(accountProviderKey)
+          .set({
+            status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+            limitResetsAt: new Date(resetsAt),
+            stopAtPercent: 80,
+            usageWindows,
+            usageHeardAt: now,
+          })
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, sourceWorkspaceId),
+              eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+            ),
+          );
+
+        const copyRequest = {
+          sourceWorkspaceId,
+          workspaceId: targetWorkspaceId,
+          providers: Object.values(PROVIDER_KEY_PROVIDER),
+        };
+
+        const targetBefore = yield* ask(
+          request(owner, { query: `workspaceId=${targetWorkspaceId}` }),
+        );
+
+        expect(targetBefore.status).toBe(HTTP_STATUS.OK);
+        expect(targetBefore.text).not.toContain(SETUP_TOKEN);
+        expect(targetBefore.text).not.toContain(KEY.OPENAI);
+        expect(targetBefore.text).not.toContain(KEY.CURSOR);
+
+        const beforeKeys = keysOf(targetBefore);
+        expect(beforeKeys.keys).toEqual([]);
+        expect(beforeKeys.availableConnections?.map((row) => row.provider)).toEqual([
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+        ]);
+        expect(beforeKeys.subscriptions).toBeUndefined();
+        expect(beforeKeys.otherWorkspaces).toEqual([
+          {
+            workspaceId: sourceWorkspaceId,
+            workspaceName: "Personal Studio",
+            providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI],
+          },
+        ]);
+
+        const copied = yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: copyRequest,
+          }),
+        );
+
+        expect(copied.status).toBe(HTTP_STATUS.OK);
+        const copiedKeys = keysOf(copied);
+        expect(copiedKeys.keys).toHaveLength(1);
+        expect(copiedKeys.keys[0]?.provider).toBe(PROVIDER_KEY_PROVIDER.OPENAI);
+        expect(copiedKeys.subscriptions).toHaveLength(1);
+        expect(copiedKeys.subscriptions?.[0]?.provider).toBe(PROVIDER_KEY_PROVIDER.ANTHROPIC);
+        expect(copiedKeys.subscriptions?.[0]?.kind).toBe(PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
+
+        expect(copiedKeys.subscriptions?.[0]).toMatchObject({
+          status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+          limitResetsAt: resetsAt,
+          usageWindows,
+          usageHeardAt: now.getTime(),
+          stopAtPercent: 80,
+        });
+
+        const copiedAgain = yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: copyRequest,
+          }),
+        );
+
+        expect(copiedAgain.status).toBe(HTTP_STATUS.OK);
+        const copiedAgainKeys = keysOf(copiedAgain);
+        expect(copiedAgainKeys.connectedFromSource).toEqual([
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+        ]);
+        expect(copiedAgainKeys.keys).toHaveLength(1);
+        expect(copiedAgainKeys.subscriptions).toHaveLength(1);
+
+        const sourceDbRows = yield* db
+          .select()
+          .from(accountProviderKey)
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, sourceWorkspaceId),
+            ),
+          );
+
+        const targetDbRows = yield* db
+          .select()
+          .from(accountProviderKey)
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, targetWorkspaceId),
+            ),
+          );
+
+        expect(targetDbRows).toHaveLength(2);
+        const parsedRing = parseKeyRing(Redacted.make(KEK.ONE));
+        expect(Result.isSuccess(parsedRing)).toBe(true);
+
+        if (Result.isSuccess(parsedRing)) {
+          const ring = parsedRing.success;
+
+          for (const targetRow of targetDbRows) {
+            const matchingSource = sourceDbRows.find(
+              (row) => row.provider === targetRow.provider && row.kind === targetRow.kind,
+            );
+
+            expect(matchingSource).toBeDefined();
+            expect(targetRow.sealedKey).not.toBe(matchingSource?.sealedKey);
+            expect(targetRow.sealedDataKey).not.toBe(matchingSource?.sealedDataKey);
+
+            const opened = openProviderKey(
+              ring,
+              { userId: owner, provider: targetRow.provider, kind: targetRow.kind },
+              targetRow,
+            );
+
+            expect(Result.isSuccess(opened)).toBe(true);
+
+            if (Result.isSuccess(opened)) {
+              const expected =
+                targetRow.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN ? SETUP_TOKEN : KEY.OPENAI;
+
+              expect(Redacted.value(opened.success)).toBe(expected);
+            }
+          }
+        }
+
+        const subscriptionId = copiedKeys.subscriptions?.[0]?.id;
+        expect.assert(subscriptionId);
+        yield* TestClock.adjust("1 second");
+        const asked = yield* DateTime.nowAsDate;
+        const newerUsage = [{ usedPercent: 97, resetsAt }];
+        const heard = new Date(now.getTime() + 1);
+        yield* db
+          .update(accountProviderKey)
+          .set({
+            status: PROVIDER_KEY_STATUS.INVALID,
+            usageWindows: newerUsage,
+            usageHeardAt: heard,
+            stopAtPercent: 75,
+          })
+          .where(
+            and(
+              eq(accountProviderKey.organizationId, targetWorkspaceId),
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+            ),
+          );
+
+        yield* TestClock.adjust("1 second");
+
+        const repaired = keysOf(
+          yield* ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: copyRequest,
+            }),
+          ),
+        );
+
+        expect(repaired.subscriptions?.[0]).toMatchObject({
+          usageWindows: newerUsage,
+          usageHeardAt: heard.getTime(),
+          stopAtPercent: 75,
+        });
+
+        const refreshed = { usedPercent: 99, resetsAt };
+        yield* setPlanUsage({
+          userId: owner,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          window: refreshed,
+          subscriptionId,
+          savedBy: asked,
+          heardAt: asked,
+        });
+
+        const afterRefresh = keysOf(
+          yield* ask(request(owner, { query: `workspaceId=${targetWorkspaceId}` })),
+        );
+
+        expect(afterRefresh.subscriptions?.[0]?.usageWindows).toEqual([refreshed]);
+
+        const otherCopyFromOtherOnly = yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: {
+              sourceWorkspaceId: otherOnlyWorkspaceId,
+              workspaceId: targetWorkspaceId,
+              providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+            },
+          }),
+        );
+
+        expect(otherCopyFromOtherOnly.status).toBe(HTTP_STATUS.BAD_REQUEST);
+
+        const copyIntoNonMemberTarget = yield* ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: {
+              sourceWorkspaceId,
+              workspaceId: otherOnlyWorkspaceId,
+              providers: [PROVIDER_KEY_PROVIDER.CURSOR],
+            },
+          }),
+        );
+
+        expect(copyIntoNonMemberTarget.status).toBe(HTTP_STATUS.BAD_REQUEST);
+
+        const otherCopyOwnOnly = yield* ask(
+          request(other, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: {
+              sourceWorkspaceId,
+              workspaceId: otherOnlyWorkspaceId,
+              providers: [PROVIDER_KEY_PROVIDER.CURSOR],
+            },
+          }),
+        );
+
+        expect(otherCopyOwnOnly.status).toBe(HTTP_STATUS.OK);
+        const otherCopiedKeys = keysOf(otherCopyOwnOnly);
+        expect(otherCopiedKeys.keys.map((key) => key.provider)).toEqual([
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_PROVIDER.CURSOR,
+        ]);
+        expect(otherCopiedKeys.subscriptions).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "bulk copy skips a manually connected provider but individual Add keeps its other plan",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
+        const sourceWorkspaceId = yield* openWorkspace(owner);
+        const workspaceId = yield* openWorkspace(owner);
+        const { ANTHROPIC, OPENAI, CURSOR } = PROVIDER_KEY_PROVIDER;
+
+        const savePlan = (id: string, key: string) =>
+          ask(
+            request(owner, {
+              method: "PUT",
+              body: {
+                workspaceId: id,
+                provider: ANTHROPIC,
+                kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+                key,
+                add: true,
+              },
+            }),
+          );
+
+        yield* savePlan(sourceWorkspaceId, SETUP_TOKEN);
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: { workspaceId: sourceWorkspaceId, provider: OPENAI, key: KEY.OPENAI },
+          }),
+        );
+        const saved = keysOf(yield* savePlan(workspaceId, SETUP_TOKEN.replace("tokn", "mine")));
+        expect(saved.subscriptions).toHaveLength(1);
+        const offered = saved.availableConnections?.find((item) => item.provider === ANTHROPIC);
+        expect(offered?.sources).toMatchObject([{ workspaceId: sourceWorkspaceId }]);
+        expect(saved.otherWorkspaces).toMatchObject([
+          { workspaceId: sourceWorkspaceId, providers: [OPENAI] },
+        ]);
+
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: { workspaceId: sourceWorkspaceId, provider: CURSOR, key: KEY.CURSOR },
+          }),
+        );
+
+        const copied = keysOf(
+          yield* ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: { sourceWorkspaceId, workspaceId, providers: [ANTHROPIC, OPENAI] },
+            }),
+          ),
+        );
+
+        expect(copied.subscriptions).toEqual(saved.subscriptions);
+        expect(copied.keys.map((key) => key.provider)).toEqual([OPENAI]);
+        expect(copied.otherWorkspaces).toMatchObject([
+          { workspaceId: sourceWorkspaceId, providers: [CURSOR] },
+        ]);
+
+        const added = keysOf(
+          yield* ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: {
+                sourceWorkspaceId,
+                workspaceId,
+                providers: [ANTHROPIC],
+                sourceCredentialId: offered?.id,
+              },
+            }),
+          ),
+        );
+
+        expect(added.subscriptions).toHaveLength(2);
+        expect(added.availableConnections?.map((item) => item.provider)).toEqual([CURSOR]);
+      }),
+  );
+
+  it.effect("one offer per exact credential across workspaces and one copy per selected row", () =>
+    Effect.gen(function* () {
+      const distinct = KEY.OPENAI.replace("0000", "1111");
+
+      const { owner, ask } = yield* openAccounts({
+        ring: KEK.ONE,
+        provider: new Map([...ACCEPTING, [distinct, HTTP_STATUS.OK]]),
+      });
+
+      const db = yield* Database;
+      const stage = yield* openWorkspace(owner);
+      const atlas = yield* openWorkspace(owner);
+      const workspaceId = yield* openWorkspace(owner);
+      const provider = PROVIDER_KEY_PROVIDER.OPENAI;
+
+      const save = (id: string, key: string, baseUrl?: string) =>
+        ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              workspaceId: id,
+              provider,
+              key,
+              ...(baseUrl === undefined ? undefined : { baseUrl }),
+            },
+          }),
+        );
+
+      yield* save(stage, KEY.OPENAI);
+      yield* save(atlas, KEY.OPENAI);
+      yield* save(stage, distinct);
+      const endpoint = "https://api.example.com/v1";
+      yield* save(atlas, KEY.OPENAI, endpoint);
+      yield* db
+        .update(accountProviderKey)
+        .set({ label: "Builds" })
+        .where(eq(accountProviderKey.userId, owner));
+      const before = yield* ask(request(owner, { query: `workspaceId=${workspaceId}` }));
+      expect(before.text).not.toContain(KEY.OPENAI);
+      const offered = keysOf(before).availableConnections ?? [];
+      expect(offered).toHaveLength(3);
+      const shared = offered.find((item) => item.sources.length === 2);
+
+      if (shared === undefined) return assert.fail("Expected one credential in both workspaces");
+      expect(shared.sources.map((ws) => ws.workspaceId).toSorted()).toEqual(
+        [stage, atlas].toSorted(),
+      );
+      expect(shared.label).toBe("Builds");
+      expect(offered.filter((item) => item.hint === shared.hint)).toHaveLength(2);
+      expect(offered.find((item) => item.baseUrl === endpoint)?.sources).toMatchObject([
+        { workspaceId: atlas },
+      ]);
+
+      const copy = (sourceWorkspaceId: string) =>
+        ask(
+          request(owner, {
+            method: "POST",
+            path: "/api/account/provider-keys/copy",
+            body: {
+              sourceWorkspaceId,
+              workspaceId,
+              providers: [provider],
+              sourceCredentialId: shared.id,
+            },
+          }),
+        );
+
+      const mismatch = keysOf(yield* copy(shared.sources[0].workspaceId === stage ? atlas : stage));
+      expect(mismatch.keys).toEqual([]);
+      expect(mismatch.connectedFromSource).toEqual([]);
+
+      for (const attempt of [
+        copy(shared.sources[0].workspaceId),
+        copy(shared.sources[0].workspaceId),
+      ]) {
+        const added = keysOf(yield* attempt);
+        expect(added.keys).toMatchObject([{ provider, label: "Builds", hint: shared.hint }]);
+        expect(added.availableConnections?.map((row) => row.id)).toEqual(
+          offered.filter((item) => item.id !== shared.id).map((row) => row.id),
+        );
+      }
+    }),
+  );
+
+  it.effect(
+    "Add all reconnects an invalid matching key in place and leaves a connected match alone",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
+        const sourceWorkspaceId = yield* openWorkspace(owner);
+        const workspaceId = yield* openWorkspace(owner);
+
+        for (const id of [workspaceId, sourceWorkspaceId]) {
+          yield* ask(
+            request(owner, {
+              method: "PUT",
+              body: { workspaceId: id, provider: PROVIDER_KEY_PROVIDER.OPENAI, key: KEY.OPENAI },
+            }),
+          );
+        }
+
+        const [invalid] = yield* db
+          .update(accountProviderKey)
+          .set({ status: PROVIDER_KEY_STATUS.INVALID, label: "Team key" })
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, workspaceId),
+            ),
+          )
+          .returning({ id: accountProviderKey.id });
+
+        const copy = () =>
+          ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: { sourceWorkspaceId, workspaceId, providers: [PROVIDER_KEY_PROVIDER.OPENAI] },
+            }),
+          );
+
+        const recovered = keysOf(yield* copy());
+        expect(recovered.keys).toMatchObject([
+          {
+            id: invalid?.id,
+            label: "Team key",
+            status: PROVIDER_KEY_STATUS.UNVERIFIED,
+          },
+        ]);
+        expect(recovered.otherWorkspaces).toBeUndefined();
+        yield* TestClock.adjust("1 minute");
+        expect(keysOf(yield* copy()).keys).toEqual(recovered.keys);
+
+        yield* db
+          .update(accountProviderKey)
+          .set({ status: PROVIDER_KEY_STATUS.INVALID })
+          .where(
+            and(
+              eq(accountProviderKey.organizationId, sourceWorkspaceId),
+              eq(accountProviderKey.userId, owner),
+            ),
+          );
+        const stale = keysOf(yield* copy());
+        expect(stale.keys).toEqual(recovered.keys);
+        expect(stale.connectedFromSource).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "concurrent copies keep distinct keys with the same hint and skip rotating, invalid and unreadable credentials",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+
+        const { owner, ask } = yield* openAccounts({
+          ring: KEK.ONE,
+          provider: ACCEPTING,
+        });
+
+        const parsedRing = parseKeyRing(Redacted.make(KEK.ONE));
+        expect(Result.isSuccess(parsedRing)).toBe(true);
+
+        if (Result.isFailure(parsedRing)) return;
+        const ring = parsedRing.success;
+
+        const sourceWorkspaceId = `ws-src-${randomUUID()}`;
+        const targetWorkspaceId = `ws-dst-${randomUUID()}`;
+        const now = yield* DateTime.nowAsDate;
+
+        yield* db.insert(organization).values([
+          {
+            id: sourceWorkspaceId,
+            name: "Source Filter",
+            slug: sourceWorkspaceId,
+            createdAt: now,
+          },
+          {
+            id: targetWorkspaceId,
+            name: "Target Concurrent",
+            slug: targetWorkspaceId,
+            createdAt: now,
+          },
+        ]);
+
+        yield* db.insert(member).values([
+          {
+            id: randomUUID(),
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            role: "owner",
+            createdAt: now,
+          },
+          {
+            id: randomUUID(),
+            organizationId: targetWorkspaceId,
+            userId: owner,
+            role: "owner",
+            createdAt: now,
+          },
+        ]);
+
+        const sealedChatGpt = sealProviderKey(
+          ring,
+          {
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.OPENAI,
+            kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          },
+          Redacted.make(JSON.stringify({ refreshToken: "rt-live", accessToken: "at-live" })),
+        );
+
+        const sealedInvalid = sealProviderKey(
+          ring,
+          {
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.CURSOR,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+          },
+          Redacted.make(KEY.CURSOR),
+        );
+
+        const sealedValid = sealProviderKey(
+          ring,
+          {
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+          },
+          Redacted.make(KEY.ANTHROPIC),
+        );
+
+        const sameHint = sealProviderKey(
+          ring,
+          {
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+          },
+          Redacted.make(randomUUID()),
+        );
+
+        yield* db.insert(accountProviderKey).values([
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.OPENAI,
+            kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+            keyVersion: sealedChatGpt.keyVersion,
+            sealedDataKey: sealedChatGpt.sealedDataKey,
+            sealedKey: sealedChatGpt.sealedKey,
+            hint: "ChatGPT",
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            statusAt: now,
+            position: 0,
+            createdAt: now,
+          },
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.CURSOR,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            keyVersion: sealedInvalid.keyVersion,
+            sealedDataKey: sealedInvalid.sealedDataKey,
+            sealedKey: sealedInvalid.sealedKey,
+            hint: "key_…bad",
+            status: PROVIDER_KEY_STATUS.INVALID,
+            statusAt: now,
+            position: 0,
+            createdAt: now,
+          },
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            keyVersion: sealedValid.keyVersion,
+            sealedDataKey: sealedValid.sealedDataKey,
+            sealedKey: sealedValid.sealedKey,
+            hint: "sk-ant-…1234",
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            statusAt: now,
+            position: 0,
+            createdAt: now,
+          },
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            ...sameHint,
+            hint: "sk-ant-…1234",
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            statusAt: now,
+            position: 1,
+            createdAt: now,
+          },
+          {
+            organizationId: sourceWorkspaceId,
+            userId: owner,
+            provider: PROVIDER_KEY_PROVIDER.CURSOR,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            ...sealedInvalid,
+            keyVersion: sealedInvalid.keyVersion + 1,
+            hint: "unavailable",
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            statusAt: now,
+            position: 1,
+            createdAt: now,
+          },
+        ]);
+
+        const before = keysOf(
+          yield* ask(request(owner, { query: `workspaceId=${targetWorkspaceId}` })),
+        );
+
+        expect(before.otherWorkspaces).toEqual([
+          {
+            workspaceId: sourceWorkspaceId,
+            workspaceName: "Source Filter",
+            providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC],
+          },
+        ]);
+
+        const copyCall = () =>
+          ask(
+            request(owner, {
+              method: "POST",
+              path: "/api/account/provider-keys/copy",
+              body: {
+                sourceWorkspaceId,
+                workspaceId: targetWorkspaceId,
+                providers: Object.values(PROVIDER_KEY_PROVIDER),
+              },
+            }),
+          );
+
+        const [first, second] = yield* Effect.all([copyCall(), copyCall()], {
+          concurrency: "unbounded",
+        });
+
+        expect(first.status).toBe(HTTP_STATUS.OK);
+        expect(second.status).toBe(HTTP_STATUS.OK);
+
+        const targetDbRows = yield* db
+          .select()
+          .from(accountProviderKey)
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.organizationId, targetWorkspaceId),
+            ),
+          );
+
+        expect(targetDbRows).toHaveLength(2);
+        expect(targetDbRows.map((row) => row.position).toSorted()).toEqual([0, 1]);
+
+        for (const row of targetDbRows) {
+          expect(row.provider).toBe(PROVIDER_KEY_PROVIDER.ANTHROPIC);
+          expect(row.kind).toBe(PROVIDER_KEY_KIND.API_KEY);
+        }
       }),
   );
 });

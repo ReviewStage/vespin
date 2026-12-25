@@ -18,7 +18,7 @@ import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
 import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
 import { LATER_SUBJECT } from "../../later-vocabulary.js";
@@ -40,6 +40,7 @@ import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   getTestDB,
   joinWorkspace,
+  leaveWorkspace,
   openAccount,
   openAccounts,
   openInboxItem,
@@ -119,9 +120,12 @@ import {
 import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
 import { revokeOAuthClient } from "../oauth-grants.js";
 import { readLastActive, stampPresence } from "../presence-store.js";
+import { sealProviderKey } from "../provider-key-seal.js";
 import {
   claimPlanUsageAsk,
+  copyProviderKeysToWorkspace,
   listAccountProviderKeyRows,
+  listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
   removeProviderKey,
   reorderSubscriptions,
@@ -493,6 +497,82 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     ) => rows.map((row) => [row.provider, row.kind, row.sealedKey, row.status]);
 
     it.effect(
+      "copy requires both memberships and ownership even when both workspaces are shared",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other, ownerWorkspace } = yield* openKeyAccounts;
+          const destination = yield* openWorkspace(owner);
+          const now = yield* DateTime.nowAsDate;
+          const ring = { current: 1, keys: new Map([[1, Redacted.make(new Uint8Array(32))]]) };
+          const provider = PROVIDER_KEY_PROVIDER.OPENAI;
+          const kind = PROVIDER_KEY_KIND.API_KEY;
+
+          const key = sealProviderKey(
+            ring,
+            { userId: owner, provider, kind },
+            Redacted.make("test key"),
+          );
+
+          const credential = {
+            userId: owner,
+            provider,
+            kind,
+            sealed: key,
+            hint: "…key",
+            fastAccess: null,
+            now,
+          };
+
+          const sourceCredentialId = yield* saveProviderKey({
+            ...credential,
+            workspaceId: ownerWorkspace,
+          });
+
+          const destinationId = yield* saveProviderKey({
+            ...credential,
+            workspaceId: destination,
+            placement: { status: PROVIDER_KEY_STATUS.INVALID },
+          });
+
+          const copy = (userId: string) =>
+            copyProviderKeysToWorkspace({
+              userId,
+              sourceWorkspaceId: ownerWorkspace,
+              sourceCredentialId,
+              workspaceId: destination,
+              providers: [provider],
+              ring,
+              now,
+            });
+
+          yield* joinWorkspace(ownerWorkspace, other);
+          yield* joinWorkspace(destination, other);
+
+          const offers = (userId: string) =>
+            listOtherWorkspaceProviderKeys({ userId, workspaceId: destination, ring });
+
+          expect(yield* offers(owner)).toMatchObject([{ id: sourceCredentialId }]);
+          expect(yield* offers(other)).toEqual([]);
+          expect(yield* copy(other)).toEqual(Option.some({ copied: [], connected: [] }));
+          expect(yield* listAccountProviderKeyRows(other, destination)).toEqual([]);
+          expect(yield* listAccountProviderKeyRows(owner, destination)).toMatchObject([
+            { id: destinationId, status: PROVIDER_KEY_STATUS.INVALID },
+          ]);
+          yield* copy(owner);
+          expect(yield* listAccountProviderKeyRows(owner, destination)).toMatchObject([
+            { id: destinationId, status: PROVIDER_KEY_STATUS.UNVERIFIED },
+          ]);
+
+          for (const revoked of [destination, ownerWorkspace]) {
+            yield* leaveWorkspace(revoked, owner);
+            expect(yield* copy(owner)).toEqual(Option.none());
+            expect(yield* listAccountProviderKeyRows(owner, destination)).toHaveLength(0);
+            yield* joinWorkspace(revoked, owner);
+          }
+        }),
+    );
+
+    it.effect(
       "an account's keys of every kind are read together in the providers' order, and no other account's among them",
       () =>
         Effect.gen(function* () {
@@ -858,6 +938,57 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             ["first", PROVIDER_KEY_STATUS.INVALID, true],
             ["second", PROVIDER_KEY_STATUS.LIMIT_REACHED, false],
           ]);
+
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(4_000),
+            now: new Date(6_000),
+            subscriptionId: second,
+          });
+          assert.deepEqual(
+            yield* shownOf(owner, ownerWorkspace),
+            [
+              ["first", PROVIDER_KEY_STATUS.INVALID, true],
+              ["second", PROVIDER_KEY_STATUS.LIMIT_REACHED, false],
+            ],
+            "verified from a turn that opened before statusAt never lifts a newer limit",
+          );
+
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(6_000),
+            now: new Date(7_000),
+            subscriptionId: second,
+          });
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(6_000),
+            now: new Date(7_000),
+            subscriptionId: first,
+          });
+          assert.deepEqual(
+            yield* shownOf(owner, ownerWorkspace),
+            [
+              ["first", PROVIDER_KEY_STATUS.INVALID, true],
+              ["second", PROVIDER_KEY_STATUS.VERIFIED, false],
+            ],
+            "verified from a warm runner's later turn lifts a limit on the same credential while invalid stays sticky",
+          );
 
           assert.equal(
             yield* setProviderKeyForAgents(

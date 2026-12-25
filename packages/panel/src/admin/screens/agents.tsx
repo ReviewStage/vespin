@@ -5,7 +5,7 @@ import { AGENT_RUNTIME, type AgentRuntime } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
 import { readFailedWords } from "@repo/features/words";
-import { Card, QuietWords, TEXT_TONE, Text } from "@repo/ui";
+import { QuietWords, TEXT_TONE, Text, TrayCard } from "@repo/ui";
 import {
   createDataTableColumnHelper,
   DATA_TABLE_COLUMN_KIND,
@@ -216,11 +216,11 @@ function AgentsSections({ read }: { read: AgentsRead | undefined }): React.JSX.E
     return (
       <AdminSection>
         <PageNote>{AGENTS_NOTE}</PageNote>
-        <Card>
+        <TrayCard>
           <Text tone={TEXT_TONE.MUTED}>
             The database did not answer its probe, so no agent run could be counted.
           </Text>
-        </Card>
+        </TrayCard>
       </AdminSection>
     );
   }

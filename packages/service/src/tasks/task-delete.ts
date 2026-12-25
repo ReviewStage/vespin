@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { listAgents } from "@repo/database/models/agent-store";
 import { deleteTaskCommitted } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
@@ -29,20 +30,20 @@ const threadMembersBeforeDelete = (taskId: string) =>
 
 export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
 ): Effect.fn.Return<
   { readonly txid: string },
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
-  const retiring = yield* retiringReach(userId);
+  const retiring = yield* retiringReach(db.userId);
 
   const agents = yield* hostedStoreOrUnavailable(
-    listAgents(userId, taskId, { includeArchived: true }),
+    listAgents(db.userId, taskId, { includeArchived: true }),
   );
 
-  yield* everyStoppedForGood(writer, userId, agents);
+  yield* everyStoppedForGood(writer, db.userId, agents);
   yield* hostedStoreOrUnavailable(
     retiredBeforeDelete(retiring)(agents.map(({ conversationId }) => conversationId)),
   );
@@ -50,7 +51,7 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
   const members = yield* threadMembersBeforeDelete(taskId);
 
   const deleted = yield* hostedStoreOrUnavailable(
-    deleteTaskCommitted(userId, taskId, { stoppedAgentIds: stopped }).pipe(
+    deleteTaskCommitted(db, taskId, { stoppedAgentIds: stopped }).pipe(
       Effect.catchTag("TaskAgentUnstopped", () => Effect.succeed(undefined)),
     ),
   );
@@ -65,17 +66,17 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
 });
 
 export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
 ): Effect.fn.Return<
   { readonly txid: string },
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
-  const retiring = yield* retiringReach(userId);
+  const retiring = yield* retiringReach(db.userId);
 
   const agents = yield* hostedStoreOrUnavailable(
-    listAgents(userId, taskId, { includeArchived: true }),
+    listAgents(db.userId, taskId, { includeArchived: true }),
   );
 
   const stopped = yield* hostedStoreOrUnavailable(
@@ -93,7 +94,7 @@ export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(funct
   const members = yield* threadMembersBeforeDelete(taskId);
 
   const deleted = yield* hostedStoreOrUnavailable(
-    deleteTaskCommitted(userId, taskId, {
+    deleteTaskCommitted(db, taskId, {
       stoppedAgentIds: new Set(agents.map(({ id }) => id)),
       standing: { standsStopped, beforeDelete: retiredBeforeDelete(retiring) },
     }).pipe(Effect.catchTag("TaskAgentUnstopped", () => Effect.succeed(undefined))),

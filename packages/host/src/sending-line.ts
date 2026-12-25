@@ -30,7 +30,7 @@ export function filesOf(
 }
 
 export function sendingOf({
-  params: { clientKey, text, attachments, pictures, steers, rewinds, taskId, comment, clearsDraft },
+  params: { clientKey, text, attachments, pictures, steers, rewinds, taskId, comment },
   sentAt,
   sentBy,
 }: SentWrite): SendingMessage {
@@ -45,7 +45,6 @@ export function sendingOf({
     ...(taskId === undefined ? undefined : { taskId }),
     ...(sentBy === null ? undefined : { sentBy }),
     ...(comment === undefined ? undefined : { comment }),
-    ...(clearsDraft === undefined ? undefined : { clearsDraft }),
   };
 }
 

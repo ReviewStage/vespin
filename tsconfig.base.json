@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "allowJs": false,
+    "checkers": 2,
     "esModuleInterop": true,
     "exactOptionalPropertyTypes": true,
     "forceConsistentCasingInFileNames": true,

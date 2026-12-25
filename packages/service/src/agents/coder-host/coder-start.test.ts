@@ -12,7 +12,6 @@ import {
   claimRuntimeSession,
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
-import { createTask } from "@repo/database/models/task-store";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
@@ -20,7 +19,13 @@ import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_KIND,

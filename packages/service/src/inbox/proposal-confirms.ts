@@ -1,4 +1,4 @@
-import { readAgentByKey } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { devicesSeenSince } from "@repo/database/models/device-store";
 import { AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import { AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
@@ -104,7 +104,7 @@ const openProposalOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (only === undefined || open.length > 1) return undefined;
 
   const read = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(readOpenAsk(userId, only.itemId)),
+    yield* hostedStoreOrUnavailable(readOpenAsk(yield* memberDb(userId), only.itemId)),
   );
 
   const ask = read?.id === only.askId ? read.ask : undefined;
@@ -112,20 +112,6 @@ const openProposalOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return ask?.type === INBOX_ASK.SETUP && ask.subject === subject
     ? setupProposalOf(ask)
     : undefined;
-});
-
-export const proposedPrivateTo = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  workspaceId: string,
-  subject: string,
-  idempotencyKey: string,
-) {
-  const proposal = yield* openProposalOf(userId, workspaceId, PROPOSAL_SETUP_KEY.MANAGER, subject);
-
-  if (proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER) return proposal.request.privateTo;
-  const made = yield* hostedStoreOrUnavailable(readAgentByKey(userId, idempotencyKey));
-
-  return Option.isSome(made) ? undefined : yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 });
 
 export const proposedRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (

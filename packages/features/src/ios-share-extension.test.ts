@@ -5,7 +5,7 @@ import { expect } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
 import { sendShare, shareKeptNote } from "./ios-share-extension.js";
-import { type ShareSend, shareSendOf } from "./ios-share-send.js";
+import { type ShareSend, shareSendKeys, shareSendOf } from "./ios-share-send.js";
 import {
   managerSuggestionDonationOf,
   managerSuggestionSeedsOf,
@@ -13,6 +13,8 @@ import {
   SHARE_SUGGESTION_SEED,
   type ShareDestination,
   type ShareDestinations,
+  shareDraftJson,
+  shareDraftOf,
   shareSuggestionConversationId,
   shareSuggestionTargetOf,
   suggestedSharePick,
@@ -46,9 +48,10 @@ const AGENT = {
   turnId: null,
 };
 
-function sendTo(to: string): ShareSend {
+function sendTo(to: string, thread?: string): ShareSend {
   const send = shareSendOf({
     to,
+    thread,
     rows: ROWS,
     text: "Read this",
     attachments: [],
@@ -82,6 +85,54 @@ it.effect("a share the service took went, and one it refused did not", () =>
     });
   }),
 );
+
+it.effect("a share sent in a Manager's thread posts into that thread", () =>
+  Effect.gen(function* () {
+    const api = fakeCloudApi({
+      "POST /api/agents/m-chief/chat-messages": {
+        answer: () => ({ agent: AGENT, messageId: "message-1" }),
+        status: 201,
+      },
+    });
+
+    yield* Effect.provide(sendShare(sendTo(CHIEF, "root-1"), TOKEN, SERVICE), api.layer);
+
+    expect(api.requests().map(({ body }) => JSON.parse(String(body)))).toMatchObject([
+      { text: "Read this", threadRoot: "root-1" },
+    ]);
+  }),
+);
+
+it("a share kept from a thread is sent again there under its own key, and elsewhere under a new one", () => {
+  const draft = shareDraftOf(
+    shareDraftJson({
+      accountId: "user-dana",
+      prompt: "Read this",
+      destinations: [CHIEF],
+      thread: "root-1",
+      keys: { [CHIEF]: "key-kept" },
+      keptAt: 1,
+    }),
+    "user-dana",
+  );
+
+  if (draft === undefined) throw new Error("The draft was not read.");
+  let made = 0;
+
+  const keyOf = shareSendKeys(() => `key-${++made}`, {
+    words: draft.prompt,
+    thread: draft.thread,
+    keys: new Map(Object.entries(draft.keys ?? {})),
+  });
+
+  const inThread = { to: CHIEF, thread: "root-1" };
+  const inChat = { to: CHIEF, thread: undefined };
+
+  expect(keyOf("Read this ", inThread)).toBe("key-kept");
+  expect(keyOf("Read this", inChat)).toBe("key-1");
+  expect(keyOf("Read this", inChat)).toBe("key-1");
+  expect(keyOf("Read that", inThread)).toBe("key-2");
+});
 
 it.effect("with no token a share sends nothing, does not go, and asks to renew the sign-in", () =>
   Effect.gen(function* () {

@@ -8,10 +8,10 @@ import {
   INBOX_OPENING,
   inboxOpening,
   type ListedComposerDraft,
-  mergeWorkspaceDrafts,
   sentDestination,
   unsentAgentId,
   unsentCanRetry,
+  workspaceDrafts,
   workspaceUnsentSends,
 } from "@repo/features/drafts-sent-model";
 import { undeliveredRetryRevision } from "@repo/features/inbox-undelivered";
@@ -228,10 +228,8 @@ function workspaceDraftsOf(
       .map((agent) => agent.id),
   );
 
-  return mergeWorkspaceDrafts({
-    workspaceId,
-    cloud: [],
-    local: [...localAgents, ...localInbox],
+  return workspaceDrafts({
+    drafts: [...localAgents, ...localInbox],
     agentIds: workspaceAgentIds,
     inboxItemOf: (place) =>
       findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),

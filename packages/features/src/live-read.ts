@@ -477,6 +477,19 @@ function comparedBy(
   return (a as string) < (b as string) ? before : -before;
 }
 
+export function orderedLiveParts<const Parts extends LiveParts>(
+  read: { readonly parts: Parts },
+  rows: { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] },
+): { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] } {
+  // SAFETY: every part of the read is ordered under its own name, and no other.
+  return Object.fromEntries(
+    Object.entries(read.parts).map(([part, declared]) => [
+      part,
+      orderedLiveRows(declared, rows[part] ?? []),
+    ]),
+  ) as { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] };
+}
+
 export function orderedLiveRows<Part extends AnyLiveRows>(
   part: Part,
   rows: readonly LiveRowOf<Part>[],

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { listAgents } from "@repo/database/models/agent-store";
 import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
 import {
@@ -9,7 +10,7 @@ import {
   type TaskChanges,
   updateTaskCommitted,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember, reachesWorkspace } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -82,7 +83,7 @@ const everyAgentStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   asked: TaskChangeRequest,
 ): Effect.fn.Return<
@@ -90,17 +91,17 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   GitHubApp | HttpClient.HttpClient | DatabaseServices | SandboxRegistry
 > {
-  const header = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
+  const header = yield* hostedStoreOrUnavailable(readTaskHeader(db, taskId));
 
   if (Option.isNone(header)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { ownerId, status: standing } = header.value;
   const organizationId = asked.workspaceId;
 
   if (organizationId !== undefined) {
-    if (ownerId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-    const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, organizationId));
+    if (ownerId !== db.userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+    const reached = yield* hostedStoreOrUnavailable(reachesWorkspace(db, organizationId));
 
-    if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    if (!reached) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
   const workspaceId = organizationId ?? header.value.workspaceId;
@@ -114,7 +115,7 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
             workspaceRepository(
               workspaceId,
               asked.repository,
-              ownerId === userId ? userId : undefined,
+              ownerId === db.userId ? db.userId : undefined,
             ),
             (each) => ({ repository: each.repository.fullName, githubAccess: each.access }),
           );
@@ -133,7 +134,7 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     managerAgentId !== undefined &&
     (managerAgentId !== header.value.managerAgentId || workspaceId !== header.value.workspaceId)
   ) {
-    yield* managerAdmitted(userId, managerAgentId, workspaceId).pipe(
+    yield* managerAdmitted(db, managerAgentId, workspaceId).pipe(
       Effect.catchTag(
         "TaskManagerRefused",
         () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST),
@@ -143,7 +144,7 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (reached !== undefined) {
-    yield* checkTreeRepository(userId, taskId, reached.repository).pipe(
+    yield* checkTreeRepository(db, taskId, reached.repository).pipe(
       Effect.catchTag(
         "TaskTreeRepositoryLocked",
         () => Effect.fail(HOSTED_REFUSAL.CHILD_REPOSITORY_LOCKED),
@@ -152,18 +153,18 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  if (asked.archived === true) yield* everyAgentStopped(userId, taskId);
+  if (asked.archived === true) yield* everyAgentStopped(db.userId, taskId);
 
   const stopped: ReadonlySet<string> =
     isTaskSettled(asked.status) && asked.status !== standing && asked.stopAgents === true
-      ? yield* everyAgentStopped(userId, taskId)
+      ? yield* everyAgentStopped(db.userId, taskId)
       : new Set();
 
   const status =
     asked.status !== undefined || asked.archived === undefined
       ? asked.status
       : yield* hostedStoreOrUnavailable(
-          archiveAskedStatus(userId, taskId, standing, asked.archived),
+          archiveAskedStatus(db.userId, taskId, standing, asked.archived),
         );
 
   return {
@@ -181,24 +182,18 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
       ...(asked.assignsMover === undefined ? undefined : { assignsMover: asked.assignsMover }),
     },
     moveGuard:
-      organizationId === undefined ? undefined : movedRepositoryReached(organizationId, userId),
+      organizationId === undefined ? undefined : movedRepositoryReached(organizationId, db.userId),
     stopped,
   };
 });
 
 export const taskChangeWritten = (
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   { changes, moveGuard, stopped }: TaskChangeConfirmed,
   archivedBy: StoredArchive,
 ) =>
-  updateTaskCommitted(
-    userId,
-    taskId,
-    changes,
-    moveGuard,
-    doneTaskArchive(archivedBy, stopped),
-  ).pipe(
+  updateTaskCommitted(db, taskId, changes, moveGuard, doneTaskArchive(archivedBy, stopped)).pipe(
     Effect.catchTags(
       {
         MoveRefused: (refused) => Effect.fail(refused.refusal),

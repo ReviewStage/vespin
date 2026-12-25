@@ -17,6 +17,10 @@ public final class KeyboardDockModule: Module {
       Prop("follows") { (view: KeyboardDockScrollView, follows: Bool) in
         view.follows = follows
       }
+
+      Prop("arrivals") { (view: KeyboardDockScrollView, arrivals: Int) in
+        view.arrivals = arrivals
+      }
     }
 
     View(KeyboardDeckView.self) {
@@ -55,6 +59,9 @@ private let edgeLookPause: TimeInterval = 0.5
 private let scrollViewDepth = 8
 
 private let endReach: CGFloat = 48
+
+private let glideDuration: TimeInterval = 0.35
+private let glideBounce: CGFloat = 0.1
 
 final class KeyboardDockView: ExpoView {
   let onOverlap = EventDispatcher()
@@ -168,8 +175,15 @@ final class KeyboardDockView: ExpoView {
     let wasEnd = old.height - scroller.bounds.height + scroller.contentInset.bottom
     guard wasEnd > -scroller.adjustedContentInset.top, scroller.contentOffset.y >= wasEnd - endReach else { return }
     let end = endOffset(of: scroller)
-    if end - scroller.contentOffset.y >= overlapStep {
-      scroller.contentOffset = CGPoint(x: scroller.contentOffset.x, y: end)
+    let distance = end - scroller.contentOffset.y
+    guard distance >= overlapStep else { return }
+    let place = { scroller.contentOffset = CGPoint(x: scroller.contentOffset.x, y: end) }
+    if roomer?.isArriving == true, distance <= scroller.bounds.height {
+      UIView.animate(
+        springDuration: glideDuration, bounce: glideBounce, options: [.allowUserInteraction, .beginFromCurrentState],
+        animations: place)
+    } else {
+      place()
     }
   }
 
@@ -193,7 +207,7 @@ final class KeyboardDockView: ExpoView {
     let barTop = bar.center.y - bar.bounds.height / 2 - lastLift
     let scrollerBottom = scroller.convert(CGPoint(x: 0, y: scroller.bounds.maxY), to: self).y
     let room = max(0, scrollerBottom - barTop)
-    let indicatorRoom = max(0, room - scroller.safeAreaInsets.bottom)
+    let indicatorRoom = max(0, room - safeAreaInsets.bottom)
     if abs(scroller.verticalScrollIndicatorInsets.bottom - indicatorRoom) >= overlapStep {
       scroller.verticalScrollIndicatorInsets.bottom = indicatorRoom
     }
@@ -341,18 +355,25 @@ private func endOffset(of scroller: UIScrollView) -> CGFloat {
 final class KeyboardDockScrollView: ExpoView {
   var follows = true
 
+  var arrivals = 0 {
+    didSet {
+      if arrivals > oldValue { arrivedAt = CACurrentMediaTime() }
+    }
+  }
+
+  private var arrivedAt: CFTimeInterval?
+
+  var isArriving: Bool {
+    arrivedAt.map { CACurrentMediaTime() - $0 < glideDuration } ?? false
+  }
+
   private weak var dock: KeyboardDockView?
 
   private weak var found: UIScrollView?
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    guard window != nil else {
-      if let dock, dock.isRooming(found) { dock.room(nil, for: nil) }
-      dock = nil
-      found = nil
-      return
-    }
+    guard window != nil else { return letGo() }
     tell()
   }
 
@@ -362,9 +383,20 @@ final class KeyboardDockScrollView: ExpoView {
     DispatchQueue.main.async { [weak self] in self?.tell() }
   }
 
+  override func unmountChildComponentView(_ childComponentView: UIView, index: Int) {
+    super.unmountChildComponentView(childComponentView, index: index)
+    letGo()
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     tell()
+  }
+
+  private func letGo() {
+    if let dock, dock.isRooming(found) { dock.room(nil, for: nil) }
+    dock = nil
+    found = nil
   }
 
   private func tell() {

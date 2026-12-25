@@ -72,6 +72,8 @@
   --ui-type-dialog-leading: 24px;
   --ui-type-title-size: 28px;
   --ui-type-title-leading: 36px;
+  --ui-type-figure-size: 38px;
+  --ui-type-figure-leading: 1.15;
   --ui-type-reading-size: 16px;
   --ui-type-reading-leading: 1.6;
 
@@ -94,6 +96,8 @@
   --ui-type-reading-weight: var(--ui-weight-regular);
   --ui-type-emphasis-weight: var(--ui-weight-semibold);
   --ui-type-title-tracking: -0.01em;
+  --ui-type-figure-weight: var(--ui-weight-semibold);
+  --ui-type-figure-tracking: -0.03em;
 
   --ui-settings-row-block: var(--ui-space-12);
   --ui-settings-row-inline: var(--ui-space-16);
@@ -177,8 +181,9 @@
     min(var(--ui-stage-height) - var(--ui-space-8), var(--ui-command-full))
   );
 
-  --ui-tooltip-radius: 7px;
-  --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
+  --ui-tooltip-radius: var(--ui-radius-6);
+  --ui-tooltip-shadow: 0 4px 12px -4px var(--ui-color-shadow-deep);
+  --ui-separator-weight: 0.5px;
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
   --ui-tooltip-card-width: 280px;
 
@@ -289,6 +294,8 @@
   --ui-type-dialog-leading: 28px;
   --ui-type-title-size: 28px;
   --ui-type-title-leading: 36px;
+  --ui-type-figure-size: 38px;
+  --ui-type-figure-leading: 1.15;
   --ui-type-reading-size: var(--ui-type-body-size);
   --ui-type-reading-leading: 1.6;
 
@@ -311,15 +318,17 @@
   --ui-type-reading-weight: var(--ui-weight-regular);
   --ui-type-emphasis-weight: var(--ui-weight-semibold);
   --ui-type-title-tracking: -0.01em;
+  --ui-type-figure-weight: var(--ui-weight-semibold);
+  --ui-type-figure-tracking: -0.03em;
 
   --ui-settings-row-block: var(--ui-space-12);
   --ui-settings-row-inline: var(--ui-space-16);
   --ui-settings-row-min-height: calc(var(--ui-control-height) + 2 * var(--ui-settings-row-block));
   --ui-settings-row-compact-block: var(--ui-space-0);
   --ui-settings-row-compact-inline: var(--ui-space-0);
-  --ui-settings-row-compact-min-height: auto;
+  --ui-settings-row-compact-min-height: 0px;
   --ui-settings-row-list-block: var(--ui-settings-row-block);
-  --ui-settings-row-list-min-height: auto;
+  --ui-settings-row-list-min-height: 0px;
 
   --ui-text-area-grow-max: 320px;
 
@@ -394,8 +403,9 @@
     min(var(--ui-stage-height) - var(--ui-space-8), var(--ui-command-full))
   );
 
-  --ui-tooltip-radius: 7px;
-  --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
+  --ui-tooltip-radius: var(--ui-radius-6);
+  --ui-tooltip-shadow: 0 4px 12px -4px var(--ui-color-shadow-deep);
+  --ui-separator-weight: 0.5px;
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
   --ui-tooltip-card-width: 280px;
 

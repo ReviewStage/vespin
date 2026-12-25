@@ -39,6 +39,7 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { CHECKOUT_IDENTITY_SCRIPT, checkoutIdentityEnv } from "@repo/features/checkout-identity";
+import { shellQuoted } from "@repo/features/shell-quote";
 import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
 import {
   CLOUD_SETUP_SCRIPT,
@@ -56,6 +57,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
   scrubbedOutput,
+  sudoCommand,
 } from "@repo/sandbox";
 import type { SandboxVcpus } from "@repo/wire";
 import {
@@ -466,13 +468,21 @@ const SETUP_FILE = {
 const SETUP_RAN_MARK = `${DRIVE_STATE_FOLDER}/setup-ran`;
 
 function setupRunScript(preserved: readonly string[]): string {
-  const sudo = preserved.length === 0 ? "sudo -n" : `sudo -n --preserve-env=${preserved.join(",")}`;
+  const installed = sudoCommand(["-n"], preserved, [
+    "bash",
+    "-e",
+    "-o",
+    "pipefail",
+    SETUP_FILE.INSTALL,
+  ])
+    .map(shellQuoted)
+    .join(" ");
 
   return [
     GROUP_WRITES,
     `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
     "status=0",
-    `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${sudo} bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
+    `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${installed}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
     `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
     `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
     'exit "$status"',
@@ -1613,11 +1623,7 @@ function machineOver(
         yield* hostNameResolved(api, opened).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME));
       }
 
-      yield* recordedSandboxOpen(
-        agent.id,
-        opened.name,
-        created && attempt.from !== CREATED_FROM.SAVED,
-      );
+      yield* recordedSandboxOpen(agent.id, opened.name);
 
       return { ...opened, created, from: attempt.from, runnerDigests, booted, cloning };
     });
@@ -1815,8 +1821,9 @@ function machineOver(
         Effect.gen(function* () {
           const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
           yield* recordedSandboxBooting(ask.agent.id, sandboxName);
-          yield* recordedBootStep(ask.agent.id, BOOT_STEP.SANDBOX);
           const agent = ask.agent;
+
+          if (!runsOnHostVm(agent)) yield* recordedBootStep(agent.id, BOOT_STEP.SANDBOX);
 
           const identifying = yield* Effect.forkChild(
             Effect.exit(

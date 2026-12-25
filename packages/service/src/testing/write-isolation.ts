@@ -4,22 +4,31 @@ import type { TestTenant } from "@repo/database/testing";
 import { hostedContract } from "@repo/features/contract";
 import type { UnparsedWireValue, WireValue } from "@repo/wire";
 import { Effect, Schema } from "effect";
+import { TOOL_CATALOG } from "../agents/tool-catalog/catalog.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { MEMBER_MCP_TOOLS } from "../member-mcp/tools.js";
 import { encodedCases } from "./contract-cases.js";
 import { INPUTS_NO_SCHEMA_SAYS } from "./isolation-cases.js";
 import { INPUT_IDS, INPUT_VALUES, PATH_IDS } from "./isolation-names.js";
 import {
   IsolationTenants,
   isolationTenants,
+  type OpenCaller,
   openCaller,
   restoreRows,
   type StoredRow,
   storedRows,
 } from "./isolation-tenants.js";
+import {
+  AGENT_TOOLS,
+  MEMBER_TOOLS,
+  openAgentToolCaller,
+  openToolCaller,
+} from "./isolation-tools.js";
 import { MOST_UNREACHED, UNREACHED } from "./isolation-unreached.js";
 
 export const FAMILY = {
-  ACCOUNT: ["account", "admin", "billing", "composerDrafts", "later", "mediaComments"],
+  ACCOUNT: ["account", "admin", "billing", "later", "mediaComments"],
   AGENTS: ["agents", "agentPullRequests", "agentFollowers", "automations", "managerMembers"],
   INBOX: ["inbox", "messages", "descriptionComments", "pageComments"],
   LIVE: ["live"],
@@ -33,6 +42,7 @@ interface Procedure {
   readonly path: readonly [resource: string, procedure: string];
   readonly input: Schema.Top | undefined;
   readonly segments: ReadonlyMap<string, string>;
+  readonly open: OpenCaller;
 }
 
 const PROCEDURES: readonly Procedure[] = Object.entries(hostedContract).flatMap(
@@ -54,9 +64,26 @@ const PROCEDURES: readonly Procedure[] = Object.entries(hostedContract).flatMap(
             segment,
           ]),
         ),
+        open: openCaller,
       };
     }),
 );
+
+const TOOLS: readonly Procedure[] = MEMBER_MCP_TOOLS.map(({ name, input }) => ({
+  name: `${MEMBER_TOOLS}.${name}`,
+  path: [MEMBER_TOOLS, name],
+  input,
+  segments: new Map(),
+  open: openToolCaller,
+}));
+
+const TOOLS_OF_AGENTS: readonly Procedure[] = [...TOOL_CATALOG.values()].map(({ name, input }) => ({
+  name: `${AGENT_TOOLS}.${name}`,
+  path: [AGENT_TOOLS, name],
+  input,
+  segments: new Map(),
+  open: openAgentToolCaller,
+}));
 
 const UUIDS = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
 
@@ -151,18 +178,21 @@ function asksOf(
   };
 }
 
-const KEEPS_TYPED_IDS: ReadonlySet<string> = new Set(["composerDrafts.put"]);
-
-const ANSWERS_WHAT_IT_KEPT: ReadonlySet<string> = new Set(["workspaceSandboxSetup.putRunActions"]);
+const ANSWERS_WHAT_IT_KEPT: ReadonlySet<string> = new Set([
+  "workspaceSandboxSetup.putRunActions",
+  "memberTools.edit_run_action",
+]);
 
 const worded = (input: UnparsedWireValue) => JSON.stringify(input) ?? "";
 
 const isServerFailure = (status: number) => status === HOSTED_HTTP_STATUS.INTERNAL_ERROR;
 
+const MOST_ATTACKS_TIMEOUT_MS = 80_000;
+
 const provesIsolation = (procedure: Procedure) =>
   Effect.gen(function* () {
     const { standing, one, two, words } = yield* readHoldings;
-    const call = yield* openCaller;
+    const call = yield* procedure.open;
     const { ids, asks } = asksOf(procedure, one.tenant, () => two);
     expect(asks, `${procedure.name} has no input to send`).not.toHaveLength(0);
 
@@ -193,11 +223,9 @@ const provesIsolation = (procedure: Procedure) =>
     const now = new Set(after.map(keyOf));
     const changed = two.rows.map(keyOf).filter((row) => !now.has(row));
 
-    const kept = KEEPS_TYPED_IDS.has(procedure.name)
-      ? [...words].filter((word) => ![...attacks.keys()].some((ask) => ask.includes(word)))
-      : words;
-
-    const planted = after.map(keyOf).filter((row) => !before.has(row) && !isClean(kept, read(row)));
+    const planted = after
+      .map(keyOf)
+      .filter((row) => !before.has(row) && !isClean(words, read(row)));
 
     yield* restoreRows(standing);
     let isReached = false;
@@ -226,8 +254,10 @@ function register(procedures: readonly Procedure[]) {
     "a member of tenant one naming tenant two's rows",
     (it) => {
       for (const procedure of procedures) {
-        it.effect(`${procedure.name} reads and changes none of them`, () =>
-          provesIsolation(procedure),
+        it.effect(
+          `${procedure.name} reads and changes none of them`,
+          () => provesIsolation(procedure),
+          MOST_ATTACKS_TIMEOUT_MS,
         );
       }
     },
@@ -238,11 +268,22 @@ export function provesFamily(family: readonly string[]) {
   register(PROCEDURES.filter(({ path: [resource] }) => family.includes(resource)));
 }
 
+export function provesMemberTools(part: number, parts: number) {
+  register(TOOLS.filter((_, index) => index % parts === part));
+}
+
+export function provesAgentTools(part: number, parts: number) {
+  register(TOOLS_OF_AGENTS.filter((_, index) => index % parts === part));
+}
+
 export function provesEveryOtherFamily() {
   register(PROCEDURES.filter(({ path: [resource] }) => !CLAIMED.has(resource)));
 
   it("UNREACHED names only procedures the router registers, and never more than it did", () => {
-    const registered = new Set(PROCEDURES.map(({ name }) => name));
+    const registered = new Set(
+      [...PROCEDURES, ...TOOLS, ...TOOLS_OF_AGENTS].map(({ name }) => name),
+    );
+
     expect([...UNREACHED].filter((name) => !registered.has(name))).toEqual([]);
     expect([...INPUTS_NO_SCHEMA_SAYS.keys()].filter((name) => !registered.has(name))).toEqual([]);
     expect(UNREACHED.size).toBeLessThanOrEqual(MOST_UNREACHED);

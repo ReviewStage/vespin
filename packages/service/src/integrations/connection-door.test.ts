@@ -10,7 +10,7 @@ import {
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
-import { answerApproval, listPendingApprovals } from "@repo/database/models/agent-approvals";
+import { answerApproval } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { allowManagerServers } from "@repo/database/models/manager-member-store";
@@ -28,6 +28,7 @@ import {
   joinWorkspace,
   openRunningTurn,
   openWorkspace,
+  pendingApprovalsOf,
   startTask,
 } from "@repo/database/testing";
 import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
@@ -262,25 +263,30 @@ function postHogAnswer(bearer: string): CallToolResult {
       };
 }
 
-const postHogServer = fakeHttpClientLayer(async (url, init) => {
-  const bearer = new Headers(init.headers).get("authorization") ?? "";
+const postHogServer = (methods: string[], callRefused?: () => Response) =>
+  fakeHttpClientLayer(async (url, init) => {
+    const bearer = new Headers(init.headers).get("authorization") ?? "";
 
-  const server = new Server(
-    { name: "posthog-fake", version: "1.0.0" },
-    { capabilities: { tools: {} } },
-  );
+    if (init.method === "POST") methods.push(decodeRpc(String(init.body)).method);
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [{ name: "organization-get", inputSchema: { type: "object" } }],
-  }));
-  server.setRequestHandler(CallToolRequestSchema, () => postHogAnswer(bearer));
-  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  await server.connect(transport);
+    if (callRefused !== undefined && methods.at(-1) === "tools/call") return callRefused();
 
-  return url === INTEGRATION[POSTHOG].MCP_URL
-    ? transport.handleRequest(new Request(url, init))
-    : new Response("not found", { status: 404 });
-});
+    const server = new Server(
+      { name: "posthog-fake", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
+
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: [{ name: "organization-get", inputSchema: { type: "object" } }],
+    }));
+    server.setRequestHandler(CallToolRequestSchema, () => postHogAnswer(bearer));
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    await server.connect(transport);
+
+    return url === INTEGRATION[POSTHOG].MCP_URL
+      ? transport.handleRequest(new Request(url, init))
+      : new Response("not found", { status: 404 });
+  });
 
 const GMAIL = INTEGRATION_PROVIDER.GMAIL;
 
@@ -501,10 +507,10 @@ function declaredElicitation(call: GoogleCall | undefined): boolean {
 
 const ASK_TRIES = 30;
 
-function askedOf(member: { readonly userId: string; readonly agentId: string }) {
+function askedOf(member: { readonly agentId: string }) {
   return Effect.gen(function* () {
     for (let tries = 0; tries < ASK_TRIES; tries += 1) {
-      const asked = yield* listPendingApprovals(member.userId, member.agentId);
+      const asked = yield* pendingApprovalsOf(member.agentId);
 
       if (asked.length > 0) return asked;
       yield* TestClock.adjust(Duration.seconds(1));
@@ -711,10 +717,11 @@ it.layer(SUITE)("the integrations' door", (it) => {
   );
 
   it.effect(
-    "a provider that refuses a grant's access token in its answer is asked again with one Vercel Connect refreshed",
+    "a provider that refuses a grant's access token in its answer is asked again with one Vercel Connect refreshed, each try in one session",
     () =>
       Effect.gen(function* () {
         const member = yield* memberWith(POSTHOG);
+        const methods: string[] = [];
 
         const called = yield* callConnectionTool(
           member.admitted,
@@ -727,13 +734,50 @@ it.layer(SUITE)("the integrations' door", (it) => {
               NO_GITHUB,
               LOCAL_AGENT_ENVIRONMENT,
               POSTHOG_REFRESHING_CONNECT,
-              postHogServer,
+              postHogServer(methods),
             ),
           ),
         );
 
         assert.deepEqual(called, Result.succeed({ content: [{ type: "text", text: "Stage" }] }));
+
+        const oneSession = ["initialize", "notifications/initialized", "tools/list", "tools/call"];
+        assert.deepEqual(methods, [...oneSession, ...oneSession]);
       }),
+  );
+
+  it.effect("a rate-limited call tells the agent how long to wait", () =>
+    Effect.gen(function* () {
+      const member = yield* memberWith(POSTHOG);
+
+      const limited = () =>
+        new Response("slow down", { status: 429, headers: { "retry-after": "30" } });
+
+      const called = yield* callConnectionTool(
+        member.admitted,
+        POSTHOG,
+        "organization-get",
+        {},
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NO_GITHUB,
+            LOCAL_AGENT_ENVIRONMENT,
+            POSTHOG_REFRESHING_CONNECT,
+            postHogServer([], limited),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        called,
+        Result.fail({
+          status: "rejected",
+          error:
+            'Failed to call a tool of "posthog": the service rate limited the call (HTTP 429); wait 30s before retrying.',
+        }),
+      );
+    }),
   );
 
   it.effect.each([
@@ -865,7 +909,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.deepEqual(yield* Fiber.join(called), Result.succeed(THREAD));
         assert.equal(calls.length, 1);
         assert.ok(!declaredElicitation(calls[0]));
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        assert.deepEqual(yield* pendingApprovalsOf(member.agentId), []);
       }),
   );
 
@@ -922,7 +966,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.ok(Result.isFailure(answered));
         assert.match(answered.failure.error, /^Not run: Gmail asked the member to confirm/);
         assert.equal(calls.length, 1);
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        assert.deepEqual(yield* pendingApprovalsOf(member.agentId), []);
       }),
   );
 });

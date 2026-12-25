@@ -1,4 +1,6 @@
 import {
+  type AvailableConnection,
+  CONNECTED_PROVIDER_KEY_STATUSES,
   FAST_ACCESS,
   type FastAccess,
   PLAN_USAGE_READ_KINDS,
@@ -10,7 +12,7 @@ import {
   type ProviderKeyStatus,
 } from "@repo/features/provider-key-wire";
 import { and, asc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Equivalence, Option, Redacted, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseClient, type DatabaseServices } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
@@ -19,8 +21,15 @@ import {
   type StoredResetCredits,
   type StoredUsageWindow,
 } from "../schemas/account-provider-key.js";
-import type { SealedProviderKey } from "./provider-key-seal.js";
+import { member, organization } from "../schemas/auth.js";
+import {
+  type KeyRing,
+  openProviderKey,
+  type SealedProviderKey,
+  sealProviderKey,
+} from "./provider-key-seal.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
+import { WORKSPACE_NAME } from "./workspace-store.js";
 
 const ProviderSchema = Schema.Literals(Object.values(PROVIDER_KEY_PROVIDER));
 
@@ -398,6 +407,7 @@ const updatePlanStatus = SqlSchema.void({
     status: PlanStatusSchema,
     limitResetsAt: Schema.NullOr(Schema.Date),
     savedBy: Schema.Date,
+    statusBy: Schema.Date,
     now: Schema.Date,
   }),
   execute: (write) =>
@@ -414,8 +424,10 @@ const updatePlanStatus = SqlSchema.void({
             ...(write.status === PROVIDER_KEY_STATUS.VERIFIED
               ? [
                   ne(accountProviderKey.status, PROVIDER_KEY_STATUS.VERIFIED),
-                  ne(accountProviderKey.status, PROVIDER_KEY_STATUS.INVALID),
-                  lte(accountProviderKey.statusAt, write.savedBy),
+                  ...(write.kind === PROVIDER_KEY_KIND.API_KEY
+                    ? []
+                    : [ne(accountProviderKey.status, PROVIDER_KEY_STATUS.INVALID)]),
+                  lte(accountProviderKey.statusAt, write.statusBy),
                 ]
               : []),
           ),
@@ -489,6 +501,7 @@ const replacePlanUsage = SqlSchema.void({
     windows: Schema.Array(UsageWindowSchema),
     resetCredits: Schema.NullOr(ResetCreditsSchema),
     askedAt: Schema.Date,
+    savedBy: Schema.optionalKey(Schema.Date),
   }),
   execute: (write) =>
     Database.use((db) =>
@@ -503,6 +516,9 @@ const replacePlanUsage = SqlSchema.void({
           and(
             eq(accountProviderKey.userId, write.userId),
             eq(accountProviderKey.id, write.subscriptionId),
+            ...(write.savedBy === undefined
+              ? []
+              : [lte(accountProviderKey.createdAt, write.savedBy)]),
             or(
               isNull(accountProviderKey.usageHeardAt),
               lte(accountProviderKey.usageHeardAt, write.askedAt),
@@ -859,6 +875,7 @@ interface PlanStatusWrite {
   readonly status: PlanStatus;
   readonly limitResetsAt: Date | undefined;
   readonly savedBy: Date;
+  readonly statusBy?: Date;
   readonly now: Date;
   readonly subscriptionId: string;
 }
@@ -866,6 +883,7 @@ interface PlanStatusWrite {
 export function setPlanStatus(write: PlanStatusWrite): TaskStoreEffect<void> {
   return updatePlanStatus({
     ...write,
+    statusBy: write.statusBy ?? write.savedBy,
     limitResetsAt:
       write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED ? (write.limitResetsAt ?? null) : null,
   });
@@ -900,8 +918,418 @@ export function setPlanUsageWindows(
   windows: readonly StoredUsageWindow[],
   askedAt: Date,
   resetCredits: StoredResetCredits | null = null,
+  savedBy?: Date,
 ): TaskStoreEffect<void> {
-  return replacePlanUsage({ userId, subscriptionId, windows, resetCredits, askedAt });
+  return replacePlanUsage({
+    userId,
+    subscriptionId,
+    windows,
+    resetCredits,
+    askedAt,
+    ...(savedBy === undefined ? undefined : { savedBy }),
+  });
+}
+
+const COPY_LOCK_SEED = 7919;
+
+const COPY_COLUMNS = {
+  id: accountProviderKey.id,
+  hint: accountProviderKey.hint,
+  label: accountProviderKey.label,
+  accountEmail: accountProviderKey.accountEmail,
+  baseUrl: accountProviderKey.baseUrl,
+  createdAt: accountProviderKey.createdAt,
+  provider: accountProviderKey.provider,
+  kind: accountProviderKey.kind,
+  keyVersion: accountProviderKey.keyVersion,
+  sealedDataKey: accountProviderKey.sealedDataKey,
+  sealedKey: accountProviderKey.sealedKey,
+};
+
+const findCopyCandidates = findRows({
+  Request: Schema.Struct({
+    userId: Schema.String,
+  }),
+  execute: (read) =>
+    Database.use((db) =>
+      db
+        .select({
+          workspaceId: accountProviderKey.organizationId,
+          workspaceName: WORKSPACE_NAME,
+          ...COPY_COLUMNS,
+        })
+        .from(accountProviderKey)
+        .innerJoin(
+          member,
+          and(
+            eq(member.organizationId, accountProviderKey.organizationId),
+            eq(member.userId, accountProviderKey.userId),
+          ),
+        )
+        .innerJoin(organization, eq(organization.id, accountProviderKey.organizationId))
+        .where(
+          and(
+            eq(accountProviderKey.userId, read.userId),
+            ne(accountProviderKey.kind, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
+            inArray(accountProviderKey.status, CONNECTED_PROVIDER_KEY_STATUSES),
+            known(),
+          ),
+        )
+        .orderBy(
+          asc(accountProviderKey.organizationId),
+          asc(accountProviderKey.provider),
+          asc(accountProviderKey.position),
+          asc(accountProviderKey.createdAt),
+          asc(accountProviderKey.id),
+        ),
+    ),
+});
+
+const CopyWorkspacesSchema = Schema.Struct({
+  userId: Schema.String,
+  sourceWorkspaceId: Schema.String,
+  workspaceId: Schema.String,
+});
+
+const lockCopyMemberships = findRows({
+  Request: CopyWorkspacesSchema,
+  execute: ({ userId, sourceWorkspaceId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: member.organizationId })
+        .from(member)
+        .where(
+          and(
+            eq(member.userId, userId),
+            inArray(member.organizationId, [sourceWorkspaceId, workspaceId]),
+          ),
+        )
+        .orderBy(asc(member.organizationId))
+        .for("key share"),
+    ),
+});
+
+const lockCopyRows = findRows({
+  Request: CopyWorkspacesSchema,
+  decode: SEALED_ROW_DECODERS,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select(ROW_COLUMNS)
+        .from(accountProviderKey)
+        .where(
+          and(
+            eq(accountProviderKey.userId, key.userId),
+            inArray(accountProviderKey.organizationId, [key.sourceWorkspaceId, key.workspaceId]),
+            known(),
+          ),
+        )
+        .orderBy(
+          asc(accountProviderKey.organizationId),
+          asc(accountProviderKey.provider),
+          asc(accountProviderKey.kind),
+          asc(accountProviderKey.position),
+          asc(accountProviderKey.createdAt),
+          asc(accountProviderKey.id),
+        )
+        .for("update"),
+    ),
+});
+
+const writeCopiedRow = SqlSchema.void({
+  Request: Schema.Struct({
+    ...SavedSchema.fields,
+    replaceId: Schema.NullOr(Schema.String),
+    status: Schema.Literals(Object.values(PROVIDER_KEY_STATUS)),
+    statusAt: Schema.Date,
+    forAgents: Schema.Boolean,
+    limitResetsAt: Schema.NullOr(Schema.Date),
+    usageWindows: SEALED_ROW_DECODERS.usageWindows,
+    usageHeardAt: Schema.NullOr(Schema.Date),
+    stopAtPercent: Schema.NullOr(Schema.Int),
+    position: Schema.Int,
+    label: Schema.NullOr(Schema.String),
+    accountEmail: Schema.NullOr(Schema.String),
+  }),
+  execute: (write) =>
+    Database.use((db) => {
+      const { createdAt, usageAskedAt, ...saved } = savedColumns(write);
+
+      const credential = {
+        ...saved,
+        status: write.status,
+        statusAt: write.statusAt,
+        limitResetsAt: write.limitResetsAt,
+        usageWindows: write.usageWindows,
+        usageHeardAt: write.usageHeardAt,
+      };
+
+      if (write.replaceId !== null) {
+        return db
+          .update(accountProviderKey)
+          .set({
+            ...credential,
+            accountEmail: sql`coalesce(${accountProviderKey.accountEmail}, ${write.accountEmail}::text)`,
+            stopAtPercent: sql`least(${accountProviderKey.stopAtPercent}, ${write.stopAtPercent}::int)`,
+          })
+          .where(and(ofKind(write), eq(accountProviderKey.id, write.replaceId)));
+      }
+
+      return db.insert(accountProviderKey).values({
+        ...credential,
+        createdAt,
+        usageAskedAt,
+        organizationId: write.workspaceId,
+        userId: write.userId,
+        provider: write.provider,
+        kind: write.kind,
+        forAgents: write.forAgents,
+        stopAtPercent: write.stopAtPercent,
+        position: write.position,
+        label: write.label,
+        accountEmail: write.accountEmail,
+      });
+    }),
+});
+
+function openedKey(
+  ring: KeyRing,
+  userId: string,
+  row: SealedProviderKey & {
+    readonly provider: ProviderKeyProvider;
+    readonly kind: ProviderKeyKind;
+  },
+) {
+  return Result.getOrUndefined(
+    openProviderKey(ring, { userId, provider: row.provider, kind: row.kind }, row),
+  );
+}
+
+const sameSecret = Redacted.makeEquivalence(Equivalence.strictEqual<string>());
+
+type CredentialIdentity = Pick<ProviderKeyRow, "provider" | "kind" | "baseUrl">;
+
+function sameCredential(
+  left: CredentialIdentity,
+  right: CredentialIdentity,
+  leftSecret: Redacted.Redacted<string> | undefined,
+  rightSecret: Redacted.Redacted<string>,
+): boolean {
+  return (
+    left.provider === right.provider &&
+    left.kind === right.kind &&
+    left.baseUrl === right.baseUrl &&
+    leftSecret !== undefined &&
+    sameSecret(leftSecret, rightSecret)
+  );
+}
+
+type CopyCandidate = RowOf<typeof findCopyCandidates>;
+
+type Source = AvailableConnection["sources"][number];
+
+export interface KeysReader {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly ring: KeyRing;
+}
+
+export function listOtherWorkspaceProviderKeys({
+  userId,
+  workspaceId,
+  ring,
+}: KeysReader): TaskStoreEffect<readonly AvailableConnection[]> {
+  return Effect.map(findCopyCandidates({ userId }), (rows) => {
+    const groups: {
+      row: CopyCandidate;
+      secret: Redacted.Redacted<string>;
+      sources: [Source, ...Source[]];
+    }[] = [];
+
+    for (const row of rows) {
+      const secret = openedKey(ring, userId, row);
+
+      if (secret === undefined) continue;
+      const source = { workspaceId: row.workspaceId, workspaceName: row.workspaceName };
+      const match = groups.find((group) => sameCredential(group.row, row, group.secret, secret));
+
+      if (match === undefined) {
+        groups.push({ row, secret, sources: [source] });
+      } else if (
+        match.row.label === null &&
+        match.row.accountEmail === null &&
+        row.accountEmail !== null
+      ) {
+        match.row = row;
+        match.sources = [
+          source,
+          ...match.sources.filter((entry) => entry.workspaceId !== source.workspaceId),
+        ];
+      } else if (!match.sources.some((entry) => entry.workspaceId === source.workspaceId)) {
+        match.sources.push(source);
+      }
+    }
+
+    return groups.flatMap(({ row, sources }) => {
+      if (sources.some((source) => source.workspaceId === workspaceId)) return [];
+
+      return [
+        {
+          id: row.id,
+          provider: row.provider,
+          kind: row.kind,
+          addedAt: row.createdAt.getTime(),
+          hint: row.kind === PROVIDER_KEY_KIND.API_KEY ? row.hint : "",
+          ...(row.label === null ? undefined : { label: row.label }),
+          ...(row.kind === PROVIDER_KEY_KIND.API_KEY ||
+          row.label !== null ||
+          row.accountEmail === null
+            ? undefined
+            : { email: row.accountEmail }),
+          ...(row.baseUrl === null ? undefined : { baseUrl: row.baseUrl }),
+          sources,
+        },
+      ];
+    });
+  });
+}
+
+interface ProviderKeyCopy extends KeysReader {
+  readonly sourceWorkspaceId: string;
+  readonly providers: readonly ProviderKeyProvider[];
+  readonly now: Date;
+  readonly sourceCredentialId?: string;
+}
+
+export function copyProviderKeysToWorkspace({
+  userId,
+  sourceWorkspaceId,
+  workspaceId,
+  providers,
+  ring,
+  now,
+  sourceCredentialId,
+}: ProviderKeyCopy): TaskStoreEffect<
+  Option.Option<{
+    readonly copied: readonly ProviderKeyProvider[];
+    readonly connected: readonly ProviderKeyProvider[];
+  }>
+> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${workspaceId}, hashtextextended(${userId}, ${COPY_LOCK_SEED})))`;
+        const pair = { userId, sourceWorkspaceId, workspaceId };
+        const memberships = yield* lockCopyMemberships(pair);
+
+        if (memberships.length !== 2) return Option.none();
+
+        const rows = yield* lockCopyRows(pair);
+
+        const source = rows.filter(
+          (row) =>
+            row.organizationId === sourceWorkspaceId &&
+            providers.includes(row.provider) &&
+            (sourceCredentialId === undefined || row.id === sourceCredentialId),
+        );
+
+        const destination = rows.filter((row) => row.organizationId === workspaceId);
+
+        const existing = destination.map((row) => ({
+          provider: row.provider,
+          kind: row.kind,
+          baseUrl: row.baseUrl,
+          position: row.position,
+          secret: openedKey(ring, userId, row),
+          usageHeardAt: row.usageHeardAt,
+          usageWindows: row.usageWindows,
+          replaceId: CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status) ? null : row.id,
+        }));
+
+        const covered = new Set(
+          existing
+            .filter((entry) => entry.replaceId === null && entry.secret !== undefined)
+            .map((entry) => entry.provider),
+        );
+
+        const copied: ProviderKeyProvider[] = [];
+        const connected = new Set<ProviderKeyProvider>();
+
+        for (const row of source) {
+          const { provider, kind, baseUrl } = row;
+
+          if (
+            kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH ||
+            !CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status)
+          )
+            continue;
+          const secret = openedKey(ring, userId, row);
+
+          if (secret === undefined) continue;
+          connected.add(provider);
+
+          if (sourceCredentialId === undefined && covered.has(provider)) continue;
+          const providerRows = existing.filter((entry) => entry.provider === provider);
+
+          const matches = providerRows.filter((entry) =>
+            sameCredential(entry, row, entry.secret, secret),
+          );
+
+          if (matches.some((entry) => entry.replaceId === null)) continue;
+          const match = matches[0];
+
+          const usage =
+            match?.usageHeardAt != null &&
+            (row.usageHeardAt === null || match.usageHeardAt > row.usageHeardAt)
+              ? match
+              : row;
+
+          const position = match?.position ?? bottomOf(providerRows);
+          const sealed = sealProviderKey(ring, { userId, provider, kind }, secret);
+
+          yield* writeCopiedRow({
+            replaceId: match?.replaceId ?? null,
+            userId,
+            workspaceId,
+            provider,
+            kind,
+            ...sealed,
+            hint: row.hint,
+            status: row.status,
+            statusAt: row.statusAt,
+            fastAccess: row.fastAccess,
+            accessExpiresAt: row.accessExpiresAt,
+            forAgents: row.forAgents,
+            limitResetsAt: row.limitResetsAt,
+            usageWindows: usage.usageWindows,
+            usageHeardAt: usage.usageHeardAt,
+            stopAtPercent: row.stopAtPercent,
+            position,
+            label: row.label,
+            accountEmail: row.accountEmail,
+            baseUrl,
+            now,
+          });
+
+          if (match === undefined)
+            existing.push({
+              provider,
+              kind,
+              baseUrl,
+              position,
+              secret,
+              replaceId: null,
+              usageHeardAt: row.usageHeardAt,
+              usageWindows: row.usageWindows,
+            });
+          else match.replaceId = null;
+          copied.push(provider);
+        }
+
+        return Option.some({ copied, connected: [...connected] });
+      }),
+    ),
+  );
 }
 
 export function listEveryProviderKeyRow(): TaskStoreEffect<readonly OwnedProviderKeyRow[]> {

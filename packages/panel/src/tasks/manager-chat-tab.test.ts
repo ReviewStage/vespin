@@ -2081,7 +2081,13 @@ test("a Manager held at a usage limit mid-turn keeps the work it did open to its
         {
           id: turnId,
           role: MESSAGE_ROLE.ASSISTANT,
-          parts: [{ type: "text", text: "Reading the merged pull requests." }],
+          parts: [
+            { type: "text", text: "Reading the merged pull requests." },
+            {
+              type: "data-usage-limit",
+              data: { agent: "Claude", resetsAt: Date.now() + 60 * 60_000 },
+            },
+          ],
           startedAt: 1_000,
         },
       ],
@@ -2132,4 +2138,5 @@ test("a Manager held at a usage limit mid-turn keeps the work it did open to its
 
   const text = container.textContent ?? "";
   assert.ok(text.includes("Reading the merged pull requests."), text);
+  assert.ok(!text.includes("hit its limit"), text);
 });

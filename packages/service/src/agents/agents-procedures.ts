@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ContractedRouter } from "@orpc/server";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   markAgentRead,
   markAgentSeen,
@@ -51,13 +52,9 @@ import {
   type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
 } from "@repo/features/agent-wire";
-import { presentedClient } from "@repo/features/client-identity";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
-import {
-  PRIVATE_PROPOSAL_API_VERSION,
-  PROPOSAL_SETUP_KEY,
-} from "@repo/features/setup-proposal-wire";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
@@ -75,7 +72,6 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { proposedPrivateTo } from "../inbox/proposal-confirms.js";
 import { settleProposalAsk } from "../inbox/setup-asks.js";
 import {
   clearThreadReminders,
@@ -250,7 +246,7 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (request.unreadFrom === undefined) return undefined;
 
   const message = yield* hostedStoreOrUnavailable(
-    readManagerChatMessage(userId, agentId, request.unreadFrom),
+    readManagerChatMessage(yield* memberDb(userId), agentId, request.unreadFrom),
   );
 
   if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -272,7 +268,9 @@ const reachedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentId: string,
   root: string,
 ): Effect.fn.Return<readonly ManagerChatMessage[], HostedRefusal, DatabaseServices> {
-  const messages = yield* hostedStoreOrUnavailable(readManagerChatThread(userId, agentId, root));
+  const messages = yield* hostedStoreOrUnavailable(
+    readManagerChatThread(yield* memberDb(userId), agentId, root),
+  );
 
   if (messages.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -288,7 +286,9 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   const thread = managerThread(agentId, root);
 
   if (request.readMark !== READ_MARK.UNREAD) {
-    const opened = yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, root));
+    const opened = yield* hostedStoreOrUnavailable(
+      readManagerChatMessage(yield* memberDb(userId), agentId, root),
+    );
 
     if (Option.isNone(opened) || opened.value.threadRoot !== null) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -508,7 +508,7 @@ const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
 const listOfTaskProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.listOfTask.effect(function* ({ input, context }) {
     const taskId = yield* pathUuid(input.id);
-    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.userId, taskId));
+    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.db, taskId));
 
     if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -538,24 +538,11 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
 
 const createManagerProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.createManager.effect(function* ({ input, context }) {
-    const client = presentedClient(context.request.headers);
-
-    const privateTo =
-      input.privateTo !== undefined ||
-      input.proposal === undefined ||
-      (client !== undefined && client.apiVersion >= PRIVATE_PROPOSAL_API_VERSION)
-        ? input.privateTo
-        : yield* proposedPrivateTo(
-            context.userId,
-            input.workspaceId,
-            input.proposal,
-            input.idempotencyKey,
-          );
-
-    const started = yield* startManager(routedSessions<TypedTurn>(context.userId), context.userId, {
-      ...input,
-      ...(privateTo === undefined ? undefined : { privateTo }),
-    });
+    const started = yield* startManager(
+      routedSessions<TypedTurn>(context.userId),
+      context.userId,
+      input,
+    );
 
     yield* settleProposalAsk(
       context.userId,

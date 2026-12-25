@@ -6,8 +6,8 @@ import {
   Menu,
   type MenuEntry,
   MoreButton,
-  PageToolbar,
   PencilIcon,
+  Toolbar,
   TrashIcon,
   useMenu,
 } from "@repo/ui";
@@ -29,7 +29,7 @@ function AutomationHeader(): React.JSX.Element {
 
   return (
     <>
-      <PageToolbar actions={<MoreButton thing="Automation" {...menu.trigger()} />} />
+      <Toolbar title="Automation" actions={<MoreButton thing="Automation" {...menu.trigger()} />} />
       {menu.drawn && (
         <Menu
           label="Automation actions"

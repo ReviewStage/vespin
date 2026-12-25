@@ -9,7 +9,6 @@ import {
   AUTOMATIONS_READ,
 } from "../automation-live.js";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "../browser-tabs-live.js";
-import { COMPOSER_DRAFTS_READ } from "../composer-draft-live.js";
 import {
   MEDIA_COMMENTS_READ,
   PAGE_COMMENTS_READ,
@@ -126,5 +125,4 @@ export const liveContract = {
   [ACCOUNT_PREFERENCES_READ.name]: liveProcedure(ACCOUNT_PREFERENCES_READ),
   [VIEW_CHOICES_READ.name]: liveProcedure(VIEW_CHOICES_READ),
   [LATER_READ.name]: liveProcedure(LATER_READ),
-  [COMPOSER_DRAFTS_READ.name]: liveProcedure(COMPOSER_DRAFTS_READ),
 };

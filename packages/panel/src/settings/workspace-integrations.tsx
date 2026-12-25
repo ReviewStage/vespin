@@ -25,6 +25,7 @@ import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
   Button,
+  type ButtonSize,
   CONFIRM_LOSS,
   ConfirmDialog,
   GAP,
@@ -103,15 +104,18 @@ const DISCONNECT = {
 export function ConnectButton({
   running,
   busyLabel,
+  size,
   onConnect,
 }: {
   running: boolean;
   busyLabel: string;
+  size?: ButtonSize | undefined;
   onConnect: () => void;
 }): React.JSX.Element {
   return (
     <Button
       variant={BUTTON_VARIANT.OUTLINE}
+      size={size}
       busy={running}
       busyLabel={busyLabel}
       onClick={onConnect}
@@ -121,7 +125,7 @@ export function ConnectButton({
   );
 }
 
-interface Connect {
+export interface Connect {
   readonly running: boolean;
   readonly refusal: string | undefined;
   readonly connect: () => void;

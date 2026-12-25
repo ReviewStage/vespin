@@ -27,7 +27,6 @@ export interface ConversationRow {
   readonly nextMessageSeq?: number;
   readonly label?: string | null;
   readonly title?: string | null;
-  readonly expectsCompletion?: boolean;
 }
 
 export function insertConversation(run: HostedStoreTestRun, row: ConversationRow): Promise<string> {
@@ -46,7 +45,6 @@ export function insertConversation(run: HostedStoreTestRun, row: ConversationRow
           nextMessageSeq: row.nextMessageSeq ?? 1,
           label: row.label ?? null,
           title: row.title ?? null,
-          expectsCompletion: row.expectsCompletion ?? true,
         })
         .returning({ id: conversations.id });
 

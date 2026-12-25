@@ -14,16 +14,22 @@ import {
 } from "@repo/features/provider-key-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
+import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
+import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
+import { landOnSettingsRow } from "../settings-search.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
-import { handState, signedInAs } from "../testing/app-state.js";
+import { handState, signedInAs, writeExperiments } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
+import { tasksControl } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
+import { divertDangerToasts } from "../toast.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentAuthSection, AgentConnectSection } from "./agent-auth-section.js";
 
@@ -85,20 +91,20 @@ function requireElement<Element extends HTMLElement>(
   return found;
 }
 
-test("a key the provider rejects stays open while it is checked, shows the refusal, and logs provider and reason without the secret", async () => {
-  const warnings = captureSentryWarnings();
-  const saved = Promise.withResolvers<FakeActAnswer>();
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> =>
-      request.kind === ACT_KIND.PROVIDER_KEYS_SAVE
-        ? saved.promise
-        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
-  });
+const otherWorkspaces = [
+  {
+    workspaceId: "ws-personal",
+    workspaceName: "Personal",
+    providers: [PROVIDER_KEY_PROVIDER.OPENAI],
+  },
+];
+
+async function openCursorSettings() {
   handState(
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [], otherWorkspaces } }) },
     },
   );
 
@@ -108,9 +114,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(
-        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
-      ),
+      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
     ),
   );
 
@@ -121,6 +125,19 @@ test("a key the provider rejects stays open while it is checked, shows the refus
     ),
   );
 
+  const cursor = requireElement(
+    add.closest<HTMLElement>(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${SETTINGS_SECTION.CURSOR}"]`),
+    "Cursor settings",
+  );
+
+  cursor.checkVisibility = () => cursor.closest("[hidden]") === null;
+  cursor.scrollIntoView = vi.fn();
+  expect(cursor.checkVisibility()).toBe(false);
+  act(() => {
+    cleanups.push(landOnSettingsRow(SETTINGS_SECTION.CURSOR));
+  });
+  await vi.waitFor(() => expect(cursor.scrollIntoView).toHaveBeenCalledWith({ block: "start" }));
+  expect(cursor.checkVisibility()).toBe(true);
   act(() => add.click());
 
   const field = requireElement(
@@ -128,6 +145,65 @@ test("a key the provider rejects stays open while it is checked, shows the refus
     "password input",
   );
 
+  return { container, field };
+}
+
+test("Add all in Settings preserves a key being typed for another provider", async () => {
+  const copied = {
+    keys: [
+      {
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        hint: "…1234",
+        addedAt: 1,
+        status: PROVIDER_KEY_STATUS.VERIFIED,
+        statusAt: 1,
+      },
+    ],
+    connectedFromSource: [PROVIDER_KEY_PROVIDER.OPENAI],
+  };
+
+  fakeActs({
+    act: async (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind !== ACT_KIND.PROVIDER_KEYS_SAVE)
+        return { status: FAKE_ANSWER.DONE, value: undefined };
+
+      writeExperiments(
+        {},
+        {
+          account: signedInAs(ACCOUNT).account,
+          [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: copied }) },
+        },
+      );
+
+      return { status: FAKE_ANSWER.DONE, value: copied };
+    },
+  });
+
+  const { container, field } = await openCursorSettings();
+  act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
+
+  const addAll = requireElement(
+    [...container.querySelectorAll("button")].find((each) => each.textContent === "Add all"),
+    "Add all",
+  );
+
+  await act(async () => addAll.click());
+  await vi.waitFor(() => expect(container.textContent).not.toContain("Add all"));
+  expect(field.isConnected).toBe(true);
+  expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
+});
+
+test("a key the provider rejects stays open while it is checked, shows the refusal, and logs provider and reason without the secret", async () => {
+  const warnings = captureSentryWarnings();
+  const saved = Promise.withResolvers<FakeActAnswer>();
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> =>
+      request.kind === ACT_KIND.PROVIDER_KEYS_SAVE
+        ? saved.promise
+        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
+  });
+
+  const { container, field } = await openCursorSettings();
   act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
   act(() =>
     requireElement(
@@ -139,7 +215,35 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   await vi.waitFor(() =>
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking"),
   );
+  act(() =>
+    writeExperiments(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        [LIVE_READ.PROVIDER_KEYS]: {
+          [ACCOUNT.id]: inShown({
+            rows: {
+              otherWorkspaces,
+              keys: [
+                {
+                  provider: PROVIDER_KEY_PROVIDER.CURSOR,
+                  hint: "…mnop",
+                  addedAt: 1,
+                  status: PROVIDER_KEY_STATUS.UNVERIFIED,
+                  statusAt: 1,
+                  sending: true as const,
+                },
+              ],
+            },
+          }),
+        },
+      },
+    ),
+  );
+  await vi.waitFor(() => expect(container.textContent).not.toContain("Add all"));
   expect(field.isConnected).toBe(true);
+  expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking");
 
   await act(async () =>
     saved.resolve({
@@ -483,7 +587,7 @@ test("a plain API key opens without a base URL field", async () => {
   expect(container.textContent).not.toContain("Auth token");
 });
 
-test("a Codex plan takes a usage cap from its menu, as a Claude plan does", async () => {
+test("a Codex plan takes a usage cap from its menu, and Enter saves the one typed", async () => {
   const sent: AnyAct[] = [];
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
@@ -524,11 +628,7 @@ test("a Codex plan takes a usage cap from its menu, as a Claude plan does", asyn
   roots.push(root);
   act(() =>
     root.render(
-      withQueryClient(
-        inShownWorkspace(
-          createElement(AgentAuthSection, { signedIn: true, onKeys: () => undefined }),
-        ),
-      ),
+      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
     ),
   );
 
@@ -558,21 +658,28 @@ test("a Codex plan takes a usage cap from its menu, as a Claude plan does", asyn
 
   act(() => toggle.click());
 
-  const save = await vi.waitFor(() =>
-    requireElement(
-      [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-        (each) => each.textContent === "Save",
-      ),
-      "Save",
-    ),
+  const stopAt = await vi.waitFor(() =>
+    requireElement(document.querySelector<HTMLInputElement>('[role="spinbutton"]'), "Stop at"),
   );
 
-  act(() => save.click());
+  act(() => {
+    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+  });
+  expect(stopAt.value).toBe("90");
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(stopAt, "63");
+    stopAt.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    stopAt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  act(() => stopAt.form?.requestSubmit());
 
   await vi.waitFor(() =>
     expect(sent).toContainEqual({
       kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
-      payload: { subscriptionId: "codex-plan", stopAtPercent: 80, workspaceId: SHOWN_WORKSPACE },
+      payload: { subscriptionId: "codex-plan", stopAtPercent: 63, workspaceId: SHOWN_WORKSPACE },
     }),
   );
 });
@@ -681,7 +788,7 @@ test("a refused key removal closes the question and shows its toast", async () =
           createElement(
             Fragment,
             null,
-            createElement(AgentAuthSection, { signedIn: true, onKeys: () => undefined }),
+            createElement(AgentAuthSection, { signedIn: true }),
             createElement(ToastHost),
           ),
         ),
@@ -725,3 +832,190 @@ test("a refused key removal closes the question and shows its toast", async () =
     expect(standingToastWords()).toEqual(["Couldn't delete the key. Try again."]),
   );
 });
+
+test.each([
+  { status: PROVIDER_KEY_STATUS.VERIFIED, manual: false, complete: true },
+  { status: PROVIDER_KEY_STATUS.VERIFIED, manual: true, complete: true },
+  { status: PROVIDER_KEY_STATUS.LIMIT_REACHED, manual: true, complete: true },
+  { status: PROVIDER_KEY_STATUS.VERIFIED, manual: false, complete: false },
+])(
+  "Add copies only the selected connection and keeps Step 2 open ($status, manual=$manual, complete=$complete)",
+  async ({ status, manual, complete }) => {
+    const sent: AnyAct[] = [];
+    let refused = false;
+    cleanups.push(
+      divertDangerToasts(() => {
+        refused = true;
+      }),
+    );
+
+    const { ANTHROPIC, OPENAI } = PROVIDER_KEY_PROVIDER;
+
+    const source = { workspaceId: "ws-personal", workspaceName: "Personal" };
+    const second = { workspaceId: "ws-stage", workspaceName: "Stage" };
+
+    const plan = {
+      id: "engineering",
+      provider: ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      label: "Engineering",
+      addedAt: 1,
+      hint: "",
+      sources: [source, second],
+    } as const;
+
+    const key = {
+      id: "builds",
+      provider: OPENAI,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+      addedAt: 2,
+      label: "Builds",
+      hint: "…1234",
+      sources: [second],
+    } as const;
+
+    const googlePlan = {
+      id: "personal-google",
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+      addedAt: 3,
+      email: "alice@example.com",
+      hint: "",
+      sources: [source],
+    } as const;
+
+    const availableConnections = [plan, key, googlePlan];
+
+    const keys = manual
+      ? [{ provider: ANTHROPIC, hint: "…", addedAt: 1, status, statusAt: 1 }]
+      : [];
+
+    const state = (rows: ProviderKeysAnswer) => ({
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows }) },
+    });
+
+    fakeActs({
+      act: (request: AnyAct): Promise<FakeActAnswer> => {
+        sent.push(request);
+
+        if (request.kind === ACT_KIND.WORKSPACE_CREATE)
+          return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { id: SHOWN_WORKSPACE } });
+
+        if (request.kind === ACT_KIND.PROVIDER_KEYS_SAVE) {
+          const copied = {
+            keys,
+            subscriptions: complete
+              ? [{ ...plan, status, statusAt: 1, position: 1, forAgents: true }]
+              : [],
+            availableConnections: [key, googlePlan],
+            connectedFromSource: complete ? [ANTHROPIC] : [],
+          };
+
+          writeExperiments({}, state(copied));
+
+          return Promise.resolve({ status: FAKE_ANSWER.DONE, value: copied });
+        }
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+      },
+    });
+    handState({}, state({ keys: [], availableConnections }));
+    const onClose = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    act(() =>
+      root.render(
+        withQueryClient(createElement(NewWorkspaceSteps, { tasks: tasksControl(), onClose })),
+      ),
+    );
+
+    const button = (label: string) =>
+      requireElement(
+        [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+          (each) => each.textContent === label,
+        ),
+        label,
+      );
+
+    act(() =>
+      typeInto(
+        requireElement(
+          container.querySelector<HTMLInputElement>('input:not([type="file"])'),
+          "Workspace name",
+        ),
+        "Acme",
+      ),
+    );
+    await act(async () => button("Create").click());
+    await vi.waitFor(() =>
+      expect(container.textContent).toMatch(
+        /Claude.*Engineering.*Codex.*Builds.*…1234.*Gemini.*alice@example\.com.*Cursor/,
+      ),
+    );
+    expect(button("Skip").disabled).toBe(false);
+    expect(container.textContent).not.toContain("Connect another provider");
+
+    await chooseAdd(container, "Claude");
+
+    const item = await vi.waitFor(() =>
+      requireElement(document.querySelector<HTMLElement>('[role="menuitem"]'), "Add menu item"),
+    );
+
+    act(() => {
+      item.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+
+    const cursor = requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Cursor"]'),
+      "Add to Cursor",
+    );
+
+    act(() => cursor.click());
+    expect(container.querySelector('input[type="password"]')).not.toBeNull();
+
+    if (!manual) act(() => button("Cancel").click());
+
+    if (manual) {
+      act(() => writeExperiments({}, state({ keys, availableConnections })));
+      await vi.waitFor(() => expect(button("Continue").disabled).toBe(false));
+    }
+
+    const addPlan = () =>
+      container.querySelectorAll<HTMLButtonElement>(
+        'button[aria-label="Add Engineering from Personal, Stage"]',
+      );
+
+    expect(addPlan()).toHaveLength(1);
+    await act(async () => requireElement(addPlan().item(0), "Add shared plan").click());
+    await vi.waitFor(() =>
+      expect(sent).toContainEqual({
+        kind: ACT_KIND.PROVIDER_KEYS_SAVE,
+        payload: {
+          sourceWorkspaceId: source.workspaceId,
+          workspaceId: SHOWN_WORKSPACE,
+          providers: [ANTHROPIC],
+          sourceCredentialId: plan.id,
+        },
+      }),
+    );
+    expect(refused).toBe(!complete);
+    expect(container.textContent).toContain("Connect agents");
+    expect(addPlan()).toHaveLength(0);
+    expect(container.querySelector('[aria-label="Add Builds from Stage"]')).not.toBeNull();
+
+    if (manual) {
+      expect(container.querySelector('input[type="password"]')).not.toBeNull();
+      act(() => button("Cancel").click());
+    }
+
+    expect(container.querySelector('[aria-label="Add to Cursor"]')).not.toBeNull();
+    expect(button(complete ? "Continue" : "Skip").disabled).toBe(false);
+  },
+);

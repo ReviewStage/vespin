@@ -280,7 +280,7 @@ function ManagerAgentCard({
             />
           </div>
           {unpaid === undefined || models === undefined ? null : (
-            <ConnectAgentBanner models={models} unpaid={unpaid} />
+            <ConnectAgentBanner workspaceId={workspaceId} models={models} unpaid={unpaid} />
           )}
           <AgentComposer
             status={AGENT_STATUS.STARTING}

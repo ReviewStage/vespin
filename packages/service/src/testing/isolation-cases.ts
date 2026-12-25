@@ -1,9 +1,13 @@
 import type { TestTenant } from "@repo/database/testing";
 import { AUTOMATION_ACTION, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
+import { LINK_ORIGIN } from "@repo/features/link-home";
 import { THREAD_KEY } from "@repo/features/messages-live";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireValue } from "@repo/wire";
 
 const KEY = "0f0e0d0c-0b0a-4908-8706-050403020104";
+
+const personLink = (userId: string) => `${LINK_ORIGIN}/words/person/${userId}`;
 
 export const INPUTS_NO_SCHEMA_SAYS = new Map<
   string,
@@ -38,12 +42,20 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
     ({ automationId }) => ({ params: { id: automationId }, body: { name: "words" } }),
   ],
   [
+    "descriptionComments.start",
+    ({ taskId, taskPageId }) => ({
+      params: { id: taskId },
+      body: { clientKey: KEY, page: { id: taskPageId, version: 1 }, words: "words" },
+    }),
+  ],
+  [
     "messages.chatEdit",
     ({ managerId, chatId }) => ({
       params: { id: managerId, message: chatId },
       body: { text: "words", clientKey: KEY },
     }),
   ],
+  ["messages.preview", ({ managerId, chatId }) => ({ id: managerId, message: chatId })],
   [
     "live.messages",
     ({ managerId, chatId }, { userId }) => ({
@@ -57,4 +69,75 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
     "live.inboxOlder",
     ({ workspaceId }, { userId }) => ({ userId, workspaceId, settledFrom: "1000" }),
   ],
+  [
+    "memberTools.create_task",
+    ({ userId, managerId, taskId }, { workspaceId }) => ({
+      workspace: workspaceId,
+      name: "words",
+      status: TASK_STATUS.TODO,
+      assignee: personLink(userId),
+      manager: managerId,
+      blockedBy: [taskId],
+    }),
+  ],
+  [
+    "memberTools.update_task",
+    ({ userId }, { taskId }) => ({ taskId, assignee: personLink(userId) }),
+  ],
+  [
+    "memberTools.start_agent",
+    ({ settledTaskId }) => ({
+      taskId: settledTaskId,
+      prompt: "words",
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      permissionMode: "full_access",
+      runsOn: { machine: "vercel" },
+    }),
+  ],
+  ["memberTools.change_agent_queue", ({ agentId }) => ({ agentId, change: { change: "resume" } })],
+  ["memberTools.update_agent", ({ agentId }) => ({ agentId, title: "words" })],
+  ["memberTools.save_automation", ({ automationId }) => ({ automationId, name: "words" })],
+  [
+    "memberTools.save_message",
+    ({ managerId, chatId }) => ({ agentId: managerId, messageId: chatId, saved: true }),
+  ],
+  [
+    "memberTools.remind_message",
+    ({ managerId, chatId }) => ({
+      agentId: managerId,
+      messageId: chatId,
+      at: "2126-12-24T09:00:00.000Z",
+    }),
+  ],
+  ["agentTools.update_agent", ({ agentId }) => ({ agentId, title: "words" })],
+  ["agentTools.message_agent", ({ agentId }) => ({ agentId, text: "words", fromMessage: "none" })],
+  [
+    "agentTools.start_agent",
+    ({ taskId }) => ({ taskId, prompt: "words", branch: "main", fromMessage: "none" }),
+  ],
+  [
+    "agentTools.save_automation",
+    ({ automationId }) => ({ automationId, name: "words", prompt: "words" }),
+  ],
+  [
+    "agentTools.inbox_post",
+    ({ userId }) => ({
+      key: "words",
+      title: "words",
+      body: "words",
+      to: `[@words](${personLink(userId)})`,
+    }),
+  ],
+  [
+    "agentTools.chat_send",
+    ({ chatId }) => ({ text: "words", thread_ts: chatId, fromMessage: "none" }),
+  ],
+  [
+    "agentTools.look_at_picture",
+    ({ closedTaskId, closedFileId }) => ({
+      address: `${LINK_ORIGIN}/words/task/${closedTaskId}/files/${closedFileId}`,
+    }),
+  ],
+  ["agentTools.draft_mcp_server", () => ({ name: "words", url: "https://words.test/mcp" })],
 ]);

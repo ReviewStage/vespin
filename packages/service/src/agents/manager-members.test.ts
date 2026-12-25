@@ -1,9 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
-import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
@@ -11,6 +11,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { turns } from "@repo/database/schemas/storage";
 import {
+  createTask,
   getTestDB,
   joinManager,
   joinWorkspace,
@@ -245,7 +246,10 @@ it.layer(services)("a private Manager's members", (it) => {
         managerAgentId: manager.id,
       });
 
-      yield* addTaskBlock(starter, { blockedTaskId: hidden.id, blockerTaskId: open.id });
+      yield* addTaskBlock(yield* memberDb(starter), {
+        blockedTaskId: hidden.id,
+        blockerTaskId: open.id,
+      });
       const agentId = yield* openTaskAgent(starter, workspace, open.id);
 
       const db = yield* Database;
@@ -288,8 +292,9 @@ it.layer(services)("a private Manager's members", (it) => {
         .where(eq(inboxItem.id, itemId));
 
       const named = (userId: string) =>
-        Effect.map(memberOpenAsks(userId, workspace), (asks) =>
-          asks.map(({ blocks }) => blocks.map(({ name }) => name)),
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => memberOpenAsks(db, workspace)),
+          (asks) => asks.map(({ blocks }) => blocks.map(({ name }) => name)),
         );
 
       expect(yield* named(admin)).toEqual([["Hidden"]]);
@@ -333,7 +338,7 @@ it.layer(services)("a private Manager's members", (it) => {
       expect((yield* listManagerMembersAsked(teammate, manager.id)).members).toEqual([
         { userId: teammate, owner: true },
       ]);
-      const said = yield* queryManagerChat(teammate, manager.id, { limit: 10 });
+      const said = yield* queryManagerChat(yield* memberDb(teammate), manager.id, { limit: 10 });
       expect(said.map(({ text }) => text)).toEqual([
         "Ada left, so Grace now owns this Manager, and it runs on their subscriptions and API keys.",
       ]);

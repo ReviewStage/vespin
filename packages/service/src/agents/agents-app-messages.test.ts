@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   agentQueueNow,
@@ -10,37 +11,35 @@ import {
   queueAgentMessage,
 } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
-import { listComposerDrafts, upsertComposerDraft } from "@repo/database/models/composer-drafts";
 import { listLaterItems } from "@repo/database/models/later-items";
 import {
   readManagerChatPage,
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { readManagerChatPins, readMessagePins } from "@repo/database/models/manager-chat-pins";
-import {
-  readManagerChatReactions,
-  readMessageReactions,
-} from "@repo/database/models/manager-chat-reactions";
+import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import {
   linkSlackInstallation,
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
-import { createTask, readTask } from "@repo/database/models/task-store";
+import { readTask } from "@repo/database/models/task-store";
 import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { messages } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  messagePinsOf,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -66,7 +65,6 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
-import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -873,7 +871,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [[], [], []],
           "the owner's Start is all the harness heard",
         );
-        assert.ok(Option.isSome(yield* readTask(owner, task.id)));
+        assert.ok(Option.isSome(yield* readTask(yield* memberDb(owner), task.id)));
       }),
   );
 
@@ -987,7 +985,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(deleted.body));
         assert.deepEqual(again, notFound);
         assert.deepEqual([agentSessions.canceled, agentSessions.reset], [[], [sessionId]]);
-        assert.ok(Option.isSome(yield* readTask(owner, task.id)));
+        assert.ok(Option.isSome(yield* readTask(yield* memberDb(owner), task.id)));
       }),
   );
 
@@ -1403,12 +1401,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a Manager chat send clears the draft it was typed in, a retry of it lands nothing twice, and a save stamped before the send that lands after it does not bring the draft back",
+    "a Manager chat send that names the draft it clears, as a released client retries it, lands once however often it is sent",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { owner, task, agent, ask } = yield* messagedAgent(agentSessions, {
+        const { owner, agent, ask } = yield* messagedAgent(agentSessions, {
           running: false,
         });
 
@@ -1416,33 +1414,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           .update(agentTable)
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.id, agent.id));
-
-        const [clock] = yield* (yield* SqlClient.SqlClient)<{
-          readonly now: string;
-        }>`select (extract(epoch from now()) * 1000)::bigint::text as now`;
-
-        const now = Number(clock?.now);
-
-        const place = {
-          kind: COMPOSER_DRAFT_PLACE.AGENT,
-          taskId: null,
-          agentId: agent.id,
-        } as const;
-
-        const placeKey = composerDraftPlaceKey(place);
-
-        const savedAt = (text: string, at: number) =>
-          Effect.result(
-            upsertComposerDraft(owner, {
-              organizationId: task.workspaceId,
-              placeKey,
-              place,
-              text,
-              updatedAt: new Date(at),
-            }),
-          );
-
-        yield* savedAt("Ship the inv", now - 2_000);
 
         const clientKey = randomUUID();
 
@@ -1454,7 +1425,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
               body: {
                 text: "Ship the invites.",
                 clientKey,
-                clearsDraft: { placeKey, updatedAt: now },
+                clearsDraft: { placeKey: `agent:${agent.id}`, updatedAt: 1 },
               },
             }),
           );
@@ -1468,10 +1439,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, yield* send()),
         ).toBeDefined();
         expect(agentSessions.sent.length).toBe(handed + 1);
-
-        yield* savedAt("Ship the invi", now - 1_000);
-
-        expect(yield* listComposerDrafts(owner, task.workspaceId)).toEqual([]);
       }),
   );
 
@@ -1541,11 +1508,9 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         assert.deepEqual(
-          (yield* readManagerChatPage(owner, agent.id, { limit: 10 })).map((message) => [
-            message.id,
-            message.authorUserId,
-            message.text,
-          ]),
+          (yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 })).map(
+            (message) => [message.id, message.authorUserId, message.text],
+          ),
           [[id, owner, "Cut the release."]],
         );
       }),
@@ -1677,7 +1642,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* send(next, "Tag it v2.", true),
         );
 
-        const chat = yield* readManagerChatPage(owner, agent.id, { limit: 10 });
+        const chat = yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 });
 
         assert.equal(landed.messageId, next);
         assert.ok(
@@ -1754,7 +1719,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
               managerThreadsRead.statements({
                 userId,
                 before: "",
-                claims: MANAGER_THREADS_CLAIMS.UNSERVED,
+                claims: MANAGER_THREADS_CLAIMS.PINS,
               }),
             );
 
@@ -1848,7 +1813,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const release = yield* sendIn("Cut the release?");
         const reply = yield* sendIn("Not yet.", release);
 
-        const repliedAt = (yield* readManagerChatThread(owner, agent.id, release))
+        const repliedAt = (yield* readManagerChatThread(yield* memberDb(owner), agent.id, release))
           .find((message) => message.id === reply)
           ?.createdAt.getTime();
 
@@ -1939,7 +1904,10 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* chatSend(other, agent.id), notFound);
         assert.deepEqual(yield* chatSend(owner, coder.agent.id), notFound);
         assert.equal(agentSessions.sent.length, sends);
-        assert.deepEqual(yield* readManagerChatPage(owner, agent.id, { limit: 10 }), []);
+        assert.deepEqual(
+          yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 }),
+          [],
+        );
       }),
   );
 
@@ -1958,7 +1926,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.id, agent.id));
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
           id: "m1",
           clientKey: randomUUID(),
@@ -2037,7 +2005,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.id, agent.id));
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
           id: "m1",
           clientKey: randomUUID(),
@@ -2073,9 +2041,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const pinnedTwice = [yield* changed(true), yield* changed(true)];
 
-        const standing = (yield* readManagerChatPins(owner, agent.id)).map(
-          (given) => given.messageId,
-        );
+        const standing = (yield* messagePinsOf(agent.id)).map((given) => given.chatId);
 
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
@@ -2084,7 +2050,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* pin(other, "m1", false), notFound);
         assert.deepEqual(yield* pin(owner, "nope", true), notFound);
         assert.deepEqual(yield* changed(false), true);
-        assert.deepEqual(yield* readManagerChatPins(owner, agent.id), []);
+        assert.deepEqual(yield* messagePinsOf(agent.id), []);
         assert.equal(agentSessions.sent.length, sends);
       }),
   );
@@ -2152,15 +2118,19 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
-        const reactions = yield* readMessageReactions(owner, [messageId]);
+
+        const reactions = yield* db
+          .select({ kind: managerChatReaction.kind })
+          .from(managerChatReaction)
+          .where(eq(managerChatReaction.inboxMessageId, messageId));
 
         assert.deepEqual([reacted.changed, pinned.changed], [true, true]);
         assert.deepEqual(
-          reactions.get(messageId)?.map((given) => given.kind),
+          reactions.map((given) => given.kind),
           ["thumbsup"],
         );
         assert.deepEqual(
-          (yield* readMessagePins(owner, [messageId])).map((given) => given.messageId),
+          (yield* messagePinsOf(agent.id)).map((given) => given.messageId),
           [messageId],
         );
         assert.deepEqual(yield* react(other), notFound);
@@ -2185,7 +2155,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.id, agent.id));
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
           id: chosen,
           clientKey: randomUUID(),
@@ -2240,11 +2210,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           ["thumbsup"],
         );
         assert.deepEqual(
-          (yield* readManagerChatPins(owner, agent.id)).map((given) => given.messageId),
+          (yield* messagePinsOf(agent.id)).map((given) => given.chatId),
           [chosen],
         );
         assert.deepEqual(
-          (yield* readManagerChatPage(owner, agent.id, { limit: 10 })).map(
+          (yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 })).map(
             (message) => message.text,
           ),
           ["Send the invites Monday."],
@@ -2288,21 +2258,23 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const now = new Date(yield* Clock.currentTimeMillis);
 
         const write = (id: string, author: ManagerChatAuthor, text: string) =>
-          writeManagerChatMessage(owner, {
-            agentId: agent.id,
-            id,
-            clientKey: randomUUID(),
-            authorKind: author,
-            authorUserId: author === MANAGER_CHAT_AUTHOR.PERSON ? owner : null,
-            authorName: author === MANAGER_CHAT_AUTHOR.PERSON ? "Ada" : "Manager",
-            text,
-            attachments: [],
-            inReplyTo: null,
-            broadcast: false,
-            turnId: null,
-            lineId: null,
-            now,
-          });
+          Effect.flatMap(memberDb(owner), (db) =>
+            writeManagerChatMessage(db, {
+              agentId: agent.id,
+              id,
+              clientKey: randomUUID(),
+              authorKind: author,
+              authorUserId: author === MANAGER_CHAT_AUTHOR.PERSON ? owner : null,
+              authorName: author === MANAGER_CHAT_AUTHOR.PERSON ? "Ada" : "Manager",
+              text,
+              attachments: [],
+              inReplyTo: null,
+              broadcast: false,
+              turnId: null,
+              lineId: null,
+              now,
+            }),
+          );
 
         yield* write("m1", MANAGER_CHAT_AUTHOR.PERSON, "Send the invites Friday.");
         yield* write("m2", MANAGER_CHAT_AUTHOR.AGENT, "Will do.");
@@ -2338,7 +2310,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.ok(words.includes("Before:\\nSend the invites Friday."), words);
         assert.ok(words.includes("After:\\nSend the invites Monday."), words);
 
-        const chat = yield* readManagerChatPage(owner, agent.id, { limit: 10 });
+        const chat = yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 });
 
         assert.deepEqual(
           chat.map((message) => [message.id, message.text, message.editedAt !== null]),
@@ -2392,21 +2364,23 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const write = (id: string) =>
           Effect.flatMap(Clock.currentTimeMillis, (now) =>
-            writeManagerChatMessage(owner, {
-              agentId: agent.id,
-              id,
-              clientKey: randomUUID(),
-              authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-              authorUserId: owner,
-              authorName: "Ada",
-              text: "[Picture 1] Send the invites Friday.",
-              attachments: [{ name: "Picture 1", mediaType: "image/png", url: "" }],
-              inReplyTo: null,
-              broadcast: false,
-              turnId: null,
-              lineId: null,
-              now: new Date(now),
-            }),
+            Effect.flatMap(memberDb(owner), (db) =>
+              writeManagerChatMessage(db, {
+                agentId: agent.id,
+                id,
+                clientKey: randomUUID(),
+                authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+                authorUserId: owner,
+                authorName: "Ada",
+                text: "[Picture 1] Send the invites Friday.",
+                attachments: [{ name: "Picture 1", mediaType: "image/png", url: "" }],
+                inReplyTo: null,
+                broadcast: false,
+                turnId: null,
+                lineId: null,
+                now: new Date(now),
+              }),
+            ),
           );
 
         yield* write("mirrored");

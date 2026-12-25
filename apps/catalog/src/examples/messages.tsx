@@ -8,7 +8,6 @@ import {
   CHAT_RUN,
   CHAT_SIDE,
   ChannelMessage,
-  ChatAside,
   ChatBubble,
   CopyIcon,
   chatRunOf,
@@ -40,8 +39,6 @@ import {
   SUBJECT_FIT,
   SubjectLine,
   TEXT_BUTTON_TONE,
-  TEXT_TONE,
-  TEXT_VARIANT,
   TerminalIcon,
   Text,
   TextButton,
@@ -220,7 +217,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="chat-bubbles"
-        title="A chat's bubbles: the reader's at the right, the other side's at the left under its name and beside its face, what stands with a message outside its bubble at the bubble's inset, one sender's run close, its corners tightened, one time under its last"
+        title="A chat's bubbles: the reader's at the right, the other side's at the left under its name and beside its face, one sender's run close, its corners tightened, one time under its last"
       >
         <div className="catalog-frame">
           <div className="flex flex-col gap-ui-4">
@@ -238,13 +235,6 @@ function Messages(): React.JSX.Element {
               >
                 {index === 0 ? (
                   <MessageHead inset={MESSAGE_LINE_INSET.AVATAR} sender="Iris" />
-                ) : null}
-                {index === 0 ? (
-                  <ChatAside inset={MESSAGE_LINE_INSET.AVATAR}>
-                    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                      Read the invitations task, then checked its pull request.
-                    </Text>
-                  </ChatAside>
                 ) : null}
                 <ChatBubble
                   side={CHAT_SIDE.RECEIVED}

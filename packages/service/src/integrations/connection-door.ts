@@ -41,7 +41,9 @@ import {
   bearerCredential,
   callMcpTool,
   confirmationAnswered,
+  failureWords,
   listMcpToolSchemas,
+  MCP_DIALECT,
   MCP_TOOLS_FAILURE,
   type McpCallRound,
   type McpConfirmation,
@@ -265,9 +267,7 @@ function sessionFailed(connectionName: string, doing: string, failure: McpToolsF
     return `Authorization failed for "${connectionName}": the service refused the connection's credential.`;
   }
 
-  const said = failure.serverMessage === undefined ? "" : `: ${failure.serverMessage}`;
-
-  return `Failed to ${doing} "${connectionName}": the service was ${failure.reason}${said}.`;
+  return `Failed to ${doing} "${connectionName}": the service ${failureWords(failure)}.`;
 }
 
 export function connectionInstructions(
@@ -532,7 +532,12 @@ export function callConnectionTool(
       );
 
     const eliciting = integrationDialect(provider);
-    const known = yield* knownTools(name, connection.value, grant.success, from);
+
+    const known =
+      eliciting === MCP_DIALECT.STATELESS_ELICITING
+        ? yield* knownTools(name, connection.value, grant.success, from)
+        : [];
+
     const knownTool = known.find((each) => each.name === tool);
     const dialect = toolCallDialect(provider, knownTool);
 

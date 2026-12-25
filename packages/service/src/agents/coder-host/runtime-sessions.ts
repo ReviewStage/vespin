@@ -201,7 +201,7 @@ function routed<Turn extends SessionTurn>(
     );
 
   const sessions: AgentSessions<Turn> = {
-    boot: (conversationId) =>
+    boot: (conversationId, attempt) =>
       Effect.gen(function* () {
         const read = yield* routeOrUnread(conversationId);
 
@@ -213,7 +213,7 @@ function routed<Turn extends SessionTurn>(
 
         if (Option.isNone(reached)) return NOT_HERE;
 
-        return yield* (yield* reached.value).boot(conversationId);
+        return yield* (yield* reached.value).boot(conversationId, attempt);
       }),
 
     open: (message) =>

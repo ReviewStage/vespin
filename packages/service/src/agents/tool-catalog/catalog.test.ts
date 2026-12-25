@@ -143,6 +143,7 @@ describe("loadsFirst", () => {
         "list_agents",
         "message_agent",
         "react_to_agent",
+        "read_agent",
         "read_task",
         "search_memory",
         "start_agent",
@@ -173,7 +174,7 @@ describe("loadsFirst", () => {
     }
   });
 
-  it("keeps standalone coding agent Turn-1 eager tools unchanged", () => {
+  it("loads a standalone coding agent's core tools upfront", () => {
     const coder = standingWith([
       TOOL_GATE.TASK,
       TOOL_GATE.REPOSITORY,
@@ -194,6 +195,7 @@ describe("loadsFirst", () => {
         "open_pull_request",
         "post_pull_request_evidence",
         "react_to_agent",
+        "read_agent",
         "read_page",
         "read_task",
         "save_memory",

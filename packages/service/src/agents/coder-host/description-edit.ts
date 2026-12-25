@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_ATTACHMENT_KEEP,
   type DescriptionAttachmentToKeep,
@@ -122,7 +123,8 @@ export const EDIT_DESCRIPTION_TOOL = {
     "Every save is recorded in the description as yours, and you do not wait for an answer. A call's notes and pictures land together " +
     "or not at all: where one names text or a heading the description does not hold exactly once, " +
     "nothing is saved and the call answers the description as it stands, to retry from. " +
-    `A turn may take at most ${DESCRIPTION_EDIT.MAX_NOTES_PER_TURN} notes, each picture one.`,
+    `A turn may take at most ${DESCRIPTION_EDIT.MAX_NOTES_PER_TURN} notes across all its calls, each picture one: ` +
+    "batch your edits into fewer, larger replacements, such as one replace of a whole section rather than one per line.",
   inputSchema: EDIT_DESCRIPTION_INPUT,
 } as const;
 
@@ -282,7 +284,7 @@ function picturesInSandbox(
   if (pictures.length === 0) return Effect.succeed(Result.succeed(NO_PICTURES));
 
   return Effect.gen(function* () {
-    const stored = yield* readTaskHeader(binding.userId, binding.taskId);
+    const stored = yield* readTaskHeader(yield* memberDb(binding.userId), binding.taskId);
 
     if (Option.isNone(stored)) return Result.fail(DESCRIPTION_SAVE_REFUSAL.NO_TASK);
     const task = stored.value;
@@ -304,7 +306,11 @@ function keptAsNotes(
     const notes: DescriptionNote[] = [];
 
     for (const { picture, file, name } of read.files) {
-      const kept = yield* keepDescriptionAttachment(binding.userId, binding.taskId, file);
+      const kept = yield* keepDescriptionAttachment(
+        yield* memberDb(binding.userId),
+        binding.taskId,
+        file,
+      );
 
       if (kept.status === DESCRIPTION_ATTACHMENT_KEEP.TOO_MANY) {
         return yield* new EditRefused({

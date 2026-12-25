@@ -203,7 +203,7 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
   expect(buttonNamed("Save")).toBeUndefined();
 });
 
-test("a private Manager's settings hold its Slack app and a Chief of Staff's hold none", async () => {
+test("a private Manager's and a Chief of Staff's settings each hold a Slack app", async () => {
   fakeActs({ act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }) });
   root = createRoot(document.body.appendChild(document.createElement("div")));
 
@@ -226,7 +226,7 @@ test("a private Manager's settings hold its Slack app and a Chief of Staff's hol
   await draw(MANAGER);
   await vi.waitFor(() => expect(document.body.textContent).toContain("Slack app"));
   await draw({ ...MANAGER, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
-  expect(document.body.textContent).not.toContain("Slack app");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Slack app"));
 });
 
 test("Manager instructions commit edits on Save, disable while pending, and hide actions on success", async () => {

@@ -2,14 +2,9 @@ import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
   Avatar,
-  CHIP_LOOK,
-  CHIP_WIDTH,
-  Chip,
-  ChipName,
   CORNER_DOT_PLACE,
   CORNER_DOT_TONE,
   CommentsIcon,
-  CornerBadge,
   CornerCount,
   CornerDot,
   FoldingButton,
@@ -21,7 +16,7 @@ import {
   STATUS_TONE,
   StatusGlyph,
 } from "@repo/ui";
-import { FlaskConicalIcon, GLYPH } from "@repo/ui/icons";
+import { GLYPH } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -75,14 +70,6 @@ function CornerCounts(): React.JSX.Element {
             decorative
           />
         </CornerDot>
-      </Inline>
-      <Inline gap={GAP.CONTROL}>
-        <CornerBadge mark={<FlaskConicalIcon />}>
-          <Chip look={CHIP_LOOK.FIELD} width={CHIP_WIDTH.AUTO} chevron aria-label="Machine: Cloud">
-            <GLYPH.CLOUD />
-            <ChipName>Cloud</ChipName>
-          </Chip>
-        </CornerBadge>
       </Inline>
       <Inline gap={GAP.CONTROL}>
         <StatusGlyph tone={STATUS_TONE.COMPLETE} label="Online">

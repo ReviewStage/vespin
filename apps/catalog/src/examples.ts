@@ -48,6 +48,7 @@ import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
+import { DATE_PICKER_EXAMPLE } from "./examples/date-picker";
 import { DATE_RANGE_PICKER_EXAMPLE } from "./examples/date-range-picker";
 import { DETAIL_PAGE_EXAMPLE } from "./examples/detail-page";
 import { DEVICE_CODE_STEPS_EXAMPLE } from "./examples/device-code-steps";
@@ -113,7 +114,6 @@ import { OVER_PANES_EXAMPLE } from "./examples/over-panes";
 import { PAGE_EMBEDS_EXAMPLE } from "./examples/page-embeds";
 import { PAGE_HEADER_EXAMPLE } from "./examples/page-header";
 import { PAGE_THUMBS_EXAMPLE } from "./examples/page-thumbs";
-import { PAGE_TOOLBAR_EXAMPLE } from "./examples/page-toolbar";
 import { PAGERS_EXAMPLE } from "./examples/pagers";
 import { PAGINATION_EXAMPLE } from "./examples/pagination";
 import { PANE_BARS_EXAMPLE } from "./examples/pane-bars";
@@ -151,6 +151,7 @@ import { SEARCH_MATCHES_EXAMPLE } from "./examples/search-matches";
 import { SEARCHABLE_MENU_EXAMPLE } from "./examples/searchable-menu";
 import { SECRET_FIELDS_EXAMPLE } from "./examples/secret-fields";
 import { SELECTION_EXAMPLE } from "./examples/selection";
+import { SELECTS_EXAMPLE } from "./examples/selects";
 import { SETTINGS_DIALOG_EXAMPLE } from "./examples/settings-dialog";
 import { SETTINGS_ORDERED_ROWS_EXAMPLE } from "./examples/settings-ordered-rows";
 import { SETTINGS_PAGE_EXAMPLE } from "./examples/settings-page";
@@ -171,7 +172,6 @@ import { SPLIT_BARS_EXAMPLE } from "./examples/split-bars";
 import { SPLIT_BUTTONS_EXAMPLE } from "./examples/split-buttons";
 import { STEPS_EXAMPLE } from "./examples/steps";
 import { SUGGESTION_CARDS_EXAMPLE } from "./examples/suggestion-cards";
-import { SWATCHES_EXAMPLE } from "./examples/swatches";
 import { SWITCHES_EXAMPLE } from "./examples/switches";
 import { TAB_NOTICES_EXAMPLE } from "./examples/tab-notices";
 import { TABS_EXAMPLE } from "./examples/tabs";
@@ -181,7 +181,6 @@ import { TEXT_BUTTONS_EXAMPLE } from "./examples/text-buttons";
 import { TEXT_FIELDS_EXAMPLE } from "./examples/text-fields";
 import { TEXT_LINKS_EXAMPLE } from "./examples/text-links";
 import { THUMB_STRIPS_EXAMPLE } from "./examples/thumb-strips";
-import { TIMELINE_EXAMPLE } from "./examples/timeline";
 import { TIMES_EXAMPLE } from "./examples/times";
 import { TOASTS_EXAMPLE } from "./examples/toasts";
 import { TOOLBARS_EXAMPLE } from "./examples/toolbars";
@@ -219,8 +218,10 @@ export const EXAMPLES: readonly Example[] = [
   BUTTONS_EXAMPLE,
   READABLE_CONTROLS_EXAMPLE,
   CALENDAR_EXAMPLE,
+  DATE_PICKER_EXAMPLE,
   DATE_RANGE_PICKER_EXAMPLE,
   CALL_CONTROLS_EXAMPLE,
+  SELECTS_EXAMPLE,
   SHARE_PICKER_EXAMPLE,
   LENGTH_COUNTERS_EXAMPLE,
   CARDS_EXAMPLE,
@@ -279,7 +280,6 @@ export const EXAMPLES: readonly Example[] = [
   INTRO_CARDS_EXAMPLE,
   SIDEBAR_CARDS_EXAMPLE,
   SUGGESTION_CARDS_EXAMPLE,
-  SWATCHES_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,
   CAPTION_CHIPS_EXAMPLE,
@@ -326,7 +326,6 @@ export const EXAMPLES: readonly Example[] = [
   PAGE_THUMBS_EXAMPLE,
   PAGE_EMBEDS_EXAMPLE,
   THUMB_STRIPS_EXAMPLE,
-  PAGE_TOOLBAR_EXAMPLE,
   PANE_BARS_EXAMPLE,
   PERMISSION_COACH_EXAMPLE,
   PERMISSION_GUIDE_EXAMPLE,
@@ -355,7 +354,6 @@ export const EXAMPLES: readonly Example[] = [
   SETTINGS_SECTION_EXAMPLE,
   SPINNERS_EXAMPLE,
   STEPS_EXAMPLE,
-  TIMELINE_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
   MAC_DOWNLOAD_LINK_EXAMPLE,
   SETUP_CARDS_EXAMPLE,

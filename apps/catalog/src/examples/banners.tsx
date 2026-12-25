@@ -114,13 +114,6 @@ function Banners(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="banner-usage-limit" title="Usage limit">
         <Stack gap={GAP.FIELD}>
-          <UsageLimitNotice
-            notice={{ agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: Date.UTC(2026, 10, 9, 23) }}
-          />
-          <UsageLimitNotice
-            notice={{ agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: Date.UTC(2026, 10, 9, 23) }}
-            reset={{ use: () => undefined, busy: false }}
-          />
           <UsageLimitNotice notice={{ agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null }} />
           <UsageLimitNotice
             notice={{

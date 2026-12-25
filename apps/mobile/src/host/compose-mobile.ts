@@ -9,6 +9,7 @@ import {
   type RecordSurfaceEvent,
 } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
+import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
@@ -101,6 +102,8 @@ const LANDED_THREADS = 12;
 const LANDED_CHAT_EVERY = "10 seconds";
 
 const LATE_INBOX_AFTER = "1500 millis";
+
+const LATE_CHAT_AFTER = "10 seconds";
 
 const LANDED_CHAT_MESSAGES = 4;
 
@@ -288,6 +291,7 @@ function portDependencies(
       openExternal: (url, landing) =>
         landing === undefined ? openExternal(url) : device.openSheet(url, landing),
       githubLanding: `${SERVICE_ORIGIN}${GITHUB_INSTALL_LANDING.PATH}`,
+      slackLanding: `${SERVICE_ORIGIN}${INTEGRATION_LANDING.PATH}`,
     },
   };
 }
@@ -340,6 +344,8 @@ const stagedFixture = (
     | "stageFixture"
     | "landThread"
     | "landManagerMessage"
+    | "holdManagerChats"
+    | "landManagerChats"
     | "landRows"
     | "flipMarks"
     | "holdTasksRead"
@@ -393,6 +399,8 @@ const stagedFixture = (
       }
 
       if (scenario.holdTasksRead) fixtureHost.holdTasksRead(state);
+
+      if (scenario.managerChatLate) fixtureHost.holdManagerChats(state);
       stageFixture(state, staged);
 
       if (!scenario.inboxLate) yield* layStored;
@@ -423,6 +431,15 @@ const stagedFixture = (
           Effect.sync(() => landThread(state)).pipe(
             Effect.delay(LANDED_THREAD_EVERY),
             Effect.repeat({ times: LANDED_THREADS - 1 }),
+          ),
+        );
+      }
+
+      if (scenario.managerChatLate) {
+        yield* Effect.forkScoped(
+          Effect.delay(
+            Effect.sync(() => fixtureHost.landManagerChats(state)),
+            LATE_CHAT_AFTER,
           ),
         );
       }

@@ -238,6 +238,7 @@ type Door = (
 export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
   readonly description: string;
+  readonly input: Schema.Top;
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
@@ -278,6 +279,7 @@ function served<const Name extends string>(
   return {
     name: spec.name,
     description: spec.description,
+    input: spec.inputSchema,
     inputSchema: emitJsonSchema(spec.inputSchema),
     run,
     ...options,
@@ -589,7 +591,7 @@ const CATALOG = [
   agentTool(START_AGENT_TOOL, runStartAgent, LOADED),
   agentTool(STOP_AGENT_TOOL, runStopAgent),
   agentTool(LIST_AGENTS_TOOL, runListAgents, LOADED),
-  agentTool(CODER_READ_AGENT_TOOL, runReadAgent),
+  agentTool(CODER_READ_AGENT_TOOL, runReadAgent, LOADED),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
   agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, { ...LOADED, linkedKeys: SENT_TEXT }),
   agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),

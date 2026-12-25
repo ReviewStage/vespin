@@ -189,6 +189,7 @@ export interface AppRunFacts {
   captureMode: boolean;
   fixtureMode: boolean;
   accountRequired: boolean;
+  switchHeld?: true;
 }
 
 export interface AppAudioSlice {
@@ -534,6 +535,8 @@ export interface AppProviderKeyList {
   readonly subscriptions?: readonly AppSending<
     NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
   >[];
+  readonly availableConnections?: NonNullable<ProviderKeysAnswer["availableConnections"]>;
+  readonly otherWorkspaces?: NonNullable<ProviderKeysAnswer["otherWorkspaces"]>;
 }
 
 export type AppProviderKeys = Readonly<

@@ -7,6 +7,7 @@ import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { FAST_ACCESS } from "@repo/features/provider-key-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
 import {
   AGENT_ENTER,
@@ -32,6 +33,7 @@ import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
@@ -186,6 +188,27 @@ it.layer(getTestDB())("a member's working style in each of their workspaces", (i
           HOSTED_HTTP_STATUS.NOT_FOUND,
         );
       }),
+  );
+});
+
+it.layer(getTestDB())("a default agent on a fast model", (it) => {
+  it.effect("is checked against the key of the workspace it is for, not the home workspace's", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      const home = yield* openWorkspace(owner);
+      yield* connectAgentApiKeys(owner, { anthropicFast: FAST_ACCESS.NOT_ENABLED });
+      yield* TestClock.adjust("1 second");
+      const second = yield* openWorkspace(owner);
+      const agent = { model: OPUS_FAST.id, effort: "high" };
+
+      const saved = (workspaceId: string) =>
+        Effect.map(ask(request(owner, { workspaceId, agent })), (answered) =>
+          partOf(answered, "agent"),
+        );
+
+      assert.deepEqual(yield* saved(home), { ...agent, model: OPUS.id });
+      assert.deepEqual(yield* saved(second), agent);
+    }),
   );
 });
 

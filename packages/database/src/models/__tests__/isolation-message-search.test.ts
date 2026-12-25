@@ -32,6 +32,7 @@ import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { task } from "../../schemas/task.js";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -41,7 +42,6 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import { searchMessages } from "../message-search.js";
-import { createTask } from "../task-store.js";
 
 const ZONE = "UTC";
 

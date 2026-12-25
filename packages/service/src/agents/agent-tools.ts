@@ -3,6 +3,7 @@ import {
   inReadSnapshot,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
@@ -40,9 +41,10 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
-import type { StoredArchive } from "@repo/database/schemas/agent";
+import { agentTable, type StoredArchive } from "@repo/database/schemas/agent";
+import { organization } from "@repo/database/schemas/auth";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
@@ -125,7 +127,7 @@ import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { cutText } from "@repo/wire";
+import { cutText, Viewer } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
   USAGE_LIMIT_PART,
@@ -134,6 +136,7 @@ import {
 } from "@repo/wire/ui-messages";
 import { wellFormedSoFar } from "@repo/wire/well-formed";
 import { isTextUIPart } from "ai";
+import { eq } from "drizzle-orm";
 import { Clock, Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
@@ -150,7 +153,6 @@ import {
 } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
-import { ownAgentWorkspace } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
@@ -160,6 +162,7 @@ import {
   type OfferedModel,
   validateModelChoice,
 } from "../providers/model-catalog.js";
+import type { SlackBot } from "../slack/slack-bot.js";
 import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "../tasks/task-change.js";
@@ -174,12 +177,14 @@ import {
   choiceRouteOf,
 } from "./agent-change.js";
 import {
+  agentViewer,
   answerableAgents,
   answerableTaskIds,
-  answerReachOf,
   PUBLIC_READ_ONLY,
   privateToAnother,
   taskWriteRefusal,
+  viewerDb,
+  viewerOf,
   writesAgent,
 } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
@@ -1683,11 +1688,27 @@ function taskAnswer({ task, onYourTask }: AgentTaskReading) {
 export const callerWorkspace = (
   caller: AgentCaller,
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> =>
-  caller.kind === AGENT_CALLER.AGENT
-    ? ownAgentWorkspace(caller.agent.userId, caller.agent)
-    : Effect.map(isWorkspaceMember(caller.userId, caller.workspaceId), (member) =>
-        member ? Option.some(caller.workspaceId) : Option.none(),
+  Effect.gen(function* () {
+    if (caller.kind === AGENT_CALLER.AGENT) {
+      const db = yield* viewerDb(agentViewer(caller.agent));
+
+      const [own] = yield* db.selectAgents(
+        { workspaceId: agentTable.organizationId },
+        eq(agentTable.id, caller.agent.id),
       );
+
+      return Option.fromUndefinedOr(own?.workspaceId);
+    }
+
+    const db = yield* viewerDb(Viewer.cases.Member.make({ userId: caller.userId }));
+
+    const [joined] = yield* db.selectWorkspaces(
+      { id: organization.id },
+      eq(organization.id, caller.workspaceId),
+    );
+
+    return Option.fromUndefinedOr(joined?.id);
+  });
 
 const agentRouteOf = (agent: Agent) =>
   Effect.map(nativeRouteOfReached(agent.conversationId), Option.getOrUndefined);
@@ -1700,7 +1721,7 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
     const userId = callerUserId(caller);
     const found = yield* workspaceAgent(userId, workspace.value, agentId, callerAgent(caller)?.id);
 
-    if (Option.isNone(found) || privateToAnother(answerReachOf(callerAgent(caller)), found.value)) {
+    if (Option.isNone(found) || privateToAnother(viewerOf(callerAgent(caller)), found.value)) {
       return Option.none();
     }
 
@@ -1718,7 +1739,7 @@ const writableAgentOf = (caller: AgentCaller, agentId: string) =>
   Effect.map(workspaceAgentOf(caller, agentId), (found) => {
     if (Option.isNone(found)) return Result.fail(AGENT_TOOL_REFUSAL.NO_AGENT);
 
-    return writesAgent(answerReachOf(callerAgent(caller)), found.value.agent)
+    return writesAgent(viewerOf(callerAgent(caller)), found.value.agent)
       ? Result.succeed(found.value)
       : Result.fail(PUBLIC_READ_ONLY);
   });
@@ -1728,9 +1749,9 @@ export const answerableAgentOf = (caller: AgentCaller, agentId: string) =>
     const found = yield* workspaceAgentOf(caller, agentId);
 
     if (Option.isNone(found)) return found;
-    const reach = answerReachOf(callerAgent(caller));
+    const viewer = viewerOf(callerAgent(caller));
 
-    const named = yield* answerableAgents(reach, callerUserId(caller), [found.value.agent]);
+    const named = yield* answerableAgents(viewer, [found.value.agent]);
 
     return named.length === 0 ? Option.none() : found;
   });
@@ -1740,7 +1761,7 @@ const taskOfCallerWorkspace = (caller: AgentCaller, taskId: string) =>
     const workspace = yield* callerWorkspace(caller);
 
     if (Option.isNone(workspace)) return false;
-    const owning = yield* readTaskWorkspace(callerUserId(caller), taskId);
+    const owning = yield* readTaskWorkspace(yield* memberDb(callerUserId(caller)), taskId);
 
     return Option.isSome(owning) && owning.value === workspace.value;
   });
@@ -1753,7 +1774,7 @@ const branchNeededRefusal = (
 ) =>
   Effect.gen(function* () {
     if (branch !== undefined) return undefined;
-    const task = yield* readTaskHeader(callerUserId(caller), taskId);
+    const task = yield* readTaskHeader(yield* memberDb(callerUserId(caller)), taskId);
 
     if (Option.isNone(task) || task.value.repository === null) return undefined;
     const repository = task.value.repository;
@@ -1939,8 +1960,8 @@ const listedReadings = (
   taskOf: (agent: Agent) => AgentTask | null,
 ) =>
   Effect.gen(function* () {
-    const reach = answerReachOf(callerAgent(caller));
-    const agents = yield* answerableAgents(reach, callerUserId(caller), listed);
+    const viewer = viewerOf(callerAgent(caller));
+    const agents = yield* answerableAgents(viewer, listed);
     const standing = yield* standingsOf(agents);
     const newest = yield* newestJournalsOf(agents);
     const offered = yield* offeredModels;
@@ -2695,8 +2716,7 @@ export function runStartAgent(
       }
 
       const sideRefused = yield* taskWriteRefusal(
-        answerReachOf(calling),
-        userId,
+        viewerOf(calling),
         taskId,
         from === undefined ? START_AGENT_REFUSAL.NO_SUCH_TASK : START_AGENT_REFUSAL.NO_SOURCE,
       );
@@ -2875,8 +2895,8 @@ export const taskUpdateAnswer = (
     const userId = callerUserId(caller);
     const { step, name } = yield* workspaceNamingOf(userId, task.workspaceId);
     const managers = yield* answerableManagersOf(caller, [task]);
-    const reach = answerReachOf(callerAgent(caller));
-    const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id, reach) : undefined;
+    const viewer = viewerOf(callerAgent(caller));
+    const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id, viewer) : undefined;
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -2909,7 +2929,7 @@ const sectionAsked = (
   taskId: string,
   sectionId: string | null,
 ) =>
-  Effect.map(listTaskSections(userId), (kept) => {
+  Effect.map(Effect.flatMap(memberDb(userId), listTaskSections), (kept) => {
     const section =
       sectionId === null
         ? null
@@ -3093,15 +3113,14 @@ export function runUpdateTask(
 
       if (Result.isFailure(parentNamed)) return agentToolRejected(parentNamed.failure);
       const parentTaskId = parentNamed.success;
-      const read = yield* readTask(userId, taskId);
+      const read = yield* readTask(yield* memberDb(userId), taskId);
 
       if (Option.isNone(read) || read.value.task.workspaceId !== workspace.value) {
         return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
       }
 
       const sideRefused = yield* taskWriteRefusal(
-        answerReachOf(callerAgent(caller)),
-        userId,
+        viewerOf(callerAgent(caller)),
         taskId,
         UPDATE_TASK_REFUSAL.NO_TASK,
       );
@@ -3129,7 +3148,7 @@ export function runUpdateTask(
         Object.keys(changes).length === 0
           ? undefined
           : yield* Effect.result(
-              taskChangeAsked(userId, taskId, { ...changes, assignsMover: false }),
+              taskChangeAsked(yield* memberDb(userId), taskId, { ...changes, assignsMover: false }),
             );
 
       if (confirmed !== undefined && Result.isFailure(confirmed)) {
@@ -3146,13 +3165,13 @@ export function runUpdateTask(
       ];
 
       const writing = Effect.gen(function* () {
-        if (locking.length > 0) yield* lockTasksForBlocks(userId, locking);
+        if (locking.length > 0) yield* lockTasksForBlocks(yield* memberDb(userId), locking);
 
         const updated =
           confirmed === undefined
             ? undefined
             : yield* taskChangeWritten(
-                userId,
+                yield* memberDb(userId),
                 taskId,
                 confirmed.success,
                 archiverOf(caller, undefined),
@@ -3168,7 +3187,7 @@ export function runUpdateTask(
         }
 
         if (placing !== undefined && !placing.success.stands) {
-          const placed = yield* writeTaskSections(userId, {
+          const placed = yield* writeTaskSections(yield* memberDb(userId), {
             kind: TASK_SECTION_WRITE.PLACE,
             taskId,
             sectionId: placing.success.section?.id ?? null,
@@ -3182,7 +3201,7 @@ export function runUpdateTask(
         const parented =
           parentTaskId === undefined
             ? undefined
-            : yield* setTaskParent(userId, taskId, parentTaskId);
+            : yield* setTaskParent(yield* memberDb(userId), taskId, parentTaskId);
 
         if (parented !== undefined && Option.isNone(parented)) {
           return yield* new TaskChangeRefused({ words: UPDATE_TASK_REFUSAL.NO_TASK });
@@ -3417,7 +3436,7 @@ export function runUnarchiveAgent(
 export function runUpdateAgent(
   call: AgentCall,
   input: UnparsedWireValue,
-): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment> {
+): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment | SlackBot> {
   const asked = readUpdateAsked(input);
 
   if (Result.isFailure(asked)) {
@@ -3594,12 +3613,11 @@ export function runListTasks(
         }
 
         const userId = callerUserId(caller);
-        const listed = yield* listTaskOutlines(userId, workspace.value);
-        const reach = answerReachOf(callerAgent(caller));
+        const listed = yield* listTaskOutlines(yield* memberDb(userId), workspace.value);
+        const viewer = viewerOf(callerAgent(caller));
 
         const answerable = yield* answerableTaskIds(
-          reach,
-          userId,
+          viewer,
           listed.map((task) => task.id),
         );
 
@@ -3613,7 +3631,7 @@ export function runListTasks(
             (assigned === undefined || task.assigneeId === assigneeId),
         );
 
-        const kept = yield* listTaskSections(userId);
+        const kept = yield* listTaskSections(yield* memberDb(userId));
         const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
         const shelved = new Set(sections.map((section) => section.id));
 
@@ -3626,7 +3644,7 @@ export function runListTasks(
         const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
 
         const pageIds = matching.slice(offset, offset + TASKS_LIST_LIMIT).map((task) => task.id);
-        const page = yield* listTasks(userId, workspace.value, pageIds);
+        const page = yield* listTasks(yield* memberDb(userId), workspace.value, pageIds);
         const followers = yield* followerReadingsOf(userId, pageIds);
 
         const managers = yield* answerableManagersOf(caller, page);
@@ -3805,9 +3823,9 @@ const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
     if (!(yield* taskOfCallerWorkspace(caller, taskId))) return Option.none<PageStanding>();
     const userId = callerUserId(caller);
-    const reach = answerReachOf(callerAgent(caller));
+    const viewer = viewerOf(callerAgent(caller));
 
-    if (!(yield* answerableTaskIds(reach, userId, [taskId])).has(taskId)) {
+    if (!(yield* answerableTaskIds(viewer, [taskId])).has(taskId)) {
       return Option.none<PageStanding>();
     }
 
@@ -3849,7 +3867,7 @@ export function runReadPage(
       const { pageId, version, offset = 0 } = asked.success;
 
       const found = yield* readPageById(
-        userId,
+        yield* memberDb(userId),
         pageId,
         version === READ_PAGE_VERSION.NEWEST ? undefined : version,
       );

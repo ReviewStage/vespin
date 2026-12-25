@@ -83,6 +83,12 @@ const MAIN_CLASS = {
   PLAIN: "ui-settings-row-main flex min-w-0 flex-1 items-center",
 } as const;
 
+const HEAD_CLASS = {
+  [SETTINGS_ROW_DENSITY.CARD]: "box-border min-h-settings-row-head",
+  [SETTINGS_ROW_DENSITY.COMPACT]: "box-border min-h-settings-row-compact-head",
+  [SETTINGS_ROW_DENSITY.LIST]: "box-border min-h-settings-row-list-head",
+} as const satisfies Record<SettingsRowDensity, string>;
+
 const LABEL_CLASS = {
   [SETTINGS_ROW_DENSITY.CARD]:
     "ui-settings-row-label font-sans text-label font-label text-foreground",
@@ -198,6 +204,8 @@ export function SettingsRow({
   const wraps = density === SETTINGS_ROW_DENSITY.COMPACT;
   const top = align === SETTINGS_ROW_ALIGN.FIRST_LINE ? "items-start" : undefined;
 
+  const head = children === undefined && end === undefined ? undefined : HEAD_CLASS[density];
+
   const words = (
     <>
       <div className={cn("ui-settings-row-subject flex min-w-0 items-center gap-ui-12", top)}>
@@ -243,9 +251,11 @@ export function SettingsRow({
       <SettingsRowFoldPress value={undefined}>
         <Item size={density} className={indent === SETTINGS_ROW_INDENT.NONE ? undefined : "ps-0"}>
           {end === undefined ? (
-            <div className={cn(wraps ? LINE_CLASS.WRAPPING : LINE_CLASS.PLAIN, top)}>{words}</div>
+            <div className={cn(wraps ? LINE_CLASS.WRAPPING : LINE_CLASS.PLAIN, head, top)}>
+              {words}
+            </div>
           ) : (
-            <div className={cn("ui-settings-row-line flex items-center", top)}>
+            <div className={cn("ui-settings-row-line flex items-center", head, top)}>
               <div className={cn(wraps ? MAIN_CLASS.WRAPPING : MAIN_CLASS.PLAIN, top)}>{words}</div>
               <div
                 className={cn(

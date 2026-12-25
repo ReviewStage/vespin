@@ -50,7 +50,7 @@ import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { machineCommandDeviceListener } from "../schemas/machine-command.js";
-import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
 import { markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
@@ -154,6 +154,22 @@ const hostStandsOnline: SQL | undefined = and(
   isNull(device.removedAt),
   isNotNull(device.home),
 );
+
+export const awayOnceReturned = (now: Date): SQL =>
+  sql`case when ${device.removedAt} is not null then ${now}::timestamptz else ${device.awayAt} end`;
+
+const lockHostOnline = SqlSchema.findAll({
+  Request: DeviceKeySchema,
+  Result: Schema.Struct({ online: Schema.Boolean }),
+  execute: ({ userId, id }) =>
+    Database.use((db) =>
+      db
+        .select({ online: sql<boolean>`${hostStandsOnline}` })
+        .from(device)
+        .where(and(eq(device.id, id), eq(device.userId, userId)))
+        .for("update"),
+    ),
+});
 
 const upsertDevice = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -324,19 +340,6 @@ const findOverdueAway = SqlSchema.findAll({
     ),
 });
 
-const markAway = SqlSchema.findAll({
-  Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String, lastSeenAt: Schema.Date }),
-  execute: ({ now, staleBefore }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ awayAt: now })
-        .where(and(hostStandsOnline, lt(device.lastSeenAt, staleBefore)))
-        .returning({ id: device.id, lastSeenAt: device.lastSeenAt }),
-    ),
-});
-
 const findSeen = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
   Result: DeviceSchema,
@@ -480,6 +483,7 @@ const joinDevice = SqlSchema.findAll({
           set: {
             ...machineColumns({ machineId, model }),
             removedAt: null,
+            awayAt: awayOnceReturned(now),
             commandMode: sql`coalesce(${device.commandMode}, excluded.command_mode)`,
             alwaysAllowedApps: sql`coalesce(${device.alwaysAllowedApps}, excluded.always_allowed_apps)`,
             computerUse: sql`coalesce(${device.computerUse}, excluded.computer_use)`,
@@ -824,9 +828,12 @@ export function registerDevice(
   userId: string,
   registered: { readonly id: string; readonly name: string } & DeviceRegistration,
 ): DeviceEffect<boolean> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.flatMap(
-      upsertDevice({
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const [prior] = yield* lockHostOnline({ userId, id: registered.id });
+      const now = yield* DateTime.nowAsDate;
+
+      const rows = yield* upsertDevice({
         userId,
         ...registered,
         agentsFolder: registered.agentsFolder ?? null,
@@ -839,10 +846,14 @@ export function registerDevice(
           registered.setup === DEVICE_SETUP.FAILED ? (registered.setupFailure ?? null) : null,
         vmsUnavailable: registered.vmsUnavailable ?? null,
         now,
-      }),
-      (rows) =>
-        Effect.as(rows.length > 0 ? armHostAway(registered.id, now) : Effect.void, rows.length > 0),
-    ),
+      });
+
+      if (rows.length === 0) return false;
+
+      if (prior?.online !== true) yield* armHostAway(registered.id, now);
+
+      return true;
+    }),
   );
 }
 
@@ -902,13 +913,6 @@ export function hostsOverdueAway(
 ): DeviceEffect<readonly { readonly id: string; readonly seenAt: Date }[]> {
   return Effect.map(findOverdueAway({ staleBefore: new Date(staleBefore), limit }), (rows) =>
     rows.map((row) => ({ id: row.id, seenAt: row.lastSeenAt })),
-  );
-}
-
-export function markAwayDevices(now: number, freshMs: number): DeviceEffect<readonly Date[]> {
-  return Effect.map(
-    markAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.map((row) => row.lastSeenAt),
   );
 }
 

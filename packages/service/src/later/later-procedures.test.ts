@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -73,7 +74,7 @@ const openSubjects = Effect.gen(function* () {
   const agentId = Option.getOrThrow(started).agent.id;
   const agent = { userId: owner, taskId: task.id, agentId };
   const posted = Result.getOrThrow(yield* postInboxThread(agent, ASK));
-  const read = Option.getOrThrow(yield* readInboxItem(owner, posted.id));
+  const read = Option.getOrThrow(yield* readInboxItem(yield* memberDb(owner), posted.id));
   const askMessageId = read.item.thread?.[0]?.id ?? "";
   const chatId = randomUUID();
 

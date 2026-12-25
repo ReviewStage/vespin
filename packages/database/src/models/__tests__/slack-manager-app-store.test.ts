@@ -23,7 +23,7 @@ import {
   installSlackManagerApp,
   renameSlackManagerApp,
   type SlackManagerApp,
-  slackManagerAppByAppId,
+  slackManagerAppByAgentId,
   slackManagerAppOfAgent,
   slackManagerAppStandings,
   slackManagerOfBotUser,
@@ -71,6 +71,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
           signingSecret: Redacted.make(SIGNING_SECRET),
           createdByUserId: userId,
           handle: "release-bot",
+          handlePicked: true,
         };
 
         assert.equal(yield* createSlackManagerApp(ring, app), true);
@@ -86,6 +87,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
           bot: Option.none(),
           createdByUserId: userId,
           handle: "release-bot",
+          handlePicked: true,
         };
 
         assert.deepEqual(
@@ -105,7 +107,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         assert.equal(yield* installSlackManagerApp(ring, install), true);
 
         assert.deepEqual(
-          plainOf(yield* slackManagerAppByAppId(ring, "A0001")),
+          plainOf(yield* slackManagerAppByAgentId(ring, agentId)),
           Option.some({
             ...created,
             state: SLACK_MANAGER_APP_STATE.INSTALLED,
@@ -155,7 +157,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         );
 
         yield* db.delete(agentTable).where(eq(agentTable.id, agentId));
-        assert.equal(Option.isNone(yield* slackManagerAppByAppId(ring, "A0001")), true);
+        assert.equal(Option.isNone(yield* slackManagerAppByAgentId(ring, agentId)), true);
       }),
   );
 
@@ -322,11 +324,23 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
       });
 
       assert.equal(
-        yield* renameSlackManagerApp({ ...owner, organizationId: theirs.organizationId }, "x"),
+        yield* renameSlackManagerApp(
+          { ...owner, organizationId: theirs.organizationId },
+          { handle: "x", handlePicked: true },
+        ),
         false,
       );
-      assert.equal(yield* renameSlackManagerApp({ ...owner, appId: "A0008" }, "x"), false);
-      assert.equal(yield* renameSlackManagerApp(owner, "Ship captain"), true);
+      assert.equal(
+        yield* renameSlackManagerApp(
+          { ...owner, appId: "A0008" },
+          { handle: "x", handlePicked: true },
+        ),
+        false,
+      );
+      assert.equal(
+        yield* renameSlackManagerApp(owner, { handle: "Ship captain", handlePicked: true }),
+        true,
+      );
 
       const [standing] = yield* slackManagerAppStandings(ours.userId, ours.organizationId);
 

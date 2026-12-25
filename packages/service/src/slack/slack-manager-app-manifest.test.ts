@@ -4,6 +4,7 @@ import { slackManagerAppManifest, slackManagerTitle } from "./slack-manager-app-
 
 const AGENT_ID = "6f1c2a7e-0b9d-4e53-8a51-2f0d3c9b7e11";
 const ORIGIN = "https://vespin.example";
+const PAGE_LINK = `https://vespin.dev/acme/agent/${AGENT_ID}`;
 
 describe("slackManagerAppManifest", () => {
   it("writes a Manager's app with its own name, scopes, events, and per-agent URLs", () => {
@@ -13,16 +14,18 @@ describe("slackManagerAppManifest", () => {
         title: "Charles",
         handle: null,
         memberNames: ["Charles Pan"],
+        creatorName: "Charles Pan",
+        pageLink: PAGE_LINK,
         origin: ORIGIN,
       }),
     ).toEqual({
       display_information: {
         name: "Charles (Vespin)",
-        description: "Charles, a Vespin Manager.",
+        description: `Vespin Manager created by Charles Pan. ${PAGE_LINK}`,
       },
       features: {
         bot_user: { display_name: "Charles (Vespin)", always_online: true },
-        agent_view: { agent_description: "Charles, a Vespin Manager." },
+        agent_view: { agent_description: `Vespin Manager created by Charles Pan. ${PAGE_LINK}` },
         app_home: {
           home_tab_enabled: false,
           messages_tab_enabled: true,
@@ -82,24 +85,51 @@ describe("slackManagerAppManifest", () => {
       title: "Quarterly release coordination and triage manager",
       handle: null,
       memberNames: [],
+      creatorName: undefined,
+      pageLink: PAGE_LINK,
       origin: ORIGIN,
     });
 
     expect(manifest.display_information.name).toBe("Quarterly release coordination and");
   });
 
-  it("names the bot user by the handle the member picked, keeping the app's name", () => {
+  it("keeps the description within Slack's 140 characters by linking to Vespin where the Manager's page does not fit, and names no creator who left", () => {
+    const described = (creatorName: string | undefined, pageLink: string) =>
+      slackManagerAppManifest({
+        agentId: AGENT_ID,
+        title: "Releases",
+        handle: null,
+        memberNames: [],
+        creatorName,
+        pageLink,
+        origin: ORIGIN,
+      }).display_information.description;
+
+    const longLink = `https://vespin.dev/${"w".repeat(48)}/agent/${AGENT_ID}`;
+    const cut = described("N".repeat(200), PAGE_LINK);
+
+    expect([described("Charles Pan", longLink), described(undefined, PAGE_LINK)]).toEqual([
+      "Vespin Manager created by Charles Pan. https://vespin.dev",
+      `Vespin Manager. ${PAGE_LINK}`,
+    ]);
+    expect(cut).toHaveLength(140);
+    expect(cut).toMatch(/N\. https:\/\/vespin\.dev$/u);
+  });
+
+  it("names the app and its bot user by the handle the member picked, whatever the title", () => {
     const manifest = slackManagerAppManifest({
       agentId: AGENT_ID,
-      title: "Releases",
-      handle: "release-bot",
+      title: "Growth & Customers",
+      handle: "Growth and Customers",
       memberNames: [],
+      creatorName: undefined,
+      pageLink: PAGE_LINK,
       origin: ORIGIN,
     });
 
     expect([manifest.display_information.name, manifest.features.bot_user.display_name]).toEqual([
-      "Releases",
-      "release-bot",
+      "Growth and Customers",
+      "Growth and Customers",
     ]);
   });
 });

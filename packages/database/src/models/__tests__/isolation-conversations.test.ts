@@ -21,6 +21,7 @@ import { Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
 import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
@@ -55,9 +56,11 @@ import {
   listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
+  markSessionBroken,
   readSessionEntryOfUuid,
   type SessionEntry,
   type SessionEntryPage,
+  sessionBroken,
 } from "../claude-session-entries.js";
 import {
   keepConversationPicture,
@@ -72,6 +75,7 @@ import {
   listMessagesFrom,
   listMessagesPast,
   messageCursorNow,
+  messageStandingNow,
   readMessageById,
   turnSendersOf,
 } from "../message-reads.js";
@@ -504,6 +508,33 @@ it.layer(getTestDB())(
               (stored) => stored.entry,
             ),
           ).toStrictEqual(Option.some(entry("a")));
+
+          yield* markSessionBroken(other.userId, owner.conversationId, MAIN.sessionId);
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(owner.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            false,
+          );
+          yield* markSessionBroken(owner.userId, owner.conversationId, MAIN.sessionId);
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(owner.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            true,
+          );
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(other.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            false,
+          );
         }),
       );
 
@@ -900,6 +931,14 @@ it.layer(getTestDB())(
             yield* writeLine(owner, conversation, 3);
             assert.equal((yield* listMessagesPast(owner, conversation, {}, now)).cursor.seq, 3);
             assert.deepEqual(yield* messageCursorNow(other, conversation), { seq: 0, revision: 0 });
+            assert.deepEqual(yield* messageStandingNow(owner, conversation), {
+              cursor: { seq: 3, revision: 0 },
+              rewound: Option.none(),
+            });
+            assert.deepEqual(yield* messageStandingNow(other, conversation), {
+              cursor: { seq: 0, revision: 0 },
+              rewound: Option.none(),
+            });
           }),
       );
 

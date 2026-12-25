@@ -1,11 +1,9 @@
 import {
-  BarAction,
   BarItem,
   BarItems,
   EllipsisIcon,
   FolderIcon,
   GearIcon,
-  PlusIcon,
   SearchIcon,
   STATUS_TONE,
 } from "@repo/ui";
@@ -75,7 +73,6 @@ function FloatingBar(): React.JSX.Element {
           More
         </BarItem>
       </BarItems>
-      <BarAction icon={<PlusIcon />} label="New task" onPress={() => setAsked(asked + 1)} />
     </nav>
   );
 }
@@ -91,7 +88,7 @@ function BarItemsExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="bar-item-floating"
-        title="A phone's floating bar: places in one pill, the one shown on the selection's fill, one drawn short and named in full, beside a round action"
+        title="A phone's floating bar: places in one pill, the one shown on the selection's fill, one drawn short and named in full"
       >
         <FloatingBar />
       </CatalogSection>

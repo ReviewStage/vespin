@@ -101,6 +101,7 @@ import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import { useProposedAutomation } from "../proposal-edit.js";
+import { useSlackConnect } from "../settings/workspace-integrations.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -114,7 +115,12 @@ import { useExperimentsIn } from "../workspace-experiments.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import type { MenuEntry } from "./action-menu.js";
 import { openRunAgent } from "./automation-agent-run.js";
-import { AutomationEditor, AutomationPageSkeleton, type SentryOffer } from "./automation-editor.js";
+import {
+  AutomationEditor,
+  AutomationPageSkeleton,
+  type SentryOffer,
+  type SlackOffer,
+} from "./automation-editor.js";
 import {
   AutomationGroupList,
   AutomationListHeads,
@@ -929,10 +935,11 @@ function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
   return { read, failed, onRetry: retry, installing, refusal, onInstall };
 }
 
-function useWorkspaceSlackBot(workspaceId: string): boolean | undefined {
+function useWorkspaceSlack(workspaceId: string): SlackOffer {
   const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
+  const connecting = useSlackConnect(workspaceId);
 
-  return slack === undefined ? undefined : slack.team !== undefined;
+  return { connected: slack === undefined ? undefined : slack.team !== undefined, connecting };
 }
 
 function useWorkspaceLinear(workspaceId: string): WorkspaceLinear | undefined {
@@ -946,13 +953,13 @@ function WorkspaceEditor({
   workspaceId: string;
   editor: (
     sentry: SentryOffer,
-    slackBot: boolean | undefined,
+    slack: SlackOffer | undefined,
     linear: WorkspaceLinear | undefined,
   ) => React.JSX.Element;
 }): React.JSX.Element {
   return editor(
     useWorkspaceSentry(workspaceId),
-    useWorkspaceSlackBot(workspaceId),
+    useWorkspaceSlack(workspaceId),
     useWorkspaceLinear(workspaceId),
   );
 }
@@ -1067,7 +1074,7 @@ function AutomationsPages({
 
   const editor = (
     sentry: SentryOffer,
-    slackBot: boolean | undefined,
+    slack: SlackOffer | undefined,
     linear: WorkspaceLinear | undefined,
   ) => (
     <Fragment key={target}>
@@ -1089,7 +1096,7 @@ function AutomationsPages({
         runsShown={standing.runs}
         onRuns={tasks.onAutomationRuns}
         sentry={sentry}
-        slackBot={slackBot}
+        slack={slack}
         linear={linear}
         onDeleted={(automationId) =>
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })

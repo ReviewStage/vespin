@@ -60,6 +60,7 @@ import {
   NoteLine,
   ProviderMark,
   ROVING_ORIENTATION,
+  revealSettingsRow,
   rovingStep,
   SearchField,
   Shortcut,
@@ -511,7 +512,11 @@ export function landOnSettingsRow(id: string, keyboard = true): () => void {
   return focusSeek({
     find: () =>
       document.querySelector<HTMLElement>(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${id}"]`),
-    ready: drawnVisibly,
+    ready: (element) => {
+      revealSettingsRow(element);
+
+      return drawnVisibly(element);
+    },
     act: (element) => {
       element.scrollIntoView({ block: "start" });
 

@@ -57,7 +57,14 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type EntityPool, entityPool, ephemeral, NOT_KEPT, ROWS_IN_COLLECTION } from "@repo/sync";
+import {
+  type EntityPool,
+  entityPool,
+  ephemeral,
+  NOT_KEPT,
+  QUEUED_ON_RESET,
+  ROWS_IN_COLLECTION,
+} from "@repo/sync";
 import { isRecord, isWireArray, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import {
@@ -1534,7 +1541,7 @@ it.effect(
       const said = yield* searchedThreads(first, ["said"]);
       signedIn = undefined;
       const signingOut = yield* searchedThreads(first, ["said"]);
-      yield* first.local.forget;
+      yield* first.pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
       signedIn = "user-sam";
 
       yield* first.local.open("user-sam", {
@@ -1546,7 +1553,7 @@ it.effect(
       assert.equal(existsSync(join(root, "accounts", "user-dana")), false);
       assert.deepEqual(yield* keptItemIds(first.pool), []);
       const after = yield* searchedThreads(first, ["said"]);
-      yield* first.local.forget;
+      yield* first.pool.resetReplica(QUEUED_ON_RESET.DISCARDED);
       signedIn = "user-dana";
 
       yield* first.local.open("user-dana", {
@@ -3903,33 +3910,6 @@ it.effect(
         [[SENT_KEY, AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]],
       );
     }),
-);
-
-it.effect("a message refused by a Manager's chat keeps the draft clear its retry sends", () =>
-  Effect.gen(function* () {
-    const clearsDraft = { placeKey: "agent:agent-1:thread-1", updatedAt: 3_100 };
-    const harness = yield* subject({ agentListed: () => AGENT });
-
-    yield* harness.open;
-    yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
-    yield* settled;
-    harness.answerChat({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
-    yield* harness.acts.AGENTS_CHAT_SEND({
-      agentId: AGENT_ID,
-      clientKey: SENT_KEY,
-      text: "Plan my week",
-      clearsDraft,
-    });
-    yield* settled;
-
-    assert.deepEqual(
-      harness
-        .managerChats()
-        .at(-1)
-        ?.[AGENT_ID]?.rows?.sending?.map((line) => [line.clientKey, line.clearsDraft]),
-      [[SENT_KEY, clearsDraft]],
-    );
-  }),
 );
 
 it.effect(
