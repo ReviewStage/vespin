@@ -47,6 +47,7 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { SESSION_CLAIM } from "@repo/database/models/session-claims";
 import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
@@ -3997,13 +3998,25 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       sequence: 1,
     }).pipe(Effect.provide(services(placed, sandboxes)));
 
-    const swept = Effect.gen(function* () {
-      const after = keptAfterResponse();
-      const now = yield* Clock.currentTimeMillis;
-      yield* Effect.andThen(putAwayIdleSandboxesOfEachProvider(now), after.run).pipe(
-        Effect.provide(Layer.merge(services(placed, sandboxes), after.layer)),
-      );
-    });
+    const sweptOver = (slowed: ReturnType<typeof registrySlowed>) =>
+      Effect.gen(function* () {
+        const after = keptAfterResponse();
+        const now = yield* Clock.currentTimeMillis;
+        yield* Effect.andThen(putAwayIdleSandboxesOfEachProvider(now), after.run).pipe(
+          Effect.provide(slowed),
+          Effect.provide(Layer.merge(services(placed, sandboxes), after.layer)),
+        );
+      });
+
+    const swept = sweptOver(registrySlowed((api) => api));
+
+    const openedElsewhere = openAgentSandbox({
+      sessionId,
+      agentId: agent.id,
+      tags: {},
+      vcpus: undefined,
+      provider: undefined,
+    }).pipe(Effect.provide(services(placed, sandboxes)));
 
     const messaged = Effect.gen(function* () {
       const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
@@ -4044,6 +4057,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       placed,
       sandboxes,
       swept,
+      sweptOver,
+      openedElsewhere,
       messaged,
       snapshotNow,
       standing,
@@ -4115,6 +4130,63 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "an open between a save's cleared credentials and its snapshot waits for the snapshot to start, then undoes the save",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        const reached = yield* Deferred.make<void>();
+        const sweeping = yield* Effect.forkChild(at.sweptOver(snapshotsSlowly(reached)));
+        yield* Deferred.await(reached);
+        const opening = yield* Effect.forkChild(at.openedElsewhere);
+        yield* TestClock.adjust(Duration.seconds(30));
+        const whileStarting = { opened: opening.pollUnsafe() !== undefined, ran: at.tempRuns() };
+        yield* TestClock.adjust(SLOW_SNAPSHOT);
+        yield* Fiber.join(sweeping);
+
+        while (opening.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
+        const { created } = yield* Fiber.join(opening);
+        yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.READY);
+        yield* TestClock.adjust(Duration.minutes(7));
+        yield* at.swept;
+
+        assert.deepEqual(
+          { whileStarting, created, standing: at.standing(), tempRuns: at.tempRuns() },
+          {
+            whileStarting: { opened: false, ran: [TEMP_RUN.PACKED] },
+            created: false,
+            standing: [SANDBOX_STATUS.STOPPED],
+            tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "a sandbox that cannot be paused after its save failed is paused by the next sweep",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        yield* at.swept;
+        yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.FAILED);
+        yield* TestClock.adjust(Duration.minutes(7));
+
+        yield* at.sweptOver(
+          registrySlowed((api) => ({
+            ...api,
+            pause: () => Effect.fail(new SandboxUnavailable({ detail: "the pause was refused" })),
+          })),
+        );
+        const unpaused = at.standing();
+        yield* at.swept;
+
+        assert.deepEqual(
+          [unpaused, at.standing()],
+          [[SANDBOX_STATUS.RUNNING], [SANDBOX_STATUS.STOPPED]],
+        );
+      }),
+  );
+
+  it.effect(
     "a sandbox whose save fails is paused again and kept, and is not tried again for a day",
     () =>
       Effect.gen(function* () {
@@ -4160,21 +4232,35 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  it.effect("a runner stopped for a save keeps no bearer when its record cannot be forgotten", () =>
+    Effect.gen(function* () {
+      const at = yield* pausedADay;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`create function refuse_forget() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`;
+      yield* sql`create trigger refuse_forget before delete on agent_runner_record for each row execute function refuse_forget()`;
+      yield* at.swept;
+      yield* sql`drop function refuse_forget cascade`;
+      const routing = Option.getOrThrow(yield* readAgentRouting(at.userId, at.agent.id));
+      assert.equal(routing.runnerTokenHash, null);
+    }),
+  );
+
   it.effect(
     "an open that cannot undo a save leaves it to the next open, which undoes it before the agent runs",
     () =>
       Effect.gen(function* () {
         const at = yield* pausedADay;
         yield* at.swept;
-        const failing = { left: 1 };
+        const failing = [TEMP_RUN.THAWED, "credentials-unsealed"];
 
         at.placed.hooks.runExit = (args) => {
-          if (!args.includes(TEMP_RUN.THAWED) || failing.left === 0) return 0;
-          failing.left -= 1;
+          if (failing[0] === undefined || !args.includes(failing[0])) return 0;
+          failing.shift();
 
           return 1;
         };
 
+        assert.ok(Exit.isFailure(yield* Effect.exit(at.messaged)));
         assert.ok(Exit.isFailure(yield* Effect.exit(at.messaged)));
         yield* at.messaged;
 
@@ -4183,7 +4269,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           {
             standing: [SANDBOX_STATUS.RUNNING],
             alive: [at.placed.sandboxes[0]?.name],
-            tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.THAWED],
+            tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.THAWED, TEMP_RUN.THAWED],
           },
         );
       }),

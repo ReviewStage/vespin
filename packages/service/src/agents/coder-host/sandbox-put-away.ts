@@ -31,6 +31,7 @@ import {
   putAwayDeleteRetried,
   putAwayResumed,
   SNAPSHOT_TAKING_GRACE,
+  withSaveClaim,
 } from "../agent-sandbox-open.js";
 import { sandboxHome } from "../sandbox-home.js";
 import { runnerLeaseIfFreeScoped } from "./runner-lease.js";
@@ -132,13 +133,18 @@ const saveStartedClaimed = (api: SandboxService, { sandbox }: ClaimedSandbox, un
 
     if (!(yield* stillUnused)) return false;
 
-    const resumed = yield* pausedRunnerRetired(sandbox, (command) =>
-      pausedSandboxResumedForSave(api, sandbox, command, stillUnused),
+    return yield* withSaveClaim(
+      sandbox.sessionId,
+      Effect.gen(function* () {
+        const resumed = yield* pausedRunnerRetired(sandbox, (command) =>
+          pausedSandboxResumedForSave(api, sandbox, command, stillUnused),
+        );
+
+        if (resumed === undefined) return false;
+
+        return yield* pausedSandboxSaveStarted(api, sandbox, resumed);
+      }),
     );
-
-    if (resumed === undefined) return false;
-
-    return yield* pausedSandboxSaveStarted(api, sandbox, resumed);
   }).pipe(
     Effect.onExit((exit) =>
       Exit.isSuccess(exit) && exit.value ? Effect.void : savePutOff(sandbox, unusedSince),
