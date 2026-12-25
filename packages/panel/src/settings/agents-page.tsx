@@ -113,6 +113,8 @@ const DEFAULT_SKELETON: readonly SettingsRowSkeletonLayout[] = [
 
 const FAST_ACCESS_WORD = "Request access";
 
+const PROVIDERS_CAPTION = "Plans and API keys are used in the order listed.";
+
 function choiceRefused<Answer extends object>(answer: Answer): string | undefined {
   return "failure" in answer ? PAGE_LINE.WRITE_FAILED : undefined;
 }
@@ -438,6 +440,7 @@ export function AgentsPage({
       {offering ? null : preferences}
       <SettingsSection
         {...settingsSectionHead(SECTION.PROVIDERS)}
+        caption={offering ? undefined : PROVIDERS_CAPTION}
         frame={SETTINGS_SECTION_FRAME.NONE}
       >
         <AgentAuthSection signedIn={signedIn} />

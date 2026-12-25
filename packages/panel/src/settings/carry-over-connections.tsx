@@ -28,7 +28,7 @@ import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 
-export const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
+const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
 
 export function connectionSources(
   answer: ProviderKeysAnswer | undefined,

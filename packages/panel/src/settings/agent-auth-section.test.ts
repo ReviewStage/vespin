@@ -91,31 +91,26 @@ function requireElement<Element extends HTMLElement>(
   return found;
 }
 
-const otherWorkspaces = [
+const availableConnections = [
   {
-    workspaceId: "ws-personal",
-    workspaceName: "Personal",
-    providers: [PROVIDER_KEY_PROVIDER.OPENAI],
+    id: "builds",
+    provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    kind: PROVIDER_KEY_KIND.API_KEY,
+    addedAt: 1,
+    label: "Builds",
+    hint: "…1234",
+    sources: [{ workspaceId: "ws-personal", workspaceName: "Personal" }],
   },
-];
-
-async function unfold(container: HTMLElement, name: string): Promise<void> {
-  const fold = await vi.waitFor(() =>
-    requireElement(
-      container.querySelector<HTMLButtonElement>(`button[aria-label="${name} plans and keys"]`),
-      `${name}'s fold`,
-    ),
-  );
-
-  act(() => fold.click());
-}
+] as const;
 
 async function openCursorSettings() {
   handState(
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [], otherWorkspaces } }) },
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({ rows: { keys: [], availableConnections } }),
+      },
     },
   );
 
@@ -141,14 +136,12 @@ async function openCursorSettings() {
     "Grok Build settings",
   );
 
-  cursor.checkVisibility = () => cursor.closest("[hidden]") === null;
+  cursor.checkVisibility = () => true;
   cursor.scrollIntoView = vi.fn();
-  expect(cursor.checkVisibility()).toBe(false);
   act(() => {
     cleanups.push(landOnSettingsRow(SETTINGS_SECTION.CURSOR));
   });
   await vi.waitFor(() => expect(cursor.scrollIntoView).toHaveBeenCalledWith({ block: "start" }));
-  expect(cursor.checkVisibility()).toBe(true);
   act(() => add.click());
 
   const field = requireElement(
@@ -159,7 +152,7 @@ async function openCursorSettings() {
   return { container, field };
 }
 
-test("Add all in Settings preserves a key being typed for another provider", async () => {
+test("adding a connection in Settings copies that one alone and keeps a key being typed for another provider", async () => {
   const copied = {
     keys: [
       {
@@ -173,10 +166,13 @@ test("Add all in Settings preserves a key being typed for another provider", asy
     connectedFromSource: [PROVIDER_KEY_PROVIDER.OPENAI],
   };
 
+  const sent: AnyAct[] = [];
   fakeActs({
     act: async (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind !== ACT_KIND.PROVIDER_KEYS_SAVE)
         return { status: FAKE_ANSWER.DONE, value: undefined };
+
+      sent.push(request);
 
       writeExperiments(
         {},
@@ -193,13 +189,24 @@ test("Add all in Settings preserves a key being typed for another provider", asy
   const { container, field } = await openCursorSettings();
   act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
 
-  const addAll = requireElement(
-    [...container.querySelectorAll("button")].find((each) => each.textContent === "Add all"),
-    "Add all",
+  expect(container.textContent).not.toContain("Add all");
+
+  const add = requireElement(
+    container.querySelector<HTMLButtonElement>('button[aria-label="Add Builds from Personal"]'),
+    "Add Builds",
   );
 
-  await act(async () => addAll.click());
-  await vi.waitFor(() => expect(container.textContent).not.toContain("Add all"));
+  await act(async () => add.click());
+  expect(sent).toEqual([
+    expect.objectContaining({
+      payload: expect.objectContaining({
+        sourceWorkspaceId: "ws-personal",
+        sourceCredentialId: "builds",
+        providers: [PROVIDER_KEY_PROVIDER.OPENAI],
+      }),
+    }),
+  ]);
+  await vi.waitFor(() => expect(add.isConnected).toBe(false));
   expect(field.isConnected).toBe(true);
   expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
 });
@@ -234,7 +241,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
         [LIVE_READ.PROVIDER_KEYS]: {
           [ACCOUNT.id]: inShown({
             rows: {
-              otherWorkspaces,
+              availableConnections,
               keys: [
                 {
                   provider: PROVIDER_KEY_PROVIDER.CURSOR,
@@ -251,7 +258,9 @@ test("a key the provider rejects stays open while it is checked, shows the refus
       },
     ),
   );
-  await vi.waitFor(() => expect(container.textContent).not.toContain("Add all"));
+  await vi.waitFor(() =>
+    expect(container.querySelector('[aria-label="Grok Build"] li')).not.toBeNull(),
+  );
   expect(field.isConnected).toBe(true);
   expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
   expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking");
@@ -643,8 +652,6 @@ test("a Codex plan takes a usage cap from its menu, and Enter saves the one type
     ),
   );
 
-  await unfold(container, "Codex");
-
   const more = await vi.waitFor(() =>
     requireElement(
       container.querySelector<HTMLButtonElement>('button[aria-label="Codex plan actions"]'),
@@ -754,12 +761,10 @@ test("choosing Disconnect again after canceling removes the credential chosen la
   );
 });
 
-test("a folded provider says what is stopped or broken, and its fix opens on the credential's own row", async () => {
+test("a connected provider in Settings shows its usage and offers no other workspace's connections", async () => {
+  const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
   const now = Date.now();
 
-  fakeActs({
-    act: () => Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
-  });
   handState(
     {},
     {
@@ -767,33 +772,25 @@ test("a folded provider says what is stopped or broken, and its fix opens on the
       [LIVE_READ.PROVIDER_KEYS]: {
         [ACCOUNT.id]: inShown({
           rows: {
-            keys: [
-              {
-                provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-                id: "bad-key",
-                position: 1,
-                label: "Spare",
-                hint: "…wxyz",
-                addedAt: 2,
-                status: PROVIDER_KEY_STATUS.INVALID,
-                statusAt: 1,
-              },
-            ],
+            keys: [],
             subscriptions: [
               {
-                provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+                provider: ANTHROPIC,
                 kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
                 id: "team-plan",
                 position: 0,
                 label: "Team",
-                hint: "…41d0",
+                hint: "",
                 addedAt: 1,
                 status: PROVIDER_KEY_STATUS.VERIFIED,
                 statusAt: 1,
-                stopAtPercent: 80,
-                usageWindows: [{ usedPercent: 86, windowMins: 300, resetsAt: now + 3_600_000 }],
+                usageWindows: [{ usedPercent: 38, windowMins: 300, resetsAt: now + 3_600_000 }],
                 usageHeardAt: now,
               },
+            ],
+            availableConnections: [
+              ...availableConnections,
+              { ...availableConnections[0], id: "spare", provider: ANTHROPIC, label: "Spare" },
             ],
           },
         }),
@@ -811,31 +808,11 @@ test("a folded provider says what is stopped or broken, and its fix opens on the
     ),
   );
 
-  await vi.waitFor(() => expect(container.textContent).toContain("Team · Stopped at 80%"));
-  expect(container.textContent).toContain("Spare · ");
-  expect(container.querySelector('ol[aria-label="Claude"] li')).toBeNull();
-
-  const fix = requireElement(
-    [...container.querySelectorAll("button")].find((each) => each.textContent === "Replace key"),
-    "Replace key",
-  );
-
-  act(() => fix.click());
-
-  const rows = requireElement(
-    container.querySelector<HTMLElement>('ol[aria-label="Claude"]'),
-    "Claude's credentials",
-  );
-
-  expect(rows.textContent).toContain("86%");
-  expect(container.querySelectorAll('input[type="password"]')).toHaveLength(1);
-  expect(rows.querySelector('li:last-child input[type="password"]')).not.toBeNull();
-
-  await unfold(container, "Claude");
-  expect(container.querySelector('input[type="password"]')).toBeNull();
-  await unfold(container, "Claude");
-  expect(container.querySelector('ol[aria-label="Claude"] li')).not.toBeNull();
-  expect(container.querySelector('input[type="password"]')).toBeNull();
+  await vi.waitFor(() => expect(container.textContent).toContain("38%"));
+  expect(container.querySelector('[aria-label="Add to Claude"]')?.textContent).toBe("Add");
+  expect(container.querySelector('[aria-label="Add Spare from Personal"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Add Builds from Personal"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Add to Codex"]')?.textContent).toBe("Add new");
 });
 
 test("a refused key removal closes the question and shows its toast", async () => {
@@ -892,8 +869,6 @@ test("a refused key removal closes the question and shows its toast", async () =
       ),
     ),
   );
-
-  await unfold(container, "Grok Build");
 
   const menu = await vi.waitFor(() =>
     requireElement(

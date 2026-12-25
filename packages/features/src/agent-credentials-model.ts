@@ -205,7 +205,6 @@ export const CREDENTIAL_WORDS = {
   CLAUDE_DISCONNECT_FAILED: "Couldn't disconnect your Claude plan. Try again.",
   CHATGPT_DISCONNECT_FAILED: "Couldn't disconnect your Codex plan. Try again.",
   GEMINI_DISCONNECT_FAILED: "Couldn't disconnect your Google AI plan. Try again.",
-  USED_IN_ORDER: "used in this order",
   REORDER_FAILED: "Couldn't reorder. Try again.",
   RENAME_FAILED: "Couldn't rename it. Try again.",
 } as const;
