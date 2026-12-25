@@ -92,6 +92,34 @@ it.effect("PostHog stays unopened in a fixture run and in a build with no projec
   }),
 );
 
+it.effect("a client that cannot open leaves the launch without one", () =>
+  Effect.gen(function* () {
+    vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
+
+    const open = () => {
+      throw new Error("its store is held");
+    };
+
+    assert.equal(yield* openPostHog(config, open), undefined);
+  }),
+);
+
+it.effect("a step PostHog refused is taken again at the next change", () =>
+  Effect.gen(function* () {
+    const client = clientLeftAs("anonymous");
+    const member = { accountId: "user-1", sharing: undefined };
+    let refusals = 1;
+
+    const refusing = {
+      ...client,
+      reset: () => (refusals-- > 0 ? Promise.reject(new Error("disk full")) : client.reset()),
+    };
+
+    yield* followAccountInPostHog(refusing, config, Stream.make(member, member, member));
+    assert.deepEqual(client.calls, ["reset", "identify user-1", `flags for ${FLAG_PROPERTIES}`]);
+  }),
+);
+
 it("a packaged launch reads its flag from PostHog, a development one from APP_ROLLOUTS", () => {
   const on = { isFeatureEnabled: () => true };
   const named = { ...config, environment: { APP_ROLLOUTS: FLAG } };

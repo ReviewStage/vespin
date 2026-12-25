@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { CaptureResult, PostHog } from "posthog-js";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { sanitizeAnalyticsUrls } from "../src/analytics";
+import { sanitizeAnalyticsUrls, scrubStoredFirstVisit } from "../src/analytics";
 
 const SIGN_IN_URL =
   "https://vespin.dev/sign-in.html?state=github.abc&code_challenge=xyz&redirect_uri=luke%3A%2F%2Fauth&expires_at=1700000000&signature=deadbeef";
@@ -144,6 +144,20 @@ test("flags are asked for the visitor and then the member, without the landing p
   expect(flagRequests.join()).toContain("$initial_current_url");
   expect(flagRequests.join()).not.toContain(AUTH_CODE);
   expect(flagRequests.join()).not.toContain("state=s1");
+});
+
+test("a first visit stored before addresses were masked is scrubbed before its flags are asked for", async () => {
+  const code = "d".repeat(64);
+  const landing = `https://vespin.dev/?code=${code}&utm_source=hn`;
+  posthog.register({ $initial_person_info: { r: "$direct", u: landing } });
+  scrubStoredFirstVisit(posthog);
+  flagRequests.length = 0;
+  posthog.reloadFeatureFlags();
+  await vi.advanceTimersByTimeAsync(FLAGS_DEBOUNCE_MS);
+  expect(flagRequests.join()).toContain(
+    '"$initial_current_url":"https://vespin.dev/?utm_source=hn"',
+  );
+  expect(flagRequests.join()).not.toContain(code);
 });
 
 function recorded(): { type: number; data: { href?: string; tag?: string; payload?: unknown } }[] {

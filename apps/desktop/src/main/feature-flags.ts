@@ -29,19 +29,32 @@ export const openPostHog = Effect.fnUntraced(function* (
 
   if (!token || !config.runMode.sendsNetwork) return undefined;
 
-  const posthog = open({
-    projectToken: token,
-    host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
-    defaultOptIn: false,
-    captureAppLifecycleEvents: false,
-    disableGeoip: true,
-    preloadFeatureFlags: false,
-    onError: (error) => config.report(`PostHog: ${String(error)}`),
-  });
+  return yield* Effect.tryPromise({
+    try: async () => {
+      const posthog = open({
+        projectToken: token,
+        host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
+        defaultOptIn: false,
+        captureAppLifecycleEvents: false,
+        disableGeoip: true,
+        preloadFeatureFlags: false,
+        onError: (error) => config.report(`PostHog: ${String(error)}`),
+      });
 
-  yield* Effect.promise(() => posthog.ready());
+      await posthog.ready();
 
-  return posthog;
+      return posthog;
+    },
+    catch: String,
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.sync(() => {
+        config.report(`PostHog did not open, so every flag is off: ${failure}`);
+
+        return undefined;
+      }),
+    ),
+  );
 });
 
 export function flagEnabledAtLaunch(
@@ -74,16 +87,18 @@ export const followAccountInPostHog = Effect.fnUntraced(function* (
 
   const follow = async ({ accountId, sharing }: PostHogMember) => {
     if (sharing !== undefined && sharing !== shared) {
-      shared = sharing;
       await (sharing ? posthog.optIn() : posthog.optOut());
+      shared = sharing;
     }
 
     if (accountId === followed) return;
-    const left = followed !== undefined;
-    followed = accountId;
 
-    if (left || (accountId !== undefined && posthog.getDistinctId() !== accountId)) {
+    if (
+      followed !== undefined ||
+      (accountId !== undefined && posthog.getDistinctId() !== accountId)
+    ) {
       await posthog.reset();
+      followed = undefined;
     }
 
     if (accountId === undefined) return;
@@ -92,6 +107,7 @@ export const followAccountInPostHog = Effect.fnUntraced(function* (
       platform: PRODUCT_PLATFORM.DESKTOP,
       app_version: config.appVersion,
     });
+    followed = accountId;
   };
 
   yield* Stream.runForEach(members, (member) =>
