@@ -1012,7 +1012,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         sequence += 1;
         yield* (runnerIdled({ target: { userId, conversationId: agent.conversationId }, sessionId, sequence }) as any).pipe(Effect.provide(all));
         const got: any = yield* service.get(yield* name);
-        say("after idle", got?.state ?? "gone");
+        say("after idle", got?.status ?? "gone");
       });
       const messaged = (key: string) => timed(`message to runner started: ${key}`, Effect.gen(function* () {
         const sent = (yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."))) as any;
@@ -1059,7 +1059,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         const talk = yield* exec(box, "agent", script("claude"), ["first", "Remember KEEP-WORD-ORCHID"]);
         say("conversation first", talk.out);
         const session = JSON.parse(talk.out.split("\n")[0] ?? "{}").session_id;
-        const bearer = (yield* exec(box, "root", "tr '\\0' '\\n' < /proc/$(pgrep -u agent -f agent-runner.mjs | tail -1)/environ | grep -i bearer | cut -d= -f2-")).out;
+        const bearer = (yield* exec(box, "root", "tr '\\0' '\\n' < /proc/$(pgrep -u agent -f '^node .*agent-runner.mjs' | tail -1)/environ | grep '^APP_RUNNER_TOKEN=' | cut -d= -f2-")).out;
         say("bearer-read", bearer.length > 10);
         const before = yield* manifest(box, "before");
         compared(before, yield* manifest(box, "before-again"));
@@ -1067,11 +1067,11 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         yield* timed("save sweep (resume, pack, start snapshot)", swept(DAY));
         say("taking", yield* at.taking);
         yield* timed("sweep before the snapshot is ready", swept(NOW));
-        say("machine while saving", ((yield* service.get(box)) as any)?.state ?? "gone");
+        say("machine while saving", ((yield* service.get(box)) as any)?.status ?? "gone");
         yield* settled(at);
         const saved = (yield* at.row)?.snapshot as string;
         assert.ok(saved);
-        say("source after settle", ((yield* service.get(box)) as any)?.state ?? "gone");
+        say("source after settle", ((yield* service.get(box)) as any)?.status ?? "gone");
         const raw = (yield* service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: saved }, tags: {}, vcpus: 4, env: {} })) as any;
         const scan = yield* exec(raw.name, "root", script("scan"), [marker, PLAN_TOKEN, ...(bearer.length > 10 ? [bearer] : [])], Duration.minutes(6));
         for (const line of scan.out.split("\n")) say("scan", line);
@@ -1088,7 +1088,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         say("runner after", yield* at.runners(back));
         say("conversation resumed", (yield* exec(back, "agent", script("claude"), ["resume", "What was it?", session])).out);
         yield* (idledAndReleased(at.agent) as any).pipe(Effect.provide(all));
-        say("release: machine", ((yield* service.get(back)) as any)?.state ?? "gone");
+        say("release: machine", ((yield* service.get(back)) as any)?.status ?? "gone");
         say("release: row", (yield* at.row) ?? "forgotten");
         // a second agent saved, then released while its machine is already gone
         yield* at.messaged("after release").pipe(Effect.exit, Effect.map((e) => say("message after release ok", Exit.isSuccess(e))));
@@ -1108,12 +1108,12 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         compared(before, yield* manifest(box, "after message"));
         yield* exec(box, "agent", "echo later > ~/live/later.txt; echo later > /tmp/live-misc/later");
         for (let i = 0; i < 20; i += 1) { yield* Effect.sleep("25 seconds"); yield* swept(NOW); }
-        say("after the snapshot was ready", { state: ((yield* service.get(box)) as any)?.state, taking: yield* at.taking, row: yield* at.row });
+        say("after the snapshot was ready", { state: ((yield* service.get(box)) as any)?.status, taking: yield* at.taking, row: yield* at.row });
         say("later work", (yield* exec(box, "agent", "cat ~/live/later.txt /tmp/live-misc/later; ls -A /var/lib/vespin")).out);
         const released = [...mine.snapshots][0] as string;
         yield* at.idled;
         yield* service.deleteSnapshot(released);
-        say("snapshot deleted while its source is paused", ((yield* service.get(box)) as any)?.state);
+        say("snapshot deleted while its source is paused", ((yield* service.get(box)) as any)?.status);
         yield* at.messaged("paused, its snapshot deleted");
         say("runner after its snapshot was deleted", yield* at.runners(box));
         yield* at.idled;
@@ -1135,7 +1135,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         say("snapshots", mine.snapshots.size);
         say("taking", yield* at.taking);
         yield* settled(at);
-        say("machine", ((yield* service.get(box)) as any)?.state ?? "gone");
+        say("machine", ((yield* service.get(box)) as any)?.status ?? "gone");
         yield* swept(DAY);
         say("tried again within the day", yield* at.taking);
         yield* at.messaged("after a save that failed");
