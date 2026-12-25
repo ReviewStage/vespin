@@ -372,15 +372,6 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     },
   },
   {
-    id: "xai/grok-4.7",
-    name: "Grok 4.7",
-    provider: MODEL_PROVIDER.XAI,
-    efforts: GROK_EFFORTS,
-    credentials: API_KEY_ALONE,
-    contextWindow: GROK_WINDOW,
-    pricing: { inputUsd: 0.000002, outputUsd: 0.000006, cachedInputUsd: 0.0000005 },
-  },
-  {
     id: "xai/grok-4.6",
     name: "Grok 4.6",
     provider: MODEL_PROVIDER.XAI,
