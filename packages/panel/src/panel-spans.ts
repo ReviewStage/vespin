@@ -71,11 +71,21 @@ export const TRANSCRIPT_PATH = {
 
 export type TranscriptPath = (typeof TRANSCRIPT_PATH)[keyof typeof TRANSCRIPT_PATH];
 
+export const PRESS_PAGE_ATTRIBUTE = "press.page";
+
+export const PRESS_PAGE = {
+  HELD: "held",
+  COLD: "cold",
+} as const;
+
+export type PressPage = (typeof PRESS_PAGE)[keyof typeof PRESS_PAGE];
+
 export const LIVE_SEAL_ERROR_ATTRIBUTE = "transcript.live_seal_error";
 
 export type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
   Partial<SurfaceOpenAttributes> &
   Partial<Readonly<Record<typeof TRANSCRIPT_PATH_ATTRIBUTE, TranscriptPath>>> &
+  Partial<Readonly<Record<typeof PRESS_PAGE_ATTRIBUTE, PressPage>>> &
   Partial<Readonly<Record<typeof LIVE_SEAL_ERROR_ATTRIBUTE, LiveSealError>>>;
 
 export interface PanelSpan {
@@ -134,6 +144,8 @@ interface PressTimed {
 }
 
 const placeDraws: PlaceDraw[] = [];
+
+const pagesNoted: { readonly at: number; readonly page: PressPage }[] = [];
 
 const pressesAwaitingPage: { readonly press: PressTimed; readonly draw: PlaceDraw }[] = [];
 
@@ -276,6 +288,16 @@ function notePress(timeStamp: number): void {
   if (awaitedPresses.length > PRESSES_AWAITED) awaitedPresses.shift();
 }
 
+function pageOpenedBy(press: PressTimed, pagePaintedAt: number): PressPage | undefined {
+  const asked = placeDraws.find(
+    ({ askedAt }) => askedAt >= press.processingStart && askedAt <= press.processingEnd,
+  );
+
+  if (asked === undefined) return undefined;
+
+  return pagesNoted.find(({ at }) => at >= asked.askedAt && at <= pagePaintedAt)?.page;
+}
+
 function recordRowPress(press: PressTimed, pagePaintedAt: number): void {
   const startedAt = epochOf(press.startTime);
   const nextPaint = press.startTime + press.duration;
@@ -283,6 +305,7 @@ function recordRowPress(press: PressTimed, pagePaintedAt: number): void {
   const delay = press.processingStart - press.startTime;
   const processing = press.processingEnd - press.processingStart;
   const presentation = Math.max(0, nextPaint - press.processingEnd);
+  const page = pageOpenedBy(press, Math.max(pagePaintedAt, press.processingEnd));
   recordPanelSpan({
     name: PANEL_SPAN.ROW_PRESS,
     startedAt,
@@ -292,6 +315,7 @@ function recordRowPress(press: PressTimed, pagePaintedAt: number): void {
       [PANEL_SPAN_ATTRIBUTE.PRESS_PROCESSING]: processing,
       [PANEL_SPAN_ATTRIBUTE.PRESS_PRESENTATION]: presentation,
       [PANEL_SPAN_ATTRIBUTE.PRESS_PAGE_WAIT]: pageWait,
+      ...(page === undefined ? undefined : { [PRESS_PAGE_ATTRIBUTE]: page }),
     }),
   });
 }
@@ -353,6 +377,7 @@ function timeRowPresses(): () => void {
     awaitedPresses.length = 0;
     pressesAwaitingPage.length = 0;
     placeDraws.length = 0;
+    pagesNoted.length = 0;
   };
 }
 
@@ -376,6 +401,13 @@ export function notePlaceAsked(): void {
   placeDraws.push({ askedAt: performance.now() });
 
   if (placeDraws.length > PRESSES_AWAITED) placeDraws.shift();
+}
+
+export function notePlacePage(page: PressPage): void {
+  if (recorder === undefined) return;
+  pagesNoted.push({ at: performance.now(), page });
+
+  if (pagesNoted.length > PRESSES_AWAITED) pagesNoted.shift();
 }
 
 export function notePlaceDrawn(): void {

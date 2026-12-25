@@ -8,6 +8,7 @@ const CLAUDE_FIXTURES = [`${CLAUDE_PROBE}/fixtures/claude-code-stream.jsonl`];
 const RUNNER_FIXTURES = [
   "packages/agent-runner/src/testing/app-server.jsonl",
   "packages/agent-runner/src/testing/claude-code.jsonl",
+  "packages/agent-runner/src/testing/codex.jsonl",
 ];
 
 type FindLeaks = (text: string, secrets: readonly never[]) => readonly string[];

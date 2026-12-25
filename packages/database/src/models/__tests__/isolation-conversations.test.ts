@@ -75,6 +75,7 @@ import {
   listMessagesFrom,
   listMessagesPast,
   messageCursorNow,
+  messageStandingNow,
   readMessageById,
   turnSendersOf,
 } from "../message-reads.js";
@@ -930,6 +931,14 @@ it.layer(getTestDB())(
             yield* writeLine(owner, conversation, 3);
             assert.equal((yield* listMessagesPast(owner, conversation, {}, now)).cursor.seq, 3);
             assert.deepEqual(yield* messageCursorNow(other, conversation), { seq: 0, revision: 0 });
+            assert.deepEqual(yield* messageStandingNow(owner, conversation), {
+              cursor: { seq: 3, revision: 0 },
+              rewound: Option.none(),
+            });
+            assert.deepEqual(yield* messageStandingNow(other, conversation), {
+              cursor: { seq: 0, revision: 0 },
+              rewound: Option.none(),
+            });
           }),
       );
 

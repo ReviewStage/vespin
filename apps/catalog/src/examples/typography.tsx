@@ -16,6 +16,7 @@ import { CatalogSection } from "../section";
 
 const JOBS = [
   { job: "A document's title in the page", variant: TEXT_VARIANT.TITLE },
+  { job: "A headline number on a tile", variant: TEXT_VARIANT.FIGURE },
   { job: "The name in the window's top bar", variant: TEXT_VARIANT.TOOLBAR_TITLE },
   { job: "A dialog's or a pane's heading", variant: TEXT_VARIANT.DIALOG },
   { job: "A heading on a page", variant: TEXT_VARIANT.SECTION },
