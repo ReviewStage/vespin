@@ -1,4 +1,4 @@
-import type { AnimationEvent, ReactNode } from "react";
+import { type AnimationEvent, type ReactNode, useId } from "react";
 import { useChanged } from "../../use-changed.js";
 import { GLYPH_ARRIVAL, type GlyphArrival } from "../glyph-slot/glyph-slot.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
@@ -71,6 +71,8 @@ export function ProgressTracker({ title, steps }: ProgressTrackerProps) {
 function TrackerStep({ step, index }: { step: ProgressStep; index: number }) {
   const checked = step.done === true;
   const changed = useChanged(checked);
+  const detailId = useId();
+  const detailed = step.detail !== undefined && !checked;
 
   return (
     <li
@@ -84,6 +86,7 @@ function TrackerStep({ step, index }: { step: ProgressStep; index: number }) {
         className="ui-progress__step"
         data-checked={checked}
         aria-disabled={checked || step.onPress === undefined}
+        aria-describedby={detailed ? detailId : undefined}
         onClick={checked ? undefined : step.onPress}
       >
         <span
@@ -105,8 +108,10 @@ function TrackerStep({ step, index }: { step: ProgressStep; index: number }) {
           </span>
         )}
       </button>
-      {step.detail !== undefined && !checked && (
-        <div className="ui-progress__detail">{step.detail}</div>
+      {detailed && (
+        <div className="ui-progress__detail" id={detailId}>
+          {step.detail}
+        </div>
       )}
     </li>
   );

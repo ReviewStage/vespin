@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ProgressTracker } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -82,5 +83,22 @@ test("a setup step that finishes counts, keeps the focused row, and takes no fur
   expect(row()?.textContent).toBe(`Done: ${CHIEF_START.FIRST_TASK}`);
   expect(row()?.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(row());
+  act(() => root.unmount());
+});
+
+test("a setup step's button is described by its help line until the step is done", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+
+  const described = (done: boolean) => {
+    const steps = [{ id: "github", label: "Connect GitHub", detail: "Ask Ada.", done }];
+    act(() => root.render(createElement(ProgressTracker, { title: "Get set up", steps })));
+    const id = container.querySelector("button")?.getAttribute("aria-describedby");
+
+    return id && document.getElementById(id)?.textContent;
+  };
+
+  expect(described(false)).toBe("Ask Ada.");
+  expect(described(true)).toBeNull();
   act(() => root.unmount());
 });
