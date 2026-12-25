@@ -2,7 +2,7 @@
   .ui-ta {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: var(--ui-space-6);
     min-width: 0;
     font-family: var(--ui-font-sans);
     font-size: var(--ui-ta-fs);
@@ -14,9 +14,8 @@
   .ui-ta__head {
     display: flex;
     align-items: baseline;
-    gap: 6px;
+    gap: var(--ui-space-6);
     min-width: 0;
-    padding: 0 2px;
   }
 
   .ui-ta__label {
@@ -40,11 +39,9 @@
     display: flex;
     min-width: 0;
     margin: 1px;
-    border-radius: var(--ui-radius-10);
+    border-radius: var(--ui-radius-8);
     background: var(--ui-ta-surface);
-    box-shadow:
-      0 0 0 1px var(--ui-ta-line),
-      var(--ui-ta-drop);
+    box-shadow: var(--ui-ta-shadow);
     cursor: text;
     transition:
       box-shadow var(--ui-duration-quick),
@@ -52,40 +49,31 @@
   }
 
   .ui-ta__box:hover {
-    box-shadow:
-      0 0 0 1px var(--ui-ta-edge),
-      var(--ui-ta-drop);
+    box-shadow: var(--ui-ta-shadow-hover);
   }
 
   .ui-ta__box:focus-within {
-    box-shadow:
-      0 0 0 1px var(--ui-ta-edge-focus),
-      var(--ui-ta-drop);
+    box-shadow: var(--ui-ta-shadow-focus);
   }
 
   .ui-ta[data-invalid] .ui-ta__box {
-    background: var(--ui-ta-danger-wash);
-    box-shadow:
-      0 0 0 1px var(--ui-ta-danger-edge),
-      var(--ui-ta-drop);
+    box-shadow: var(--ui-ta-shadow-invalid);
     animation: ui-ta-nudge var(--ui-ta-nudge-duration) var(--ui-ta-ease);
   }
 
   .ui-ta[data-invalid] .ui-ta__box:focus-within {
-    box-shadow:
-      0 0 0 1px var(--ui-ta-danger-edge-focus),
-      var(--ui-ta-drop);
+    box-shadow: var(--ui-ta-shadow-invalid-focus);
   }
 
   .ui-ta[data-readonly] .ui-ta__box {
     background: var(--ui-ta-readonly);
-    box-shadow: 0 0 0 1px var(--ui-ta-line);
+    box-shadow: var(--ui-ta-shadow-readonly);
     cursor: default;
   }
 
   .ui-ta[data-disabled] .ui-ta__box {
     background: var(--ui-ta-readonly);
-    box-shadow: 0 0 0 1px var(--ui-ta-line);
+    box-shadow: var(--ui-ta-shadow-disabled);
     cursor: not-allowed;
   }
 
@@ -191,9 +179,8 @@
   .ui-ta__foot {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
+    gap: var(--ui-space-12);
     min-width: 0;
-    padding: 0 2px;
   }
 
   .ui-ta__message {
@@ -201,7 +188,7 @@
     min-width: 0;
     margin: 0;
     font-size: var(--ui-ta-message-size);
-    line-height: 17px;
+    line-height: var(--ui-ta-message-leading);
     color: var(--ui-ta-subtle);
     overflow-wrap: anywhere;
     animation: ui-ta-message var(--ui-ta-message-duration) var(--ui-ta-ease);

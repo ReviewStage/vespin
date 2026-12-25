@@ -456,6 +456,7 @@
   --spacing-ui-4: var(--ui-space-4);
   --spacing-ui-6: var(--ui-space-6);
   --spacing-ui-8: var(--ui-space-8);
+  --spacing-ui-10: var(--ui-space-10);
   --spacing-ui-12: var(--ui-space-12);
   --spacing-ui-16: var(--ui-space-16);
   --spacing-ui-40: var(--ui-space-40);
@@ -679,7 +680,7 @@
     0 0 0 2px var(--actor-stack-ground, var(--ui-color-ground));
   --shadow-actor-for-ring: 0 0 0 1.5px var(--actor-stack-ground, var(--ui-color-ground));
   --spacing-actor-mark-share: 80%;
-  --spacing-separator-upright: 18px;
+  --spacing-separator-upright: var(--ui-space-16);
   --spacing-separator-label: 80%;
   --spacing-actor-for-x: 22%;
   --spacing-actor-for-y: 18%;

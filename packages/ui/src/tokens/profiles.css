@@ -177,8 +177,9 @@
     min(var(--ui-stage-height) - var(--ui-space-8), var(--ui-command-full))
   );
 
-  --ui-tooltip-radius: 7px;
-  --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
+  --ui-tooltip-radius: var(--ui-radius-6);
+  --ui-tooltip-shadow: 0 4px 12px -4px var(--ui-color-shadow-deep);
+  --ui-separator-weight: 0.5px;
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
   --ui-tooltip-card-width: 280px;
 
@@ -394,8 +395,9 @@
     min(var(--ui-stage-height) - var(--ui-space-8), var(--ui-command-full))
   );
 
-  --ui-tooltip-radius: 7px;
-  --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
+  --ui-tooltip-radius: var(--ui-radius-6);
+  --ui-tooltip-shadow: 0 4px 12px -4px var(--ui-color-shadow-deep);
+  --ui-separator-weight: 0.5px;
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
   --ui-tooltip-card-width: 280px;
 
