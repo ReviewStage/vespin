@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readChosenIdHolder, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   editManagerChatMessage,
@@ -49,7 +50,12 @@ const managerChatEdit = Effect.fnUntraced(function* (
   edited: SlackEdited,
 ) {
   const words = edited.text.slice(0, SLACK_LINE_BOUNDS.WORDS_CHARS);
-  const standing = yield* readManagerChatMessage(heard.userId, heard.agentId, chatId);
+
+  const standing = yield* readManagerChatMessage(
+    yield* memberDb(heard.userId),
+    heard.agentId,
+    chatId,
+  );
 
   return Option.filter(
     Option.map(standing, (message) => ({ message, words })),
@@ -67,7 +73,7 @@ const applyEdit = Effect.fnUntraced(function* (heard: SlackHeard, edited: SlackE
   if (chatId !== null && Option.isNone(chat)) return;
 
   if (chatId !== null && Option.isSome(chat)) {
-    yield* editManagerChatMessage(heard.userId, {
+    yield* editManagerChatMessage(yield* memberDb(heard.userId), {
       agentId: heard.agentId,
       messageId: chatId,
       text: chat.value.words,

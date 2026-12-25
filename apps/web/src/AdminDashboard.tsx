@@ -1,4 +1,5 @@
 import type { AdminMetricsWindow } from "@repo/features/admin-wire";
+import { forgetTabStores } from "@repo/host/web-store";
 import type { AdminFixture } from "@repo/panel/admin/admin-fixture";
 import { useAdminSignOut } from "@repo/panel/admin/admin-queries";
 import { AdminViews } from "@repo/panel/admin/admin-views";
@@ -16,7 +17,6 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { SignInCard } from "./admin/chrome/gate-cards";
 import { WebAdminDoors } from "./admin/web-admin-doors";
-import { forgetTabStores } from "./app/web-local-store";
 import { authClient } from "./auth-client";
 
 export function AdminDashboard({

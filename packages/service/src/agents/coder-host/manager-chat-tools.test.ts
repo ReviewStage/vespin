@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -82,7 +83,7 @@ const written = (
   inReplyTo: string | null = null,
 ) =>
   Effect.gen(function* () {
-    const outcome = yield* writeManagerChatMessage(manager.userId, {
+    const outcome = yield* writeManagerChatMessage(yield* memberDb(manager.userId), {
       agentId: manager.id,
       id,
       clientKey: randomUUID(),
@@ -160,7 +161,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         )
         .where(eq(agentTable.id, manager.id));
 
-      const message = yield* readManagerChatMessage(owner, manager.id, "a1b2c3d4");
+      const message = yield* readManagerChatMessage(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
       assert.deepEqual(
         {
@@ -185,7 +186,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
       yield* written(manager, "0f0f0f0f", { person: owner });
 
       const answer = yield* edited(manager, "0f0f0f0f");
-      const message = yield* readManagerChatMessage(owner, manager.id, "0f0f0f0f");
+      const message = yield* readManagerChatMessage(yield* memberDb(owner), manager.id, "0f0f0f0f");
 
       assert.equal(answer.status, ACTION_RESULT_STATUS.REJECTED);
       assert.deepEqual(
@@ -225,7 +226,12 @@ it.layer(getTestDB())("chat_edit", (it) => {
           .where(eq(inboxMessage.id, asking?.id ?? ""));
 
         const onceAnswered = yield* edited(manager, "a1a1a1a1", undefined, "Shipping it");
-        const message = yield* readManagerChatMessage(owner, manager.id, "a1a1a1a1");
+
+        const message = yield* readManagerChatMessage(
+          yield* memberDb(owner),
+          manager.id,
+          "a1a1a1a1",
+        );
 
         const [stood] = yield* db
           .select({ ask: inboxMessage.ask })
@@ -275,8 +281,9 @@ it.layer(getTestDB())("chat_edit", (it) => {
       const spoken = yield* edited(manager, spokenId);
 
       const words = yield* Effect.forEach(["b2b2b2b2", spokenId], (id) =>
-        Effect.map(readManagerChatMessage(owner, manager.id, id), (message) =>
-          Option.map(message, (each) => each.text),
+        Effect.map(
+          Effect.flatMap(memberDb(owner), (db) => readManagerChatMessage(db, manager.id, id)),
+          (message) => Option.map(message, (each) => each.text),
         ),
       );
 
@@ -568,7 +575,7 @@ it.layer(getTestDB())("chat_read_thread", (it) => {
         const { manager } = yield* openChat;
         const video = randomUUID();
 
-        const outcome = yield* writeManagerChatMessage(manager.userId, {
+        const outcome = yield* writeManagerChatMessage(yield* memberDb(manager.userId), {
           agentId: manager.id,
           id: "c7208bf1",
           clientKey: randomUUID(),

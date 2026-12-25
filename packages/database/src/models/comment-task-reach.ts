@@ -1,33 +1,28 @@
+import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { MemberDatabaseSchema } from "../core/member-database.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { task } from "../schemas/task.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { reachableTask } from "./workspace-store.js";
 
 export const lockOpenDescriptionText = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.String }),
   Result: Schema.Struct({ text: Schema.String, organizationId: Schema.String }),
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
-        .select({ text: task.description, organizationId: task.organizationId })
-        .from(task)
-        .where(reachableTask(userId, taskId))
-        .for("update"),
-    ),
+  execute: ({ db, taskId }) =>
+    db
+      .selectTasks(
+        { text: task.description, organizationId: task.organizationId },
+        eq(task.id, taskId),
+      )
+      .for("update"),
 });
 
 export const findReachableTask = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String, organizationId: Schema.String }),
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: task.id, organizationId: task.organizationId })
-        .from(task)
-        .where(reachableTask(userId, taskId)),
-    ),
+  execute: ({ db, taskId }) =>
+    db.selectTasks({ id: task.id, organizationId: task.organizationId }, eq(task.id, taskId)),
 });
 
 export const REACH = {
@@ -38,19 +33,19 @@ export const REACH = {
 export type Reach = (typeof REACH)[keyof typeof REACH];
 
 export function taskReached(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   reach: Reach,
 ): TaskStoreEffect<Option.Option<string>> {
   if (reach === REACH.WRITE) {
     return Effect.map(
-      lockOpenDescriptionText({ userId, taskId }),
+      lockOpenDescriptionText({ db, taskId }),
       Option.map((row) => row.organizationId),
     );
   }
 
   return Effect.map(
-    findReachableTask({ userId, taskId }),
+    findReachableTask({ db, taskId }),
     Option.map((row) => row.organizationId),
   );
 }

@@ -1,3 +1,4 @@
+import { orderedLiveParts } from "@repo/features/live-read";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import type {
   TasksWorkspaceInvitationCancelParams,
@@ -9,9 +10,9 @@ import {
 } from "@repo/features/workspace-invitation-wire";
 import {
   nextInvitationExpiry,
+  pendingInvitationsOf,
   WORKSPACE_INVITATIONS_READ,
   type WorkspaceInvitationsLiveAnswer,
-  workspaceInvitationsOfLiveRows,
 } from "@repo/features/workspace-live";
 import {
   type EntityPool,
@@ -139,7 +140,7 @@ function followInvitations(
         const rows = { invitations: invitations.rows() };
 
         const pending = sendingMarked(
-          workspaceInvitationsOfLiveRows(rows, origin, now),
+          pendingInvitationsOf(orderedLiveParts(WORKSPACE_INVITATIONS_READ, rows), origin, now),
           rows.invitations,
         );
 

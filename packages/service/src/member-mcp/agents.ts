@@ -1,5 +1,4 @@
 import type { Agent } from "@repo/database/models/agent-store";
-import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-wire";
@@ -90,10 +89,10 @@ import {
   type WireRecord,
   wireUuidSchema,
 } from "../core.js";
-import { agentWorkspace } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import { postMemberChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";
@@ -107,6 +106,7 @@ import {
   removeManagerMemberAsMember,
   setManagerServersAsMember,
 } from "./manager-members.js";
+import { workspaceOfAgent } from "./member-scope.js";
 import { shownPicturesWords, transcriptWithin, withShownPictures } from "./shown-results.js";
 import {
   ACROSS_WORKSPACES_REFUSAL,
@@ -244,20 +244,17 @@ export const MEMBER_READ_AGENT_TOOL = memberMcpTool({
   input: ReadAgentInputSchema,
   annotations: READ_ONLY,
   run: (asked) =>
-    readAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) =>
-        Effect.flatMap(
-          runReadAgentStanding(call, asked.agentId, asked.includeInstructions === true),
-          (answer) =>
-            withShownPictures(
-              call,
-              asked.agentId,
-              asked.includePictures === false ? undefined : {},
-              answer,
-            ),
-        ),
+    readAsMember(workspaceOfAgent(asked.agentId), AGENT_TOOL_REFUSAL.NO_AGENT, (call) =>
+      Effect.flatMap(
+        runReadAgentStanding(call, asked.agentId, asked.includeInstructions === true),
+        (answer) =>
+          withShownPictures(
+            call,
+            asked.agentId,
+            asked.includePictures === false ? undefined : {},
+            answer,
+          ),
+      ),
     ),
 });
 
@@ -267,10 +264,8 @@ export const READ_AGENT_CHANGES_TOOL = memberMcpTool({
   input: READ_AGENT_CHANGES_INPUT,
   annotations: READ_ONLY,
   run: (asked) =>
-    readAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runReadAgentChanges(call, asked),
+    readAsMember(workspaceOfAgent(asked.agentId), AGENT_TOOL_REFUSAL.NO_AGENT, (call) =>
+      runReadAgentChanges(call, asked),
     ),
 });
 
@@ -289,13 +284,10 @@ export const READ_AGENT_TRANSCRIPT_TOOL = memberMcpTool({
   input: READ_AGENT_TRANSCRIPT_INPUT,
   annotations: READ_ONLY,
   run: (asked) =>
-    readAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) =>
-        Effect.flatMap(runReadAgentTranscript(call, asked), (answer) =>
-          withShownPictures(call, asked.agentId, transcriptWithin(answer, asked), answer),
-        ),
+    readAsMember(workspaceOfAgent(asked.agentId), AGENT_TOOL_REFUSAL.NO_AGENT, (call) =>
+      Effect.flatMap(runReadAgentTranscript(call, asked), (answer) =>
+        withShownPictures(call, asked.agentId, transcriptWithin(answer, asked), answer),
+      ),
     ),
 });
 
@@ -336,10 +328,8 @@ export const WAIT_FOR_AGENT_TOOL = memberMcpTool({
   input: WaitForAgentInputSchema,
   annotations: READ_ONLY,
   run: (asked) =>
-    readAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runWaitForAgent(call, asked),
+    readAsMember(workspaceOfAgent(asked.agentId), AGENT_TOOL_REFUSAL.NO_AGENT, (call) =>
+      runWaitForAgent(call, asked),
     ),
 });
 
@@ -389,10 +379,8 @@ export const READ_MANAGER_CHAT_TOOL = memberMcpTool({
   input: ReadManagerChatInputSchema,
   annotations: READ_ONLY,
   run: ({ agentId, ...asked }) =>
-    readAsMember(
-      (userId) => agentWorkspace(userId, { id: agentId }),
-      MEMBER_MANAGER_CHAT_REFUSAL.NO_MANAGER,
-      (call) => readManagerChatOfMember(callerUserId(call.caller), agentId, asked),
+    readAsMember(workspaceOfAgent(agentId), MEMBER_MANAGER_CHAT_REFUSAL.NO_MANAGER, (call) =>
+      readManagerChatOfMember(callerUserId(call.caller), agentId, asked),
     ),
 });
 
@@ -808,10 +796,8 @@ export const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
   input: MessageAgentInputSchema,
   annotations: ADDITIVE,
   run: (asked) =>
-    writeAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      MESSAGE_AGENT_REFUSAL.NO_AGENT,
-      (call) => memberMessage(call, asked),
+    writeAsMember(workspaceOfAgent(asked.agentId), MESSAGE_AGENT_REFUSAL.NO_AGENT, (call) =>
+      memberMessage(call, asked),
     ),
 });
 
@@ -944,10 +930,8 @@ export const CHANGE_AGENT_QUEUE_TOOL = memberMcpTool({
   input: ChangeAgentQueueInputSchema,
   annotations: DESTRUCTIVE,
   run: (asked) =>
-    writeAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      MESSAGE_AGENT_REFUSAL.NO_AGENT,
-      (call) => memberQueueChange(call, asked),
+    writeAsMember(workspaceOfAgent(asked.agentId), MESSAGE_AGENT_REFUSAL.NO_AGENT, (call) =>
+      memberQueueChange(call, asked),
     ),
 });
 
@@ -964,10 +948,8 @@ export const MEMBER_STOP_AGENT_TOOL = memberMcpTool({
   input: AgentIdInputSchema,
   annotations: DESTRUCTIVE,
   run: (asked) =>
-    writeAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runStopAgent(call, asked),
+    writeAsMember(workspaceOfAgent(asked.agentId), AGENT_TOOL_REFUSAL.NO_AGENT, (call) =>
+      runStopAgent(call, asked),
     ),
 });
 
@@ -1040,17 +1022,13 @@ export const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
       return Effect.succeed(agentToolRejected(UPDATE_AGENT_ARCHIVE_REFUSAL.REASON_ALONE));
     }
 
-    return writeAsMember(
-      (userId) => agentWorkspace(userId, { id: agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => {
-        if (archived === undefined) return runUpdateAgent(call, asked);
+    return writeAsMember(workspaceOfAgent(agentId), AGENT_TOOL_REFUSAL.NO_AGENT, (call) => {
+      if (archived === undefined) return runUpdateAgent(call, asked);
 
-        return archived
-          ? runArchiveAgent(call, reason === undefined ? { agentId } : { agentId, reason })
-          : runUnarchiveAgent(call, { agentId });
-      },
-    );
+      return archived
+        ? runArchiveAgent(call, reason === undefined ? { agentId } : { agentId, reason })
+        : runUnarchiveAgent(call, { agentId });
+    });
   },
 });
 

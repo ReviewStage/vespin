@@ -1,4 +1,6 @@
 import { createMcpHandler, originValidationResponse } from "@modelcontextprotocol/server";
+import { Database } from "@repo/database/core/query";
+import { scopedDb } from "@repo/database/core/scoped-db";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import type { WorkspaceExperiment } from "@repo/settings";
 import { HTTP_METHOD, isRecord, Viewer } from "@repo/wire";
@@ -193,10 +195,13 @@ const mcpEndpoint = /* @__PURE__ */ Effect.fn("web/memberMcpEndpoint")(function*
 
   if (Result.isFailure(admitted)) return HttpServerResponse.raw(admitted.failure);
 
+  const viewer = Viewer.cases.Member.make({ userId: admitted.success.userId });
+
   const member: AdmittedMemberValues = {
     ...admitted.success,
     baseURL: auth.baseURL,
-    viewer: Viewer.cases.Member.make({ userId: admitted.success.userId }),
+    viewer,
+    db: scopedDb(yield* Database).forMember(viewer.userId),
   };
 
   const renamed = yield* renamedToolAnswer(request);

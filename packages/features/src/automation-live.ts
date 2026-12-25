@@ -275,44 +275,41 @@ export function withWebhookUrl(
   return { ...automation, webhookUrl: `${serviceBaseUrl}${automationWebhookPath(automation.id)}` };
 }
 
-export function automationsOfLiveRows(
-  rows: AutomationsLiveRows,
+export function automationSummaryOf(
+  row: AutomationsLiveRows["automations"][number],
   now: number,
-  serviceBaseUrl: string,
-): readonly AutomationSummary[] {
-  return orderedLiveRows(AUTOMATIONS_READ.parts.automations, rows.automations).map((row) =>
-    withWebhookUrl(serviceBaseUrl, {
-      id: row.id,
-      taskId: row.taskId,
-      taskName: row.taskName,
-      ...(row.organizationId === null ? undefined : { workspaceId: row.organizationId }),
-      name: row.name,
-      enabled: row.enabled,
-      pausedReason: null,
-      ...(row.pausedFor === undefined ? undefined : { pausedFor: row.pausedFor }),
-      trigger: row.trigger,
-      action: row.action,
-      ...(row.guards === undefined ? undefined : { guards: row.guards }),
-      nextRunAt: row.nextRunAt,
-      lastRun: lastRunOf(row, now),
-      createdAt: row.createdAt,
-      ...(row.updatedAt === undefined ? undefined : { updatedAt: row.updatedAt }),
-      scope: row.scope,
-      repositories:
-        row.repositories.length === 0 && row.taskRepository !== null
-          ? [row.taskRepository]
-          : row.repositories,
-      target:
-        row.targetKind === AUTOMATION_TARGET.SAME_AGENT
-          ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: row.targetAgentId }
-          : { kind: AUTOMATION_TARGET.NEW_AGENT },
-      archiveSuccessful: row.archiveSuccessful,
-      preset: row.preset,
-      runsOn: storedRunsOn(row) ?? null,
-      mine: row.mine,
-      creatorId: row.userId,
-    }),
-  );
+): AutomationSummary {
+  return {
+    id: row.id,
+    taskId: row.taskId,
+    taskName: row.taskName,
+    ...(row.organizationId === null ? undefined : { workspaceId: row.organizationId }),
+    name: row.name,
+    enabled: row.enabled,
+    pausedReason: null,
+    ...(row.pausedFor === undefined ? undefined : { pausedFor: row.pausedFor }),
+    trigger: row.trigger,
+    action: row.action,
+    ...(row.guards === undefined ? undefined : { guards: row.guards }),
+    nextRunAt: row.nextRunAt,
+    lastRun: lastRunOf(row, now),
+    createdAt: row.createdAt,
+    ...(row.updatedAt === undefined ? undefined : { updatedAt: row.updatedAt }),
+    scope: row.scope,
+    repositories:
+      row.repositories.length === 0 && row.taskRepository !== null
+        ? [row.taskRepository]
+        : row.repositories,
+    target:
+      row.targetKind === AUTOMATION_TARGET.SAME_AGENT
+        ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: row.targetAgentId }
+        : { kind: AUTOMATION_TARGET.NEW_AGENT },
+    archiveSuccessful: row.archiveSuccessful,
+    preset: row.preset,
+    runsOn: storedRunsOn(row) ?? null,
+    mine: row.mine,
+    creatorId: row.userId,
+  };
 }
 
 function runSummaryOf(

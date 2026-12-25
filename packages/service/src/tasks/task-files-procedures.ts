@@ -1,5 +1,5 @@
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
-import { listPages, readPageById, readPageVersion } from "@repo/database/models/task-pages";
+import { readPageById, readPageVersion } from "@repo/database/models/task-pages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import {
   DESCRIPTION_ATTACHMENT_REFUSAL,
@@ -24,6 +24,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { taskPagesServed } from "../live/reads/pages.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { pageFrameAnswer, pageVersionOf } from "../pages/page-frame.js";
 import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
@@ -88,7 +89,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       const window = yield* fileWindowOf(input);
 
       return yield* found(
-        yield* hostedStoreOrUnavailable(readTaskFile(context.userId, taskId, window)),
+        yield* hostedStoreOrUnavailable(readTaskFile(context.db, taskId, window)),
       );
     }),
     tree: taskFiles.tree.effect(function* ({ input, context }) {
@@ -96,7 +97,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       const folder = yield* folderOf(input);
 
       return yield* found(
-        yield* hostedStoreOrUnavailable(readTaskTree(context.userId, taskId, folder)),
+        yield* hostedStoreOrUnavailable(readTaskTree(context.db, taskId, folder)),
       );
     }),
     skills: taskFiles.skills.effect(function* ({ input, context }) {
@@ -104,7 +105,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
 
       return yield* found(
         yield* hostedStoreOrUnavailable(
-          readTaskSkills(context.userId, taskId, input.installed !== undefined),
+          readTaskSkills(context.db, taskId, input.installed !== undefined),
         ),
       );
     }),
@@ -115,7 +116,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       if (picture === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
       const kept = yield* hostedStoreOrUnavailable(
-        keepDescriptionFileBytes(context.userId, taskId, picture),
+        keepDescriptionFileBytes(context.db, taskId, picture),
       );
 
       switch (kept.status) {
@@ -123,7 +124,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
           yield* recordServerEventIn(
             SERVER_EVENT.AGENT_TOOL_OPEN,
             context.userId,
-            readTaskWorkspace(context.userId, taskId),
+            readTaskWorkspace(context.db, taskId),
             { tool: SERVER_AGENT_TOOL.ADD_TO_DESCRIPTION },
           );
 
@@ -138,11 +139,9 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       }
     }),
     pages: taskFiles.pages.effect(function* ({ input, context }) {
-      const taskId = yield* pathUuid(input.id);
+      const asked = { userId: context.userId, input: yield* pathUuid(input.id) };
 
-      return {
-        pages: yield* hostedStoreOrUnavailable(listPages(context.userId, taskPageOwner(taskId))),
-      };
+      return { pages: yield* hostedStoreOrUnavailable(taskPagesServed.read(asked)) };
     }),
     page: taskFiles.page.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
@@ -150,7 +149,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       const version = yield* pageVersionOf(input.version);
 
       const page = yield* hostedStoreOrUnavailable(
-        readPageVersion(context.userId, taskPageOwner(taskId), pageId, version),
+        readPageVersion(context.db, taskPageOwner(taskId), pageId, version),
       );
 
       return { page: yield* found(page) };
@@ -159,7 +158,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       const taskId = yield* pathUuid(input.id);
       const pageId = yield* pathUuid(input.page);
 
-      const read = yield* hostedStoreOrUnavailable(readPageById(context.userId, pageId, undefined));
+      const read = yield* hostedStoreOrUnavailable(readPageById(context.db, pageId, undefined));
       const onTask = Option.filter(read, (each) => each.taskId === taskId);
 
       return { page: (yield* found(onTask)).page };
@@ -170,7 +169,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       const version = yield* pageVersionOf(input.version);
       const owner = taskPageOwner(taskId);
 
-      return yield* pageFrameAnswer(context.request, context.userId, owner, pageId, version);
+      return yield* pageFrameAnswer(context.request, context.db, owner, pageId, version);
     }),
   };
 }

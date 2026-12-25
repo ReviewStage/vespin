@@ -15,12 +15,17 @@ import {
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
-import { updateTask } from "@repo/database/models/task-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { workspacePreference } from "@repo/database/schemas";
 import { organization, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, startTask, takeChatLine } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  startTask,
+  takeChatLine,
+  updateTask,
+} from "@repo/database/testing";
 import { AGENT_AUTHOR, AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { ACTION_RESULT_STATUS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";

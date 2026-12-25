@@ -17,10 +17,10 @@ import {
   openAccount,
   openAgentOnOwnTask,
   openWorkspace,
+  updateTask,
 } from "../../testing/index.js";
 import { homeWorkspaceOf } from "../home-workspace.js";
 import { listProviderKeyRows, saveProviderKey } from "../provider-key-store.js";
-import { updateTask } from "../task-store.js";
 
 const MIGRATION = "20261223040159_workspace_provider_keys";
 

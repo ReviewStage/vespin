@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -562,8 +563,8 @@ const runTaskOf = Effect.fnUntraced(function* (
   const id = calledId(userId, run.id);
 
   const named = Effect.gen(function* () {
-    if (Option.isNone(yield* readTask(userId, id))) {
-      const made = yield* createTaskOnce(userId, {
+    if (Option.isNone(yield* readTask(yield* memberDb(userId), id))) {
+      const made = yield* createTaskOnce(yield* memberDb(userId), {
         id,
         organizationId: automation.organizationId,
         name,
