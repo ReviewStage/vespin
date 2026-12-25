@@ -2158,8 +2158,14 @@ function EditorForm({
   const slackConnecting =
     slack?.connected === false && connectsSlack ? slack.connecting : undefined;
 
-  const asksForSlack =
-    choice === TRIGGER_CHOICE.SLACK && slack?.connected === false && !connectsSlack;
+  const slackMissing =
+    choice !== TRIGGER_CHOICE.SLACK || slack?.connected !== false
+      ? undefined
+      : !connectsSlack
+        ? SLACK_WORDS.ASK_TO_CONNECT
+        : slackConnecting?.refusal === undefined
+          ? SLACK_WORDS.NOT_CONNECTED
+          : undefined;
 
   const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
     ...trigger,
@@ -2221,11 +2227,11 @@ function EditorForm({
           width={CHIP_WIDTH.MIN_FIELD}
           label="Type"
           detail={
-            asksForSlack ? (
+            slackMissing === undefined ? undefined : (
               <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.DANGER}>
-                {SLACK_WORDS.ASK_TO_CONNECT}
+                {slackMissing}
               </Text>
-            ) : undefined
+            )
           }
           value={choice}
           options={triggers}

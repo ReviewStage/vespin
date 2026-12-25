@@ -994,7 +994,7 @@ function EditorForm({
     !slack || slackBot !== false
       ? undefined
       : connectsSlack
-        ? slackRefusal
+        ? (slackRefusal ?? SLACK_WORDS.NOT_CONNECTED)
         : SLACK_WORDS.ASK_TO_CONNECT;
 
   const connectSlack = () => {

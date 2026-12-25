@@ -473,6 +473,7 @@ test("picking Slack while the workspace hasn't connected it starts the install, 
   act(() => slackOption()?.click());
   await settle();
   expect(world.slackInstalls).toEqual([WORKSPACE.id]);
+  expect(page.textContent).toContain("Slack isn't connected.");
 
   pick(page, "Type", "Slack");
   await settle();
@@ -481,6 +482,7 @@ test("picking Slack while the workspace hasn't connected it starts the install, 
   world.slackChannels = [];
   act(() => layIntegrations(WORKSPACE.id));
   await settle();
+  expect(page.textContent).not.toContain("Slack isn't connected.");
 
   act(() => button("Type: Slack").click());
   expect(slackOption()?.textContent).toBe("Slack");

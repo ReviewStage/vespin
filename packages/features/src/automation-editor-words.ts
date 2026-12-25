@@ -299,6 +299,7 @@ export const LINEAR_WORDS = {
 
 export const SLACK_WORDS = {
   CONNECT: "Connect",
+  NOT_CONNECTED: "Slack isn't connected.",
   ASK_TO_CONNECT: "An owner or admin needs to connect Slack to this workspace.",
   CHANNELS: "Channels",
   CHANNELS_DETAIL:
