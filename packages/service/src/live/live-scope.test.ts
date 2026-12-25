@@ -88,12 +88,14 @@ function handWrittenPages(userId: string, taskId: string, narrowed?: SQL) {
     .from(taskPageVersion)
     .where(
       and(
-        eq(taskPageVersion.taskId, taskId),
         pageReadableBy(userId),
-        exists(
-          queryBuilder.select({ one: sql`1` }).from(task).where(reachableTask(userId, taskId)),
+        and(
+          eq(taskPageVersion.taskId, taskId),
+          exists(
+            queryBuilder.select({ one: sql`1` }).from(task).where(reachableTask(userId, taskId)),
+          ),
+          narrowed,
         ),
-        narrowed,
       ),
     )
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))

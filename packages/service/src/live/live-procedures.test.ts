@@ -277,11 +277,13 @@ import {
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
+import { listAgentFollowersAsked } from "../agents/agent-following.js";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
 import { startThreadSuggestion } from "../agents/coder-host/suggestion.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import {
   closeInboxItemAsMember,
   markInboxItemRead,
@@ -1417,6 +1419,13 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           },
           { owner: [dana], followers: [{ userId: ben, machines: true }] },
         );
+        assert.deepEqual(yield* listAgentFollowersAsked(ben, manager), {
+          agentId: manager,
+          followers: [
+            { userId: dana, owner: true, machines: true },
+            { userId: ben, owner: false, machines: true },
+          ],
+        });
 
         for (const refused of [
           { bearer: eli, taskId: manager, path },
@@ -1426,7 +1435,16 @@ it.layer(getTestDB())("a task's live reads", (it) => {
             status: HOSTED_HTTP_STATUS.NOT_FOUND,
             body: { error: HOSTED_API_ERROR.NOT_FOUND },
           });
+          assert.deepEqual(
+            yield* Effect.flip(listAgentFollowersAsked(refused.bearer, refused.taskId)),
+            HOSTED_REFUSAL.NOT_FOUND,
+          );
         }
+
+        yield* leaveWorkspace(workspaceId, ben);
+        assert.deepEqual((yield* listAgentFollowersAsked(dana, manager)).followers, [
+          { userId: dana, owner: true, machines: true },
+        ]);
       }),
   );
 });

@@ -1,14 +1,16 @@
 import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { pageReadableBy } from "@repo/database/models/workspace-store";
+import type { ScopedQueries } from "@repo/database/core/scoped-db";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
 import { taskPageVersionSync } from "@repo/database/sync/tables";
-import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { AGENT_PAGES_READ, pageLineOf, TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { Viewer } from "@repo/wire";
 import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
-import { LIVE_SCOPE } from "../live-scope.js";
+import { liveRowsStatement } from "../live-read-binding.js";
+import { LIVE_SCOPE, type LiveRowScope } from "../live-scope.js";
+import { type ServeArgs, serveRows } from "../serve.js";
 
 const NEWEST_COLUMNS = {
   pageId: taskPageVersion.pageId,
@@ -18,37 +20,16 @@ const NEWEST_COLUMNS = {
   shownBy: taskPageVersion.shownBy,
 };
 
-function taskPagesNewest(userId: string, taskId: string, reached: SQL, narrowed?: SQL) {
-  return queryBuilder
-    .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
-    .from(taskPageVersion)
-    .where(and(eq(taskPageVersion.taskId, taskId), pageReadableBy(userId), reached, narrowed))
+function pagesStatement(db: ScopedQueries, ordered: boolean, ...listed: readonly SQL[]) {
+  const newest = db
+    .selectNewestPages(NEWEST_COLUMNS, and(...listed))
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
     .as("newest");
-}
 
-function agentPagesNewest(userId: string, agentId: string, reached: SQL, narrowed?: SQL) {
-  return queryBuilder
-    .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
-    .from(taskPageVersion)
-    .where(
-      and(
-        isNull(taskPageVersion.taskId),
-        eq(taskPageVersion.agentId, agentId),
-        pageReadableBy(userId),
-        reached,
-        narrowed,
-      ),
-    )
-    .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
-    .as("newest");
-}
-
-function newestPages(newest: ReturnType<typeof taskPagesNewest>) {
   return liveRowsStatement(
     TASK_PAGES_READ.parts.pages,
     {
-      ordered: false,
+      ordered,
       columns: {
         id: newest.pageId,
         title: newest.title,
@@ -70,40 +51,56 @@ export function movedPages(moved: SyncMoved): SQL {
   return sql`${taskPageVersion.pageId} in (${versions})`;
 }
 
-export const taskPagesRead = bindLiveRead(TASK_PAGES_READ, {
-  scope: { of: LIVE_SCOPE.TASK, id: "id" },
-  reads: [taskPageVersionSync],
-  topics: ({ userId, id }) => [
-    [TOPIC.TASK, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
-  statements: ({ userId, id }, reached) => ({
-    pages: newestPages(taskPagesNewest(userId, id, reached)),
-  }),
-  delta: {
-    anyTopic: [],
-    own: {},
-    statements: ({ userId, id }, moved, reached) => ({
-      pages: newestPages(taskPagesNewest(userId, id, reached, movedPages(moved))),
-    }),
-  },
-});
+function pagesSelect(ofHome: (id: string) => readonly SQL[], home: LiveRowScope) {
+  return (db: ScopedQueries, { userId, input: id, moved }: ServeArgs<string>) =>
+    (ordered: boolean) => ({
+      pages: pagesStatement(
+        db,
+        ordered,
+        ...ofHome(id),
+        ...(ordered ? [] : [home.reached(Viewer.cases.Member.make({ userId }), id)]),
+        ...(moved === undefined ? [] : [movedPages(moved)]),
+      ),
+    });
+}
 
-export const agentPagesRead = bindLiveRead(AGENT_PAGES_READ, {
-  scope: { of: LIVE_SCOPE.AGENT, id: "id" },
-  reads: [taskPageVersionSync],
-  topics: ({ userId, id }) => [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
-  statements: ({ userId, id }, reached) => ({
-    pages: newestPages(agentPagesNewest(userId, id, reached)),
-  }),
-  delta: {
-    anyTopic: [],
-    own: {},
-    statements: ({ userId, id }, moved, reached) => ({
-      pages: newestPages(agentPagesNewest(userId, id, reached, movedPages(moved))),
-    }),
+const pagesAnswer = ({ pages }: typeof TASK_PAGES_READ.rows.Type) => pages.map(pageLineOf);
+
+export const taskPagesServed = serveRows(
+  TASK_PAGES_READ,
+  pagesSelect((id) => [eq(taskPageVersion.taskId, id)], LIVE_SCOPE.TASK),
+  {
+    scope: { of: LIVE_SCOPE.TASK, id: "id" },
+    reads: [taskPageVersionSync],
+    topics: ({ userId, id }) => [
+      [TOPIC.TASK, id],
+      [TOPIC.ACCOUNT, userId],
+    ],
+    delta: { anyTopic: [], own: {} },
+    input: ({ id }) => id,
+    answer: pagesAnswer,
   },
-});
+);
+
+export const taskPagesRead = taskPagesServed.live;
+
+export const agentPagesServed = serveRows(
+  AGENT_PAGES_READ,
+  pagesSelect(
+    (id) => [isNull(taskPageVersion.taskId), eq(taskPageVersion.agentId, id)],
+    LIVE_SCOPE.AGENT,
+  ),
+  {
+    scope: { of: LIVE_SCOPE.AGENT, id: "id" },
+    reads: [taskPageVersionSync],
+    topics: ({ userId, id }) => [
+      [TOPIC.AGENT, id],
+      [TOPIC.ACCOUNT, userId],
+    ],
+    delta: { anyTopic: [], own: {} },
+    input: ({ id }) => id,
+    answer: pagesAnswer,
+  },
+);
+
+export const agentPagesRead = agentPagesServed.live;
