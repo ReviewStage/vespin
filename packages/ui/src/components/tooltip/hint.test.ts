@@ -136,3 +136,66 @@ test("a pointer moving to a neighbor swaps the hint at once, without either one 
   expect(pills().map((pill) => pill.textContent)).toEqual(["Settings"]);
   expect(pills()[0]?.hasAttribute("data-instant")).toBe(true);
 });
+
+test("moving the pointer onto a tooltip pill keeps it open and sets dir=auto on its label", () => {
+  mount(
+    createElement(Tooltip, {
+      label: "New task",
+      children: createElement(IconButton, { icon: null, label: "Open" }),
+    }),
+  );
+  const control = onlyButton();
+  const pill = hover(control);
+
+  expect(pill.classList.contains("pointer-events-none")).toBe(false);
+  expect(pill.querySelector("span[dir='auto']")?.textContent).toBe("New task");
+
+  act(() => {
+    control.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: pill }));
+    pill.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: control }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(MOTION_DELAY_MS.SETTLE * 2);
+  });
+
+  expect(pills().map((each) => each.textContent)).toEqual(["New task"]);
+
+  act(() => {
+    pill.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: null }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(MOTION_DELAY_MS.SETTLE);
+  });
+
+  expect(pills()).toEqual([]);
+});
+
+test("Escape closes an open tooltip without reaching an outer dialog listener", () => {
+  mount(
+    createElement(Tooltip, {
+      label: "New task",
+      children: createElement(IconButton, { icon: null, label: "Open" }),
+    }),
+  );
+  const control = onlyButton();
+  hover(control);
+
+  const outerEscapes: KeyboardEvent[] = [];
+  const onOuter = (event: KeyboardEvent) => outerEscapes.push(event);
+  document.addEventListener("keydown", onOuter);
+
+  const escapeKey = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    control.dispatchEvent(escapeKey);
+  });
+
+  document.removeEventListener("keydown", onOuter);
+
+  expect(escapeKey.defaultPrevented).toBe(true);
+  expect(outerEscapes).toEqual([]);
+  expect(pills()).toEqual([]);
+});
