@@ -26,7 +26,7 @@ import { leftBehindRecorded } from "./sandbox-left-behind.js";
 
 const POOL_SIZE_CONFIG = "SANDBOX_POOL_SIZE";
 
-const PRODUCTION_POOL_SIZE = 1;
+const PRODUCTION_POOL_SIZE = 5;
 
 const POOL_LABEL = "sandbox-pool-";
 
