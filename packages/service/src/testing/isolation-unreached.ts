@@ -21,6 +21,11 @@ const REFUSED_TO_ITS_OWNER = {
     "memberTools.install_skill",
     "memberTools.preview_skill_install",
     "memberTools.send_feedback",
+    "agentTools.list_slack_channels",
+    "agentTools.react_slack",
+    "agentTools.read_slack",
+    "agentTools.send_feedback",
+    "agentTools.send_slack_message",
     "workspaceLinear.install",
     "workspaceSentry.install",
     "workspaceSlackBot.channel",
@@ -42,10 +47,14 @@ const REFUSED_TO_ITS_OWNER = {
     "memberTools.agent_pull_request_action",
     "memberTools.mark_pull_request_files_viewed",
     "memberTools.read_pull_request",
+    "agentTools.open_pull_request",
+    "agentTools.post_pull_request_evidence",
   ],
   ASKS_FOR_A_FILE_GITHUB_LACKS: [
     "memberTools.list_repository_folder",
     "memberTools.read_repository_file",
+    "agentTools.show_media",
+    "agentTools.start_agent",
   ],
   NEEDS_A_RUNNING_SANDBOX: [
     "agentBrowserTabs.agentOpen",
@@ -58,10 +67,14 @@ const REFUSED_TO_ITS_OWNER = {
     "agents.runAction",
     "agents.runActionOutput",
     "agents.stopRunAction",
-    "inbox.handOff",
     "memberTools.open_agent_browser_tab",
     "memberTools.run_action",
     "memberTools.stop_run_action",
+    "agentTools.browser",
+    "agentTools.computer",
+    "agentTools.message_agent",
+    "agentTools.run_on_mac",
+    "agentTools.show_page",
   ],
   NEEDS_A_ROW_NO_TENANT_HOLDS: [
     "agentFollowers.setMachines",
@@ -81,9 +94,12 @@ const REFUSED_TO_ITS_OWNER = {
     "memberTools.acknowledge_thread",
     "memberTools.comment_on_description",
     "memberTools.rewind_agent",
+    "agentTools.chat_edit",
+    "agentTools.look_at_picture",
+    "agentTools.react_to_agent",
   ],
 } as const;
 
 export const UNREACHED: ReadonlySet<string> = new Set(Object.values(REFUSED_TO_ITS_OWNER).flat());
 
-export const MOST_UNREACHED = 71;
+export const MOST_UNREACHED = 87;

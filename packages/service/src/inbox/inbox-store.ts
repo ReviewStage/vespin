@@ -6,6 +6,7 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { itemScope as itemReachedBy } from "@repo/database/core/scope";
 import { CURRENT_TXID } from "@repo/database/core/txid";
 import { AGENT_SHOWN_NAME, containing } from "@repo/database/models/agent-store";
 import { deletingAttachments } from "@repo/database/models/attachment-blob-tombstones";
@@ -37,8 +38,6 @@ import {
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
 import {
-  AGENT_ITSELF_IS_PRIVATE,
-  AGENT_PRIVATE_MANAGER_ID,
   agentReachableBy,
   agentReadableBy,
   agentVisibleTo,
@@ -46,8 +45,6 @@ import {
   isWorkspaceMember,
   itemReachableBy,
   itemVisibleTo,
-  TASK_IS_PRIVATE,
-  TASK_PRIVATE_MANAGER_ID,
   taskReachableBy,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
@@ -154,7 +151,7 @@ import {
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
 import { withVia, writeViaRowFields } from "@repo/features/write-via";
-import { isUuid } from "@repo/wire";
+import { isUuid, Viewer } from "@repo/wire";
 import {
   and,
   asc,
@@ -181,7 +178,7 @@ import {
 import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
+import type { AgentViewer } from "../agents/answer-reach.js";
 import { causeOfThread, linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
 import { viaClientOf } from "../auth/caller-connection.js";
 import {
@@ -1365,85 +1362,34 @@ const INBOX_SCOPE = {
   WORKSPACE: "workspace",
 } as const;
 
-const PostersSchema = Schema.Struct({
-  ownAgentId: Schema.String,
-  ownTaskId: Schema.NullOr(Schema.String),
-  scope: Schema.UndefinedOr(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
-  soleReader: Schema.UndefinedOr(Schema.String),
-  seesPrivate: Schema.Boolean,
-  onPrivateSide: Schema.Boolean,
-  privateManagerId: Schema.NullOr(Schema.String),
-});
-
 const ScopeSchema = Schema.Struct({
   userId: Schema.String,
   scope: Schema.Literals(Object.values(INBOX_SCOPE)),
   id: Schema.String,
   workspaceId: Schema.optionalKey(Schema.String),
-  posters: Schema.optionalKey(PostersSchema),
+  viewer: Schema.optionalKey(Viewer.cases.Agent),
 });
 
 type InboxScope = typeof ScopeSchema.Type;
-
-function taskWithin(posters: AnswerReach, taskId: SQLWrapper) {
-  const admitted = queryBuilder
-    .select({ one: task.id })
-    .from(task)
-    .where(
-      and(
-        eq(task.id, taskId),
-        answersWhere(posters, {
-          kind: REACHED_ROW.TASK,
-          id: task.id,
-          githubAccess: task.githubAccess,
-          ownerId: task.userId,
-          repository: task.repository,
-          isPrivate: TASK_IS_PRIVATE,
-          privateManagerId: TASK_PRIVATE_MANAGER_ID,
-        }),
-      ),
-    );
-
-  return or(isNull(taskId), exists(admitted));
-}
-
-function postedBy(posters: AnswerReach): SQL {
-  const poster = answersWhere(posters, {
-    kind: REACHED_ROW.AGENT,
-    id: agentTable.id,
-    githubAccess: agentTable.githubAccess,
-    ownerId: agentTable.userId,
-    repository: agentTable.repository,
-    isPrivate: AGENT_ITSELF_IS_PRIVATE,
-    privateManagerId: AGENT_PRIVATE_MANAGER_ID,
-  });
-
-  const admitted = queryBuilder
-    .select({ one: agentTable.id })
-    .from(agentTable)
-    .where(
-      and(eq(agentTable.id, inboxItem.agentId), poster, taskWithin(posters, agentTable.taskId)),
-    );
-
-  return sql`(${exists(admitted)} and ${taskWithin(posters, inboxItem.taskId)})`;
-}
 
 function inScope(scope: InboxScope) {
   return and(
     scopeRows(scope),
     scope.workspaceId === undefined ? undefined : eq(inboxItem.organizationId, scope.workspaceId),
-    scope.posters === undefined ? undefined : postedBy(scope.posters),
   );
 }
 
 function scopeRows(scope: InboxScope) {
+  const seen =
+    scope.viewer === undefined ? itemVisibleTo(scope.userId) : itemReachedBy(scope.viewer);
+
   switch (scope.scope) {
     case INBOX_SCOPE.TASK:
-      return and(eq(inboxItem.taskId, scope.id), itemVisibleTo(scope.userId));
+      return and(eq(inboxItem.taskId, scope.id), seen);
     case INBOX_SCOPE.AGENT_OF_WORKSPACE:
-      return and(eq(inboxItem.agentId, scope.id), itemVisibleTo(scope.userId));
+      return and(eq(inboxItem.agentId, scope.id), seen);
     case INBOX_SCOPE.WORKSPACE:
-      return and(eq(inboxItem.organizationId, scope.id), itemVisibleTo(scope.userId));
+      return and(eq(inboxItem.organizationId, scope.id), seen);
     case INBOX_SCOPE.AGENT:
       return and(eq(inboxItem.agentId, scope.id), eq(inboxItem.userId, scope.userId));
   }
@@ -3799,11 +3745,7 @@ export function memberAgentInboxItemsOfKeys(
 }
 
 export function agentReachedInboxItems(
-  reader: {
-    readonly userId: string;
-    readonly workspaceId: string;
-    readonly posters: AnswerReach;
-  },
+  { viewer, workspaceId }: { readonly viewer: AgentViewer; readonly workspaceId: string },
   of: { readonly agentId: string } | { readonly taskId: string },
   standing?: InboxStatus,
 ): InboxStoreEffect<readonly InboxItem[]> {
@@ -3813,7 +3755,7 @@ export function agentReachedInboxItems(
       : { scope: INBOX_SCOPE.TASK, id: of.taskId };
 
   return scopeItems(
-    { userId: reader.userId, workspaceId: reader.workspaceId, posters: reader.posters, ...named },
+    { userId: viewer.userId, workspaceId, viewer, ...named },
     INBOX_BOUNDS.MAX_SETTLED_TOLD,
     undefined,
     standing,

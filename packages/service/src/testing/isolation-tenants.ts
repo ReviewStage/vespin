@@ -19,6 +19,7 @@ import { turns } from "@repo/database/schemas/storage";
 import {
   DEVICE_LAYOUT,
   joinManager,
+  openChiefOfStaff,
   openPrivateManager,
   openTwoTenants,
   type TestTenant,
@@ -237,6 +238,7 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
     });
     const manager = yield* openPrivateManager(userId, workspaceId);
     yield* joinManager(manager.id, teammateId);
+    yield* openChiefOfStaff(userId, workspaceId);
     yield* registerPushDevice(userId, {
       token: Buffer.from(mark.padEnd(32)).toString("hex"),
       environment: PUSH_ENVIRONMENT.SANDBOX,

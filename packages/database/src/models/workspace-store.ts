@@ -732,7 +732,7 @@ const AGENT_TASK_IS_PRIVATE = exists(
     .where(and(eq(task.id, agentTable.taskId), TASK_IS_PRIVATE)),
 );
 
-export const AGENT_ITSELF_IS_PRIVATE = sql<boolean>`(${agentTable.visibility} <> ${VISIBILITY.PUBLIC} or ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
+const AGENT_ITSELF_IS_PRIVATE = sql<boolean>`(${agentTable.visibility} <> ${VISIBILITY.PUBLIC} or ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
 
 export const MANAGER_IS_PRIVATE = sql<boolean>`(${agentTable.kind} = ${AGENT_KIND.MANAGER} and ${agentTable.visibility} <> ${VISIBILITY.PUBLIC} and ${agentTable.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
 
