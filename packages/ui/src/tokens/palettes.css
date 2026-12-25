@@ -203,6 +203,13 @@
 }
 
 [data-ui-profile] {
+  --ui-color-skeleton: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.09));
+  --ui-color-skeleton-sheen: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.06));
+  --ui-color-shimmer-text: var(--ui-color-text-soft);
+  --ui-color-shimmer-text-glow: light-dark(var(--ui-color-surface), var(--ui-color-text));
+}
+
+[data-ui-profile] {
   --ui-color-selection: light-dark(#b3d7ff, #354c6a);
 }
 

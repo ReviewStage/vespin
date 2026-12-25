@@ -1,7 +1,5 @@
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
-import type { ReactNode } from "react";
-import { cssCustomProperties } from "../../css.js";
-import { SkeletonBlock } from "../../shadcn/skeleton.js";
+import type { CSSProperties, ReactNode } from "react";
 import { usePlaceholderDrawn } from "../placeholder-scope/placeholder-scope.js";
 import { useSettled } from "../spinner/settle-wait.js";
 
@@ -14,14 +12,20 @@ export const SKELETON_KIND = {
 
 export type SkeletonKind = (typeof SKELETON_KIND)[keyof typeof SKELETON_KIND];
 
-const KIND_CLASS: Record<SkeletonKind, string> = {
-  [SKELETON_KIND.LINE]:
-    "ui-skeleton w-[var(--ui-skeleton-width,100%)] h-skeleton-line my-skeleton-line-gap rounded-skeleton",
-  [SKELETON_KIND.CONTROL]:
-    "ui-skeleton w-[var(--ui-skeleton-width,100%)] h-control rounded-control",
-  [SKELETON_KIND.CIRCLE]:
-    "ui-skeleton w-[var(--ui-skeleton-width,var(--spacing-control))] aspect-square rounded-full",
-  [SKELETON_KIND.BLOCK]: "ui-skeleton size-full rounded-control",
+const KIND_STYLE: Record<SkeletonKind, CSSProperties> = {
+  [SKELETON_KIND.LINE]: { width: "100%" },
+  [SKELETON_KIND.CONTROL]: {
+    width: "100%",
+    height: "var(--ui-control-height)",
+    borderRadius: "var(--ui-control-radius)",
+  },
+  [SKELETON_KIND.CIRCLE]: {
+    width: "var(--ui-control-height)",
+    aspectRatio: 1,
+    height: "auto",
+    borderRadius: "50%",
+  },
+  [SKELETON_KIND.BLOCK]: { width: "100%", height: "100%" },
 };
 
 interface SkeletonProps {
@@ -32,13 +36,21 @@ interface SkeletonProps {
 export function Skeleton({ kind = SKELETON_KIND.LINE, width }: SkeletonProps): React.JSX.Element {
   usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, true);
 
+  const base = KIND_STYLE[kind];
+
+  if (kind === SKELETON_KIND.LINE) {
+    return (
+      <span className="ui-skeleton-line" style={{ width: width ?? base.width }} aria-hidden="true">
+        <span className="ui-skeleton" data-kind={kind} />
+      </span>
+    );
+  }
+
   return (
-    <SkeletonBlock
-      className={KIND_CLASS[kind]}
+    <span
+      className="ui-skeleton"
       data-kind={kind}
-      style={
-        width === undefined ? undefined : cssCustomProperties({ "--ui-skeleton-width": width })
-      }
+      style={{ ...base, width: width ?? base.width }}
       aria-hidden="true"
     />
   );

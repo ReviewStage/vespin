@@ -2,6 +2,7 @@ import {
   GAP,
   Inline,
   PdfPagesSkeleton,
+  ShimmerText,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -89,6 +90,11 @@ function Skeletons(): React.JSX.Element {
         <div className="catalog-pdf-room">
           <PdfPagesSkeleton label="plan.pdf" />
         </div>
+      </CatalogSection>
+      <CatalogSection id="skeleton-text" title="Words while work runs">
+        <Text>
+          <ShimmerText>Reading your tasks…</ShimmerText>
+        </Text>
       </CatalogSection>
     </>
   );
