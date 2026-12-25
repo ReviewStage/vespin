@@ -69,7 +69,6 @@ import {
   subscriptionOrderRequestSchema,
   subscriptionStopAtRequestSchema,
 } from "./provider-keys-wire.js";
-import { rolloutsAnswerSchema } from "./rollouts-wire.js";
 import {
   SOUND_CLIP_BOUNDS,
   SOUND_CLIP_QUERY,
@@ -161,14 +160,6 @@ export const accountOperations = [
     method: HTTP_METHOD.GET,
     path: ACCOUNT_PATH.ACCESS,
     output: accountAccessAnswerSchema,
-  }),
-  query({
-    name: "account.rollouts",
-    scope: OPERATION_SCOPE.ACCOUNT,
-    since: SINCE,
-    method: HTTP_METHOD.GET,
-    path: ACCOUNT_PATH.ROLLOUTS,
-    output: rolloutsAnswerSchema,
   }),
   call({
     name: "account.active",

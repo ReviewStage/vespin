@@ -58,6 +58,8 @@ const AUTH_PARAM = {
 
 const AUTH_PARAMS: ReadonlySet<string> = new Set(Object.values(AUTH_PARAM));
 
+const FLAG_REQUEST_MASKED = [...AUTH_PARAMS, "id", "email"];
+
 const LOGS_SCRIPT = "/logs.js";
 
 const COUNTED_SESSION_KEY = "app_site_sign_in_session";
@@ -145,6 +147,9 @@ export function startSiteAnalytics(): void {
       person_profiles: "identified_only",
       mask_all_text: true,
       mask_all_element_attributes: true,
+      mask_personal_data_properties: true,
+      custom_personal_data_properties: [...FLAG_REQUEST_MASKED],
+      disable_capture_url_hashes: true,
       disable_session_recording: onAuthPage(),
       disable_compression: onAuthPage(),
       request_batching: !onAuthPage(),
@@ -169,7 +174,6 @@ export function startSiteAnalytics(): void {
       disable_conversations: true,
       disable_surveys: true,
       disable_product_tours: true,
-      advanced_disable_feature_flags: true,
     });
 
     return posthog;

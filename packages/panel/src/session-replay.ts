@@ -110,10 +110,7 @@ const SESSION_REPLAY_PRIVACY = {
 
 declare global {
   interface Window {
-    _POSTHOG_REMOTE_CONFIG?: Record<
-      string,
-      { config: { sessionRecording: object; hasFeatureFlags: boolean } }
-    >;
+    _POSTHOG_REMOTE_CONFIG?: Record<string, { config: { sessionRecording: object } }>;
   }
 }
 
@@ -236,7 +233,7 @@ function scrubbedProperties(properties: Properties, shell: SessionReplayShell): 
 
 function preloadRemoteConfig(key: string): void {
   window._POSTHOG_REMOTE_CONFIG = {
-    [key]: { config: { sessionRecording: {}, hasFeatureFlags: false } },
+    [key]: { config: { sessionRecording: {} } },
   };
 }
 
