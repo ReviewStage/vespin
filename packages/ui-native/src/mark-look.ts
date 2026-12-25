@@ -20,7 +20,7 @@ export type AgentTileLook = (typeof AGENT_TILE_LOOK)[keyof typeof AGENT_TILE_LOO
 export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.ANTHROPIC]: "ClaudeMark",
   [MODEL_PROVIDER.OPENAI]: "OpenAIMark",
-  [MODEL_PROVIDER.CURSOR]: "CursorMark",
+  [MODEL_PROVIDER.CURSOR]: "GrokMark",
   [MODEL_PROVIDER.GOOGLE]: "GeminiMark",
 } as const satisfies Record<ModelProvider, string>;
 

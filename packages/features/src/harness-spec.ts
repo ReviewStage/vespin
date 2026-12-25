@@ -88,15 +88,15 @@ export const HARNESS_SPEC = {
     },
   },
   [RUNNER_HARNESS.CURSOR]: {
-    name: "Cursor",
-    shortName: "Cursor",
+    name: "Grok Build",
+    shortName: "Grok Build",
     provider: MODEL_PROVIDER.CURSOR,
     modes: [AGENT_PERMISSION_MODE.AUTO, AGENT_PERMISSION_MODE.FULL_ACCESS],
     goal: GOAL_REACH.NONE,
     runs: { fast: true, ultrafast: false, contextWindow: true },
     plan: undefined,
     messageBytes: undefined,
-    keyName: "Cursor API key",
+    keyName: "Grok Build API key",
     onMac: true,
     notices: {
       connection: CONNECTION_LOST_PROVIDER.CURSOR,

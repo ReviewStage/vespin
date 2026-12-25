@@ -1,6 +1,6 @@
 import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { expect, test } from "vitest";
-import { usageLimitLine } from "./usage-limit-words.js";
+import { usageLimitLine, usageLimitTitle } from "./usage-limit-words.js";
 
 const NOW = new Date(2026, 11, 23, 13).getTime();
 const stopped = { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null };
@@ -25,6 +25,12 @@ test.each([
     });
   },
 );
+
+test("a notice carrying the name Cursor had on the wire is drawn as Grok Build", () => {
+  expect(usageLimitTitle({ agent: USAGE_LIMIT_AGENT.CURSOR, resetsAt: null })).toBe(
+    "Grok Build usage limit reached",
+  );
+});
 
 test("a pause says when the plan is back", () => {
   const resetsAt = new Date(2026, 11, 23, 17).getTime();

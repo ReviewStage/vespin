@@ -783,7 +783,7 @@ export const CONNECTION_LOST_DETAIL = {
 
 export const CURSOR_LOGIN_COMMAND = "cursor-login";
 
-export const CURSOR_SIGNED_OUT_DETAIL = `Cursor isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
+export const CURSOR_SIGNED_OUT_DETAIL = `Grok Build isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
 
 export const CURSOR_KEY_REFUSED = "cursor_key_refused";
 
@@ -842,7 +842,7 @@ export const RUNNER_UNANSWERED = {
   SILENCE_MS: 5 * 60 * 1_000,
 } as const;
 
-export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
+export const CURSOR_SILENT_DETAIL = `Grok Build stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
 export const GEMINI_UNANSWERED = {
   SILENCE_MS: 12 * 60 * 1_000,

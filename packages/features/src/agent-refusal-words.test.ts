@@ -23,7 +23,7 @@ describe("refusal words drawn with no Settings button beside them", () => {
     [
       "a start refused for a credential of no named provider",
       startFailureWords(AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING),
-      "Connect Claude, Codex, Gemini, or Cursor in Settings to start an agent.",
+      "Connect Claude, Codex, Gemini, or Grok Build in Settings to start an agent.",
     ],
     [
       "a message refused for the reader's own unreadable key",
@@ -42,7 +42,7 @@ describe("refusal words drawn with no Settings button beside them", () => {
     [
       "a call to the reader's own agent refused for a missing credential",
       callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING }, undefined),
-      "Connect Claude, Codex, Gemini, or Cursor in Settings to call this agent.",
+      "Connect Claude, Codex, Gemini, or Grok Build in Settings to call this agent.",
     ],
   ])("%s says where to fix it", (_, words, expected) => {
     expect(words).toBe(expected);

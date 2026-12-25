@@ -361,7 +361,7 @@ it.effect(
       assert.deepEqual(messagesOf(service.applied).at(-1), {
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
-        detail: "the agent's Cursor store could not be kept at the service",
+        detail: "the agent's Grok Build store could not be kept at the service",
       });
     }),
 );

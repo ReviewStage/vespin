@@ -159,7 +159,7 @@ export const ANCHORED_SETTING = {
     tier: SETTING_TIER.CLICK_ELSEWHERE,
   },
   [SETTINGS_SEARCH_ROW.API_KEY_CURSOR]: {
-    label: "Cursor key",
+    label: "Grok Build key",
     page: SETTINGS_PAGE.AGENTS,
     tier: SETTING_TIER.CLICK_ELSEWHERE,
   },

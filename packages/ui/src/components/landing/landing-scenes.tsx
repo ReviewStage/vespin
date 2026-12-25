@@ -1,3 +1,4 @@
+import { CURSOR_PATH } from "@repo/brand/provider-marks";
 import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
 import { MANAGER_VISIBILITY_WORDS } from "@repo/features/manager-members-view";
 import {
@@ -762,13 +763,27 @@ function StartsScene(): React.JSX.Element {
   );
 }
 
+function CursorMark(): React.JSX.Element {
+  return (
+    <svg
+      className="ui-harness-mark"
+      data-provider={MODEL_PROVIDER.CURSOR}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path fill="currentColor" d={CURSOR_PATH} />
+    </svg>
+  );
+}
+
 function KeysScene(): React.JSX.Element {
   const marks = new Map<number, ReactNode>([
     [KEY_HUB - 2, <HarnessMark key="claude" provider={MODEL_PROVIDER.ANTHROPIC} />],
     [KEY_HUB - 1, <HarnessMark key="codex" provider={MODEL_PROVIDER.OPENAI} />],
     [KEY_HUB, <ProductMark key="vespin" inherit />],
     [KEY_HUB + 1, <HarnessMark key="gemini" provider={MODEL_PROVIDER.GOOGLE} />],
-    [KEY_HUB + 2, <HarnessMark key="cursor" provider={MODEL_PROVIDER.CURSOR} />],
+    [KEY_HUB + 2, <CursorMark key="cursor" />],
   ]);
 
   return (
