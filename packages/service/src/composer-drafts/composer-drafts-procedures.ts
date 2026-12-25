@@ -1,7 +1,6 @@
 import {
   type ComposerDraftFileToKeep,
   deleteComposerDraft,
-  listComposerDrafts,
   readComposerDraftFile,
   type StoredComposerDraft,
   upsertComposerDraft,
@@ -20,6 +19,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { listComposerDrafts } from "../live/reads/composer-drafts.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
 import { putAttachment, withAttachmentUploads } from "../storage/attachment-uploads.js";
@@ -72,11 +72,9 @@ export function composerDraftsProcedures(seams: ComposerDraftsProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      const drafts = yield* hostedStoreOrUnavailable(
-        listComposerDrafts(context.userId, workspaceId),
-      );
-
-      return { drafts: drafts.map(wireRowOf) };
+      return {
+        drafts: yield* hostedStoreOrUnavailable(listComposerDrafts(context.userId, workspaceId)),
+      };
     }),
     put: signedIn.put.effect(function* ({ context, input }) {
       if (

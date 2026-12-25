@@ -1,5 +1,3 @@
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import * as schemas from "@repo/database/schemas";
@@ -8,11 +6,10 @@ import { LIVE_PARAM } from "@repo/features/live-read";
 import { THREAD_KEY } from "@repo/features/messages-live";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
-import { Option, Predicate } from "effect";
+import { Option } from "effect";
 import type { LiveReadName, SyncMoved } from "../sync/live-query.js";
+import { boundLiveReads } from "../testing/bound-live-reads.js";
 import type { BoundLiveRead } from "./live-read-binding.js";
-
-const READS_FOLDER = join(import.meta.dirname, "reads");
 
 const ID = "00000000-0000-4000-8000-000000000001";
 
@@ -89,26 +86,6 @@ const MOVED: SyncMoved = {
   named: () => [{ key: ID, topics: [ID] }],
 };
 
-function isBoundRead(value: unknown): value is BoundLiveRead {
-  return (
-    Predicate.hasProperty(value, "declaration") &&
-    Predicate.hasProperty(value, "reads") &&
-    Predicate.hasProperty(value, "statements")
-  );
-}
-
-async function boundReads(): Promise<readonly BoundLiveRead[]> {
-  const files = (await readdir(READS_FOLDER)).filter(
-    (file) => file.endsWith(".ts") && !file.endsWith(".test.ts"),
-  );
-
-  const modules: readonly object[] = await Promise.all(
-    files.map((file) => import(join(READS_FOLDER, file))),
-  );
-
-  return modules.flatMap((module) => Object.values(module).filter(isBoundRead));
-}
-
 function sampleParams(read: BoundLiveRead): readonly Readonly<Record<string, string>>[] {
   const named = (optional: string, kind: string) =>
     Object.fromEntries(
@@ -152,7 +129,7 @@ function tablesIn(statement: LiveStatement): readonly string[] {
     .filter((name) => TABLES.has(name));
 }
 
-const READS = await boundReads();
+const READS = await boundLiveReads();
 
 it("finds every live read the contract serves", () => {
   expect(READS.map((read) => read.name).sort()).toEqual(Object.keys(hostedContract.live).sort());

@@ -2,11 +2,11 @@ import {
   dailyAutomationRuns,
   listAutomationRuns,
   listAutomationRunsBefore,
-  listAutomations,
   listWorkspaceRunsBefore,
   readAutomation,
 } from "@repo/database/models/automation-store";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
+import { hostedOperations } from "@repo/features/contract";
 import {
   cappedRange,
   dayOf,
@@ -29,8 +29,9 @@ import {
 } from "../http/http-effect.js";
 import { proposedRunsOn } from "../inbox/proposal-confirms.js";
 import { settleProposalAsk } from "../inbox/setup-asks.js";
-import { AUTOMATION_RUNS_HELD } from "../live/reads/automations.js";
+import { AUTOMATION_RUNS_HELD, automationsServed } from "../live/reads/automations.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   changeAutomationAs,
   createAutomationAs,
@@ -50,21 +51,10 @@ export interface AutomationsProcedureSeams {
 export function automationsProcedures(seams: AutomationsProcedureSeams) {
   const automations = hosted.automations.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: automations.list.effect(function* ({ input, context }) {
-      const listed =
-        input.taskId === undefined
-          ? yield* hostedStoreOrUnavailable(
-              listAutomations(context.userId, { organizationId: input.workspaceId }),
-            )
-          : [];
+  return automations.router({
+    list: automationsServed.first,
 
-      const summaries = yield* Effect.forEach(listed, (each) => summaryOf(context.userId, each));
-
-      return { automations: summaries };
-    }),
-
-    create: automations.create.effect(function* ({ input: made, context: { userId } }) {
+    create: handle(hostedOperations["automations.create"], function* ({ input: made, userId }) {
       const runsOn =
         made.proposal === undefined
           ? null
@@ -94,7 +84,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    read: automations.read.effect(function* ({ input, context: { userId } }) {
+    read: handle(hostedOperations["automations.read"], function* ({ input, userId }) {
       const id = yield* pathUuid(input.id);
       const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
@@ -103,33 +93,33 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       return { automation: yield* summaryOf(userId, standing.value) };
     }),
 
-    change: automations.change.effect(function* ({
-      input: { params, body: asked },
-      context: { userId },
-    }) {
-      const id = yield* pathUuid(params.id);
-      const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
+    change: handle(
+      hostedOperations["automations.change"],
+      function* ({ input: { params, body: asked }, userId }) {
+        const id = yield* pathUuid(params.id);
+        const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
-      if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      const written = yield* changeAutomationAs(
-        userId,
-        standing.value,
-        asked,
-        SERVER_AUTOMATION_SOURCE.MEMBER,
-        undefined,
-      );
+        const written = yield* changeAutomationAs(
+          userId,
+          standing.value,
+          asked,
+          SERVER_AUTOMATION_SOURCE.MEMBER,
+          undefined,
+        );
 
-      return {
-        automation: written.automation,
-        ...(written.webhookSecret === undefined
-          ? undefined
-          : { webhookSecret: written.webhookSecret }),
-        ...(written.txid === undefined ? undefined : { txid: written.txid }),
-      };
-    }),
+        return {
+          automation: written.automation,
+          ...(written.webhookSecret === undefined
+            ? undefined
+            : { webhookSecret: written.webhookSecret }),
+          ...(written.txid === undefined ? undefined : { txid: written.txid }),
+        };
+      },
+    ),
 
-    remove: automations.remove.effect(function* ({ input, context: { userId } }) {
+    remove: handle(hostedOperations["automations.remove"], function* ({ input, userId }) {
       const id = yield* pathUuid(input.id);
       const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
@@ -140,8 +130,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    run: automations.run.effect(function* ({ input, context }) {
-      const { userId } = context;
+    run: handle(hostedOperations["automations.run"], function* ({ input, userId }) {
       const id = yield* pathUuid(input.params.id);
       const key = input.body.idempotencyKey;
 
@@ -164,7 +153,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    runs: automations.runs.effect(function* ({ input, context: { userId } }) {
+    runs: handle(hostedOperations["automations.runs"], function* ({ input, userId }) {
       const id = yield* pathUuid(input.id);
       const automation = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
@@ -179,7 +168,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       return { runs: yield* runSummaries(userId, runs) };
     }),
 
-    runsDaily: automations.runsDaily.effect(function* ({ input, context: { userId } }) {
+    runsDaily: handle(hostedOperations["automations.runsDaily"], function* ({ input, userId }) {
       const id = yield* pathUuid(input.id);
       const automation = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
@@ -206,24 +195,27 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    workspaceRuns: automations.workspaceRuns.effect(function* ({ input, context: { userId } }) {
-      const runs = yield* hostedStoreOrUnavailable(
-        listWorkspaceRunsBefore(
-          userId,
-          input.workspaceId,
-          input.before,
-          AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE,
-        ),
-      );
+    workspaceRuns: handle(
+      hostedOperations["automations.workspaceRuns"],
+      function* ({ input, userId }) {
+        const runs = yield* hostedStoreOrUnavailable(
+          listWorkspaceRunsBefore(
+            userId,
+            input.workspaceId,
+            input.before,
+            AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE,
+          ),
+        );
 
-      const summaries = yield* runSummaries(userId, runs);
+        const summaries = yield* runSummaries(userId, runs);
 
-      return {
-        runs: Arr.zipWith(runs, summaries, (run, summary) => ({
-          ...summary,
-          automation: { id: run.automationId, name: run.automationName },
-        })),
-      };
-    }),
-  };
+        return {
+          runs: Arr.zipWith(runs, summaries, (run, summary) => ({
+            ...summary,
+            automation: { id: run.automationId, name: run.automationName },
+          })),
+        };
+      },
+    ),
+  });
 }

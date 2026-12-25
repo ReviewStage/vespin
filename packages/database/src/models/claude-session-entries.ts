@@ -4,6 +4,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -16,7 +17,8 @@ import {
 } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema, type Statement } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import {
   claudeBrokenSessions,
   claudeSessionBlob,
@@ -791,6 +793,33 @@ export function markSessionBroken(
     if (Option.isNone(own)) return;
     yield* insertBreak({ conversationId, sessionId });
   });
+}
+
+export function sessionBroken(
+  db: ScopedDatabase,
+  conversationId: string,
+  sessionId: string,
+): EntryEffect<boolean> {
+  return Effect.map(
+    db.selectConversations(
+      { id: conversations.id },
+      and(
+        eq(conversations.id, conversationId),
+        exists(
+          queryBuilder
+            .select({ sessionId: claudeBrokenSessions.sessionId })
+            .from(claudeBrokenSessions)
+            .where(
+              and(
+                eq(claudeBrokenSessions.conversationId, conversations.id),
+                eq(claudeBrokenSessions.sessionId, sessionId),
+              ),
+            ),
+        ),
+      ),
+    ),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function holdsSession(

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { agentIdOfTaskNumber } from "@repo/database/models/task-number-store";
 import { AGENT_PORTS_WORDS } from "@repo/features/agent-ports-model";
 import {
@@ -210,7 +211,11 @@ const webRequest = Effect.gen(function* () {
 const previewAgentFor = (userId: string, name: PreviewName) =>
   name.kind === PREVIEW_NAME_KIND.AGENT
     ? Effect.succeed(Option.some(name.agentId))
-    : hostedStoreOrUnavailable(agentIdOfTaskNumber(userId, name.slug, name.number, name.agentHead));
+    : hostedStoreOrUnavailable(
+        Effect.flatMap(memberDb(userId), (db) =>
+          agentIdOfTaskNumber(db, name.slug, name.number, name.agentHead),
+        ),
+      );
 
 const namesTokenAgent = (name: PreviewName, member: PreviewMember) =>
   Effect.map(

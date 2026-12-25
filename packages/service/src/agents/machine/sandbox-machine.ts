@@ -46,20 +46,16 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   type CommandAsk,
-  ENDED_STATUSES,
   type OpenedSandbox,
   SANDBOX_GIT_CREDENTIAL,
-  SANDBOX_STATUS,
   Sandbox,
   type SandboxFile,
   type SandboxPlanLimit,
   SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
-  type SandboxStatus,
   SandboxUnavailable,
   scrubbedOutput,
-  UP_STATUSES,
 } from "@repo/sandbox";
 import type { SandboxVcpus } from "@repo/wire";
 import {
@@ -219,6 +215,14 @@ import {
   type SandboxRunner,
   WORKSPACE_OPENED_TO_AGENT,
 } from "./sandbox-checkout.js";
+import {
+  DOWN_CAUSE,
+  hasEnded,
+  listedState,
+  SANDBOX_KNOWN,
+  type SandboxState,
+  servingSession,
+} from "./sandbox-state.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
 import {
   fetchesMissed,
@@ -704,12 +708,20 @@ function recordedIn(
     : writeAgentRunnerRecord(place.userId, place.session, stored);
 }
 
-const ABSENCE_OF_STATUS = {
-  [SANDBOX_STATUS.STARTING]: RUNNER_ABSENCE.SANDBOX_STARTING,
-  [SANDBOX_STATUS.STOPPING]: RUNNER_ABSENCE.SANDBOX_DOWN,
-  [SANDBOX_STATUS.STOPPED]: RUNNER_ABSENCE.SANDBOX_DOWN,
-  [SANDBOX_STATUS.FAILED]: RUNNER_ABSENCE.SANDBOX_FAILED,
-} as const satisfies Record<Exclude<SandboxStatus, typeof SANDBOX_STATUS.RUNNING>, RunnerAbsence>;
+function absenceIn(state: SandboxState, running: string): RunnerAbsence | undefined {
+  switch (state.kind) {
+    case SANDBOX_KNOWN.UNKNOWN:
+      return RUNNER_ABSENCE.SANDBOX_UNKNOWN;
+    case SANDBOX_KNOWN.DOWN:
+      return state.cause === DOWN_CAUSE.FAILED
+        ? RUNNER_ABSENCE.SANDBOX_FAILED
+        : RUNNER_ABSENCE.SANDBOX_DOWN;
+    case SANDBOX_KNOWN.UP:
+      if (state.starting) return RUNNER_ABSENCE.SANDBOX_STARTING;
+
+      return state.running === running ? undefined : RUNNER_ABSENCE.SANDBOX_RESTARTED;
+  }
+}
 
 function runnerInSession(
   session: string,
@@ -720,17 +732,9 @@ function runnerInSession(
     return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.UNRECORDED };
   }
 
-  if (sandbox.status === undefined) {
-    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.SANDBOX_UNKNOWN };
-  }
+  const runnerAbsence = absenceIn(sandbox.state, record.sandboxSessionId);
 
-  if (sandbox.status !== SANDBOX_STATUS.RUNNING) {
-    return { runner: undefined, runnerAbsence: ABSENCE_OF_STATUS[sandbox.status] };
-  }
-
-  if (sandbox.running !== record.sandboxSessionId) {
-    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.SANDBOX_RESTARTED };
-  }
+  if (runnerAbsence !== undefined) return { runner: undefined, runnerAbsence };
 
   return {
     runner: {
@@ -759,13 +763,12 @@ function foundOf(
     Option.filter(record, (each) => each.sandboxName === sandbox.name),
   );
 
-  const running =
-    sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
-      ? sandboxPlace(session, sandbox.name, sandbox.running)
-      : undefined;
+  const serving = servingSession(sandbox.state);
+
+  const running = serving === undefined ? undefined : sandboxPlace(session, sandbox.name, serving);
 
   const kept: KeptPlace = { userId, sandbox };
-  const ended = ENDED_STATUSES.has(sandbox.status);
+  const ended = hasEnded(sandbox.state);
 
   return {
     machine: AGENT_MACHINE.VERCEL,
@@ -976,11 +979,11 @@ function lifecycleOver(
     Effect.gen(function* () {
       const up = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
 
-      if (up === undefined || !UP_STATUSES.has(up.status) || up.running === undefined) {
+      if (up?.state.kind !== SANDBOX_KNOWN.UP || up.state.running === undefined) {
         return yield* new SandboxUnavailable({});
       }
 
-      return { name: up.name, running: up.running } satisfies SandboxRunning;
+      return { name: up.name, running: up.state.running } satisfies SandboxRunning;
     });
 
   const tombstoneStaged = (keys: readonly string[], ttlSeconds: number) =>
@@ -1958,9 +1961,10 @@ function machineOver(
         if (legacy && found.running !== undefined) return { place: found.running, created: false };
         yield* recordedSandboxBooting(agent.id, yield* settledSandboxName(found.session, agent.id));
 
-        const standing = legacy
-          ? ((yield* api.get(found.name)) ?? keptOf(found).sandbox)
-          : keptOf(found).sandbox;
+        const listed = legacy ? yield* api.get(found.name) : undefined;
+
+        const standing =
+          listed === undefined ? keptOf(found).sandbox : { ...listed, state: listedState(listed) };
 
         const { snapshot, savedAs } = yield* reopenedOf(found.session, standing);
 

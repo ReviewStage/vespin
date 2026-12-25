@@ -217,6 +217,7 @@ function SendTestButton({
                 label={WEBHOOK_WORDS.SEND_TEST_BODY_LABEL}
                 font={TEXT_FIELD_FONT.MONO}
                 rows={6}
+                expandable
                 spellCheck={false}
                 value={body}
                 invalid={problem !== undefined}

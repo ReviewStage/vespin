@@ -218,6 +218,7 @@ describe("the account's local database", () => {
         polled,
         requests: service.requests,
         acts: Context.get(built, HostAssemblyTag).acts,
+        queuedWrites: Context.get(built, HostAssemblyTag).queuedWrites,
         syncApplied: Effect.map(
           Context.get(built, HostAssemblyTag).gateway.call(GATEWAY_METHOD.CLIENT_BOOTSTRAP),
           (answer) =>
@@ -282,17 +283,36 @@ describe("the account's local database", () => {
       Effect.repeat({ until: () => renameKeys(requests).length > 0, times: 1_000 }),
     );
 
+  const TOKENS = JSON.stringify({ accessToken: "access", refreshToken: "refresh" });
+
+  const CIPHER: SecretCipherType = {
+    isAvailable: () => true,
+    encrypt: (plainText) => new TextEncoder().encode(plainText),
+    decrypt: (cipherText) => new TextDecoder().decode(cipherText),
+  };
+
   it.effect("sends a write left waiting at a quit after the relaunch, under its key", () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { id, email, provider } = SIGNED_IN;
+      yield* fileSystem.writeFileString(
+        `${stateRoot}/settings.json`,
+        JSON.stringify({
+          version: 2,
+          account: { id, email, provider, tokenCipher: Buffer.from(TOKENS).toString("base64") },
+        }),
+      );
 
       const asked = yield* Effect.scoped(
         Effect.gen(function* () {
-          const host = yield* signedIn(nodeSqliteDriverLayer, { stateRoot });
+          const host = yield* signedIn(nodeSqliteDriverLayer, { stateRoot, cipher: CIPHER });
           yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
           yield* renameSent(host.requests);
+          const keys = renameKeys(host.requests);
+          assert.equal(yield* host.queuedWrites, 1);
 
-          return renameKeys(host.requests);
+          return keys;
         }),
       );
 
@@ -300,12 +320,16 @@ describe("the account's local database", () => {
         Effect.gen(function* () {
           const host = yield* signedIn(nodeSqliteDriverLayer, {
             stateRoot,
+            cipher: CIPHER,
             renamed: SERVICE.WRITTEN,
           });
 
           yield* renameSent(host.requests);
+          const keys = renameKeys(host.requests);
+          yield* Effect.repeat(host.queuedWrites, { until: (queued) => queued === 0, times: 100 });
+          assert.equal(yield* host.queuedWrites, 0);
 
-          return renameKeys(host.requests);
+          return keys;
         }),
       );
 
