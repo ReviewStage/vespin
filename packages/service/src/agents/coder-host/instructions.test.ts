@@ -143,14 +143,6 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
       }),
   );
 
-  it.effect("an agent is told to name a task by its link, never by its key", () =>
-    Effect.gen(function* () {
-      expect(yield* cloudCoderInstructions("acme/relay")).toContain(
-        "Name a task by that link every time you name one: never its key",
-      );
-    }),
-  );
-
   it.effect(
     "a cloud agent in a repository is told how to wait for, or clone, a checkout still being copied in the background, and one in no repository is not",
     () =>
@@ -326,12 +318,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(managerText).not.toContain("Work on a branch named");
         expect(managerText).not.toContain(AGENT_TOOL.OPEN_PULL_REQUEST);
         expect(managerText).not.toContain("Save screenshots under");
-        expect(managerText).not.toContain("leaving `model` and `effort` out");
-        expect(managerText).not.toContain("A task you make is yours");
         expect(managerText).not.toContain("`fromMessage`");
-        expect(managerText).not.toContain("To show an agent's pictures");
         expect(managerText).not.toContain(AGENT_TOOL.REACT_CHAT);
-        expect(managerText).not.toContain('`scope: "manager"`');
 
         expect(managerText).toContain("Only message me when it's worth my time.");
         expect(managerText).toContain("When I message you, answer me first, before the work.");

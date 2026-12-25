@@ -11,6 +11,7 @@
     --ui-duration-pane: 1ms;
     --ui-duration-fast: 1ms;
     --ui-duration-shape: 1ms;
+    --ui-duration-roll: 1ms;
     --ui-duration-showcase: 1ms;
     --ui-loop-motion: paused;
     --ui-scroll-glide: auto;

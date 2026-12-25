@@ -13,6 +13,7 @@ export const MOTION_DURATION_MS = {
   POPOVER: 220,
   HOVER: 70,
   PANE: 240,
+  ROLL: 900,
   SHOWCASE: 1000,
 } as const;
 

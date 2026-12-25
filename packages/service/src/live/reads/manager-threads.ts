@@ -1,6 +1,10 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { memberWorkspaceIds, visibleManagerIds } from "@repo/database/models/workspace-store";
+import {
+  agentVisibleTo,
+  memberWorkspaceIds,
+  visibleManagerIds,
+} from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -21,6 +25,7 @@ import {
   threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { presentedClient } from "@repo/features/client-identity";
 import {
   MANAGER_CHAT_PINS_READ,
@@ -53,7 +58,7 @@ import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { managerChatMessageColumns, SLACK_THREAD_COLUMNS } from "../manager-chat-rows.js";
-import { PINNED_LEFT_OUT, PINNED_SHOWN, SHOWN_IN_THREAD } from "../thread-shown.js";
+import { inThreads, pinnedLeftOut, pinnedShown, shownInThread } from "../thread-shown.js";
 import { managerChatTopics } from "./manager-chat.js";
 import {
   movedMessages,
@@ -200,8 +205,13 @@ function threadsStatement(userId: string, before: string, claims: string) {
   );
 }
 
-function inThreads(threads: SQL): SQL {
-  return sql`(${chatColumns.agentId}, coalesce(${chatColumns.threadRoot}, ${chatColumns.id})) in (${threads})`;
+function shownTo(userId: string): SQL | undefined {
+  const managers = queryBuilder
+    .select({ id: agentTable.id })
+    .from(agentTable)
+    .where(and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentVisibleTo(userId)));
+
+  return shownInThread(sql`${managers}`);
 }
 
 function messagesStatement(userId: string, before: string, claims: string) {
@@ -215,7 +225,10 @@ function messagesStatement(userId: string, before: string, claims: string) {
       instants,
     },
     (selection) =>
-      queryBuilder.select(selection).from(inboxMessage).where(and(inPage, SHOWN_IN_THREAD)),
+      queryBuilder
+        .select(selection)
+        .from(inboxMessage)
+        .where(and(inPage, shownTo(userId))),
   );
 }
 
@@ -245,7 +258,6 @@ function pinnedThreadsStatement(userId: string, agentId: string) {
 
 function pinnedMessagesStatement(userId: string, agentId: string) {
   const { columns, instants } = managerChatMessageColumns(userId);
-  const inPage = sql`(${chatColumns.agentId}, coalesce(${chatColumns.threadRoot}, ${chatColumns.id})) in (${pinnedPageOf(userId, agentId)})`;
 
   return liveRowsStatement(
     MANAGER_CHAT_PINS_READ.parts.messages,
@@ -257,7 +269,7 @@ function pinnedMessagesStatement(userId: string, agentId: string) {
       queryBuilder
         .select(selection)
         .from(inboxMessage)
-        .where(and(eq(chatColumns.agentId, agentId), inPage, PINNED_SHOWN)),
+        .where(pinnedShownIn(agentId, sql`${pinnedPageOf(userId, agentId)}`)),
   );
 }
 
@@ -335,7 +347,7 @@ function threadRowsStatement(userId: string, narrowed: SQL | undefined, shown: n
       columns: {
         ...columns,
         rootMessageId: THREAD_ROOT_MESSAGE_ID,
-        shownIds: shownIdsOf(SHOWN_IN_THREAD),
+        shownIds: shownIdsOf(shownTo(userId)),
       },
       instants,
     },
@@ -403,13 +415,13 @@ function markedThreadsOf(moved: SyncMoved): SQL {
   );
 }
 
-function shownIn(threads: SQL): SQL {
-  return and(inThreads(threads), SHOWN_IN_THREAD) ?? sql`false`;
+function shownIn(userId: string, threads: SQL): SQL {
+  return and(inThreads(threads), shownTo(userId)) ?? sql`false`;
 }
 
 function threadRowsParts(userId: string, before: string, claims: string) {
   const claimed = claimedBeside(userId, before, claims);
-  const shown = shownIn(pageOf(userId, before, claims));
+  const shown = shownIn(userId, pageOf(userId, before, claims));
 
   return {
     threads: threadRowsStatement(
@@ -430,7 +442,7 @@ function threadRowsDelta(userId: string, before: string, claims: string, moved: 
     ? or(replied, and(touched, claimsReader(userId, claims)))
     : replied;
 
-  const shown = shownIn(sql`${memberThreadsOf(userId, drawn)}`);
+  const shown = shownIn(userId, sql`${memberThreadsOf(userId, drawn)}`);
 
   return {
     threads: threadRowsStatement(userId, touched, undefined),
@@ -512,7 +524,7 @@ function pinnedThreadRowsStatement(userId: string, agentId: string, narrowed: SQ
       columns: {
         ...columns,
         rootMessageId: THREAD_ROOT_MESSAGE_ID,
-        shownIds: shownIdsOf(PINNED_SHOWN),
+        shownIds: shownIdsOf(pinnedShown(agentId)),
       },
       instants: { ...instants, pinnedAt: THREAD_PINNED_AT },
     },
@@ -526,7 +538,9 @@ function pinnedThreadRowsStatement(userId: string, agentId: string, narrowed: SQ
 }
 
 function pinnedShownIn(agentId: string, threads: SQL): SQL {
-  return and(eq(chatColumns.agentId, agentId), inThreads(threads), PINNED_SHOWN) ?? sql`false`;
+  return (
+    and(eq(chatColumns.agentId, agentId), inThreads(threads), pinnedShown(agentId)) ?? sql`false`
+  );
 }
 
 function inPinnedPage(userId: string, agentId: string): SQL {
@@ -650,7 +664,7 @@ function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL |
         eq(inboxMessage.agentId, agentId),
         sql`${inboxMessage.chatId} = moved_pin.chat_id`,
         inThreads(sql`${pinnedPageOf(userId, agentId)}`),
-        PINNED_LEFT_OUT,
+        pinnedLeftOut(agentId),
       ),
     );
 
