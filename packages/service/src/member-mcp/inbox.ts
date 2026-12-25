@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -211,7 +212,7 @@ function threadAgent(
   wakes: (item: InboxItem) => boolean,
 ) {
   return Effect.map(
-    readInboxItem(userId, threadId),
+    Effect.flatMap(memberDb(userId), (db) => readInboxItem(db, threadId)),
     Option.flatMap(({ item }) =>
       reaches(item) ? Option.some({ agentId: item.agentId, wakes: wakes(item) }) : Option.none(),
     ),
@@ -296,14 +297,14 @@ function listedOf(items: readonly InboxItem[], userId: string, asked: MemberInbo
 function readMemberInbox(userId: string, workspaceId: string, asked: MemberInboxAsked) {
   return orStoreRefusal(
     Effect.gen(function* () {
-      const items = yield* workspaceInboxItems(userId, workspaceId);
+      const items = yield* workspaceInboxItems(yield* memberDb(userId), workspaceId);
       const listed = listedOf(items, userId, asked);
       const offset = asked.offset ?? 0;
       const page = listed.slice(offset, offset + MEMBER_INBOX_BOUNDS.THREADS_PAGE);
       const next = offset + MEMBER_INBOX_BOUNDS.THREADS_PAGE;
 
       const agentNames = yield* inboxThreadAgentNames(
-        userId,
+        yield* memberDb(userId),
         workspaceId,
         page.map((item) => item.agentId),
       );
@@ -371,9 +372,9 @@ function readMemberThread(
 
       const [stored, page, agentNames] = yield* Effect.all(
         [
-          readInboxItem(userId, threadId),
-          inboxThreadPage(userId, threadId, before),
-          inboxThreadAgentNames(userId, workspaceId, [agentId]),
+          readInboxItem(yield* memberDb(userId), threadId),
+          inboxThreadPage(yield* memberDb(userId), threadId, before),
+          inboxThreadAgentNames(yield* memberDb(userId), workspaceId, [agentId]),
         ],
         { concurrency: 3 },
       );
@@ -439,7 +440,9 @@ function answerAskAsMember(
   const reply = inboxAnswersReply(asked.answers, asked.note);
   const wakes = (item: InboxItem) => inboxAnswerHeard(item, reply);
 
-  const answered = answerAsMember(WRITER, userId, asked.threadId, sent).pipe(
+  const answered = Effect.flatMap(memberDb(userId), (db) =>
+    answerAsMember(WRITER, db, asked.threadId, sent),
+  ).pipe(
     Effect.map((answered) => {
       if (answered.outcome === INBOX_ASK_ANSWER.NOT_OPEN) {
         return agentToolRejected(MEMBER_INBOX_REFUSAL.NOT_OPEN);
@@ -465,7 +468,9 @@ function acknowledgeThreadAsMember(
 
   const sent = { revision: asked.revision, clientKey: randomUUID() };
 
-  const acknowledged = acknowledgeAsMember(WRITER, userId, asked.threadId, sent).pipe(
+  const acknowledged = Effect.flatMap(memberDb(userId), (db) =>
+    acknowledgeAsMember(WRITER, db, asked.threadId, sent),
+  ).pipe(
     Effect.map(({ item, taken }) =>
       taken ? accepted(item, userId) : agentToolRejected(MEMBER_INBOX_REFUSAL.UNSEEN),
     ),
@@ -493,7 +498,9 @@ function replyAsMember(
 
   const sent = { text: asked.text, clientKey: randomUUID(), attachments: [] };
 
-  const replied = messageAsMember(WRITER, userId, asked.threadId, sent).pipe(
+  const replied = Effect.flatMap(memberDb(userId), (db) =>
+    messageAsMember(WRITER, db, asked.threadId, sent),
+  ).pipe(
     Effect.map(({ item }) => accepted(item, userId)),
     Effect.catch((refusal) => Effect.succeed(refusedAs(refusal))),
   );
@@ -509,7 +516,9 @@ function closeThreadAsMember(
 
   const sent = { revision: asked.revision, clientKey: randomUUID() };
 
-  const closed = closeAsMember(WRITER, userId, asked.threadId, sent).pipe(
+  const closed = Effect.flatMap(memberDb(userId), (db) =>
+    closeAsMember(WRITER, db, asked.threadId, sent),
+  ).pipe(
     Effect.map(({ item, taken }) =>
       taken ? accepted(item, userId) : agentToolRejected(MEMBER_INBOX_REFUSAL.MOVED),
     ),
@@ -538,7 +547,9 @@ function startThreadAsMember(
     attachments: [],
   };
 
-  const started = startAsMember({}, WRITER, userId, sent).pipe(
+  const started = Effect.flatMap(memberDb(userId), (db) =>
+    startAsMember({}, WRITER, db, sent),
+  ).pipe(
     Effect.map(({ item }) => accepted(item, userId)),
     Effect.catch((refusal) =>
       Effect.succeed(
@@ -560,7 +571,9 @@ function markThreadReadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly read: boolean },
 ) {
-  return markReadAsMember(userId, asked.threadId, !asked.read).pipe(
+  return Effect.flatMap(memberDb(userId), (db) =>
+    markReadAsMember(db, asked.threadId, !asked.read),
+  ).pipe(
     Effect.map(
       ({ id, unread }): WireRecord => ({
         status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -575,7 +588,7 @@ function markThreadReadAsMember(
 function markInboxReadAsMember(userId: string, workspaceId: string) {
   return orStoreRefusal(
     Effect.map(
-      markInboxAndThreadsRead(userId, workspaceId),
+      Effect.flatMap(memberDb(userId), (db) => markInboxAndThreadsRead(db, workspaceId)),
       ({ marked }): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, marked }),
     ),
   );
@@ -585,7 +598,9 @@ function remindThreadAsMember(
   userId: string,
   asked: { readonly threadId: string; readonly at: number | null },
 ) {
-  const set = remindAsMember(userId, asked.threadId, asked.at).pipe(
+  const set = Effect.flatMap(memberDb(userId), (db) =>
+    remindAsMember(db, asked.threadId, asked.at),
+  ).pipe(
     Effect.map(
       ({ id, unread }): WireRecord => ({
         status: ACTION_RESULT_STATUS.ACCEPTED,

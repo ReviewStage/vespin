@@ -7,6 +7,7 @@ import {
 } from "@repo/features";
 import {
   type AgentBrowserTab,
+  agentBrowserTabOf,
   BROWSER_TABS_PLACE,
   type BrowserTabsPlace,
   type BrowserTabsPlaceKind,
@@ -21,7 +22,6 @@ import {
 } from "@repo/features/analytics";
 import {
   AGENT_BROWSER_TABS_READ,
-  browserTabsOfLiveRows,
   nextBrowserTabLapse,
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
@@ -46,6 +46,7 @@ import {
   type LiveReadAnswer,
   type LiveReadAsked,
   liveRowsInSlices,
+  orderedLiveRows,
 } from "@repo/features/live-read";
 import {
   type LIVE_READ,
@@ -76,7 +77,7 @@ import {
   TASK_SEARCH_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
-import { AGENT_PAGES_READ, pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { AGENT_PAGES_READ, pageLineOf, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   assigneeAfterChange,
@@ -1189,7 +1190,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     const place = browserTabsPlaceOf(owner);
     const userId = dependencies.accountId();
-    const tell = (rows: Rows, now: number) => answers.answered(browserTabsOfLiveRows(rows, now));
+
+    const tell = (rows: Rows, now: number) =>
+      answers.answered(
+        orderedLiveRows(TASK_BROWSER_TABS_READ.parts.tabs, rows.tabs).map((line) =>
+          agentBrowserTabOf(line, now),
+        ),
+      );
 
     const toldUntilMoved = (rows: Rows) =>
       Effect.gen(function* () {
@@ -1262,7 +1269,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
       rows: (owner.kind === PAGE_OWNER.TASK ? TASK_PAGES_READ : AGENT_PAGES_READ).rows,
-      decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
+      decode: (rows) =>
+        Option.map(decodePages(rows), ({ pages }) =>
+          orderedLiveRows(TASK_PAGES_READ.parts.pages, pages).map(pageLineOf),
+        ),
       publish: (pages, cause) =>
         Effect.sync(() => {
           if (pages !== undefined) return answers.answered(pages);

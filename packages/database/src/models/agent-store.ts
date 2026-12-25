@@ -1364,16 +1364,21 @@ const updateAgentRunnerToken = SqlSchema.findAll({
     userId: Schema.String,
     agentId: Schema.String,
     runnerTokenHash: Schema.NullOr(Schema.String),
+    launchedAt: Schema.NullOr(Schema.Date),
   }),
   Result: Schema.Struct({ id: Schema.String, launch: Schema.Number }),
-  execute: ({ userId, agentId, runnerTokenHash }) =>
+  execute: ({ userId, agentId, runnerTokenHash, launchedAt }) =>
     Database.use((db) =>
       db
         .update(agentTable)
         .set(
           runnerTokenHash === null
             ? { runnerTokenHash }
-            : { runnerTokenHash, runnerLaunch: sql`${agentTable.runnerLaunch} + 1` },
+            : {
+                runnerTokenHash,
+                runnerLaunch: sql`${agentTable.runnerLaunch} + 1`,
+                runnerLaunchedAt: launchedAt,
+              },
         )
         .where(reachableAgent(userId, agentId))
         .returning({ id: agentTable.id, launch: agentTable.runnerLaunch }),
@@ -1387,17 +1392,46 @@ const updateAgentRunnerLaunch = SqlSchema.findAll({
     runnerTokenHash: Schema.String,
     payer: PayerColumnSchema,
     subscriptionId: Schema.NullOr(Schema.String),
+    launchedAt: Schema.Date,
   }),
   Result: Schema.Struct({ launch: Schema.Number }),
-  execute: ({ userId, agentId, ...launched }) =>
+  execute: ({ userId, agentId, launchedAt, ...launched }) =>
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ ...launched, runnerLaunch: sql`${agentTable.runnerLaunch} + 1` })
+        .set({
+          ...launched,
+          runnerLaunch: sql`${agentTable.runnerLaunch} + 1`,
+          runnerLaunchedAt: launchedAt,
+        })
         .where(reachableAgent(userId, agentId))
         .returning({ launch: agentTable.runnerLaunch }),
     ),
 });
+
+const updateAgentRunnerLaunchedAt = (db: ScopedDatabase) =>
+  SqlSchema.void({
+    Request: Schema.Struct({
+      agentId: Schema.String,
+      launch: Schema.Number,
+      launchedAt: Schema.Date,
+    }),
+    execute: ({ agentId, launch, launchedAt }) =>
+      Database.use((raw) =>
+        raw
+          .update(agentTable)
+          .set({ runnerLaunchedAt: launchedAt })
+          .where(
+            and(
+              inArray(
+                agentTable.id,
+                db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)),
+              ),
+              eq(agentTable.runnerLaunch, launch),
+            ),
+          ),
+      ),
+  });
 
 const updateRunnerTokenRestored = SqlSchema.void({
   Request: Schema.Struct({
@@ -3797,8 +3831,10 @@ export function recordAgentRunnerLaunch(
     readonly subscriptionId: string | null;
   },
 ): AgentStoreEffect<Option.Option<number>> {
-  return Effect.map(updateAgentRunnerLaunch({ userId, agentId, ...launched }), (rows) =>
-    Option.map(Option.fromNullishOr(rows[0]), (row) => row.launch),
+  return Effect.flatMap(DateTime.nowAsDate, (launchedAt) =>
+    Effect.map(updateAgentRunnerLaunch({ userId, agentId, ...launched, launchedAt }), (rows) =>
+      Option.map(Option.fromNullishOr(rows[0]), (row) => row.launch),
+    ),
   );
 }
 
@@ -3831,10 +3867,23 @@ export function recordAgentRunnerToken(
   agentId: string,
   runnerTokenHash: string | null,
 ): AgentStoreEffect<boolean> {
-  return Effect.map(
-    updateAgentRunnerToken({ userId, agentId, runnerTokenHash }),
-    (rows) => rows.length > 0,
+  return Effect.flatMap(
+    runnerTokenHash === null ? Effect.succeed(null) : DateTime.nowAsDate,
+    (launchedAt) =>
+      Effect.map(
+        updateAgentRunnerToken({ userId, agentId, runnerTokenHash, launchedAt }),
+        (rows) => rows.length > 0,
+      ),
   );
+}
+
+export function touchAgentRunnerLaunchedAt(
+  db: ScopedDatabase,
+  id: string,
+  launch: number,
+  launchedAt: Date,
+): AgentStoreEffect<void> {
+  return updateAgentRunnerLaunchedAt(db)({ agentId: id, launch, launchedAt });
 }
 
 export function restoreAgentRunnerToken(

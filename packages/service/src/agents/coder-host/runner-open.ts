@@ -20,6 +20,7 @@ import { openedPlace } from "./runner-boot.js";
 import { agentOf, type RunnerContext } from "./runner-context.js";
 import {
   bootFailureOf,
+  bootRetriedByItself,
   FAILED_STATUS,
   failed,
   failureWords,
@@ -111,7 +112,7 @@ export const openSession = (ctx: RunnerContext, message: SessionMessage) =>
     Effect.provideContext(ctx.services),
   );
 
-export const bootSession = (ctx: RunnerContext, conversationId: string) =>
+export const bootSession = (ctx: RunnerContext, conversationId: string, attempt: number) =>
   Effect.gen(function* () {
     const agent = yield* agentOf(ctx, conversationId);
 
@@ -139,16 +140,18 @@ export const bootSession = (ctx: RunnerContext, conversationId: string) =>
       ).pipe(
         Effect.as(layout.linesRead ? MACHINE_UP.READY : MACHINE_UP.AWAITS_HOST),
         Effect.catchIf(imageDownloading, () => Effect.succeed(MACHINE_UP.AWAITS_IMAGE)),
-        Effect.catch((failure) =>
-          Effect.as(
+        Effect.catch((failure) => {
+          const bootFailure = bootFailureOf(failure);
+
+          return Effect.as(
             agentFailureSaid(
               `A ${HARNESS_SPEC[ctx.harness.harness].name} boot failed: ${keptFailureWords(failureWords(failure))}`,
               failureKind(failure),
-              !namedOutcome(failure),
+              !namedOutcome(failure) && !bootRetriedByItself({ attempt, failure: bootFailure }),
             ),
-            bootFailureOf(failure),
-          ),
-        ),
+            bootFailure,
+          );
+        }),
         Effect.annotateLogs(agentLogIds(agent, sessionId)),
         Effect.provideContext(ctx.services),
       );

@@ -148,7 +148,7 @@ const chatted = (userId: string) =>
     const manager = yield* openManagerAgent(userId);
     const root = randomUUID();
 
-    yield* writeManagerChatMessage(userId, {
+    yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId: manager.id,
       id: root,
       clientKey: randomUUID(),
@@ -203,8 +203,9 @@ const posted = (userId: string, needsReply = false) =>
     const id = yield* openInboxItem(userId, workspaceId, null, agentId, needsReply);
 
     const stands = (holds: (item: InboxItem) => boolean) =>
-      Effect.map(readInboxItem(userId, id), (read) =>
-        Option.exists(read, (stored) => holds(stored.item)),
+      Effect.map(
+        Effect.flatMap(memberDb(userId), (db) => readInboxItem(db, id)),
+        (read) => Option.exists(read, (stored) => holds(stored.item)),
       );
 
     return { id, agentId, workspaceId, path: `/api/inbox/${id}`, stands };
@@ -356,7 +357,7 @@ const COVERED = {
       Effect.gen(function* () {
         const { id, path, stands } = yield* posted(userId);
         const clientKey = randomUUID();
-        yield* acknowledgeInboxItem(userId, id, 1, clientKey);
+        yield* acknowledgeInboxItem(yield* memberDb(userId), id, 1, clientKey);
 
         return {
           asked: { method: "POST", path: `${path}/take-back`, body: { clientKey } },
@@ -366,7 +367,7 @@ const COVERED = {
     markItemRead: (userId) =>
       Effect.gen(function* () {
         const { id, path, stands } = yield* posted(userId);
-        yield* markInboxItemUnread(userId, id);
+        yield* markInboxItemUnread(yield* memberDb(userId), id);
 
         return {
           asked: { method: "PUT", path: `${path}/read`, body: undefined },
@@ -376,7 +377,7 @@ const COVERED = {
     markItemUnread: (userId) =>
       Effect.gen(function* () {
         const { id, path, stands } = yield* posted(userId);
-        yield* markInboxItemRead(userId, id);
+        yield* markInboxItemRead(yield* memberDb(userId), id);
 
         return {
           asked: { method: "DELETE", path: `${path}/read`, body: undefined },
@@ -386,7 +387,7 @@ const COVERED = {
     markItemReadMark: (userId) =>
       Effect.gen(function* () {
         const { id, path, stands } = yield* posted(userId);
-        yield* markInboxItemUnread(userId, id);
+        yield* markInboxItemUnread(yield* memberDb(userId), id);
 
         return {
           asked: { method: "PUT", path: `${path}/read-mark`, body: { readMark: READ_MARK.READ } },
@@ -398,7 +399,7 @@ const COVERED = {
     markAllRead: (userId) =>
       Effect.gen(function* () {
         const { id, stands } = yield* posted(userId);
-        yield* markInboxItemUnread(userId, id);
+        yield* markInboxItemUnread(yield* memberDb(userId), id);
 
         return {
           asked: { method: "PUT", path: HOSTED_SERVICE_PATH.INBOX_READ, body: {} },

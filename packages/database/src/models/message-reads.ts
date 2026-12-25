@@ -674,7 +674,7 @@ const findMessageStanding = SqlSchema.findOneOption({
         .select({
           seq: sql<number>`(
             select coalesce(max(${messages.seq}), 0) from ${messages}
-            where ${and(eq(messages.conversationId, conversations.id), eq(messages.userId, options.userId))}
+            where ${eq(messages.conversationId, conversations.id)}
           )`,
           revision: conversations.journalRevision,
           rewound: conversations.rewoundRevision,

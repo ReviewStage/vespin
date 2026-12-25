@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { itemScope } from "@repo/database/core/scope";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
@@ -15,6 +16,7 @@ import {
   MANAGER_CHAT_THREAD_READ,
   MANAGER_CHAT_TOP_PAGE,
 } from "@repo/features/manager-chat-live";
+import { Viewer } from "@repo/wire";
 import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Option } from "effect";
@@ -130,6 +132,7 @@ function asksStatements(userId: string, agentId: string, span: PageSpan) {
     { userId },
     agentId,
     pageMessageIds(agentId, span),
+    itemScope(Viewer.cases.Member.make({ userId })),
   );
 
   return { askItems: items, askMessages: messages, askFiles: files };

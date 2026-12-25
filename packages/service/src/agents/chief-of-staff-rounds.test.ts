@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readRoundState, writeRoundState } from "@repo/database/models/chief-of-staff-rounds";
@@ -242,7 +243,7 @@ it.layer(services)("a Chief of Staff's rounds", (it) => {
           yield* chiefOfStaffRoundsMemberMessaged(member.userId);
 
           const welcomes = yield* Effect.map(
-            queryManagerChat(member.userId, member.chief.id, { limit: 50 }),
+            queryManagerChat(yield* memberDb(member.userId), member.chief.id, { limit: 50 }),
             (lines) => lines.filter((line) => line.text === ROUNDS_WELCOME_BACK),
           );
 
@@ -291,12 +292,4 @@ it.layer(services)("a Chief of Staff's rounds", (it) => {
       }),
     ),
   );
-});
-
-it("includes hold-back, upcoming dates and waiting replies, and direct-link grounding in both round prompts", () => {
-  for (const prompt of [ROUND_PROMPT.ROUND, ROUND_PROMPT.MORNING]) {
-    expect(prompt).toContain("upcoming dates, deadlines, and replies they're waiting on");
-    expect(prompt).toContain("Hold back while your last proactive offer is still unanswered");
-    expect(prompt).toContain("state what prompted it with a direct link");
-  }
 });

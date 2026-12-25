@@ -64,7 +64,7 @@ it.layer(getTestDB())("a task a message names by its number", (it) => {
       const reads = yield* readMentioned(stranger, words, {
         task,
         workspaceId: workspace,
-        reach: undefined,
+        viewer: undefined,
       });
 
       assert.equal(mentionedContext(words, task, reads), undefined);
@@ -83,7 +83,7 @@ it.layer(getTestDB())("a task a message names by its number", (it) => {
         const reads = yield* readMentioned(stranger, words, {
           task,
           workspaceId: workspace,
-          reach: undefined,
+          viewer: undefined,
         });
 
         assert.equal(mentionedContext(words, task, reads), undefined);
@@ -124,7 +124,7 @@ it.layer(getTestDB())("a page a message names", (it) => {
       const reads = yield* readMentioned(dean, words, {
         task,
         workspaceId: workspace,
-        reach: undefined,
+        viewer: undefined,
       });
 
       assert.match(mentionedContext(words, task, reads) ?? "", new RegExp(`pageId: "${page.id}"`));

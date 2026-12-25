@@ -1,5 +1,5 @@
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
-import { listPages, readPageById, readPageVersion } from "@repo/database/models/task-pages";
+import { readPageById, readPageVersion } from "@repo/database/models/task-pages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import {
   DESCRIPTION_ATTACHMENT_REFUSAL,
@@ -24,6 +24,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { taskPagesServed } from "../live/reads/pages.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { pageFrameAnswer, pageVersionOf } from "../pages/page-frame.js";
 import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
@@ -138,11 +139,9 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       }
     }),
     pages: taskFiles.pages.effect(function* ({ input, context }) {
-      const taskId = yield* pathUuid(input.id);
+      const asked = { userId: context.userId, input: yield* pathUuid(input.id) };
 
-      return {
-        pages: yield* hostedStoreOrUnavailable(listPages(context.db, taskPageOwner(taskId))),
-      };
+      return { pages: yield* hostedStoreOrUnavailable(taskPagesServed.read(asked)) };
     }),
     page: taskFiles.page.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);

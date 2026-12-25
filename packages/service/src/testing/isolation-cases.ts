@@ -55,6 +55,7 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
       body: { text: "words", clientKey: KEY },
     }),
   ],
+  ["messages.preview", ({ managerId, chatId }) => ({ id: managerId, message: chatId })],
   [
     "live.messages",
     ({ managerId, chatId }, { userId }) => ({
@@ -109,4 +110,34 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
       at: "2126-12-24T09:00:00.000Z",
     }),
   ],
+  ["agentTools.update_agent", ({ agentId }) => ({ agentId, title: "words" })],
+  ["agentTools.message_agent", ({ agentId }) => ({ agentId, text: "words", fromMessage: "none" })],
+  [
+    "agentTools.start_agent",
+    ({ taskId }) => ({ taskId, prompt: "words", branch: "main", fromMessage: "none" }),
+  ],
+  [
+    "agentTools.save_automation",
+    ({ automationId }) => ({ automationId, name: "words", prompt: "words" }),
+  ],
+  [
+    "agentTools.inbox_post",
+    ({ userId }) => ({
+      key: "words",
+      title: "words",
+      body: "words",
+      to: `[@words](${personLink(userId)})`,
+    }),
+  ],
+  [
+    "agentTools.chat_send",
+    ({ chatId }) => ({ text: "words", thread_ts: chatId, fromMessage: "none" }),
+  ],
+  [
+    "agentTools.look_at_picture",
+    ({ closedTaskId, closedFileId }) => ({
+      address: `${LINK_ORIGIN}/words/task/${closedTaskId}/files/${closedFileId}`,
+    }),
+  ],
+  ["agentTools.draft_mcp_server", () => ({ name: "words", url: "https://words.test/mcp" })],
 ]);

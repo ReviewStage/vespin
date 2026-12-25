@@ -426,7 +426,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "a page asked cut carries a 2 MB command output as its two ends, its size, and the part's place, and the part is read whole by its owner and by no other account",
+    "a page asked cut carries a 2 MB command output as its two ends, its size, and the part's place, and the part, its worker's too, is read whole by its owner and by no other account",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, ask } = yield* openTask();
@@ -528,6 +528,33 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         );
 
         const db = yield* Database;
+
+        const worker = {
+          userId: owner,
+          conversationId: childConversationId(stored.conversationId, "call-worker"),
+        };
+
+        yield* db.insert(conversations).values({
+          id: worker.conversationId,
+          userId: owner,
+          kind: CONVERSATION_KIND.CHILD,
+          parentConversationId: stored.conversationId,
+        });
+        const workerRow = yield* transcriptRow(worker, 1, MESSAGE_ROLE.ASSISTANT, [command]);
+
+        const workerPart = (bearer: string) =>
+          ask(
+            request(
+              `/api/agents/${agent.id}/subagents/call-worker/messages/${workerRow}/parts/0`,
+              bearer,
+            ),
+          );
+
+        assert.deepEqual(
+          readAnswer(agentPartAnswerSchema, HOSTED_HTTP_STATUS.OK, yield* workerPart(owner)),
+          { part: command },
+        );
+        assert.deepEqual(yield* workerPart(other), notFound);
         yield* db
           .update(messages)
           .set({ parts: sql`'[{"type":"text"}]'::jsonb` })

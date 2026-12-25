@@ -765,11 +765,11 @@ export function CallPictures({
 }
 
 function attachmentOfData(name: string, url: string): AgentAttachment | undefined {
-  const read = /^data:([^;,]+);base64,(.+)$/u.exec(url);
-  const mediaType = read?.[1];
-  const data = read?.[2];
+  const comma = url.indexOf(",");
+  const mediaType = /^data:([^;,]+);base64,$/u.exec(url.slice(0, comma + 1))?.[1];
+  const data = url.slice(comma + 1);
 
-  if (mediaType === undefined || data === undefined) return undefined;
+  if (mediaType === undefined || data === "") return undefined;
 
   return { name, mediaType: agentAttachmentTypeOf(mediaType), data };
 }

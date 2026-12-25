@@ -361,7 +361,7 @@ function MemoryRow({
       actions={menu.actions}
       {...(menu.heading === undefined ? undefined : { heading: menu.heading })}
       row={{
-        leading: <Checkbox aria-label={`Select: ${words}`} checked={chosen} onChange={onChoose} />,
+        leading: <Checkbox label={`Select: ${words}`} checked={chosen} onChange={onChoose} />,
         label: (
           <ReplayPrivate>
             <MemoryWords text={memory.text} found={found} />

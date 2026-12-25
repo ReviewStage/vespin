@@ -41,11 +41,10 @@ import {
   BUTTON_SIZE,
   CARD_CORNER,
   CARD_ELEMENT,
-  CARD_HOVER,
   CARD_LOOK,
   CARD_PADDING,
+  CARD_PRESS_CORNER,
   CARD_PRESS_SELECTOR,
-  CARD_SHADOW,
   Card,
   CardPress,
   CHIP_LOOK,
@@ -91,6 +90,8 @@ import {
   Text,
   Time,
   Tooltip,
+  TrayCard,
+  TrayCardHeader,
   useMinute,
   usePlaceKept,
   useRovingColumns,
@@ -185,7 +186,7 @@ const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
 const CARD_HANDLE = CARD_PRESS_SELECTOR;
 
-const CARD_ESTIMATE_PX = 64;
+const CARD_ESTIMATE_PX = 130;
 
 const CARD_GAP_PX = 6;
 
@@ -196,19 +197,14 @@ const COLUMN_TABS = "Columns";
 const BOARD =
   "tasks-board relative -me-collection-page-inset flex min-h-0 min-w-min flex-[1_1_0] gap-block-gap pe-collection-page-inset leading-[normal] [--carried-ground:var(--ui-color-surface)]";
 
-const BOARD_CARD =
-  "tasks-board-card group/board-card flex flex-col gap-item-gap pt-row-inset pr-row-inset pb-item-gap pl-list-inset";
+const BOARD_CARD = "tasks-board-card group/board-card";
 
-const BOARD_CARD_TITLE =
-  "tasks-board-card-title flex min-w-0 items-start gap-ui-4 [&>:last-child]:min-w-0 [&>:last-child]:flex-auto";
-
-const BOARD_NAME =
-  "tasks-board-name line-clamp-3 text-label font-ui-medium text-foreground wrap-anywhere";
+const BOARD_NAME = "tasks-board-name line-clamp-3";
 
 const BOARD_CARD_NOTE = "tasks-board-card-note text-caption text-danger";
 
 const BOARD_CARD_KEY =
-  "tasks-board-card-key flex ms-[calc(var(--spacing-select-box-inset)-var(--ui-space-4))] group-has-[.ui-card-press:hover]/board-card:invisible group-has-[.ui-card-press:focus-visible]/board-card:invisible group-has-[.ui-select-box:hover]/board-card:invisible group-has-[.ui-select-box[data-shown=true]]/board-card:invisible";
+  "tasks-board-card-key flex group-has-[.ui-card-press:hover]/board-card:invisible group-has-[.ui-card-press:focus-visible]/board-card:invisible group-has-[.ui-select-box:hover]/board-card:invisible group-has-[.ui-select-box[data-shown=true]]/board-card:invisible";
 
 const BOARD_CARD_FOOT =
   "tasks-board-card-foot pointer-events-none relative z-1 flex min-w-0 items-end gap-tight-gap";
@@ -257,6 +253,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   subTasksFinished,
   subTasksTotal,
   chosen,
+  selected,
   onSelect,
   onStanding,
   place,
@@ -272,6 +269,7 @@ const TaskBoardCard = memo(function TaskBoardCard({
   subTasksFinished: number;
   subTasksTotal: number;
   chosen: ChosenRows | undefined;
+  selected: boolean;
   onSelect: (taskId: string) => void;
   onStanding: (task: TaskSummary, standing: TaskStanding) => void;
   place: VirtualRowPlace;
@@ -325,13 +323,10 @@ const TaskBoardCard = memo(function TaskBoardCard({
   const endedByKey = useRefocusAfterEdit(rename.editing, press);
 
   return (
-    <Card
-      as={CARD_ELEMENT.LI}
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.NONE}
-      shadow={CARD_SHADOW.SOFT}
-      hover={CARD_HOVER.LIFT}
-      lit={menu.open}
+    <TrayCard
+      as="li"
+      interactive
+      selected={selected}
       className={BOARD_CARD}
       {...place}
       data-task-id={task.id}
@@ -372,47 +367,52 @@ const TaskBoardCard = memo(function TaskBoardCard({
           ) : null}
         </span>
       </span>
-      <span className={BOARD_CARD_TITLE}>
-        {drawn(TASK_PROPERTY.STATUS) ? (
-          <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-        ) : null}
-        {rename.editing ? (
-          <span className="tasks-board-name flex overflow-visible text-label font-ui-medium text-foreground wrap-anywhere">
-            <InlineEdit
-              value={rename.asked ?? task.name}
-              label="Task name"
-              maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
-              editing
-              onEnd={(edit) => {
-                endedByKey(edit.byKey);
-                void rename.end(edit.value);
-              }}
-            />
-          </span>
-        ) : (
-          <CardPress
-            ref={press}
-            disabled={actions.deletion.busy}
-            selectKey={task.id}
-            selectBox={SELECT_BOX_PLACE.CARD_HEAD}
-            roving
-            onPress={() => {
-              menu.close(false);
-              onOpen();
-            }}
-            onOpenInTab={openTaskInTab(tasks.workspaces, task)}
-          >
-            <span id={nameId} className={BOARD_NAME}>
-              <ReplayPrivate>{task.name}</ReplayPrivate>
+      <TrayCardHeader
+        icon={
+          drawn(TASK_PROPERTY.STATUS) ? (
+            <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          ) : undefined
+        }
+        title={
+          rename.editing ? (
+            <span className="tasks-board-name flex overflow-visible">
+              <InlineEdit
+                value={rename.asked ?? task.name}
+                label="Task name"
+                maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
+                editing
+                onEnd={(edit) => {
+                  endedByKey(edit.byKey);
+                  void rename.end(edit.value);
+                }}
+              />
             </span>
-            {key === undefined || !drawn(TASK_PROPERTY.KEY) ? null : (
-              <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: "" }}>
-                <ReplayPrivate>{`, ${key}`}</ReplayPrivate>
-              </VisuallyHidden>
-            )}
-          </CardPress>
-        )}
-      </span>
+          ) : (
+            <CardPress
+              ref={press}
+              corner={CARD_PRESS_CORNER.TITLE}
+              disabled={actions.deletion.busy}
+              selectKey={task.id}
+              selectBox={SELECT_BOX_PLACE.CARD_HEAD}
+              roving
+              onPress={() => {
+                menu.close(false);
+                onOpen();
+              }}
+              onOpenInTab={openTaskInTab(tasks.workspaces, task)}
+            >
+              <span id={nameId} className={BOARD_NAME}>
+                <ReplayPrivate>{task.name}</ReplayPrivate>
+              </span>
+              {key === undefined || !drawn(TASK_PROPERTY.KEY) ? null : (
+                <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: "" }}>
+                  <ReplayPrivate>{`, ${key}`}</ReplayPrivate>
+                </VisuallyHidden>
+              )}
+            </CardPress>
+          )
+        }
+      />
       {rename.refused ? <span className={BOARD_CARD_NOTE}>{RENAME_FAILED_NOTE}</span> : null}
       <div className={BOARD_CARD_FOOT}>
         <div className={BOARD_CARD_PILLS}>
@@ -455,27 +455,26 @@ const TaskBoardCard = memo(function TaskBoardCard({
       </div>
       {menu.popup}
       {actions.dialog}
-    </Card>
+    </TrayCard>
   );
 });
 
 const boardQuickAddLine: QuickAddLine = ({ draft, pending, refused }) =>
   refused === undefined ? (
-    <Card
-      as={CARD_ELEMENT.LI}
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.NONE}
-      shadow={CARD_SHADOW.SOFT}
+    <TrayCard
+      as="li"
       className={`${BOARD_CARD} tasks-board-draft`}
       data-quick-add={draft === undefined ? undefined : ""}
       data-pending={pending === undefined ? undefined : "true"}
     >
-      <span className={BOARD_CARD_TITLE}>
-        {draft?.status}
-        <span className={BOARD_NAME}>
-          <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
-        </span>
-      </span>
+      <TrayCardHeader
+        icon={draft?.status}
+        title={
+          <span className={BOARD_NAME}>
+            <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
+          </span>
+        }
+      />
       {draft === undefined ? null : (
         <div className={BOARD_CARD_FOOT}>
           <div className={BOARD_CARD_PILLS}>
@@ -484,7 +483,7 @@ const boardQuickAddLine: QuickAddLine = ({ draft, pending, refused }) =>
           </div>
         </div>
       )}
-    </Card>
+    </TrayCard>
   ) : (
     <li className={`tasks-board-draft-note ${BOARD_CARD_NOTE}`}>
       <ReplayPrivate>{refused}</ReplayPrivate>
@@ -599,6 +598,7 @@ function TaskBoardColumnView({
   waitingOn,
   subTasksOf,
   chosenOf,
+  selected,
   finding,
   holdRun,
   measured,
@@ -620,6 +620,7 @@ function TaskBoardColumnView({
   waitingOn: ReadonlyMap<string, number>;
   subTasksOf: ReadonlyMap<string, ChildTaskCount>;
   chosenOf: (taskId: string) => ChosenRows | undefined;
+  selected: ReadonlySet<string>;
   finding: boolean;
   holdRun: VirtualRuns["hold"];
   measured: Map<string, VirtualRowMeasurements> | undefined;
@@ -792,6 +793,7 @@ function TaskBoardColumnView({
                         subTasksFinished={subTasksOf.get(task.id)?.finished ?? 0}
                         subTasksTotal={subTasksOf.get(task.id)?.total ?? 0}
                         chosen={chosenOf(task.id)}
+                        selected={selected.has(task.id)}
                         onSelect={onSelect}
                         onStanding={onStanding}
                       />
@@ -983,6 +985,7 @@ export function TasksBoard({
               waitingOn={waitingOn}
               subTasksOf={subTasksOf}
               chosenOf={selection.chosenOf}
+              selected={selection.selected}
               finding={finding}
               holdRun={runs.hold}
               measured={frame.measured}

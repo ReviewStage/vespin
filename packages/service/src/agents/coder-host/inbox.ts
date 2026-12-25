@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import { readAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { isManagerMember } from "@repo/database/models/workspace-store";
@@ -98,7 +98,7 @@ import { refreshLiveActivitiesAfterResponse } from "../../push/live-activities.j
 import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
+import { type AgentViewer, agentViewer, answerableAgentIds } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
 import type { WorkCause } from "./from-message.js";
@@ -1211,10 +1211,10 @@ function membersPlace(
   if (addresseeId === undefined) return Effect.succeed(place);
 
   return Effect.gen(function* () {
-    const reach = yield* selfReach(agent);
+    const viewer = yield* selfViewer(agent);
 
-    if (Option.isNone(reach) || !reach.value.onPrivateSide) return place;
-    const { privateManagerId } = reach.value;
+    if (Option.isNone(viewer) || !viewer.value.side.onPrivateSide) return place;
+    const { privateManagerId } = viewer.value.side;
 
     return privateManagerId !== null && (yield* isManagerMember(addresseeId, privateManagerId))
       ? place
@@ -1520,18 +1520,13 @@ function orUnavailable<A>(
   );
 }
 
-const selfReach = (agent: ThreadPoster) =>
-  Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentAnswerReach));
+const selfViewer = (agent: ThreadPoster) =>
+  Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentViewer));
 
-const answersAgent = (agent: ThreadPoster, reach: AnswerReach, agentId: string) =>
-  Effect.gen(function* () {
-    if (agentId === agent.agentId) return true;
-    const other = yield* readVisibleAgent(agent.userId, agentId);
-
-    if (Option.isNone(other)) return false;
-
-    return (yield* answerableAgents(reach, agent.userId, [other.value])).length > 0;
-  });
+const answersAgent = (viewer: AgentViewer, agentId: string) =>
+  agentId === viewer.agentId
+    ? Effect.succeed(true)
+    : Effect.map(answerableAgentIds(viewer, [agentId]), (answered) => answered.has(agentId));
 
 function listedOf(read: readonly InboxItem[], agent: ThreadPoster): InboxListResult {
   return { status: ACTION_RESULT_STATUS.ACCEPTED, threads: rowsOf(read, agent.agentId) };
@@ -1545,7 +1540,6 @@ export function listThreads(
 
   if (Result.isFailure(asked)) return Effect.succeed(inboxRejected(INBOX_REFUSAL.UNREADABLE_LIST));
   const { of, status } = asked.success;
-  const reader = { userId: agent.userId, workspaceId: agent.organizationId };
 
   return orUnavailable(
     Effect.gen(function* () {
@@ -1553,10 +1547,10 @@ export function listThreads(
         return listedOf(yield* agentInboxItems(agent, status), agent);
       }
 
-      const reach = yield* selfReach(agent);
+      const viewer = yield* selfViewer(agent);
 
-      if (Option.isNone(reach)) return listedOf([], agent);
-      const reached = { ...reader, posters: reach.value };
+      if (Option.isNone(viewer)) return listedOf([], agent);
+      const reached = { workspaceId: agent.organizationId, viewer: viewer.value };
 
       if ("agentId" in of)
         return listedOf(yield* agentReachedInboxItems(reached, of, status), agent);
@@ -1596,25 +1590,28 @@ export function readThread(
 
   return orUnavailable(
     Effect.gen(function* () {
-      const home = yield* readInboxItemHome(agent.userId, threadId);
+      const home = yield* readInboxItemHome(yield* memberDb(agent.userId), threadId);
 
       if (Option.isNone(home) || home.value.workspaceId !== agent.organizationId) {
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
       }
 
       const [stored, page] = yield* Effect.all(
-        [readInboxItem(agent.userId, threadId), inboxThreadPage(agent.userId, threadId, before)],
+        [
+          readInboxItem(yield* memberDb(agent.userId), threadId),
+          inboxThreadPage(yield* memberDb(agent.userId), threadId, before),
+        ],
         { concurrency: 2 },
       );
 
       if (Option.isNone(stored) || Option.isNone(page))
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
 
-      const reach = yield* selfReach(agent);
+      const viewer = yield* selfViewer(agent);
 
       if (
-        Option.isNone(reach) ||
-        !(yield* answersAgent(agent, reach.value, stored.value.item.agentId))
+        Option.isNone(viewer) ||
+        !(yield* answersAgent(viewer.value, stored.value.item.agentId))
       ) {
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
       }

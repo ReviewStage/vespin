@@ -12,7 +12,7 @@ export function LabeledRule({ children }: { children: ReactNode }): React.JSX.El
       role="separator"
       aria-orientation={SEPARATOR_ORIENTATION.HORIZONTAL}
       aria-labelledby={label}
-      className="labeled-rule flex items-center gap-ui-12 text-caption font-caption text-soft-foreground"
+      className="labeled-rule flex items-center gap-ui-10 text-caption font-caption text-soft-foreground"
     >
       <span aria-hidden className={LINE} />
       <span id={label} className="min-w-0 max-w-separator-label text-center wrap-anywhere">

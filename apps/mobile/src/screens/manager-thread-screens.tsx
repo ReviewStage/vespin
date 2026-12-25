@@ -142,12 +142,6 @@ const CARD_TEST_IDS = {
   add: "feed-card-composer-attach",
 } as const;
 
-const READ_WORDS = {
-  READING: "Loading the thread",
-  FAILED: "Couldn't load the thread.",
-  RETRY: TRY_AGAIN_WORDS,
-} as const;
-
 function ChatThreadComposer({
   composer,
   note,
@@ -772,13 +766,13 @@ export function ManagerThread({
   const empty = gone
     ? { title: CHAT_THREAD_WORDS.GONE, symbol: GLYPH.THREAD }
     : {
-        title: failed ? READ_WORDS.FAILED : READ_WORDS.READING,
+        title: failed ? CHAT_THREAD_WORDS.FAILED : CHAT_THREAD_WORDS.READING,
         symbol: failed ? GLYPH.FAILED : GLYPH.THREAD,
         loading: !failed,
         readFailed: failed,
         action: failed
           ? {
-              label: READ_WORDS.RETRY,
+              label: TRY_AGAIN_WORDS,
               look: BUTTON_LOOK.BORDERED,
               onPress: retryThread,
             }

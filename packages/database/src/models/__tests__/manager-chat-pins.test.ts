@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { user } from "../../schemas/auth.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import {
@@ -41,7 +42,7 @@ const named = (userId: string, name: string) =>
 
 const say = (owner: string, agentId: string, id: string, clientKey = randomUUID()) =>
   Effect.gen(function* () {
-    const written = yield* writeManagerChatMessage(owner, {
+    const written = yield* writeManagerChatMessage(yield* memberDb(owner), {
       agentId,
       id,
       clientKey,
@@ -208,7 +209,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
 
         const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           id: "c3c3c3c3",
           clientKey: randomUUID(),
@@ -226,7 +227,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
         });
         yield* pinManagerChat(owner, pin(manager.id, "c3c3c3c3"));
 
-        yield* deleteDroppedManagerChat(owner, manager.id, {
+        yield* deleteDroppedManagerChat(yield* memberDb(owner), manager.id, {
           turnIds: [],
           lineIds: [],
           lineKeys: [askKey],
@@ -322,7 +323,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           now: FIRST_PIN,
         });
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           id: "c3c3c3c3",
           clientKey: randomUUID(),
@@ -339,7 +340,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           now: SAID_AT,
         });
 
-        yield* deleteDroppedManagerChat(owner, manager.id, {
+        yield* deleteDroppedManagerChat(yield* memberDb(owner), manager.id, {
           turnIds: [],
           lineIds: [],
           lineKeys: [askKey],

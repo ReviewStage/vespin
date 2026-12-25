@@ -35,6 +35,7 @@ export const CARD_PRESS_CORNER = {
   CONTROL: "control",
   MENU: "menu",
   WITHIN: "within",
+  TITLE: "title",
 } as const;
 
 export type CardPressCorner = (typeof CARD_PRESS_CORNER)[keyof typeof CARD_PRESS_CORNER];
@@ -77,6 +78,7 @@ type CardPressHintProps = Pick<
   | "onBlur"
   | "aria-describedby"
   | "aria-keyshortcuts"
+  | "aria-pressed"
 >;
 
 const CONTROL =
@@ -188,7 +190,9 @@ export function CardPress({
         {...withContextMenu(contextMenu, { onPointerDown, onTouchEnd })}
       >
         {children}
-        <span className={REACH} data-focus-ring="" aria-hidden="true" />
+        {corner === CARD_PRESS_CORNER.TITLE ? null : (
+          <span className={REACH} data-focus-ring="" aria-hidden="true" />
+        )}
       </button>
       {choosable && !disabled && selectBox !== undefined ? (
         <SelectBox selectKey={selectKey} place={selectBox} />

@@ -149,7 +149,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
           Effect.gen(function* () {
             const held = Option.getOrThrow(
               yield* readDescriptionCommentThreads(
-                owner,
+                yield* memberDb(owner),
                 taskId,
                 subject.pageId !== undefined
                   ? { pageId: subject.pageId }

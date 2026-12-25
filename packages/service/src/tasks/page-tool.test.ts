@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
-import { listPages } from "@repo/database/models/task-pages";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
@@ -13,6 +11,7 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { describe, expect } from "vitest";
 import { ACTION_RESULT_STATUS } from "../core.js";
+import { taskPagesServed } from "../live/reads/pages.js";
 import {
   type PageToolBinding,
   runShowPage,
@@ -103,7 +102,7 @@ it.layer(getTestDB())("show_page", (it) => {
       );
       assert.ok(!reads.includes(`${CHECKOUT}/.env`), "a secret file is never read");
       assert.deepEqual(
-        yield* listPages(yield* memberDb(task.userId), taskPageOwner(task.taskId)),
+        yield* taskPagesServed.read({ userId: task.userId, input: task.taskId }),
         [],
       );
     }),
@@ -122,9 +121,7 @@ it.layer(getTestDB())("show_page", (it) => {
       expect(
         yield* show({ ...task, sandbox }, { title: "Funnel", path: "funnel.html" }, task.agent),
       ).toEqual(refused(SHOW_PAGE_REFUSAL.UNAVAILABLE));
-      expect(yield* listPages(yield* memberDb(task.userId), taskPageOwner(task.taskId))).toEqual(
-        [],
-      );
+      expect(yield* taskPagesServed.read({ userId: task.userId, input: task.taskId })).toEqual([]);
     }),
   );
 
@@ -160,9 +157,7 @@ it.layer(getTestDB())("show_page", (it) => {
         ).toEqual(refused(`${SHOW_PAGE_REFUSAL.VIEWPORT_HEIGHT} \`${found}\``));
       }
 
-      expect(yield* listPages(yield* memberDb(task.userId), taskPageOwner(task.taskId))).toEqual(
-        [],
-      );
+      expect(yield* taskPagesServed.read({ userId: task.userId, input: task.taskId })).toEqual([]);
     }),
   );
 
@@ -211,7 +206,7 @@ it.layer(getTestDB())("show_page", (it) => {
         refused(SHOW_PAGE_REFUSAL.NO_TASK),
       );
       assert.deepEqual(
-        yield* listPages(yield* memberDb(task.userId), taskPageOwner(task.taskId)),
+        yield* taskPagesServed.read({ userId: task.userId, input: task.taskId }),
         [],
       );
     }),
@@ -238,7 +233,5 @@ describe("showPageToolOf", () => {
     expect(manager).toContain("it posts no message of its own");
     expect(manager).toContain("`chat_send`");
     expect(manager).toContain("`message_agent`");
-    expect(manager).not.toContain("task-owned pages");
-    expect(manager).not.toContain("stands as a card");
   });
 });

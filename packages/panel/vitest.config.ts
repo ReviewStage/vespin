@@ -16,7 +16,11 @@ export default defineConfig({
   test: {
     name: "panel",
     include: ["src/**/*.test.ts"],
+    isolate: false,
+    unstubGlobals: true,
+    unstubEnvs: true,
     setupFiles: [
+      "../wire/src/testing/fresh-modules.ts",
       "../wire/src/testing/file-time-cap.ts",
       "../wire/src/testing/duplicate-keys.ts",
       "../ui/src/testing/resize-observer.ts",
@@ -24,6 +28,6 @@ export default defineConfig({
       "src/testing/range-layout.ts",
     ],
     css: { include: [PANEL_STYLESHEETS] },
-    server: { deps: { inline: ["streamdown", "@pierre/diffs"] } },
+    server: { deps: { inline: ["streamdown", "@pierre/diffs", /@tanstack\//] } },
   },
 });

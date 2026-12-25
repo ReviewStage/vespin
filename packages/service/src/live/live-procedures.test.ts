@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { addSound } from "@repo/database/models/account-sounds";
 import {
@@ -277,11 +278,13 @@ import {
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
+import { listAgentFollowersAsked } from "../agents/agent-following.js";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
 import { startThreadSuggestion } from "../agents/coder-host/suggestion.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import {
   closeInboxItemAsMember,
   markInboxItemRead,
@@ -1052,21 +1055,23 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           person: boolean,
           at: number,
         ) =>
-          writeManagerChatMessage(dana, {
-            agentId: manager.id,
-            id,
-            clientKey: randomUUID(),
-            authorKind: person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
-            authorUserId: person ? dana : null,
-            authorName: person ? "Dana" : "Product",
-            text,
-            attachments: [],
-            inReplyTo,
-            broadcast: false,
-            turnId: null,
-            lineId: null,
-            now: new Date(now + at),
-          });
+          Effect.flatMap(memberDb(dana), (db) =>
+            writeManagerChatMessage(db, {
+              agentId: manager.id,
+              id,
+              clientKey: randomUUID(),
+              authorKind: person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+              authorUserId: person ? dana : null,
+              authorName: person ? "Dana" : "Product",
+              text,
+              attachments: [],
+              inReplyTo,
+              broadcast: false,
+              turnId: null,
+              lineId: null,
+              now: new Date(now + at),
+            }),
+          );
 
         yield* say("root0001", "Ship the invitations fix tonight.", null, true, 0);
         yield* say("reply001", "The fix is pushed. Open the pull request?", "root0001", false, 1);
@@ -1317,7 +1322,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           }),
         ).agent.id;
 
-        yield* writeManagerChatMessage(dana, {
+        yield* writeManagerChatMessage(yield* memberDb(dana), {
           agentId: manager,
           id: "a1b2c3d4",
           clientKey: randomUUID(),
@@ -1417,6 +1422,13 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           },
           { owner: [dana], followers: [{ userId: ben, machines: true }] },
         );
+        assert.deepEqual(yield* listAgentFollowersAsked(ben, manager), {
+          agentId: manager,
+          followers: [
+            { userId: dana, owner: true, machines: true },
+            { userId: ben, owner: false, machines: true },
+          ],
+        });
 
         for (const refused of [
           { bearer: eli, taskId: manager, path },
@@ -1426,7 +1438,16 @@ it.layer(getTestDB())("a task's live reads", (it) => {
             status: HOSTED_HTTP_STATUS.NOT_FOUND,
             body: { error: HOSTED_API_ERROR.NOT_FOUND },
           });
+          assert.deepEqual(
+            yield* Effect.flip(listAgentFollowersAsked(refused.bearer, refused.taskId)),
+            HOSTED_REFUSAL.NOT_FOUND,
+          );
         }
+
+        yield* leaveWorkspace(workspaceId, ben);
+        assert.deepEqual((yield* listAgentFollowersAsked(dana, manager)).followers, [
+          { userId: dana, owner: true, machines: true },
+        ]);
       }),
   );
 });
@@ -3544,14 +3565,17 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         const itemId = Result.getOrThrow(posted).id;
 
         for (const text of ["Looking", "Two nits", "Fixed"]) {
-          yield* postInboxMessage(dana, itemId, { text, clientKey: randomUUID() });
+          yield* postInboxMessage(yield* memberDb(dana), itemId, { text, clientKey: randomUUID() });
         }
 
         const pagedPast = (yield* askPagedItems(dana, "", true)).stamps.sync?.next;
         const wholePast = (yield* askPagedItems(dana, "", false)).stamps.sync?.next;
         assert.ok(pagedPast !== undefined && wholePast !== undefined);
 
-        yield* postInboxMessage(dana, itemId, { text: "Shipped", clientKey: randomUUID() });
+        yield* postInboxMessage(yield* memberDb(dana), itemId, {
+          text: "Shipped",
+          clientKey: randomUUID(),
+        });
         const paged = yield* askPagedItems(dana, pagedPast, true);
         const whole = yield* askPagedItems(dana, wholePast, false);
 
@@ -3574,7 +3598,10 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
       const erin = yield* openUser;
       const itemId = yield* openItem(dana);
       yield* TestClock.adjust(Duration.seconds(1));
-      yield* postInboxMessage(dana, itemId, { text: "On it", clientKey: randomUUID() });
+      yield* postInboxMessage(yield* memberDb(dana), itemId, {
+        text: "On it",
+        clientKey: randomUUID(),
+      });
       const path = "/api/live/inbox-thread";
       const decoded = Schema.decodeUnknownSync(INBOX_THREAD_READ.answer);
       const own = yield* askTask({ bearer: dana, taskId: itemId, path });
@@ -3631,7 +3658,7 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
           { userId: eli, taskId: null, agentId: elis.id },
           { key: "standup", title: "Standup notes?", body: "Want them?" },
         );
-        yield* markInboxItemRead(dana, itemId);
+        yield* markInboxItemRead(yield* memberDb(dana), itemId);
         const moved = yield* askItems(dana, past);
 
         assert.deepEqual(
@@ -3691,7 +3718,7 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         const past = whole.stamps.sync?.next;
         assert.ok(past !== undefined);
 
-        yield* markInboxItemRead(dana, read);
+        yield* markInboxItemRead(yield* memberDb(dana), read);
         yield* db.update(task).set({ assigneeId: eli }).where(eq(task.id, handedRow.taskId));
         const moved = yield* ask(past);
 
@@ -3717,15 +3744,17 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         const erinsItem = yield* openItem(erin);
         const clientKey = randomUUID();
         assert.ok(
-          Option.isSome(yield* postInboxMessage(dana, itemId, { text: "On it", clientKey })),
+          Option.isSome(
+            yield* postInboxMessage(yield* memberDb(dana), itemId, { text: "On it", clientKey }),
+          ),
         );
         const whole = yield* askItems(dana, "");
         const past = whole.stamps.sync?.next;
         assert.ok(past !== undefined);
         assert.ok(clientKeysOf(whole.messages).includes(clientKey), "the message stands");
 
-        yield* withdrawInboxMessage(dana, itemId, clientKey);
-        yield* markInboxItemRead(erin, erinsItem);
+        yield* withdrawInboxMessage(yield* memberDb(dana), itemId, clientKey);
+        yield* markInboxItemRead(yield* memberDb(erin), erinsItem);
         const asked = yield* Effect.forkChild(askItems(dana, past));
         yield* TestClock.adjust(Duration.seconds(55));
         const moved = yield* Fiber.join(asked);
@@ -4151,8 +4180,14 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
         const elsewhere = yield* openItem(dana);
         assert.ok(moving !== undefined && offTask !== undefined && standing !== undefined);
         const withdrawn = randomUUID();
-        yield* postInboxMessage(dana, standing, { text: "Wrong thread", clientKey: withdrawn });
-        yield* postInboxMessage(dana, standing, { text: "On it", clientKey: randomUUID() });
+        yield* postInboxMessage(yield* memberDb(dana), standing, {
+          text: "Wrong thread",
+          clientKey: withdrawn,
+        });
+        yield* postInboxMessage(yield* memberDb(dana), standing, {
+          text: "On it",
+          clientKey: randomUUID(),
+        });
 
         const released = yield* askScope({
           bearer: dana,
@@ -4170,10 +4205,13 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
         const past = first.items.sync?.next;
         assert.ok(past !== undefined);
 
-        yield* postInboxMessage(dana, moving, { text: "On it", clientKey: randomUUID() });
+        yield* postInboxMessage(yield* memberDb(dana), moving, {
+          text: "On it",
+          clientKey: randomUUID(),
+        });
         const db = yield* Database;
         yield* db.update(inboxItem).set({ taskId: other.id }).where(eq(inboxItem.id, offTask));
-        yield* markInboxItemRead(dana, elsewhere);
+        yield* markInboxItemRead(yield* memberDb(dana), elsewhere);
         const moved = yield* askTaskInbox(dana, task.id, past);
 
         assert.deepEqual([idsOf(moved.items), moved.items.gone], [[moving], [offTask]]);
@@ -4181,7 +4219,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
         const next = moved.items.sync?.next;
         assert.ok(next !== undefined);
 
-        yield* withdrawInboxMessage(dana, standing, withdrawn);
+        yield* withdrawInboxMessage(yield* memberDb(dana), standing, withdrawn);
         const asked = yield* Effect.forkChild(askTaskInbox(dana, task.id, next));
         yield* TestClock.adjust(Duration.seconds(25));
         const unsaid = yield* Fiber.join(asked);
@@ -4927,7 +4965,7 @@ const sayInChat = (
   Effect.gen(function* () {
     const id = randomUUID().slice(0, 8);
 
-    yield* writeManagerChatMessage(userId, {
+    yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id,
       clientKey,
@@ -4950,7 +4988,7 @@ const askInChat = (userId: string, agentId: string) =>
   Effect.gen(function* () {
     const chatId = randomUUID().slice(0, 8);
 
-    yield* writeManagerChatMessage(userId, {
+    yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: chatId,
       clientKey: randomUUID(),
@@ -5053,7 +5091,13 @@ it.layer(getTestDB())("the messages read", (it) => {
         const past = whole.asks?.sync?.next;
         assert.ok(past !== undefined);
 
-        const closed = yield* closeInboxItemAsMember(dana, item.id, item.revision, randomUUID());
+        const closed = yield* closeInboxItemAsMember(
+          yield* memberDb(dana),
+          item.id,
+          item.revision,
+          randomUUID(),
+        );
+
         assert.ok(Option.isSome(closed));
 
         const moved = yield* askMovedMessages(dana, query, past);
@@ -5413,7 +5457,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         const past = (yield* askPinRows(eli, agentId, "")).threads.sync?.next;
         assert.ok(past !== undefined);
 
-        yield* deleteDroppedManagerChat(dana, agentId, {
+        yield* deleteDroppedManagerChat(yield* memberDb(dana), agentId, {
           turnIds: [],
           lineIds: [],
           lineKeys: [rewoundKey],
@@ -5570,7 +5614,10 @@ it.layer(getTestDB())("the messages read", (it) => {
         );
 
         for (let at = 0; at < INBOX_BOUNDS.MAX_MESSAGES_READ; at += 1) {
-          yield* postInboxMessage(dana, item.id, { text: `Note ${at}`, clientKey: randomUUID() });
+          yield* postInboxMessage(yield* memberDb(dana), item.id, {
+            text: `Note ${at}`,
+            clientKey: randomUUID(),
+          });
         }
 
         const db = yield* Database;
@@ -5587,7 +5634,14 @@ it.layer(getTestDB())("the messages read", (it) => {
 
         assert.ok(held !== undefined);
         assert.ok(
-          Option.isSome(yield* closeInboxItemAsMember(dana, item.id, held.revision, randomUUID())),
+          Option.isSome(
+            yield* closeInboxItemAsMember(
+              yield* memberDb(dana),
+              item.id,
+              held.revision,
+              randomUUID(),
+            ),
+          ),
         );
 
         const chat = yield* askMessages(
@@ -5643,7 +5697,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         const elis = yield* openChat(eli);
         const { chatId } = yield* askInChat(eli, elis.agentId);
 
-        yield* writeManagerChatMessage(dana, {
+        yield* writeManagerChatMessage(yield* memberDb(dana), {
           agentId: danas.agentId,
           id: chatId,
           clientKey: randomUUID(),
@@ -5818,12 +5872,18 @@ it.layer(getTestDB())("the messages read", (it) => {
         const past = whole.messages.sync?.next;
         assert.ok(past !== undefined);
 
-        yield* postInboxMessage(dana, other, { text: "Elsewhere", clientKey: randomUUID() });
+        yield* postInboxMessage(yield* memberDb(dana), other, {
+          text: "Elsewhere",
+          clientKey: randomUUID(),
+        });
         const quiet = yield* askMovedMessages(dana, query, past);
         assert.deepEqual(idsOf(quiet.messages), []);
         assert.equal(quiet.messages.gone, undefined);
 
-        yield* postInboxMessage(dana, shown, { text: "Looks right", clientKey: randomUUID() });
+        yield* postInboxMessage(yield* memberDb(dana), shown, {
+          text: "Looks right",
+          clientKey: randomUUID(),
+        });
         const moved = yield* askMovedMessages(dana, query, past);
         assert.deepEqual(textsOf(moved.messages), ["Looks right"]);
         assert.equal(moved.messages.gone, undefined);
@@ -5894,7 +5954,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         );
 
         const replyId = randomUUID();
-        yield* postInboxMessage(dana, item.id, {
+        yield* postInboxMessage(yield* memberDb(dana), item.id, {
           text: "Ship it",
           clientKey: randomUUID(),
           id: replyId,
@@ -5908,7 +5968,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         });
 
         const chatId = randomUUID().slice(0, 8);
-        yield* writeManagerChatMessage(dana, {
+        yield* writeManagerChatMessage(yield* memberDb(dana), {
           agentId,
           id: chatId,
           clientKey: randomUUID(),
@@ -5948,14 +6008,14 @@ it.layer(getTestDB())("the messages read", (it) => {
         );
 
         const replyId = randomUUID();
-        yield* postInboxMessage(dana, item.id, {
+        yield* postInboxMessage(yield* memberDb(dana), item.id, {
           text: "Ship it",
           clientKey: randomUUID(),
           id: replyId,
         });
 
         const chatId = randomUUID().slice(0, 8);
-        yield* writeManagerChatMessage(dana, {
+        yield* writeManagerChatMessage(yield* memberDb(dana), {
           agentId,
           id: chatId,
           clientKey: randomUUID(),

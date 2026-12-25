@@ -104,7 +104,7 @@ const taskOf = (
     const [stored, comments, since, datedFrom] = yield* Effect.all(
       [
         readTask(yield* memberDb(admitted.caller), taskId),
-        readDescriptionCommentThreads(admitted.caller, taskId),
+        readDescriptionCommentThreads(yield* memberDb(admitted.caller), taskId),
         previousTurnStart(admitted.target, turn.turnId),
         descriptionsDatedFrom(agent.organizationId),
       ],

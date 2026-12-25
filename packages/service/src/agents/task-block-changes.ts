@@ -9,7 +9,7 @@ import { readTaskHeaders } from "@repo/database/models/task-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { describeWire } from "@repo/wire/effect";
 import { Data, Effect, Option, Result, Schema } from "effect";
-import { type AnswerReach, answers, REACHED_ROW } from "./answer-reach.js";
+import { type AgentViewer, answerableTaskIds } from "./answer-reach.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdsOfInput } from "./task-ref.js";
 
 const MAX_TASKS_PER_LIST = 50;
@@ -195,38 +195,35 @@ export const writeTaskBlocks = (userId: string, writes: TaskBlockWrites) =>
     return changed;
   });
 
-const readingsOf = (userId: string, taskIds: readonly string[], reach: AnswerReach | undefined) =>
-  Effect.map(
-    Effect.flatMap(memberDb(userId), (db) => readTaskHeaders(db, taskIds)),
-    (headers) =>
-      taskIds.flatMap((taskId): TaskBlockReading[] => {
-        const header = headers.get(taskId);
+const readingsOf = (userId: string, taskIds: readonly string[], viewer: AgentViewer | undefined) =>
+  Effect.gen(function* () {
+    const headers = yield* readTaskHeaders(yield* memberDb(userId), taskIds);
+    const answerable = yield* answerableTaskIds(viewer, taskIds);
 
-        if (
-          header === undefined ||
-          !answers(reach, { kind: REACHED_ROW.TASK, id: taskId, ...header })
-        )
-          return [];
-        const { name, status } = header;
+    return taskIds.flatMap((taskId): TaskBlockReading[] => {
+      const header = headers.get(taskId);
 
-        return [{ id: taskId, name, status }];
-      }),
-  );
+      if (header === undefined || !answerable.has(taskId)) return [];
+      const { name, status } = header;
+
+      return [{ id: taskId, name, status }];
+    });
+  });
 
 export const taskBlockReadings = (
   userId: string,
   blocks: { readonly blockedBy?: readonly string[]; readonly blocks?: readonly string[] },
-  reach: AnswerReach | undefined,
+  viewer: AgentViewer | undefined,
 ) =>
   Effect.all({
-    blockedBy: readingsOf(userId, blocks.blockedBy ?? [], reach),
-    blocks: readingsOf(userId, blocks.blocks ?? [], reach),
+    blockedBy: readingsOf(userId, blocks.blockedBy ?? [], viewer),
+    blocks: readingsOf(userId, blocks.blocks ?? [], viewer),
   });
 
 export const taskBlockReadingsNow = (
   userId: string,
   taskId: string,
-  reach: AnswerReach | undefined,
+  viewer: AgentViewer | undefined,
 ) =>
   Effect.flatMap(
     Effect.flatMap(memberDb(userId), (db) => readTaskBlocks(db, taskId)),
@@ -234,6 +231,6 @@ export const taskBlockReadingsNow = (
       taskBlockReadings(
         userId,
         Option.getOrElse(read, () => ({ blockedBy: [], blocks: [] })),
-        reach,
+        viewer,
       ),
   );

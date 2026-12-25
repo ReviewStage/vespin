@@ -96,6 +96,8 @@ export interface Keeping {
 
 const KeepingDoor = createContext<Keeping | undefined>(undefined);
 
+const CopyWordsDoor = createContext<Keeping["copyWords"] | undefined>(undefined);
+
 const OriginDoor = createContext<PictureOrigin | undefined>(undefined);
 
 interface MeasuredThumbnail {
@@ -126,7 +128,21 @@ export function KeepingProvider({
   readonly keeping: Keeping;
   readonly children: ReactNode;
 }) {
-  return <KeepingDoor value={keeping}>{children}</KeepingDoor>;
+  return (
+    <KeepingDoor value={keeping}>
+      <CopyWordsProvider copyWords={keeping.copyWords}>{children}</CopyWordsProvider>
+    </KeepingDoor>
+  );
+}
+
+export function CopyWordsProvider({
+  copyWords,
+  children,
+}: {
+  readonly copyWords: Keeping["copyWords"];
+  readonly children: ReactNode;
+}) {
+  return <CopyWordsDoor value={copyWords}>{children}</CopyWordsDoor>;
 }
 
 const LeadDoor = createContext<readonly HeldAct[]>([]);
@@ -329,7 +345,7 @@ export function usePicturesView():
 }
 
 export function useCopyWords(): ((words: string) => void) | undefined {
-  return useContext(KeepingDoor)?.copyWords;
+  return useContext(CopyWordsDoor);
 }
 
 export function useLeadActs(): readonly HeldAct[] {
@@ -384,18 +400,19 @@ function useMessageActs(
   selectText: (() => void) | undefined,
 ): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
+  const copyWords = useCopyWords();
 
-  if (keeping === undefined || words.trim() === "") return more;
+  if (copyWords === undefined || words.trim() === "") return more;
 
   return [
-    { label: COPY_MESSAGE, symbol: GLYPH.COPY, onPress: () => keeping.copyWords(words) },
+    { label: COPY_MESSAGE, symbol: GLYPH.COPY, onPress: () => copyWords(words) },
     ...(link === undefined
       ? []
       : [
           {
             label: MESSAGE_ACT_WORDS.COPY_LINK,
             symbol: GLYPH.LINK,
-            onPress: () => keeping.copyWords(link),
+            onPress: () => copyWords(link),
           },
         ]),
     ...more,
@@ -408,11 +425,15 @@ function useMessageActs(
             onPress: selectText,
           },
         ]),
-    {
-      label: MESSAGE_ACT_WORDS.SHARE,
-      symbol: GLYPH.SHARE,
-      onPress: () => keeping.shareWords(words),
-    },
+    ...(keeping === undefined
+      ? []
+      : [
+          {
+            label: MESSAGE_ACT_WORDS.SHARE,
+            symbol: GLYPH.SHARE,
+            onPress: () => keeping.shareWords(words),
+          },
+        ]),
   ];
 }
 

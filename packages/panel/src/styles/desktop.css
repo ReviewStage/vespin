@@ -1269,13 +1269,7 @@ body,
   z-index: 1;
 }
 
-.tasks-board-card-title > .ui-chip {
-  position: relative;
-  z-index: 1;
-  margin-block: calc((var(--ui-type-label-leading) - var(--ui-space-20)) / 2);
-}
-
-.tasks-board-card-title > .ui-chip,
+.tasks-board-card .ui-crd__icon > .ui-chip,
 .tasks-board-card-pills > .ui-chip[data-icon-only="true"]:first-child {
   margin-left: calc(-1 * var(--ui-space-4));
 }

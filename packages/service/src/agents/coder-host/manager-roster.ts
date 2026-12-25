@@ -5,7 +5,7 @@ import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { clippedWords, markdownPlainText } from "@repo/features/markdown-plain-text";
 import { Effect } from "effect";
-import { agentAnswerReach, answerableAgents } from "../answer-reach.js";
+import { agentViewer, answerableAgents } from "../answer-reach.js";
 
 const ROSTER_BOUNDS = {
   MANAGERS: 30,
@@ -49,7 +49,7 @@ export const managerRosterOf = (
     except: agent.id,
     limit: ROSTER_BOUNDS.MANAGERS,
   }).pipe(
-    Effect.flatMap((managers) => answerableAgents(agentAnswerReach(agent), agent.userId, managers)),
+    Effect.flatMap((managers) => answerableAgents(agentViewer(agent), managers)),
     Effect.map((managers) => managers.map(rosterManagerOf)),
   );
 };

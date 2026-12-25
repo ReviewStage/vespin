@@ -859,6 +859,57 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             ["second", PROVIDER_KEY_STATUS.LIMIT_REACHED, false],
           ]);
 
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(4_000),
+            now: new Date(6_000),
+            subscriptionId: second,
+          });
+          assert.deepEqual(
+            yield* shownOf(owner, ownerWorkspace),
+            [
+              ["first", PROVIDER_KEY_STATUS.INVALID, true],
+              ["second", PROVIDER_KEY_STATUS.LIMIT_REACHED, false],
+            ],
+            "verified from a turn that opened before statusAt never lifts a newer limit",
+          );
+
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(6_000),
+            now: new Date(7_000),
+            subscriptionId: second,
+          });
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(6_000),
+            now: new Date(7_000),
+            subscriptionId: first,
+          });
+          assert.deepEqual(
+            yield* shownOf(owner, ownerWorkspace),
+            [
+              ["first", PROVIDER_KEY_STATUS.INVALID, true],
+              ["second", PROVIDER_KEY_STATUS.VERIFIED, false],
+            ],
+            "verified from a warm runner's later turn lifts a limit on the same credential while invalid stays sticky",
+          );
+
           assert.equal(
             yield* setProviderKeyForAgents(
               other,

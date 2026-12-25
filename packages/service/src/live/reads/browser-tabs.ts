@@ -1,24 +1,25 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { agentScope } from "@repo/database/core/scope";
+import type { ScopedQueries } from "@repo/database/core/scoped-db";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentBrowserTabSync, agentSync } from "@repo/database/sync/tables";
+import { agentBrowserTabOf } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
-import { Viewer } from "@repo/wire";
 import { and, eq, exists, not, or, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { SyncMoved } from "../../sync/live-query.js";
-import { bindLiveRead, liveRowsStatement, WATCHED_LOOK } from "../live-read-binding.js";
+import { liveRowsStatement, WATCHED_LOOK } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
+import { type ServeArgs, serveRows } from "../serve.js";
 
-function tabsStatement(where: SQL | undefined) {
+function tabsStatement(db: ScopedQueries, ordered: boolean, where: SQL | undefined) {
   return liveRowsStatement(
     TASK_BROWSER_TABS_READ.parts.tabs,
     {
-      ordered: false,
+      ordered,
       columns: {
         id: agentBrowserTab.id,
         agentId: agentTable.id,
@@ -41,11 +42,9 @@ function tabsStatement(where: SQL | undefined) {
       },
     },
     (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(agentBrowserTab)
-        .innerJoin(agentTable, eq(agentTable.conversationId, agentBrowserTab.conversationId))
-        .where(where),
+      db
+        .selectBrowserTabs(selection, where)
+        .innerJoin(agentTable, eq(agentTable.conversationId, agentBrowserTab.conversationId)),
   );
 }
 
@@ -92,25 +91,25 @@ interface TabsParams {
   readonly id: string;
 }
 
-function tabsOfTask({ userId, id }: TabsParams, reached: SQL): SQL | undefined {
-  const viewer = Viewer.cases.Member.make({ userId });
-
-  return and(eq(agentTable.taskId, id), reached, agentScope(viewer));
+function tabsSelect(ofPlace: (id: string) => SQL) {
+  return (db: ScopedQueries, { input: id, moved }: ServeArgs<string>) =>
+    (ordered: boolean) => ({
+      tabs: tabsStatement(
+        db,
+        ordered,
+        and(ofPlace(id), moved === undefined ? undefined : movedTabs(moved)),
+      ),
+    });
 }
 
-function tabsOfAgent({ id }: TabsParams, reached: SQL): SQL | undefined {
-  return and(eq(agentTable.id, id), reached);
-}
+const TABS_DELTA = {
+  anyTopic: [],
+  own: { tabs: agentBrowserTabSync },
+  withheld: ({ userId }: TabsParams, moved: SyncMoved) => ({ tabs: unseenTabs(userId, moved) }),
+};
 
-function tabsDelta(ofAgent: typeof tabsOfTask) {
-  return {
-    anyTopic: [],
-    own: { tabs: agentBrowserTabSync },
-    withheld: ({ userId }: TabsParams, moved: SyncMoved) => ({ tabs: unseenTabs(userId, moved) }),
-    statements: (params: TabsParams, moved: SyncMoved, reached: SQL) => ({
-      tabs: tabsStatement(and(ofAgent(params, reached), movedTabs(moved))),
-    }),
-  };
+function tabsAnswer({ tabs }: typeof TASK_BROWSER_TABS_READ.rows.Type, now: number) {
+  return tabs.map((line) => agentBrowserTabOf(line, now));
 }
 
 function agentsLeft({ userId, id }: TabsParams, moved: SyncMoved): SQL | undefined {
@@ -128,26 +127,40 @@ function agentsLeft({ userId, id }: TabsParams, moved: SyncMoved): SQL | undefin
   return sql`(${staying}) < ${agents.length}`;
 }
 
-export const taskBrowserTabsRead = bindLiveRead(TASK_BROWSER_TABS_READ, {
-  scope: { of: LIVE_SCOPE.TASK, id: "id", alsoLost: agentsLeft },
-  reads: [agentBrowserTabSync, agentSync],
-  topics: ({ userId, id }) => [
-    [TOPIC.TASK, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
-  statements: (params, reached) => ({ tabs: tabsStatement(tabsOfTask(params, reached)) }),
-  delta: tabsDelta(tabsOfTask),
-  look: WATCHED_LOOK,
-});
+export const taskBrowserTabsServed = serveRows(
+  TASK_BROWSER_TABS_READ,
+  tabsSelect((id) => eq(agentTable.taskId, id)),
+  {
+    scope: { of: LIVE_SCOPE.TASK, id: "id", alsoLost: agentsLeft },
+    reads: [agentBrowserTabSync, agentSync],
+    topics: ({ userId, id }) => [
+      [TOPIC.TASK, id],
+      [TOPIC.ACCOUNT, userId],
+    ],
+    delta: TABS_DELTA,
+    look: WATCHED_LOOK,
+    input: ({ id }) => id,
+    answer: tabsAnswer,
+  },
+);
 
-export const agentBrowserTabsRead = bindLiveRead(AGENT_BROWSER_TABS_READ, {
-  scope: { of: LIVE_SCOPE.AGENT, id: "id" },
-  reads: [agentBrowserTabSync],
-  topics: ({ userId, id }) => [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
-  statements: (params, reached) => ({ tabs: tabsStatement(tabsOfAgent(params, reached)) }),
-  delta: tabsDelta(tabsOfAgent),
-  look: WATCHED_LOOK,
-});
+export const taskBrowserTabsRead = taskBrowserTabsServed.live;
+
+export const agentBrowserTabsServed = serveRows(
+  AGENT_BROWSER_TABS_READ,
+  tabsSelect((id) => eq(agentTable.id, id)),
+  {
+    scope: { of: LIVE_SCOPE.AGENT, id: "id" },
+    reads: [agentBrowserTabSync],
+    topics: ({ userId, id }) => [
+      [TOPIC.AGENT, id],
+      [TOPIC.ACCOUNT, userId],
+    ],
+    delta: TABS_DELTA,
+    look: WATCHED_LOOK,
+    input: ({ id }) => id,
+    answer: tabsAnswer,
+  },
+);
+
+export const agentBrowserTabsRead = agentBrowserTabsServed.live;

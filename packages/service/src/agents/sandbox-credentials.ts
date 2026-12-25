@@ -39,17 +39,39 @@ const CLEAR_SCRIPT = [
 
 const SUDO_LOG_CLEAR_MARK = "sudo-log-cleared";
 
+const JOURNAL_FOLDER = { DISK: "/var/log/journal", MEMORY: "/run/log/journal" } as const;
+
 const SUDO_LOG_CLEAR_SCRIPT = [
   "set -u",
-  "[ -d /var/log/journal ] || exit 0",
-  "if systemctl is-active --quiet systemd-journald 2>/dev/null; then journalctl --relinquish-var || exit 1; fi",
-  "find /var/log/journal -type f -delete || exit 1",
-  '[ -z "$(find /var/log/journal -type f)" ]',
+  "disk=$1 names='*'",
+  "if systemctl is-active --quiet systemd-journald 2>/dev/null; then",
+  "  journalctl --relinquish-var && journalctl --rotate || exit 1",
+  "  names='*@*'",
+  "fi",
+  'old() { find "$folder" -type f \\( -path "$disk/*" -o -name "$names" \\) "$@"; }',
+  'for folder in "$@"; do',
+  '  [ -e "$folder" ] || continue',
+  "  old -exec shred -n 0 -z -u -- {} +",
+  '  left=$(old) && [ -z "$left" ] || exit 1',
+  "done",
 ].join("\n");
+
+const SUDO_LOG_CLEAR: CommandAsk = {
+  command: "sudo",
+  args: [
+    "-n",
+    "bash",
+    "-c",
+    SUDO_LOG_CLEAR_SCRIPT,
+    SUDO_LOG_CLEAR_MARK,
+    JOURNAL_FOLDER.DISK,
+    JOURNAL_FOLDER.MEMORY,
+  ],
+};
 
 const CLEAR_STDERR_CHARS = 500;
 
-const NOT_CLEARED = "the sandbox's credentials were not cleared before its snapshot";
+const NOT_CLEARED = "the sandbox's credentials and system log were not cleared before its snapshot";
 
 const BARRIER_HELD = "a credential write in the sandbox held its lock past the clear's wait";
 
@@ -71,19 +93,18 @@ const notCleared = (exitCode: number, stderr: string) =>
     Effect.fail(new SandboxUnavailable({ retryable: true, detail: NOT_CLEARED })),
   );
 
+const clearedBy = (api: SandboxService, place: SandboxRunning, ask: CommandAsk) =>
+  Effect.flatMap(api.run(place, ask), (ran) =>
+    ran.exitCode === 0 ? Effect.void : notCleared(ran.exitCode, ran.stderr),
+  );
+
+export const sudoLogCleared = (api: SandboxService, place: SandboxRunning) =>
+  clearedBy(api, place, SUDO_LOG_CLEAR);
+
 export const credentialsCleared = (api: SandboxService, place: SandboxRunning) =>
   Effect.forEach(
-    [
-      ...inBothHomes(CLEAR_SCRIPT, CREDENTIALS_CLEAR_MARK, CREDENTIAL_FILES),
-      {
-        command: "sudo",
-        args: ["-n", "bash", "-c", SUDO_LOG_CLEAR_SCRIPT, SUDO_LOG_CLEAR_MARK],
-      },
-    ],
-    (ask) =>
-      Effect.flatMap(api.run(place, ask), (ran) =>
-        ran.exitCode === 0 ? Effect.void : notCleared(ran.exitCode, ran.stderr),
-      ),
+    [SUDO_LOG_CLEAR, ...inBothHomes(CLEAR_SCRIPT, CREDENTIALS_CLEAR_MARK, CREDENTIAL_FILES)],
+    (ask) => clearedBy(api, place, ask),
     { discard: true },
   );
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
@@ -393,7 +394,7 @@ it.effect(
           .where(eq(agentTable.id, manager.id));
 
         assert.deepEqual(kept, [{ agent: grace.id, conversation: grace.id }]);
-        const said = yield* queryManagerChat(grace.id, manager.id, { limit: 5 });
+        const said = yield* queryManagerChat(yield* memberDb(grace.id), manager.id, { limit: 5 });
         assert.deepEqual(
           said.map(({ text }) => text),
           [

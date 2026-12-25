@@ -575,7 +575,7 @@ function useEditDialog(
                     field={control}
                     font={TEXT_FIELD_FONT.MONO}
                     rows={3}
-                    grow
+                    expandable
                     spellCheck={false}
                     disabled={form.settling}
                     value={value}

@@ -418,7 +418,7 @@ function sendToDevices(
 
     if (Option.isNone(sender) || devices.length === 0) return;
     const now = yield* Clock.currentTimeMillis;
-    const badge = yield* inboxWaitingCount(userId, now);
+    const badge = yield* inboxWaitingCount(yield* memberDb(userId), now);
 
     yield* Effect.forEach(
       devices,
@@ -796,7 +796,7 @@ export function pushSettledTurn(
 
 function stillWaitingPost(userId: string, itemId: string) {
   return Effect.gen(function* () {
-    const stored = yield* readInboxItem(userId, itemId);
+    const stored = yield* readInboxItem(yield* memberDb(userId), itemId);
 
     if (Option.isNone(stored)) return Option.none<ThreadPushPost>();
     const { item } = stored.value;
@@ -808,7 +808,7 @@ function stillWaitingPost(userId: string, itemId: string) {
       (asks || item.unread === true);
 
     if (!waiting) return Option.none<ThreadPushPost>();
-    const home = yield* readInboxItemHome(userId, itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(userId), itemId);
 
     return Option.map(home, ({ taskId, workspaceId }) => ({
       item,
@@ -1007,7 +1007,7 @@ const messageReminder: ReminderOf = (userId, item) =>
     }
 
     if (itemId === null) return Option.none();
-    const home = yield* readInboxItemHome(userId, itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(userId), itemId);
 
     if (Option.isNone(home)) return Option.none();
     const subtitle = yield* readContextSubtitle(userId, home.value.agentId, home.value.taskId);
