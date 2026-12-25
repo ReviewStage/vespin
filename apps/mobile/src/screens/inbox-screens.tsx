@@ -959,6 +959,7 @@ export function useThreadDrawn(
     agentName,
     harness,
     agentFace,
+    agentWriter: { name: agentName, harness, manager: writerManager },
     carried,
     older,
     workspaceStep,
